@@ -38,6 +38,8 @@ import { assertRoomIdentity, roomChangedMessage } from "../../shared/roomAccess"
 import { fetchRoom, leaveRoom } from "./roomApi";
 import { roomSounds, useSoundEffects } from "../../shared/soundEffects";
 import { RoomSoundTracker, type SoundGameState } from "./roomSoundEvents";
+import { canUseRoomJoinNotice, roomJoinNoticeNames } from "./roomJoinNotice";
+import { useRoomJoinNotice } from "./useRoomJoinNotice";
 import { ClockWarningTracker, roomClockCount } from "./clockWarning";
 import {
   requestRoomReload,
@@ -139,6 +141,7 @@ export function useRoomTransport<T extends Room>({
   initialStampsSupported = false,
 }: RoomTransportOptions<T>) {
   useSoundEffects();
+  const { announce, permission, requestPermission } = useRoomJoinNotice(initialRoom.instanceId);
   const navigate = useNavigate();
   const queueController = useContext(QueueControllerContext);
   const initialMatchmaking = isMatchmakingRoom(initialRoom);
@@ -272,7 +275,8 @@ export function useRoomTransport<T extends Room>({
     let clockReceivedAt = performance.now();
     let soundingCount: string | null = null;
     let soundReady = true;
-    let soundBaselineAtMs: number | null = null;
+    let resumeBaselineAtMs: number | null = null;
+    let previousJoinRoom: T | null = null;
     let latestSnapshot: {
       room: T;
       presence: RoomPresence;
@@ -582,7 +586,8 @@ export function useRoomTransport<T extends Room>({
         if (keepSocket && socket?.readyState === WebSocket.OPEN) {
           // 復帰中に受信した新しい局面を基準にし、溜まった通知を再演しません。
           soundTracker.baseline(latestSnapshot!.room);
-          soundBaselineAtMs = latestSnapshot!.serverNowMs;
+          resumeBaselineAtMs = latestSnapshot!.serverNowMs;
+          previousJoinRoom = latestSnapshot!.room;
           soundReady = true;
           synchronizing = false;
           if (currentMembership === null) {
@@ -648,7 +653,8 @@ export function useRoomTransport<T extends Room>({
       pauseClock();
       soundTracker.reset();
       soundReady = true;
-      soundBaselineAtMs = null;
+      resumeBaselineAtMs = null;
+      previousJoinRoom = null;
       stampBaselineAtMs = null;
       socketStampSupported = stampSupported;
       socketHandsSupported = handsSupported;
@@ -752,9 +758,10 @@ export function useRoomTransport<T extends Room>({
           }
           if (latestSnapshot !== null && message.data.serverNowMs < latestSnapshot.serverNowMs)
             return;
+          const afterResumeBaseline =
+            resumeBaselineAtMs === null || message.data.serverNowMs > resumeBaselineAtMs;
           const sounds =
-            !soundReady ||
-            (soundBaselineAtMs !== null && message.data.serverNowMs <= soundBaselineAtMs)
+            !soundReady || !afterResumeBaseline
               ? []
               : soundTracker.observe(
                   snapshot,
@@ -763,6 +770,14 @@ export function useRoomTransport<T extends Room>({
           for (const sound of sounds) {
             if (sound.type === "join") roomSounds.playJoin(sound.instanceId, sound.playerId);
             else roomSounds.play(sound.sounds);
+          }
+          if (!synchronizing && afterResumeBaseline) {
+            if (previousJoinRoom !== null && document.visibilityState === "hidden") {
+              announce(
+                roomJoinNoticeNames(previousJoinRoom, snapshot, currentMembership?.playerId),
+              );
+            }
+            previousJoinRoom = snapshot;
           }
           applySnapshot({
             room: snapshot,
@@ -956,6 +971,7 @@ export function useRoomTransport<T extends Room>({
       releaseSounds();
     };
   }, [
+    announce,
     initialTournamentId,
     initialMatchmaking,
     navigate,
@@ -1242,6 +1258,9 @@ export function useRoomTransport<T extends Room>({
     : null;
   return {
     room,
+    joinNotice: canUseRoomJoinNotice(room, membership?.playerId)
+      ? { permission, requestPermission }
+      : null,
     reloadRequired,
     eliminatedHands: eliminatedHands?.roundId === displayedRoundId ? eliminatedHands : null,
     unavailable,

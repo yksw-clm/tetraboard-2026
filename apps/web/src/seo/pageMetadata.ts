@@ -40,6 +40,29 @@ type BoardPageMetadata = PublicPageMetadata & {
 
 const tournamentDetailPattern = /^\/tournaments\/[1-9]\d*$/;
 let initialServerPagePath: string | undefined;
+let titleRoomInstanceId: string | undefined;
+let roomJoinNoticeTitle: { original: string; value: string } | null = null;
+
+export function setRoomJoinNoticeTitle(instanceId: string, title: string | null): void {
+  if (instanceId !== titleRoomInstanceId) return;
+  if (title === null) {
+    if (roomJoinNoticeTitle !== null && document.title === roomJoinNoticeTitle.value)
+      document.title = roomJoinNoticeTitle.original;
+    roomJoinNoticeTitle = null;
+    return;
+  }
+  roomJoinNoticeTitle = { original: roomJoinNoticeTitle?.original ?? document.title, value: title };
+  document.title = title;
+}
+
+function setPageTitle(title: string, roomInstanceId?: string): void {
+  if (titleRoomInstanceId !== roomInstanceId) {
+    titleRoomInstanceId = roomInstanceId;
+    roomJoinNoticeTitle = null;
+  }
+  if (roomJoinNoticeTitle !== null) roomJoinNoticeTitle.original = title;
+  document.title = roomJoinNoticeTitle?.value ?? title;
+}
 
 function isServerPage(path: string): boolean {
   return path === tournamentListPath || /^\/(?:tournaments|posts)\/[^/]+$/.test(path);
@@ -128,10 +151,6 @@ export function updatePageMetadata(
   const legalDocument =
     path === "/terms" ? legalDocuments.terms : path === "/privacy" ? legalDocuments.privacy : null;
   const isPlayer = publicPlayerPagePathPattern.test(currentPath);
-  document.title = legalDocument
-    ? `${legalDocument.title} | TetraBoard`
-    : (metadata?.title ??
-      (isDetail ? "大会｜TetraBoard" : isPlayer ? "プレイヤーページ | TetraBoard" : "TetraBoard"));
   // 管理対象だけを取り替え、faviconやviewportなどには触れない。
   for (const element of document.head.querySelectorAll(
     'meta[name="description"], meta[name="robots"], link[rel="canonical"], meta[property^="og:"], meta[name^="twitter:"]',
@@ -148,17 +167,27 @@ export function updatePageMetadata(
     path.replace(/\/$/, "") === `/matches/${match.id}`
   ) {
     const metadata = matchShareMetadata(window.location.origin, match);
-    document.title = metadata.title;
+    setPageTitle(metadata.title);
     for (const tag of metadata.tags) appendMetaTag(tag);
     return;
   }
   if (/^\/rooms\/[^/]+\/?$/.test(path)) {
     const currentRoom = room && path.replace(/\/$/, "") === `/rooms/${room.id}` ? room : null;
     const metadata = roomShareMetadata(window.location.origin, currentRoom);
-    document.title = metadata.title;
+    setPageTitle(metadata.title, currentRoom?.instanceId);
     for (const tag of metadata.tags) appendMetaTag(tag);
     return;
   }
+  setPageTitle(
+    legalDocument
+      ? `${legalDocument.title} | TetraBoard`
+      : (metadata?.title ??
+          (isDetail
+            ? "大会｜TetraBoard"
+            : isPlayer
+              ? "プレイヤーページ | TetraBoard"
+              : "TetraBoard")),
+  );
   if (!metadata) {
     appendMetaTag({ kind: "property", key: "og:site_name", value: "TetraBoard" });
     return;
