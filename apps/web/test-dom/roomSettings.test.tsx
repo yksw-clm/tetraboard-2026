@@ -94,10 +94,10 @@ test("適用は一度だけ送信し、応答待ちをロックして確定後�
   expect(commands(socket)).toHaveLength(1);
   expect(commands(socket)[0]).toMatchObject({
     mode: "doubles",
-    roomName: room.roomName,
     timeControl: room.settings.timeControl,
     cpus: [],
   });
+  expect(commands(socket)[0]).not.toHaveProperty("roomName");
   expect(session().room.settings.mode).toBe("singles");
   await flush();
   expect(session().pendingSettingsCommand).not.toBeNull();
@@ -109,6 +109,48 @@ test("適用は一度だけ送信し、応答待ちをロックして確定後�
   });
   await flush();
   expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test.each(["example.com を含む名前", "あ".repeat(21)])(
+  "保存済みの名前「%s」を編集せずにモードを変更できる",
+  async (roomName) => {
+    const room = { ...waitingRoom(), roomName };
+    const { socket, view } = await setup(room);
+    const field = [...dialog().querySelectorAll("input")].find(
+      (input) => input.labels?.[0]?.textContent === "ルーム名",
+    )!;
+    expect(field.value).toBe(roomName);
+    selectMode("doubles");
+    press(dialog(), "適用");
+
+    expect(commands(socket)).toHaveLength(1);
+    expect(commands(socket)[0]).toMatchObject({ mode: "doubles" });
+    expect(commands(socket)[0]).not.toHaveProperty("roomName");
+    expect(field.getAttribute("aria-invalid")).not.toBe("true");
+    socket.snapshot({
+      ...room,
+      publicUpdatedAtMs: now + 1,
+      settings: { ...room.settings, mode: "doubles" },
+    });
+    await flush();
+    expect(dialog()).toBeNull();
+    expect(view.textContent).toContain(roomName);
+  },
+);
+
+test("モードを変更しても、新しく入力した不正な名前がある場合は適用できない", async () => {
+  const { socket } = await setup({ ...waitingRoom(), roomName: "前の名前 example.com" });
+  const field = [...dialog().querySelectorAll("input")].find(
+    (input) => input.labels?.[0]?.textContent === "ルーム名",
+  )!;
+  selectMode("doubles");
+  enter(field, "新しい名前 example.com");
+  const sentBefore = socket.sent.length;
+  press(dialog(), "適用");
+
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(dialog().textContent).toContain("URLは使えません");
+  expect(socket.sent).toHaveLength(sentBefore);
 });
 
 test("拒否・送信失敗・切断でも下書きを失わず、情報変更時は読み直す", async () => {

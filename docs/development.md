@@ -859,7 +859,7 @@ PCのルーム画面と保存済み棋譜は `RoomLayout` に `statusBelowBoard`
 
 `RoomViewShell` が共通の `RoomSettingsDialog` を開き、`RoomInfo` は起動ボタンだけを配置します。ダイアログのPortalで表示するため、設定の項目数はチャットや盤面の高さに影響しません。`RoomModeSetting` はルーム作成と設定のカード選択を共用し、CPUレベルはquietボタンの `CpuLevelSelector` で薄いテーマ色のホバーを使います。モード・時間・CPU一覧・三人攻撃禁止／禁手はダイアログ内で下書きにし、キャンセル時は破棄します。ログインホストの最初のCPU追加は `useCpuAddition` と共通の注意文を使い、適用時に同じダイアログ内で確認します。
 
-`room.settings.apply` は `expectedPublicUpdatedAtMs` と全設定・希望CPU一覧を一度に送ります。設定ダイアログはルーム名の下書きを `roomName` として同じメッセージに含めます。省略時は名前を維持し、`null` で削除します。既存CPUのUUIDを維持し、新しいCPUは `playerId: null` とします。protocolで重複ID・値を、room文脈で権限・待機状態・編集版を、Workerの `prepareRoomSettings` でゲーム固有の項目・CPUの存在・定員を検査します。GameRoomの一つの `withIndexTransaction` で保存・チャット通知・公開索引を更新し、失敗時はどの項目も反映しません。名前だけを変更するときの `room.name.set` も同じ編集版を検査し、準備状態を維持します。時間・モード・固有設定が変わる場合の準備解除とCPU変更時の既存方針、前局の棋譜を維持します。旧画面の個別設定コマンドも引き続き受け付けます。
+`room.settings.apply` は `expectedPublicUpdatedAtMs` と全設定・希望CPU一覧を一度に送ります。設定ダイアログは変更したルーム名だけを `roomName` として同じメッセージに含めます。省略時は名前を維持し、`null` で削除します。既存CPUのUUIDを維持し、新しいCPUは `playerId: null` とします。protocolで重複ID・値を、room文脈で権限・待機状態・編集版を、Workerの `prepareRoomSettings` でゲーム固有の項目・CPUの存在・定員を検査します。GameRoomの一つの `withIndexTransaction` で保存・チャット通知・公開索引を更新し、失敗時はどの項目も反映しません。名前だけを変更するときの `room.name.set` も同じ編集版を検査し、準備状態を維持します。時間・モード・固有設定が変わる場合の準備解除とCPU変更時の既存方針、前局の棋譜を維持します。旧画面の個別設定コマンドも引き続き受け付けます。
 
 Webの送信ロック・タイムアウト・再接続は既存transportを使います。`commonSettingsComplete` で全項目と追加CPUのレベルを照合し、確定後だけダイアログを閉じます。失敗時は下書きを保持します。編集中の公開更新日時が変わった場合は「設定を読み直す」で最新情報から下書きを作り直し、古い版での上書きを防ぎます。`roomSettingsPresentation` の無効時の透明度保持を適用中だけ使います。
 
