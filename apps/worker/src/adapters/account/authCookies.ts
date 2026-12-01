@@ -1,3 +1,17 @@
+export function issuedSessionSetCookie(headers: Headers | undefined, name: string) {
+  const prefix = `${name}=`;
+  const [cookie, duplicate] =
+    headers?.getSetCookie().filter((value) => value.startsWith(prefix)) ?? [];
+  if (
+    !cookie ||
+    duplicate ||
+    cookie.split(";", 1)[0] === prefix ||
+    /;\s*Max-Age=0(?:;|$)/i.test(cookie)
+  )
+    return;
+  return cookie;
+}
+
 export function responseCookies(request: Request, response: Response) {
   const cookies = new Map(
     (request.headers.get("Cookie") ?? "")

@@ -117,7 +117,11 @@ test("プライバシーポリシーと利用規約に掲示板の説明と現�
     const boardBody = board?.closest("section")?.querySelector("p")?.textContent;
     expect(boardBody).toContain("検索エンジン");
     expect(boardBody).toContain("期限を設けず");
-    expect(view.textContent).toContain(`改定日・文書版：${legalVersion}`);
+    expect(view.textContent).toContain(
+      `改定日・文書版：${kind === "privacy" ? "2026-12-02" : "2026-11-26"}`,
+    );
+    if (kind === "privacy")
+      expect(headings.some((heading) => heading.textContent === "最終ログイン日時")).toBe(true);
     if (kind === "terms") {
       expect(boardBody).toContain(
         "通報は、名前設定済みのゲストと、ログイン・プロフィール設定を完了した登録者ができます。",

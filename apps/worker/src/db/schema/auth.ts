@@ -65,6 +65,7 @@ export const account = sqliteTable(
     updatedAt: integer("updatedAt").notNull(),
     addedLoginProvider: integer("addedLoginProvider").notNull().default(0),
     oauthWriteStartedAtMs: integer("oauth_write_started_at_ms"),
+    lastLoginAtMs: integer("last_login_at_ms"),
   },
   (t) => [
     primaryKey({ columns: [t.id] }),

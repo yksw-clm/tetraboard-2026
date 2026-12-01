@@ -1,13 +1,20 @@
 import { env } from "cloudflare:workers";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { avatarPresets, createRoomContract } from "@tetraboard/protocol";
 import { legalVersion } from "@tetraboard/protocol/privacy";
 import { accountFixture, origin } from "./accountFixtures";
-import { accountIdentity } from "../src/adapters/account/auth";
+import { accountIdentity, createAuth } from "../src/adapters/account/auth";
 import { completeGuestLink } from "../src/routes/guestLinkOAuth";
 import { humanFixtureRecord } from "./matchFixtures";
 import { writeMatch } from "../src/flows/matchSave/snapshot";
 import { guest, link, request, trackGuestAccountRooms } from "./guestAccountsFixtures";
+import {
+  beginNormal,
+  createOAuthProfile,
+  credentialOwner,
+  issuedSession,
+  mockProviderHTTP,
+} from "./loginProviderFixtures";
 
 const createdRooms = trackGuestAccountRooms();
 
@@ -199,6 +206,8 @@ test("登録者のセッション期限切れ・OAuth取消でも意図しない
 
 test("OAuth開始後の別タブ参加で連携を止めても、退室後の再試行で元の内部IDを保持する", async () => {
   const g = await guest();
+  const profile = createOAuthProfile("discord");
+  const flow = await beginNormal("discord", undefined, env, g.cookie);
   const created = await request("/rooms", {
     method: "POST",
     headers: g.headers,
@@ -206,19 +215,40 @@ test("OAuth開始後の別タブ参加で連携を止めても、退室後の再
   });
   const room = createRoomContract.response.parse(await created.json());
   createdRooms.add(room.room.id);
-  // 別タブの参加がOAuth開始後に届いた状態を、確定済みの対応を使って再現します。
-  const linked = await link(g, false);
-  expect(await (await request("/account/guest-merge", { headers: linked.headers })).json()).toEqual(
-    { pending: { guestName: g.user.name, isNewTarget: true } },
-  );
+  const oauth = await mockProviderHTTP();
+  let response: Response;
+  try {
+    response = await oauth.callback(flow, profile);
+  } finally {
+    vi.restoreAllMocks();
+  }
+  expect(response.headers.get("Location")).toBe("/account?guestMerge=1");
+  const cookie = issuedSession(response);
+  const headers = { ...g.headers, Cookie: `${cookie}; ${g.cookie}` };
+  const temporary = (await credentialOwner(profile))!;
+  expect(temporary).not.toBe(g.id);
+  const active = await createAuth(env).api.getSession({ headers: new Headers({ Cookie: cookie }) });
+  const issuedAt = active!.session.createdAt.getTime();
+  const lastLogin = (id: string) =>
+    env.APP_DB.prepare(
+      "SELECT last_login_at_ms FROM account WHERE userId=? AND addedLoginProvider=0",
+    )
+      .bind(id)
+      .first();
+  expect(await lastLogin(temporary)).toEqual({ last_login_at_ms: issuedAt });
+  expect(await lastLogin(g.id)).toBeNull();
+  expect(await (await request("/account/guest-merge", { headers })).json()).toEqual({
+    pending: { guestName: g.user.name, isNewTarget: true },
+  });
   await request(`/rooms/${room.room.id}/leave`, {
     method: "POST",
     headers: { ...g.headers, Authorization: `Bearer ${room.membership.token}` },
   });
-  expect(
-    (await request("/account/guest-merge", { method: "POST", headers: linked.headers })).status,
-  ).toBe(200);
-  expect(
-    await accountIdentity(new Request(origin, { headers: linked.target.headers }), env),
-  ).toMatchObject({ id: g.id, isAnonymous: 0 });
+  expect((await request("/account/guest-merge", { method: "POST", headers })).status).toBe(200);
+  expect(await accountIdentity(new Request(origin, { headers }), env)).toMatchObject({
+    id: g.id,
+    isAnonymous: 0,
+  });
+  expect(await lastLogin(g.id)).toEqual({ last_login_at_ms: issuedAt });
+  expect(await lastLogin(temporary)).toBeNull();
 });

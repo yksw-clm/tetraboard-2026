@@ -1,4 +1,4 @@
-import { legalDocuments, legalVersion } from "@tetraboard/protocol/privacy";
+import { legalDocuments } from "@tetraboard/protocol/privacy";
 import { AccountPageShell } from "../account/AccountPages";
 import { AppCard } from "../../shared/ui/AppCard";
 export function LegalPage({ kind }: { kind: keyof typeof legalDocuments }) {
@@ -7,7 +7,7 @@ export function LegalPage({ kind }: { kind: keyof typeof legalDocuments }) {
     <AccountPageShell>
       <AppCard>
         <h1 className="text-2xl font-bold">{doc.title}</h1>
-        <p>運営：chaossi　改定日・文書版：{legalVersion}</p>
+        <p>運営：chaossi　改定日・文書版：{doc.revisedOn}</p>
         {doc.sections.map(([title, body]) => (
           <section key={title} className="flex flex-col gap-2">
             <h2 className="text-lg font-bold">{title}</h2>

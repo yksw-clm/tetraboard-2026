@@ -26,10 +26,12 @@ import {
   useAtomicOAuthRegistration,
 } from "../adapters/account/oauthRegistration";
 import { leaveQueuesForSignOut } from "../flows/accountSignOut";
+import { recordOAuthLastLogin } from "./recordOAuthLastLogin";
 import {
   accountIdentity,
   createAuth,
   type AuthEnv,
+  type OAuthCallback,
   type StoredProfile,
 } from "../adapters/account/auth";
 
@@ -46,8 +48,8 @@ export const accountAuthRoutes = new Hono<AuthRouteEnv>();
 const error = (message: string) => ({ message });
 
 async function handleOAuthCallback(c: Context<AuthRouteEnv>, path: string) {
-  const createdAccounts = new Set<string>();
-  const auth = createAuth(c.env, createdAccounts);
+  const callback: OAuthCallback = { createdAccounts: new Set() };
+  const auth = createAuth(c.env, callback);
   const context = await auth.$context;
   useAtomicOAuthRegistration(context.adapter, c.env, context.generateId);
   const updateAccount = context.internalAdapter.updateAccount.bind(context.internalAdapter);
@@ -63,7 +65,13 @@ async function handleOAuthCallback(c: Context<AuthRouteEnv>, path: string) {
   await completeReauthentication(c.req.raw, response, c.env);
   await completeLegalAuthentication(c.req.raw, response, c.env);
   await completeRegistrationOAuth(c.req.raw, response, c.env);
-  await writeRegistrationCompletionUsage(c.env, c.req.raw, response, createdAccounts.size > 0);
+  await writeRegistrationCompletionUsage(
+    c.env,
+    c.req.raw,
+    response,
+    callback.createdAccounts.size > 0,
+  );
+  await recordOAuthLastLogin(c.req.raw, response, c.env, callback.issuedSession);
   return response;
 }
 

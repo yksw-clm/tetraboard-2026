@@ -183,7 +183,17 @@ for (const provider of ["google", "discord"] as const)
         .first(),
     ).toEqual({ verified_at_ms: null });
     const valid = await reauth(initialCookie);
+    const lastLogin = () =>
+      env.APP_DB.prepare(
+        "SELECT last_login_at_ms FROM account WHERE userId=? AND addedLoginProvider=0",
+      )
+        .bind(user.id)
+        .first<number>("last_login_at_ms");
+    const beforeReauth = await lastLogin();
+    expect(beforeReauth).toBeGreaterThan(0);
     const authenticated = await callback(valid);
+    expect(authenticated.headers.get("Location")).toContain("/account/deletion");
+    expect(await lastLogin()).toBe(beforeReauth);
     const newCookie = `${valid.cookie
       .split("; ")
       .filter((v) => !v.startsWith("tetraboard-2026.session_token="))
@@ -227,6 +237,9 @@ for (const provider of ["google", "discord"] as const)
       expect(revocations).toEqual([revocation, revocation]);
     }
     expect(await deletionState(receipt)).toEqual({ status: "complete" });
+    expect(
+      await env.APP_DB.prepare("SELECT id FROM user WHERE id=?").bind(user.id).first(),
+    ).toBeNull();
     expect(await getQueuedRevocations(user.id)).toEqual([]);
     expect(
       await env.APP_DB.prepare("SELECT 1 FROM account WHERE userId=?").bind(user.id).first(),
@@ -287,6 +300,12 @@ test("本番の__Secure認証Cookieでも同意・再認証を保存し、退会
   const user = (await env.APP_DB.prepare("SELECT id FROM user WHERE email=?")
     .bind(email)
     .first<{ id: string }>())!;
+  const issued = await env.APP_DB.prepare(
+    "SELECT a.last_login_at_ms,s.createdAt FROM account a JOIN session s ON s.userId=a.userId WHERE a.userId=?",
+  )
+    .bind(user.id)
+    .first<{ last_login_at_ms: number | null; createdAt: string }>();
+  expect(issued!.last_login_at_ms).toBe(Date.parse(issued!.createdAt));
   expect(
     await env.APP_DB.prepare("SELECT version FROM legal_consents WHERE account_id=?")
       .bind(user.id)

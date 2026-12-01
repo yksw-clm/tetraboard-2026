@@ -75,7 +75,7 @@ test("ポリシーと規約は初回HTMLとHEADで未認証にも提供する", 
       expect(html).toContain(text);
     }
     expect(html).toContain("support@tetraboard.net");
-    expect(html).toContain(legalVersion);
+    expect(html).toContain(`文書版・改定日：${kind === "privacy" ? "2026-12-02" : "2026-11-26"}`);
     const head = await worker.fetch(
       new Request(`${origin}/${kind}`, { method: "HEAD" }),
       { ...env, ASSETS: assets },
@@ -87,10 +87,18 @@ test("ポリシーと規約は初回HTMLとHEADで未認証にも提供する", 
 
 test("登録者の版別同意は本人とOriginを確認し、再確認まで参加を拒否する", async () => {
   const user = await accountFixture();
+  const savedConsent = () =>
+    env.APP_DB.prepare("SELECT version,accepted_at_ms FROM legal_consents WHERE account_id=?")
+      .bind(user.id)
+      .first();
+  const before = await savedConsent();
+  const existing = () => request("/account/legal", { headers: { Cookie: user.cookie } });
+  expect(await (await existing()).json()).toEqual({ accepted: true, version: "2026-11-26" });
+  expect(await savedConsent()).toEqual(before);
   await env.APP_DB.prepare("UPDATE legal_consents SET version='old' WHERE account_id=?")
     .bind(user.id)
     .run();
-  expect((await request("/account/legal", { headers: { Cookie: user.cookie } })).status).toBe(200);
+  expect(await (await existing()).json()).toEqual({ accepted: false, version: "2026-11-26" });
   expect(
     (
       await request("/account/legal", {
@@ -109,19 +117,27 @@ test("登録者の版別同意は本人とOriginを確認し、再確認まで�
       })
     ).status,
   ).toBe(400);
+  for (const consent of [
+    { version: "2026-11-26", accepted: false },
+    { version: "2026-12-02", accepted: true },
+  ]) {
+    const response = await request("/account/legal", {
+      method: "POST",
+      headers: user.headers,
+      body: JSON.stringify(consent),
+    });
+    expect(response.status).toBe(400);
+  }
   expect(
     (
       await request("/account/legal", {
         method: "POST",
         headers: user.headers,
-        body: JSON.stringify({ version: legalVersion, accepted: true }),
+        body: JSON.stringify({ version: "2026-11-26", accepted: true }),
       })
     ).status,
   ).toBe(200);
-  const consent = await env.APP_DB.prepare("SELECT version FROM legal_consents WHERE account_id=?")
-    .bind(user.id)
-    .first();
-  expect(consent).toEqual({ version: legalVersion });
+  expect(await savedConsent()).toMatchObject({ version: "2026-11-26" });
   expect(
     (
       await request("/auth/sign-in/social", {
