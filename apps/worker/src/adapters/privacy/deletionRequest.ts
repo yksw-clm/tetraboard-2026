@@ -1,3 +1,11 @@
+import { sessionExpiryMsSql } from "../account/sessionExpiry";
+import type { DeletionCredential } from "./deletionCredentials";
+import {
+  deletionDatabaseNow,
+  deletionVerificationParams,
+  verifiedDeletionSql,
+  type DeletionVerification,
+} from "./deletionVerification";
 import {
   acceptedDeletionSql,
   deletionGuard,
@@ -5,28 +13,92 @@ import {
   type DeletionScope,
 } from "../../db/deletionGuard";
 
+export type CheckedDeletion = {
+  proof: DeletionVerification;
+  credentials: DeletionCredential[];
+  strict: boolean;
+};
+
+const supportedProviders = "providerId IN ('google','discord')";
+const canInsertDeletion = `u.id=?1 AND NOT EXISTS(SELECT 1 FROM account_room_seats s WHERE s.account_id=u.id)
+  AND NOT EXISTS(SELECT 1 FROM deleted_accounts d WHERE d.id=u.id)`;
+
+const currentCredentialsMatch = `
+  (SELECT COUNT(*) FROM account WHERE userId=?1 AND ${supportedProviders})=?7
+  AND NOT EXISTS(
+    SELECT 1 FROM account a WHERE userId=?1 AND ${supportedProviders}
+      AND NOT EXISTS(SELECT 1 FROM json_each(?8) checked
+        WHERE a.id=json_extract(checked.value,'$.id')
+          AND a.providerId=json_extract(checked.value,'$.provider')
+          AND a.accountId=json_extract(checked.value,'$.subject')
+          AND a.addedLoginProvider=json_extract(checked.value,'$.added')
+          AND (?9=0 OR (
+            a.accessToken IS json_extract(checked.value,'$.token')
+            AND a.accessTokenExpiresAt IS json_extract(checked.value,'$.expires')
+            AND ${sessionExpiryMsSql("a.accessTokenExpiresAt")}>${deletionDatabaseNow}
+          ))
+      ))`;
+
 export function insertDeletionStatement(
   db: D1Database,
   { accountId, batchReceipt }: DeletionBatch,
   now: number,
+  checked?: CheckedDeletion,
 ) {
+  const verification = checked
+    ? `${verifiedDeletionSql}
+      AND NOT EXISTS(SELECT 1 FROM deletion_provider_authorizations
+        WHERE challenge_id=?4 AND session_id=?2 AND expires_at_ms>${deletionDatabaseNow})
+      AND ${currentCredentialsMatch}`
+    : `NOT EXISTS(SELECT 1 FROM account WHERE userId=?1 AND addedLoginProvider=1 AND ${supportedProviders})`;
+  const values = checked
+    ? [
+        ...deletionVerificationParams(checked.proof, now),
+        batchReceipt,
+        checked.credentials.length,
+        JSON.stringify(checked.credentials),
+        Number(checked.strict),
+      ]
+    : [accountId, null, null, null, now, batchReceipt];
   return db
     .prepare(`INSERT INTO deleted_accounts(id,requested_at_ms,receipt_hash,avatar_key)
-  SELECT u.id,?,?,u.avatarKey FROM user u
-  WHERE u.id=? AND NOT EXISTS(SELECT 1 FROM account_room_seats s WHERE s.account_id=u.id)
-  AND NOT EXISTS(SELECT 1 FROM deleted_accounts d WHERE d.id=u.id) RETURNING id`)
-    .bind(now, batchReceipt, accountId);
+    SELECT u.id,?5,?6,u.avatarKey FROM user u WHERE ${canInsertDeletion} AND ${verification}
+    RETURNING id`)
+    .bind(...values);
+}
+
+export function consumeSeatedChallenge(db: D1Database, proof: DeletionVerification, now: number) {
+  return db
+    .prepare(`UPDATE deletion_challenges
+    SET verified_at_ms=NULL,verified_session_id=NULL,oauth_state=NULL
+    WHERE id=?4 AND ${verifiedDeletionSql}
+      AND EXISTS(SELECT 1 FROM account_room_seats WHERE account_id=?1)`)
+    .bind(...deletionVerificationParams(proof, now));
 }
 
 export function captureProviderRevocations(
   db: D1Database,
   { accountId, batchReceipt }: DeletionBatch,
+  requireSuccess: boolean,
 ) {
   return db
-    .prepare(`INSERT INTO deletion_revocations(account_id,provider,token)
-    SELECT userId,providerId,accessToken FROM account WHERE userId=?1 AND accessToken IS NOT NULL
-      AND providerId IN ('google','discord') AND ${acceptedDeletionSql}`)
-    .bind(accountId, batchReceipt);
+    .prepare(`INSERT INTO deletion_revocations(account_id,provider,token,require_success)
+    SELECT userId,providerId,accessToken,?2
+    FROM account WHERE userId=?1 AND accessToken IS NOT NULL
+      AND ${supportedProviders} AND ${acceptedDeletionSql}`)
+    .bind(accountId, Number(requireSuccess), batchReceipt);
+}
+
+export function holdDeletingProvider(
+  db: D1Database,
+  { accountId, batchReceipt }: DeletionBatch,
+  provider: DeletionCredential["provider"],
+  subjectHash: string,
+) {
+  return db
+    .prepare(`INSERT INTO deletion_provider_holds(account_id,provider,subject_hash)
+    SELECT ?1,?2,?3 WHERE ${acceptedDeletionSql}`)
+    .bind(accountId, provider, subjectHash, batchReceipt);
 }
 
 export function queueDeletionStatements(

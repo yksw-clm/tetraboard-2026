@@ -5,6 +5,7 @@ export async function revokeProviderToken(
   env: AuthEnv,
   provider: string | null,
   token: string | null,
+  requireSuccess = false,
 ) {
   if (!token) return;
   token = await unsealToken(env, token);
@@ -14,6 +15,7 @@ export async function revokeProviderToken(
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ token }),
+      redirect: "manual",
       signal: AbortSignal.timeout(10000),
     });
   else if (provider === "discord")
@@ -24,11 +26,12 @@ export async function revokeProviderToken(
         Authorization: `Basic ${btoa(`${env.DISCORD_CLIENT_ID ?? ""}:${env.DISCORD_CLIENT_SECRET ?? ""}`)}`,
       },
       body: new URLSearchParams({ token }),
+      redirect: "manual",
       signal: AbortSignal.timeout(10000),
     });
   else throw new Error("Unsupported provider");
   if (response.ok) return;
-  if (response.status === 400) {
+  if (!requireSuccess && response.status === 400) {
     const data = (await response.json().catch(() => null)) as { error?: string } | null;
     if (data?.error === "invalid_token") return;
   }

@@ -76,14 +76,32 @@ export async function readDeletionConfirmation(
   const flowAccount = await store.readFlowAccount(flowId, now());
   if (flowAccount !== null && flowAccount !== accountId)
     return { verified: false, seated: false, changedAccount: true } as const;
-  const verified = await store.isVerified(challengeId, accountId, await sessionId(), now());
+  const verified =
+    flowAccount === accountId &&
+    (await store.isVerified(challengeId, accountId, await sessionId(), now()));
   const seated = await store.isSeated(accountId);
   return { verified, seated };
 }
 
+export type DeletionVerification = {
+  accountId: string;
+  flowId: string;
+  challengeId: string;
+  sessionId: string;
+};
+
+type DeletionRequestResult =
+  | { status: "accepted" }
+  | { status: "unverified" }
+  | { status: "rejected" }
+  | { status: "credentials_changed" }
+  | { status: "additional_reauth_required"; provider: DeletionProvider };
+
 interface DeletionConfirmationWriter extends DeletionFlowReader {
-  consumeChallenge: ChallengeLookup;
-  requestDeletion(accountId: string, receipt: string): Promise<boolean>;
+  requestDeletion(
+    verification: DeletionVerification,
+    receipt: string,
+  ): Promise<DeletionRequestResult>;
 }
 
 export async function confirmDeletion(
@@ -102,10 +120,12 @@ export async function confirmDeletion(
   if ((await store.readFlowAccount(flowId, now())) !== accountId)
     return { status: "wrong_account" } as const;
   if (!(await request.confirmed())) return { status: "unconfirmed" } as const;
-  if (!(await store.consumeChallenge(challengeId, accountId, await request.sessionId(), now())))
-    return { status: "unverified" } as const;
-
+  const sessionId = await request.sessionId();
   const receipt = newReceipt();
-  if (!(await store.requestDeletion(accountId, receipt))) return { status: "rejected" } as const;
+  const result = await store.requestDeletion(
+    { accountId, flowId, challengeId, sessionId },
+    receipt,
+  );
+  if (result.status !== "accepted") return result;
   return { status: "accepted", receipt } as const;
 }

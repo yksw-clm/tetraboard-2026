@@ -1072,7 +1072,7 @@ WorkerのAPI、Cookie、保存形式、protocol契約は変更しません。DOM
 
 開始済みの認可に遷移するときは `200 {"status":"redirect","url":"…"}`、すでに連携済みなら `200 {"status":"already_linked"}` です。最初の認可先は元の登録方法の絶対 HTTPS URL で、Google は `https://accounts.google.com/o/oauth2/v2/auth`、Discord は `https://discord.com/api/oauth2/authorize` に認可パラメーターが付きます。Worker は元の本人確認を終えてから追加先に進めます。Discord の認可・トークン交換の URL と PKCE S256 対応は [Discord の OAuth メタデータ](https://discord.com/.well-known/oauth-authorization-server)で確認できます。
 
-追加連携の callback は `/api/account/login-providers/callback/{google|discord}` です。ブラウザーの最終復帰先は常に `/account?linkResult=<結果>`（303）で、結果は `linked`、`already_linked`、`in_use`、`cancelled`、`restart`、`unavailable` のいずれかです。結果は案内だけに使い、GET で現在の本人の連携状態を確認します。通常ログイン、退会再認証、ゲストや対局後の登録は従来の callback を使います。環境ごとの登録と切り戻しは[デプロイ手順](runbooks/deploy.md#ログイン方法の追加連携)を参照してください。
+追加連携の callback は `/api/account/login-providers/callback/{google|discord}` です。ブラウザーの最終復帰先は常に `/account?linkResult=<結果>`（303）で、結果は `linked`、`already_linked`、`in_use`、`cancelled`、`restart`、`unavailable` のいずれかです。結果は案内だけに使い、GET で現在の本人の連携状態を確認します。通常ログイン、退会時の元の登録方法による本人確認、ゲストや対局後の登録は従来の callback を使います。退会時に追加側の再認可が必要な場合は追加連携と同じプロバイダー別の URI を使い、退会手続き専用の state で識別して `/account/deletion` に戻します。この再認可では連携先を追加しません。環境ごとの登録と切り戻しは[デプロイ手順](runbooks/deploy.md#ログイン方法の追加連携)を参照してください。
 
 ### Google・Discordの設定
 

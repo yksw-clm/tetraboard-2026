@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, expect, test, vi } from "vitest";
 import {
+  authPost,
   authRequest,
   beginLink,
   beginNormal,
@@ -52,7 +53,21 @@ test("許可 ID でも Google で発行したセッションだけが管理画�
       `${env.APP_ORIGIN}/login?destination=admin&reauth=google`,
     );
     expect((await panel.get("/admin/assets/example.js", cookie)).status).toBe(403);
-    expect((await panel.get("/api/admin/session", cookie)).status).toBe(403);
+    const session = await panel.get("/api/admin/session", cookie);
+    expect(session.status).toBe(403);
+    expect(session.headers.get("Cache-Control")).toBe("no-store");
+    expect(await session.json()).toEqual({
+      code: "google_reauth_required",
+      message: "管理画面にはGoogleでログインしてください。",
+    });
+    const deniedMutation = await authPost(
+      "/api/admin/lobby-chat",
+      { action: "accepting", accepting: false },
+      cookie,
+      panel.bindings,
+    );
+    expect(deniedMutation.status).toBe(403);
+    expect(await deniedMutation.json()).toMatchObject({ code: "google_reauth_required" });
     expect(await (await panel.get(ownSessionPath, cookie)).json()).toMatchObject({
       user: { username: admin.username },
     });
@@ -76,6 +91,9 @@ test("許可 ID でも Google で発行したセッションだけが管理画�
   );
   for (const path of ["/admin", "/admin/assets/example.js", "/api/admin/session"])
     expect((await panel.get(path, otherCookie)).status).toBe(403);
+  expect(await (await panel.get("/api/admin/session", otherCookie)).json()).toEqual({
+    message: "管理画面を利用する権限がありません。",
+  });
 });
 
 test("ログイン方法の記録が D1 で失敗すると一般セッションとしてだけ使える", async () => {

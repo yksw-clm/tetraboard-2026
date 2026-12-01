@@ -81,6 +81,9 @@ async function deleteExpiredCredentials(env: Env): Promise<void> {
     env.APP_DB.prepare("DELETE FROM guest_oauth_flows WHERE expires_at_ms<=?").bind(now),
     env.APP_DB.prepare("DELETE FROM session WHERE expiresAt < ?").bind(nowIso),
     env.APP_DB.prepare("DELETE FROM verification WHERE expiresAt < ?").bind(nowIso),
+    env.APP_DB.prepare("DELETE FROM deletion_provider_authorizations WHERE expires_at_ms<=?").bind(
+      now,
+    ),
     env.APP_DB.prepare("DELETE FROM deletion_flows WHERE expires_at_ms < ?").bind(now),
     env.APP_DB.prepare("DELETE FROM oauth_legal_consents WHERE expires_at_ms < ?").bind(now),
     env.APP_DB.prepare("DELETE FROM registration_oauth_states WHERE expires_at_ms <= ?").bind(now),

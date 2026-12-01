@@ -8,7 +8,7 @@ for (const path of ["/admin/session", "/admin/kpi"]) {
   adminRoutes.use(path, async (c, next) => {
     c.header("Cache-Control", "no-store");
     const result = await adminIdentity(c.req.raw, c.env);
-    if (result.status !== 200) return c.json({ message: result.message }, result.status);
+    if (result.status !== 200) return c.json(result.error, result.status);
     c.set("admin", result.user);
     await next();
   });

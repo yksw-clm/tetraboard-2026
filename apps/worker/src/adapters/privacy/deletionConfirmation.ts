@@ -112,16 +112,6 @@ export class D1DeletionConfirmation
     return Boolean(row);
   }
 
-  async consumeChallenge(id: string, accountId: string, sessionId: string, now: number) {
-    const row = await this.db
-      .prepare(
-        "UPDATE deletion_challenges SET verified_at_ms=NULL,verified_session_id=NULL,oauth_state=NULL WHERE id=? AND account_id=? AND verified_session_id=? AND verified_at_ms IS NOT NULL AND expires_at_ms>? RETURNING id",
-      )
-      .bind(id, accountId, sessionId, now)
-      .first();
-    return Boolean(row);
-  }
-
   async isSeated(accountId: string) {
     return Boolean(
       await this.db

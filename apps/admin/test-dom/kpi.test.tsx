@@ -310,39 +310,69 @@ test("取得に失敗したら共通のエラー表示と再試行を使い、�
   expect(card(view, "完了対局数").textContent).toContain("1,234");
 });
 
-test("KPIへの直接アクセスはセッション確認後に画面を表示し、権限喪失でデータを破棄する", async () => {
-  const view = render(
+function openKpi() {
+  return render(
     <ThemeProvider>
       <MemoryRouter basename="/admin" initialEntries={["/admin/kpi"]}>
         <AdminApp />
       </MemoryRouter>
     </ThemeProvider>,
   );
+}
+
+test.each([undefined, "google_reauth_required"] as const)(
+  "KPIの表示中に更新が403になったらデータを破棄し、再認証理由に応じて案内する (%s)",
+  async (code) => {
+    const view = openKpi();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.url).toBe("/api/admin/session");
+    await act(async () => {
+      requests[0]!.respond({ name: "管理者", username: null });
+      await import("../src/Kpi");
+    });
+    clock.advance(500);
+    await flush();
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.url).toStartWith("/api/admin/kpi?");
+    expect(view.querySelector('nav a[aria-current="page"]')?.textContent).toBe("KPI");
+    requests[1]!.respond(report());
+    await flush();
+    expect(card(view, "対局者数").textContent).toContain("567");
+    const { adminMutation } = await import("../src/api");
+    const pending = adminMutation("/api/admin/lobby-chat", "POST", {
+      action: "accepting",
+      accepting: false,
+    });
+    await act(async () => {
+      requests[2]!.respond({ message: "権限がありません", code }, 403);
+      await expect(pending).rejects.toThrow();
+    });
+    await flush();
+    expect(view.textContent).not.toContain("567");
+    expect(view.querySelector("h2")).toBeNull();
+    expect(view.querySelector('[role="alert"]')?.textContent).toBe("権限がありません");
+    const login = [...view.querySelectorAll("a")].find(
+      (link) => link.textContent === "Googleでログイン",
+    );
+    expect(login?.getAttribute("href")).toBe(
+      code ? "/login?destination=admin&reauth=google" : undefined,
+    );
+  },
+);
+
+test.each([
+  ["google_reauth_required", "/login?destination=admin&reauth=google"],
+  [undefined, undefined],
+] as const)("セッションの403で再認証の案内を区別する (%s)", async (code, loginUrl) => {
+  const view = openKpi();
+  requests[0]!.respond({ message: "管理画面を開けません", code }, 403);
+  await flush();
+
+  const login = [...view.querySelectorAll("a")].find(
+    (link) => link.textContent === "Googleでログイン",
+  );
+  expect(login?.getAttribute("href")).toBe(loginUrl);
+  expect(view.querySelector('[role="alert"]')?.textContent).toBe("管理画面を開けません");
   expect(requests).toHaveLength(1);
-  expect(requests[0]!.url).toBe("/api/admin/session");
-  await act(async () => {
-    requests[0]!.respond({ name: "管理者", username: null });
-    await import("../src/Kpi");
-  });
-  clock.advance(500);
-  await flush();
-  expect(requests).toHaveLength(2);
-  expect(requests[1]!.url).toStartWith("/api/admin/kpi?");
-  expect(view.querySelector('nav a[aria-current="page"]')?.textContent).toBe("KPI");
-  requests[1]!.respond(report());
-  await flush();
-  expect(card(view, "対局者数").textContent).toContain("567");
-  const { adminMutation } = await import("../src/api");
-  const pending = adminMutation("/api/admin/lobby-chat", "POST", {
-    action: "accepting",
-    accepting: false,
-  });
-  await act(async () => {
-    requests[2]!.respond({ message: "権限がありません" }, 403);
-    await expect(pending).rejects.toThrow();
-  });
-  await flush();
-  expect(view.textContent).not.toContain("567");
-  expect(view.querySelector("h2")).toBeNull();
-  expect(view.querySelector('[role="alert"]')?.textContent).toBe("権限がありません");
+  expect(view.textContent?.includes("再試行")).toBe(!loginUrl);
 });

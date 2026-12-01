@@ -19,17 +19,20 @@ export async function finishRoomDeletion(db: D1Database, roomId: string, account
 }
 
 export class D1DeletionJobs implements DeletionJobStore {
-  constructor(private readonly db: D1Database) {}
+  constructor(
+    private readonly db: D1Database,
+    private readonly accountId?: string,
+  ) {}
 
   async readJobs(limit: number): Promise<DeletionJob[]> {
-    const jobs = await this.db
-      .prepare(
-        `SELECT id,avatar_key FROM deleted_accounts WHERE completed_at_ms IS NULL ORDER BY last_attempted_at_ms,requested_at_ms LIMIT ${limit}`,
-      )
-      .all<{
-        id: string;
-        avatar_key: string | null;
-      }>();
+    const statement = this.db.prepare(
+      `SELECT id,avatar_key FROM deleted_accounts WHERE completed_at_ms IS NULL
+        ${this.accountId === undefined ? "" : "AND id=?"}
+        ORDER BY last_attempted_at_ms,requested_at_ms LIMIT ${limit}`,
+    );
+    const jobs = await (
+      this.accountId === undefined ? statement : statement.bind(this.accountId)
+    ).all<{ id: string; avatar_key: string | null }>();
     return jobs.results.map((job) => ({
       id: job.id,
       avatarKey: job.avatar_key,
@@ -80,12 +83,17 @@ export class D1DeletionJobs implements DeletionJobStore {
 
   async readRevocations(accountId: string): Promise<DeletionRevocation[]> {
     const { results } = await this.db
-      .prepare(`SELECT provider,token,0 AS legacy FROM deletion_revocations WHERE account_id=?1
-        UNION ALL SELECT provider,revocation_token,1 FROM deleted_accounts
+      .prepare(`SELECT provider,token,0 AS legacy,require_success FROM deletion_revocations WHERE account_id=?1
+        UNION ALL SELECT provider,revocation_token,1,0 FROM deleted_accounts
         WHERE id=?1 AND revocation_token IS NOT NULL`)
       .bind(accountId)
-      .all<{ provider: string | null; token: string; legacy: number }>();
-    return results.map((row) => ({ ...row, legacy: Boolean(row.legacy) }));
+      .all<{ provider: string | null; token: string; legacy: number; require_success: number }>();
+    return results.map((row) => ({
+      provider: row.provider,
+      token: row.token,
+      legacy: Boolean(row.legacy),
+      requireSuccess: Boolean(row.require_success),
+    }));
   }
 
   async clearRevocationToken(accountId: string, revoke: DeletionRevocation) {
@@ -99,16 +107,28 @@ export class D1DeletionJobs implements DeletionJobStore {
     await statement.bind(accountId, revoke.provider, revoke.token).run();
   }
 
+  async clearAvatarKey(accountId: string, avatarKey: string) {
+    await this.db
+      .prepare("UPDATE deleted_accounts SET avatar_key=NULL WHERE id=? AND avatar_key=?")
+      .bind(accountId, avatarKey)
+      .run();
+  }
+
   async completeJob(accountId: string, now: number) {
     // 画像を削除した後に別の処理が予約を追加した場合は、次回の処理対象に残します。
-    await this.db
-      .prepare(`UPDATE deleted_accounts SET completed_at_ms=?2,avatar_key=NULL,provider=NULL,revocation_token=NULL
+    await this.db.batch([
+      this.db
+        .prepare(`UPDATE deleted_accounts SET completed_at_ms=?2,avatar_key=NULL,provider=NULL,revocation_token=NULL
         WHERE id=?1 AND completed_at_ms IS NULL AND revocation_token IS NULL
           AND NOT EXISTS(SELECT 1 FROM deletion_revocations WHERE account_id=?1)
           AND NOT EXISTS(SELECT 1 FROM deletion_rooms WHERE account_id=?1)
           AND NOT EXISTS(SELECT 1 FROM deletion_images WHERE account_id=?1)`)
-      .bind(accountId, now)
-      .run();
+        .bind(accountId, now),
+      this.db
+        .prepare(`DELETE FROM deletion_provider_holds WHERE account_id=?1
+          AND EXISTS(SELECT 1 FROM deleted_accounts WHERE id=?1 AND completed_at_ms IS NOT NULL)`)
+        .bind(accountId),
+    ]);
   }
 }
 

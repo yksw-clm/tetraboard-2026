@@ -7,9 +7,9 @@ import { revokeProviderToken } from "../../adapters/privacy/revokeProviderToken"
 import { reapplyDeletionCascade } from "./deletionCascade";
 import { deleteAccountData, deleteFeedback, purgeTournaments } from "./deletionCleanup";
 
-export function processDeletions(env: AuthEnv) {
+export function processDeletions(env: AuthEnv, accountId?: string) {
   return runDeletionJobs(
-    new D1DeletionJobs(env.APP_DB),
+    new D1DeletionJobs(env.APP_DB, accountId),
     {
       reapplyDeletion: (accountId) => reapplyDeletionCascade(env, accountId),
       async purgeRoom(accountId, roomId) {
@@ -26,7 +26,8 @@ export function processDeletions(env: AuthEnv) {
           await env.OBJECT_STORAGE.delete(job.avatarKey);
         await deletePrivacyImages(env.APP_DB, env.OBJECT_STORAGE, job.id);
       },
-      revokeProviderToken: (provider, token) => revokeProviderToken(env, provider, token),
+      revokeProviderToken: ({ provider, token, requireSuccess }) =>
+        revokeProviderToken(env, provider, token, requireSuccess),
       deleteAccountData: (accountId) => deleteAccountData(env, accountId),
       reportRetry: () => console.error("Account deletion will be retried"),
     },

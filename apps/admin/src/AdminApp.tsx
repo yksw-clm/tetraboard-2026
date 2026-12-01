@@ -5,7 +5,7 @@ import { Navigate, Route, Routes } from "react-router";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
 import { AdminShell } from "./components/AdminShell";
-import { adminSessionSchema } from "@tetraboard/protocol";
+import { adminGoogleReauthPath, adminSessionSchema } from "@tetraboard/protocol";
 import { useAdminData } from "./useAdminData";
 const Tournaments = lazy(() =>
   import("./Tournaments").then((module) => ({ default: module.Tournaments })),
@@ -39,6 +39,11 @@ const parseSession = (body: unknown) => adminSessionSchema.parse(body);
 export function AdminApp() {
   const { pathname } = useLocation();
   const session = useAdminData("/api/admin/session", parseSession);
+  const loginPath = session.googleReauthRequired
+    ? adminGoogleReauthPath
+    : session.status === 401
+      ? "/login?destination=admin"
+      : null;
   if (!session.data)
     return (
       <main className="mx-auto max-w-xl p-8">
@@ -49,8 +54,8 @@ export function AdminApp() {
           ) : (
             <>
               <p role="alert">{session.error}</p>
-              {session.status === 401 ? (
-                <a href="/login?destination=admin">Googleでログイン</a>
+              {loginPath ? (
+                <a href={loginPath}>Googleでログイン</a>
               ) : (
                 <Button onClick={session.refresh}>再試行</Button>
               )}

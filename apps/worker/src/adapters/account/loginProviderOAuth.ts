@@ -30,9 +30,13 @@ function redirectURI(env: AuthEnv, provider: LoginProvider) {
   return new URL(`${loginProviderCallback}/${provider}`, env.APP_ORIGIN).href;
 }
 
-export async function createOAuthStage(env: AuthEnv, provider: LoginProvider) {
+export async function createOAuthStage(
+  env: AuthEnv,
+  provider: LoginProvider,
+  purpose?: "deletion",
+) {
   const stage: OAuthStage = {
-    state: oauthLinkSecret(),
+    state: purpose ? `${purpose}.${oauthLinkSecret()}` : oauthLinkSecret(),
     codeVerifier: oauthLinkSecret(),
     nonce: provider === "google" ? oauthLinkSecret() : null,
   };
@@ -121,4 +125,19 @@ export async function sealLoginCredential(env: AuthEnv, credential: VerifiedLogi
     accessTokenExpiresAt: tokens.accessTokenExpiresAt?.toISOString() ?? null,
     scope: tokens.scopes?.join(",") ?? null,
   };
+}
+
+export function callbackAuthorizationCode(params: URLSearchParams, provider: LoginProvider) {
+  const code = params.get("code");
+  const issuer = params.get("iss");
+  const expectedIssuer =
+    provider === "google" ? "https://accounts.google.com" : "https://discord.com";
+  if (
+    !code ||
+    params.getAll("code").length !== 1 ||
+    params.getAll("iss").length > 1 ||
+    (issuer !== null && issuer !== expectedIssuer)
+  )
+    return null;
+  return code;
 }

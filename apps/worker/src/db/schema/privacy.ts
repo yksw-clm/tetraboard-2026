@@ -1,5 +1,13 @@
 import { sql } from "drizzle-orm";
-import { index, integer, primaryKey, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  unique,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 import { user } from "./auth";
 
 export const deletedAccounts = sqliteTable(
@@ -136,6 +144,49 @@ export const deletionRevocations = sqliteTable(
       .references(() => deletedAccounts.id),
     provider: text("provider").notNull(),
     token: text("token").notNull(),
+    requireSuccess: integer("require_success").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.accountId, t.provider] })],
+);
+
+export const deletionProviderAuthorizations = sqliteTable(
+  "deletion_provider_authorizations",
+  {
+    id: text("id").primaryKey().notNull(),
+    challengeId: text("challenge_id")
+      .notNull()
+      .references(() => deletionChallenges.id, { onDelete: "cascade" }),
+    flowId: text("flow_id")
+      .notNull()
+      .references(() => deletionFlows.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").notNull(),
+    credentialId: text("credential_id").notNull(),
+    provider: text("provider").notNull(),
+    subject: text("subject").notNull(),
+    stateHash: text("state_hash"),
+    codeVerifier: text("code_verifier"),
+    nonce: text("nonce"),
+    expiresAtMs: integer("expires_at_ms").notNull(),
+  },
+  (t) => [
+    uniqueIndex("deletion_provider_authorization_challenge").on(t.challengeId),
+    uniqueIndex("deletion_provider_authorization_state").on(t.stateHash),
+    index("deletion_provider_authorization_flow").on(t.flowId),
+    index("deletion_provider_authorization_expiry").on(t.expiresAtMs),
+  ],
+);
+
+export const deletionProviderHolds = sqliteTable(
+  "deletion_provider_holds",
+  {
+    accountId: text("account_id")
+      .notNull()
+      .references(() => deletedAccounts.id),
+    provider: text("provider").notNull(),
+    subjectHash: text("subject_hash").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.provider, t.subjectHash] }),
+    index("deletion_provider_holds_account").on(t.accountId),
+  ],
 );

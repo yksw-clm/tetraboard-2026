@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { useEffect, useState } from "react";
 import { useAccount } from "../account/useAccount";
 import { accountRequest } from "../account/accountApi";
@@ -6,9 +6,26 @@ import { AccountPageShell } from "../account/AccountPages";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 const receiptKey = "tetraboard:deletion-receipt";
+type DeletionState = {
+  verified: boolean;
+  seated: boolean;
+  changedAccount?: boolean;
+  additionalProvider?: "google" | "discord";
+};
+
+function oauthError(params: URLSearchParams) {
+  if (params.has("error"))
+    return "再認証が完了しませんでした。登録した方法で再度認証してください。";
+  const result = params.get("providerReauth");
+  if (result === "cancelled") return "追加したログイン方法の認可を中止しました。";
+  if (result === "restart" || result === "unavailable")
+    return "追加したログイン方法の再認可が完了しませんでした。削除画面で認証状態を確認してください。";
+  return null;
+}
 export function DeletionPage() {
   const account = useAccount();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [receipt, setReceipt] = useState(() => {
     try {
       return sessionStorage.getItem(receiptKey);
@@ -16,19 +33,11 @@ export function DeletionPage() {
       return null;
     }
   });
-  const [state, setState] = useState<{
-    verified: boolean;
-    seated: boolean;
-    changedAccount?: boolean;
-  } | null>(null);
+  const [state, setState] = useState<DeletionState | null>(null);
   const [status, setStatus] = useState("processing");
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(() =>
-    new URLSearchParams(window.location.search).has("error")
-      ? "再認証が完了しませんでした。登録した方法で再度認証してください。"
-      : null,
-  );
+  const [error, setError] = useState(() => oauthError(params));
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let canceled = false;
@@ -45,11 +54,9 @@ export function DeletionPage() {
             setError(null);
           }
         } else if (account.user) {
-          const result = (await accountRequest("/api/account/deletion/confirmation")) as {
-            verified: boolean;
-            seated: boolean;
-            changedAccount?: boolean;
-          };
+          const result = (await accountRequest(
+            "/api/account/deletion/confirmation",
+          )) as DeletionState;
           if (!canceled) setState(result);
         }
       } catch (e) {
@@ -63,19 +70,21 @@ export function DeletionPage() {
       clearInterval(timer);
     };
   }, [receipt, account.user, revision]);
-  async function reauth() {
+  async function reauth(additional = false) {
     setBusy(true);
     setError(null);
     try {
-      const result = (await accountRequest("/api/account/deletion/reauth", { method: "POST" })) as {
-        url: string;
-      };
+      const path = additional
+        ? "/api/account/deletion/reauth-provider"
+        : "/api/account/deletion/reauth";
+      const result = (await accountRequest(path, { method: "POST" })) as { url: string };
       const url = new URL(result.url);
       if (!["https://accounts.google.com", "https://discord.com"].includes(url.origin))
         throw new Error("再認証を開始できません。");
       window.location.assign(url.href);
     } catch (e) {
       setError(e instanceof Error ? e.message : "再認証できません。");
+      if (additional) setRevision((v) => v + 1);
       setBusy(false);
     }
   }
@@ -98,6 +107,9 @@ export function DeletionPage() {
       account.update(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "削除できません。");
+      setConfirmed(false);
+      setState(null);
+      setRevision((v) => v + 1);
     } finally {
       setBusy(false);
     }
@@ -151,6 +163,15 @@ export function DeletionPage() {
               <>
                 <p>待機・対局中の部屋から退室してから削除してください。</p>
                 <AppButton onPress={() => setRevision((v) => v + 1)}>退室後に確認</AppButton>
+              </>
+            ) : state?.verified && state.additionalProvider ? (
+              <>
+                <p>
+                  削除を受け付ける前に、追加したログイン方法の連携解除に必要な認可を確認します。
+                </p>
+                <AppButton isDisabled={busy} isPending={busy} onPress={() => void reauth(true)}>
+                  追加した{state.additionalProvider === "google" ? "Google" : "Discord"}で再認可
+                </AppButton>
               </>
             ) : state?.verified ? (
               <>

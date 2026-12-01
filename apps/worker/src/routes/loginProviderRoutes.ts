@@ -8,6 +8,7 @@ import { Hono, type Context } from "hono";
 import { accountSessionIdentity, type AuthEnv } from "../adapters/account/auth";
 import { D1LoginProviderLinks, type LinkFlow } from "../adapters/account/loginProviderLinks";
 import {
+  callbackAuthorizationCode,
   createOAuthStage,
   loginProviderLinkLifetimeMs,
   oauthLinkConfigured,
@@ -15,7 +16,12 @@ import {
   sealLoginCredential,
   verifyLoginCredential,
 } from "../adapters/account/loginProviderOAuth";
+import { providerDeletionHash } from "../adapters/account/providerDeletionHold";
 import { digest } from "../crypto";
+import {
+  handleDeletionProviderCallback,
+  isDeletionProviderState,
+} from "./deletionProviderAuthorization";
 
 type RouteEnv = { Bindings: AuthEnv };
 type RouteContext = Context<RouteEnv>;
@@ -134,6 +140,9 @@ loginProviderRoutes.post(`${path}/link`, async (c) => {
 });
 
 loginProviderRoutes.get(`${path}/callback/:provider`, async (c) => {
+  const params = new URL(c.req.url).searchParams;
+  if (isDeletionProviderState(params.get("state")))
+    return handleDeletionProviderCallback(c, c.req.param("provider"), params);
   try {
     return await handleLinkCallback(c, c.req.param("provider"));
   } catch {
@@ -169,18 +178,22 @@ async function handleLinkCallback(c: RouteContext, provider: string) {
   )
     return returnResult(c, "restart");
 
+  const result = await completeClaimedStage(
+    c,
+    store,
+    { ...flow, code_verifier: flow.code_verifier },
+    provider,
+    params,
+  );
+  // 次の認可へ進んだ行と、確定batchで消費済みの行には回収処理が不要です。
+  if (result instanceof Response) return result;
   try {
-    return await completeClaimedStage(
-      c,
-      store,
-      { ...flow, code_verifier: flow.code_verifier },
-      provider,
-      params,
-    );
-  } finally {
-    // 次の認可へ進んだ行は保持し、交換済みの段階だけを回収します。
     await store.discardClaimed(flow);
+  } catch {
+    // 使用済みの state は既に失効しており、残った行は定期処理で期限後に回収します。
+    console.warn("Login provider link cleanup will be retried");
   }
+  return returnResult(c, result);
 }
 
 async function completeClaimedStage(
@@ -189,21 +202,12 @@ async function completeClaimedStage(
   flow: LinkFlow & { code_verifier: string },
   provider: LoginProvider,
   params: URLSearchParams,
-) {
+): Promise<Response | LoginProviderLinkResult> {
   setBinding(c, flow.id, "", 0);
   if (params.has("error"))
-    return returnResult(c, params.get("error") === "access_denied" ? "cancelled" : "unavailable");
-  const code = params.get("code");
-  const issuer = params.get("iss");
-  const expectedIssuer =
-    provider === "google" ? "https://accounts.google.com" : "https://discord.com";
-  if (
-    !code ||
-    params.getAll("code").length !== 1 ||
-    params.getAll("iss").length > 1 ||
-    (issuer !== null && issuer !== expectedIssuer)
-  )
-    return returnResult(c, "restart");
+    return params.get("error") === "access_denied" ? "cancelled" : "unavailable";
+  const code = callbackAuthorizationCode(params, provider);
+  if (!code) return "restart";
   const credential = await verifyLoginCredential(
     c.env,
     provider,
@@ -211,12 +215,19 @@ async function completeClaimedStage(
     flow.code_verifier,
     flow.nonce,
   );
-  if (!credential) return returnResult(c, "unavailable");
+  if (!credential) return "unavailable";
   if (flow.stage === "target") {
-    if (!credential.verifiedEmail) return returnResult(c, "unavailable");
+    if (!credential.verifiedEmail) return "unavailable";
     return returnResult(
       c,
-      await store.finish(flow, await sealLoginCredential(c.env, credential), Date.now()),
+      await store.finish(
+        flow,
+        {
+          ...(await sealLoginCredential(c.env, credential)),
+          subjectHash: await providerDeletionHash(c.env, provider, credential.subject),
+        },
+        Date.now(),
+      ),
     );
   }
   if (
@@ -225,7 +236,7 @@ async function completeClaimedStage(
       credential,
     )
   )
-    return returnResult(c, "restart");
+    return "restart";
 
   const binding = oauthLinkSecret();
   const next = await createOAuthStage(c.env, flow.target_provider);
@@ -234,7 +245,7 @@ async function completeClaimedStage(
     { ...next.write, bindingHash: await digest(binding) },
     Date.now(),
   );
-  if (!advanced) return returnResult(c, "restart");
+  if (!advanced) return "restart";
   c.header("Set-Cookie", undefined);
   setBinding(c, flow.id, binding, Math.ceil((flow.expires_at_ms - Date.now()) / 1000));
   return c.redirect(next.url.href, 303);

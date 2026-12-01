@@ -13,7 +13,7 @@ roomAdminRoutes.post("/admin/rooms/:code/room-name/clear", async (c) => {
   if (c.req.header("Origin") !== c.env.APP_ORIGIN)
     return c.json({ message: "操作元を確認できません。" }, 403);
   const identity = await adminIdentity(c.req.raw, c.env);
-  if (identity.status !== 200) return c.json({ message: identity.message }, identity.status);
+  if (identity.status !== 200) return c.json(identity.error, identity.status);
 
   const code = roomCodeSchema.safeParse(c.req.param("code"));
   if (!code.success) return c.json({ message: "部屋番号は5桁の数字で入力してください。" }, 400);

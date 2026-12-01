@@ -7,6 +7,7 @@ import {
   type LoginProviderLinkResult,
 } from "@tetraboard/context-account";
 import { accountNotDeletedSql } from "../../db/deletionGuard";
+import { providerNotHeldSql } from "./providerDeletionHold";
 import { activeGuestMergeSql } from "./guestLinks";
 import { sessionExpiryMsSql } from "./sessionExpiry";
 import { type OAuthStageWrite, type sealLoginCredential } from "./loginProviderOAuth";
@@ -166,7 +167,7 @@ export class D1LoginProviderLinks {
 
   async finish(
     flow: LinkFlow,
-    credential: Awaited<ReturnType<typeof sealLoginCredential>>,
+    credential: Awaited<ReturnType<typeof sealLoginCredential>> & { subjectHash: string },
     now: number,
   ): Promise<LoginProviderLinkResult> {
     const active = `id=?4 AND stage='finishing' AND target_provider=?5 AND ${activeFlow}`;
@@ -176,7 +177,7 @@ export class D1LoginProviderLinks {
       this.db
         .prepare(`INSERT INTO account(
           id,accountId,providerId,userId,accessToken,accessTokenExpiresAt,scope,createdAt,updatedAt,addedLoginProvider)
-        SELECT ?6,?7,?5,?1,?8,?9,?10,?11,?11,1 FROM login_provider_links WHERE ${active}
+        SELECT ?6,?7,?5,?1,?8,?9,?10,?11,?11,1 FROM login_provider_links WHERE ${active} AND ${providerNotHeldSql("?5", "?12")}
         ON CONFLICT(providerId,accountId) DO NOTHING
         ON CONFLICT(userId,providerId) WHERE "providerId" = 'google' OR "providerId" = 'discord' DO NOTHING`)
         .bind(
@@ -191,6 +192,7 @@ export class D1LoginProviderLinks {
           credential.accessTokenExpiresAt,
           credential.scope,
           timestamp,
+          credential.subjectHash,
         ),
       this.db
         .prepare(`SELECT

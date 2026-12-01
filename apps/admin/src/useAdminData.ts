@@ -8,6 +8,7 @@ export function useAdminData<T>(url: string | null, parse: (body: unknown) => T)
     loading: boolean;
     error: string | null;
     status?: number;
+    googleReauthRequired?: boolean;
   }>({ url, data: null, loading: url !== null, error: null });
   const activeRequest = useRef<AbortController | null>(null);
   const discard = useCallback(() => {
@@ -16,10 +17,17 @@ export function useAdminData<T>(url: string | null, parse: (body: unknown) => T)
   }, []);
   useEffect(() => {
     const denied = (event: Event) => {
-      const { status, message } = (event as CustomEvent<{ status: number; message: string }>)
+      const { status, message, googleReauthRequired } = (event as CustomEvent<AdminApiError>)
         .detail;
       activeRequest.current?.abort();
-      setState((old) => ({ ...old, data: null, loading: false, status, error: message }));
+      setState((old) => ({
+        ...old,
+        data: null,
+        loading: false,
+        status,
+        error: message,
+        googleReauthRequired,
+      }));
     };
     window.addEventListener(adminAccessDeniedEvent, denied);
     return () => window.removeEventListener(adminAccessDeniedEvent, denied);
@@ -50,6 +58,7 @@ export function useAdminData<T>(url: string | null, parse: (body: unknown) => T)
             loading: false,
             error: error instanceof Error ? error.message : "取得できません。",
             status: error instanceof AdminApiError ? error.status : undefined,
+            googleReauthRequired: error instanceof AdminApiError && error.googleReauthRequired,
           }));
       });
     return () => controller.abort();
@@ -57,7 +66,14 @@ export function useAdminData<T>(url: string | null, parse: (body: unknown) => T)
   return {
     ...(url !== null && state.url === url
       ? state
-      : { url, data: null, loading: url !== null, error: null, status: undefined }),
+      : {
+          url,
+          data: null,
+          loading: url !== null,
+          error: null,
+          status: undefined,
+          googleReauthRequired: false,
+        }),
     refresh: () => setRevision((old) => old + 1),
     discard,
   };

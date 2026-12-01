@@ -73,3 +73,20 @@ test("同じ本人でスロットを一意とするのは Google と Discord だ
     count: 2,
   });
 });
+
+test("追加の再認可 migration は処理中ジョブを従来の解除条件で維持します", () => {
+  using db = oldDatabase();
+  db.exec(sql(filename));
+  db.exec(
+    "INSERT INTO deletion_revocations(account_id,provider,token) VALUES('deleting','google','queued-sealed')",
+  );
+  db.exec(sql("0066_deletion_provider_authorization.sql"));
+  expect(
+    db.query("SELECT account_id,provider,token,require_success FROM deletion_revocations").get(),
+  ).toEqual({
+    account_id: "deleting",
+    provider: "google",
+    token: "queued-sealed",
+    require_success: 0,
+  });
+});

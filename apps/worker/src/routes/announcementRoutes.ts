@@ -35,7 +35,7 @@ const protect: MiddlewareHandler<{ Bindings: Bindings }> = async (c, next) => {
   if (!["GET", "HEAD"].includes(c.req.method) && c.req.header("Origin") !== c.env.APP_ORIGIN)
     return c.json({ message: "操作元を確認できません。" }, 403);
   const identity = await adminIdentity(c.req.raw, c.env);
-  if (identity.status !== 200) return c.json({ message: identity.message }, identity.status);
+  if (identity.status !== 200) return c.json(identity.error, identity.status);
   await next();
 };
 announcementAdminRoutes.use("/admin/announcements", protect);

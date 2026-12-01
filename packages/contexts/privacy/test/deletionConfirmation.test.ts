@@ -74,16 +74,10 @@ test("本人を切り替えた手続きでは確認済みの資格も席も返�
   expect(store.isSeated).not.toHaveBeenCalled();
 });
 
-test("退会受付に失敗しても確認を使い切り、再認証なしでは再試行できない", async () => {
-  let verified = true;
+test("受付の確定に登録者・手続き・再認証セッションを渡す", async () => {
   const store = {
     readFlowAccount: async () => "account",
-    consumeChallenge: mock(async () => {
-      const valid = verified;
-      verified = false;
-      return valid;
-    }),
-    requestDeletion: mock(async () => false),
+    requestDeletion: mock(async () => ({ status: "credentials_changed" as const })),
   };
   const input = {
     accountId: "account",
@@ -92,20 +86,19 @@ test("退会受付に失敗しても確認を使い切り、再認証なしで�
     confirmed: async () => true,
     sessionId: async () => "session",
   };
-  expect(await confirmDeletion(store, input, now, () => "receipt")).toEqual({ status: "rejected" });
   expect(await confirmDeletion(store, input, now, () => "receipt")).toEqual({
-    status: "unverified",
+    status: "credentials_changed",
   });
-  expect(store.consumeChallenge).toHaveBeenCalledWith("challenge", "account", "session", now());
-  expect(store.requestDeletion).toHaveBeenCalledTimes(1);
-  expect(store.requestDeletion).toHaveBeenCalledWith("account", "receipt");
+  expect(store.requestDeletion).toHaveBeenCalledWith(
+    { accountId: "account", flowId: "flow", challengeId: "challenge", sessionId: "session" },
+    "receipt",
+  );
 });
 
 test("明示的な確認がないと再認証を消費しない", async () => {
   const store = {
     readFlowAccount: async () => "account",
-    consumeChallenge: mock(async () => true),
-    requestDeletion: mock(async () => true),
+    requestDeletion: mock(async () => ({ status: "accepted" as const })),
   };
   const input = {
     accountId: "account",
@@ -116,7 +109,7 @@ test("明示的な確認がないと再認証を消費しない", async () => {
   };
   expect(await confirmDeletion(store, input, now, newId)).toEqual({ status: "unconfirmed" });
   expect(input.sessionId).not.toHaveBeenCalled();
-  expect(store.consumeChallenge).not.toHaveBeenCalled();
+  expect(store.requestDeletion).not.toHaveBeenCalled();
 });
 
 test.each([

@@ -1,6 +1,10 @@
+import { providerDeletionHash } from "../../adapters/account/providerDeletionHold";
 import type { AuthEnv } from "../../adapters/account/auth";
 import {
   captureProviderRevocations,
+  consumeSeatedChallenge,
+  type CheckedDeletion,
+  holdDeletingProvider,
   insertDeletionStatement,
   queueDeletionStatements,
   saveDeletionReceiptStatement,
@@ -9,15 +13,35 @@ import { digest } from "../../crypto";
 import { deletionCascadeStatements } from "./deletionCascade";
 import { feedbackAccountHash } from "./feedbackAccountHash";
 
-export async function requestDeletion(env: AuthEnv, id: string, receipt: string) {
+export async function requestDeletion(
+  env: AuthEnv,
+  id: string,
+  receipt: string,
+  checked?: CheckedDeletion,
+) {
   const db = env.APP_DB;
   const tokenHash = await digest(receipt);
   const reporterHash = await feedbackAccountHash(env, id);
   // 同じ受付票の再送でも、新しく INSERT できた batch だけが連鎖を実行します。
   const deletion = { accountId: id, batchReceipt: `batch:${crypto.randomUUID()}` };
+  const holds = checked?.strict
+    ? await Promise.all(
+        checked.credentials.map(async ({ provider, subject }) =>
+          holdDeletingProvider(
+            db,
+            deletion,
+            provider,
+            await providerDeletionHash(env, provider, subject),
+          ),
+        ),
+      )
+    : [];
+  const now = Date.now();
   const results = await db.batch([
-    insertDeletionStatement(db, deletion, Date.now()),
-    captureProviderRevocations(db, deletion),
+    insertDeletionStatement(db, deletion, now, checked),
+    captureProviderRevocations(db, deletion, checked?.strict ?? false),
+    ...holds,
+    ...(checked ? [consumeSeatedChallenge(db, checked.proof, now)] : []),
     ...deletionCascadeStatements(db, deletion, reporterHash),
     ...queueDeletionStatements(db, deletion),
     ...[

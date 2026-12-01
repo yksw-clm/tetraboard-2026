@@ -431,7 +431,7 @@ Webの `profileDetails.test.tsx` は選択上限と解除、通常テキスト�
 
 ## 登録者のログイン方法を追加するAPIの確認
 
-Worker の `loginProviders.test.ts` は外部 OAuth の HTTP 応答を差し替え、Google→Discord・Discord→Google の本人確認から、ログアウト後に双方で同じ本人のプロフィール、戦績、棋譜、レート・バッジを取得するところまで確かめます。`loginProviderRaces.test.ts` は通常登録・追加同士の競合、ログアウト、保存失敗・応答喪失を扱います。`loginProviderDeletion.test.ts` は連携の前後に退会を受け付けた場合、両社の解除と再試行、旧形式の退会ジョブを確認します。DB の `test-bun/loginProviderMigration.test.ts` は、更新前のスキーマに Google 登録者・セッション・処理中の退会を作成し、migration 後も認証情報を引き継げることと、重複があるときに適用を止めることを確認します。
+Worker の `loginProviders.test.ts` は外部 OAuth の HTTP 応答を差し替え、Google→Discord・Discord→Google の本人確認から、ログアウト後に双方で同じ本人のプロフィール、戦績、棋譜、レート・バッジを取得するところまで確かめます。`loginProviderRaces.test.ts` は通常登録・追加同士の競合、ログアウト、保存失敗・応答喪失を扱います。`loginProviderDeletion.test.ts` は連携の前後に退会を受け付けた場合、追加側の失効・欠落による保留と再認可、両社の解除と再試行、旧形式の退会ジョブを確認します。DB の `test-bun/loginProviderMigration.test.ts` は、更新前のスキーマに Google 登録者・セッション・処理中の退会を作成し、migration 後も認証情報を引き継げることと、重複があるときに適用を止めることを確認します。
 
 `loginProviderAdmin.test.ts` は同じ管理許可IDの Google・Discord・旧セッションで管理HTML、アセット、APIを取得して権限を確認します。Web の `loginPage.test.tsx` では、登録セッションが有効でも管理用のGoogle再ログインを選べることを確認します。開発環境での実認証・取消・解除とプロバイダー側の登録は[配信時の手順](runbooks/deploy.md#ログイン方法の追加連携)に従います。
 

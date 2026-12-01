@@ -1,3 +1,4 @@
+import { adminGoogleReauthCode, adminGoogleReauthPath } from "@tetraboard/protocol";
 import { registrationEntryRoutes } from "./usageEvents/registrationRoutes";
 import { matchmakingRoutes } from "./routes/matchmaking";
 import { notificationRoutes } from "./routes/notificationRoutes";
@@ -107,17 +108,18 @@ const worker = {
       if (assetPath === "/admin" || assetPath.startsWith("/admin/")) {
         const identity = await adminIdentity(request, env as AdminEnv);
         const adminAsset = assetPath.startsWith("/admin/assets/");
-        const needsGoogle = identity.status === 403 && identity.needsGoogle && !adminAsset;
+        const needsGoogle =
+          identity.status === 403 && identity.error.code === adminGoogleReauthCode && !adminAsset;
         if (identity.status === 401 || needsGoogle)
           return new Response(null, {
             status: 302,
             headers: {
-              Location: `${env.APP_ORIGIN}/login?destination=admin${needsGoogle ? "&reauth=google" : ""}`,
+              Location: `${env.APP_ORIGIN}${needsGoogle ? adminGoogleReauthPath : "/login?destination=admin"}`,
               "Cache-Control": "no-store",
             },
           });
         if (identity.status !== 200)
-          return new Response(identity.message, {
+          return new Response(identity.error.message, {
             status: identity.status,
             headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" },
           });

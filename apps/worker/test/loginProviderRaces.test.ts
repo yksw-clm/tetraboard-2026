@@ -11,6 +11,7 @@ import {
   issuedSession,
   listProviders,
   mockProviderHTTP,
+  oauthReturn,
   providerPath,
   readNextLink,
   registeredFixture,
@@ -179,4 +180,54 @@ test("外部認証中にログアウトしたセッションの遅延応答は�
   }
   expectLinkResult(await callback, "restart");
   expect(await credentialOwner(target)).toBeNull();
+});
+
+function failLinkCleanup(db: D1Database) {
+  return new Proxy(db, {
+    get(target, key) {
+      if (key === "prepare")
+        return (sql: string) => {
+          if (sql === "DELETE FROM login_provider_links WHERE id=? AND stage=?")
+            throw new Error("Cleanup temporarily unavailable");
+          return target.prepare(sql);
+        };
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+test.each(["source", "target"] as const)(
+  "後処理用のD1操作が失敗しても、次のプロバイダーへの遷移と連携確定を保持する (%s)",
+  async (stage) => {
+    const oauth = await mockProviderHTTP();
+    const user = await registeredFixture("google");
+    const target = createOAuthProfile("discord");
+    const fault = { bindings: { ...env, APP_DB: failLinkCleanup(env.APP_DB) } };
+    const flow = await beginLink("discord", user.cookie);
+
+    const proved = await oauth.callback(flow, user.profile, stage === "source" ? fault : undefined);
+    expect(proved.headers.get("Location")).toMatch(/^https:\/\/discord\.com\//);
+    const next = readNextLink(proved, flow);
+
+    const linked = await oauth.callback(next, target, stage === "target" ? fault : undefined);
+    expectLinkResult(linked, "linked");
+    expect(await credentialOwner(target)).toBe(user.id);
+    expectLinkResult(await oauth.callback(next, target), "restart");
+  },
+);
+
+test("後処理が失敗しても取消の結果を保持し、使い終わったstateは再利用できない", async () => {
+  const oauth = await mockProviderHTTP();
+  const user = await registeredFixture("discord");
+  const flow = await beginLink("google", user.cookie);
+  const response = await oauthReturn(
+    flow,
+    { error: "access_denied" },
+    { ...env, APP_DB: failLinkCleanup(env.APP_DB) },
+  );
+
+  expectLinkResult(response, "cancelled");
+  expectLinkResult(await oauth.callback(flow, user.profile), "restart");
+  expect(await (await listProviders(user.cookie)).json()).toEqual({ providers: ["discord"] });
 });

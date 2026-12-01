@@ -57,6 +57,13 @@
       "when": 1796144485173,
       "tag": "0007_login_provider_links",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796146496872,
+      "tag": "0008_deletion_provider_authorization",
+      "breakpoints": true
     }
   ]
 }

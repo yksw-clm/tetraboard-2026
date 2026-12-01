@@ -199,6 +199,9 @@ export async function mockProviderHTTP() {
   >();
   const revoked: { provider: LoginProvider; token: string }[] = [];
   const failedRevocations = new Set<LoginProvider>();
+  const lostRevocationResponses = new Set<LoginProvider>();
+  const invalidRevocations = new Set<LoginProvider>();
+  const invalidAccessTokens = new Set<string>();
 
   async function googleJWT(profile: OAuthProfile, url: URL) {
     const now = Math.floor(Date.now() / 1000);
@@ -268,16 +271,24 @@ export async function mockProviderHTTP() {
             .then((form) => [...form].map(([key, value]) => [key, String(value)])),
         ).get("token")!,
       });
+      if (lostRevocationResponses.has(provider))
+        throw new Error("Simulated loss of revoke response");
+      if (invalidRevocations.has(provider))
+        return Response.json({ error: "invalid_token" }, { status: 400 });
       return new Response(null, { status: failedRevocations.has(provider) ? 503 : 200 });
     }
     if (url.pathname.endsWith("/token")) return tokenResponse(request, provider);
     if (url.pathname.endsWith("/certs")) return Response.json({ keys: [jwk] });
-    if (decodeURIComponent(url.pathname).endsWith("/users/@me")) {
+    if (
+      decodeURIComponent(url.pathname).endsWith("/users/@me") ||
+      url.hostname === "openidconnect.googleapis.com"
+    ) {
       const code = request.headers.get("authorization")?.split(" ")[1] ?? "";
-      const profile = pending.get(code)?.profile;
+      const profile = invalidAccessTokens.has(code) ? null : pending.get(code)?.profile;
       if (!profile) return Response.json({ error: "invalid_token" }, { status: 401 });
       return Response.json({
         id: profile.subject,
+        sub: profile.subject,
         email: profile.email,
         verified: profile.verified ?? true,
         avatar: null,
@@ -290,6 +301,9 @@ export async function mockProviderHTTP() {
   return {
     revoked,
     failedRevocations,
+    invalidRevocations,
+    lostRevocationResponses,
+    invalidAccessTokens,
     callback(
       flow: OAuthFlow,
       profile: OAuthProfile,

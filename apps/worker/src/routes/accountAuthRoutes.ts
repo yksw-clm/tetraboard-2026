@@ -45,7 +45,7 @@ async function handleOAuthCallback(c: Context<AuthRouteEnv>, path: string) {
   const createdAccounts = new Set<string>();
   const auth = createAuth(c.env, createdAccounts);
   const context = await auth.$context;
-  useAtomicOAuthRegistration(context.adapter, c.env.APP_DB, context.generateId);
+  useAtomicOAuthRegistration(context.adapter, c.env, context.generateId);
   const response = await auth.handler(
     new Request(`${c.env.APP_ORIGIN}/api${path}${new URL(c.req.url).search}`, c.req.raw),
   );

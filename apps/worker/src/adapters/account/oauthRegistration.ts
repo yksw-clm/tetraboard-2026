@@ -5,6 +5,8 @@ import type {
   DBTransactionAdapter,
   User,
 } from "better-auth";
+import type { AuthEnv } from "./auth";
+import { providerDeletionHash, providerNotHeldSql } from "./providerDeletionHold";
 import { prepareFenceAbort } from "../../db/fenceAbort";
 
 type RegistrationUser = User & { profileCompleted: boolean };
@@ -26,11 +28,11 @@ function userInsert(db: D1Database, user: RegistrationUser) {
     );
 }
 
-function accountInsert(db: D1Database, account: Account) {
+function accountInsert(db: D1Database, account: Account, subjectHash: string) {
   return db
     .prepare(`INSERT INTO account
       (id,accountId,providerId,userId,accessToken,accessTokenExpiresAt,scope,createdAt,updatedAt)
-    VALUES(?,?,?,?,?,?,?,?,?)`)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9 WHERE ${providerNotHeldSql("?3", "?10")}`)
     .bind(
       account.id,
       account.accountId,
@@ -41,6 +43,7 @@ function accountInsert(db: D1Database, account: Account) {
       account.scope ?? null,
       account.createdAt.toISOString(),
       account.updatedAt.toISOString(),
+      subjectHash,
     );
 }
 
@@ -52,9 +55,10 @@ function missingAccount(): never {
 // 固定版の通常 OAuth callback が同じトランザクションで作るユーザーと資格を D1 batch で保存します。
 export function useAtomicOAuthRegistration<Options extends BetterAuthOptions>(
   adapter: DBAdapter<Options>,
-  db: D1Database,
+  env: AuthEnv,
   generateId: (options: { model: "user" | "account" }) => string | false,
 ) {
+  const db = env.APP_DB;
   const original = adapter.transaction.bind(adapter);
   adapter.transaction = (callback) =>
     original(async (transaction) => {
@@ -92,9 +96,10 @@ export function useAtomicOAuthRegistration<Options extends BetterAuthOptions>(
       const result = await callback({ ...transaction, create });
       if (!user) return result;
       if (!account) return missingAccount();
+      const hold = await providerDeletionHash(env, account.providerId, account.accountId);
       await db.batch([
         userInsert(db, user),
-        accountInsert(db, account),
+        accountInsert(db, account, hold),
         prepareFenceAbort(db, { when: "changes()<>1", code: "incomplete oauth registration" }),
       ]);
       return result;
