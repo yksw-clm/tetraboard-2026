@@ -48,11 +48,14 @@ for (const [kind, sequence, title] of [
       ),
     );
     const heading = view.querySelector("strong")!;
+    const isNormal = kind === "normal";
     expect(heading.textContent).toBe(title);
-    expect(Boolean(heading.querySelector("button"))).toBe(kind === "normal" || kind === "unknown");
+    expect(Boolean(heading.querySelector("button"))).toBe(isNormal || kind === "unknown");
     expect(view.textContent).toContain("#12345");
     expect(
-      view.querySelector('[aria-label="ルーム12345の参加者1のプレイヤー情報"]'),
+      view.querySelector(
+        `[aria-label="ルーム12345の参加者1${isNormal ? "（ホスト）" : ""}のプレイヤー情報"]`,
+      ),
     ).not.toBeNull();
     const before = requests.length;
     act(() => heading.click());

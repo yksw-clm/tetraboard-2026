@@ -35,7 +35,10 @@ export function LobbyRoomCard({
           ? "レート戦"
           : `レート戦 #${room.matchSequence}`
         : null;
-  const roomName = title === null ? room.roomName : undefined;
+  const hostPlayerId =
+    room.matchKind === "normal" && room.profileTarget?.source === "room"
+      ? room.profileTarget.playerId
+      : undefined;
   const hostProfile = (
     <PlayerProfileTrigger
       target={room.hostName === null ? null : room.profileTarget}
@@ -78,11 +81,8 @@ export function LobbyRoomCard({
             </span>
           </div>
           <strong className="block text-[15px] leading-6 wrap-anywhere">
-            {title ?? roomName ?? <>{hostProfile}の部屋</>}
+            {title ?? room.roomName ?? <>{hostProfile}の部屋</>}
           </strong>
-          {roomName !== undefined && (
-            <p className="text-xs font-semibold text-muted wrap-anywhere">{hostProfile}</p>
-          )}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1 text-[11px] font-bold">
           <span className="rounded-full bg-surface-hover px-2 py-0.5 text-muted tabular-nums">
@@ -104,6 +104,10 @@ export function LobbyRoomCard({
           >
             {participants.map((appearance, index) => {
               const cpuName = appearance.kind === "cpu" ? cpuDisplayName(appearance) : undefined;
+              const isHost =
+                appearance.kind === "human" &&
+                appearance.profileTarget != null &&
+                appearance.profileTarget.playerId === hostPlayerId;
               return (
                 <PlayerProfileTrigger
                   key={
@@ -116,15 +120,23 @@ export function LobbyRoomCard({
                   game={room.game}
                   mode={room.mode ?? "singles"}
                   theme={gameThemes[room.game]}
+                  className={isHost ? "relative" : undefined}
                   label={
                     appearance.kind === "cpu"
                       ? cpuName
                         ? cpuName + " CPU"
                         : `CPU Lv${appearance.level}`
-                      : `ルーム${room.id}の参加者${index + 1}`
+                      : `ルーム${room.id}の参加者${index + 1}${isHost ? "（ホスト）" : ""}`
                   }
                 >
                   <PlayerAvatar appearance={appearance} className="size-7 [&_svg]:size-4" />
+                  {isHost && (
+                    <AppIcon
+                      name="crown"
+                      data-testid="host-crown"
+                      className="pointer-events-none absolute top-0 right-0 size-3.5 rounded-full bg-white p-px text-[#b58a28]"
+                    />
+                  )}
                 </PlayerProfileTrigger>
               );
             })}

@@ -144,25 +144,100 @@ test("退会した席と空席は操作対象にせず、開いていた参加�
   expect(region()).toBeNull();
 });
 
-test("両ロビーでルーム名を見出しにし、ホストのプロフィール操作も表示する", () => {
-  const hostProfile = {
+const namedRoom = {
+  ...room,
+  matchKind: "normal" as const,
+  roomName: "誰でもどうぞ",
+  profileTarget: {
     source: "room" as const,
     roomId: room.id,
     instanceId,
     playerId: firstPlayerId,
-  };
-  for (const gameLink of [false, true]) {
-    const named = { ...room, roomName: "誰でもどうぞ", profileTarget: hostProfile };
-    const view = render(renderCard(named, gameLink));
-    expect(view.querySelector("strong")?.textContent).toBe("誰でもどうぞ");
-    const host = view.querySelector('[aria-label="同じ名前のプレイヤー情報"]');
-    expect(host?.textContent).toBe("同じ名前");
+  },
+};
+const crownSelector = '[data-testid="host-crown"]';
 
-    rerender(view, renderCard({ ...named, roomName: undefined }, gameLink));
-    expect(view.querySelector("strong")?.textContent).toBe("同じ名前の部屋");
-    rerender(view, renderCard({ ...named, matchKind: "rated", matchSequence: 3 }, gameLink));
-    expect(view.querySelector("strong")?.textContent).toBe("レート戦 #3");
-    rerender(view, renderCard({ ...named, matchKind: "tournament", matchSequence: 2 }, gameLink));
-    expect(view.querySelector("strong")?.textContent).toBe("大会2局目");
-  }
-});
+for (const gameLink of [false, true]) {
+  const lobby = gameLink ? "総合" : "ゲーム別";
+  test(`${lobby}ロビーの通常ルームはルーム名を優先し、現在のホストのアイコンに王冠を付ける`, async () => {
+    const view = render(renderCard(namedRoom, gameLink));
+    const hostNameButton = 'button[aria-label="同じ名前のプレイヤー情報"]';
+    const participantButtons = () =>
+      view.querySelectorAll<HTMLButtonElement>('[role="group"] button');
+    expect(view.querySelector("strong")?.textContent).toBe("誰でもどうぞ");
+    expect(view.querySelector(hostNameButton)).toBeNull();
+    expect(view.textContent).not.toContain(room.hostName!);
+
+    for (const roomName of [namedRoom.roomName, undefined]) {
+      rerender(view, renderCard({ ...namedRoom, roomName }, gameLink));
+      const [first, second] = participantButtons();
+      expect(first?.getAttribute("aria-label")).toBe(
+        "ルーム12345の参加者1（ホスト）のプレイヤー情報",
+      );
+      expect(second?.getAttribute("aria-label")).toBe("ルーム12345の参加者2のプレイヤー情報");
+      expect(view.querySelectorAll(crownSelector)).toHaveLength(1);
+      expect(first?.querySelector(crownSelector)?.getAttribute("aria-hidden")).toBe("true");
+      expect(
+        first?.querySelector('[data-testid="player-avatar"]')?.classList.contains("size-7"),
+      ).toBe(true);
+    }
+    const heading = view.querySelector("strong");
+    expect(heading?.textContent).toBe("同じ名前の部屋");
+    expect(heading?.querySelector(hostNameButton)?.textContent).toBe("同じ名前");
+
+    rerender(
+      view,
+      renderCard(
+        { ...namedRoom, profileTarget: { ...namedRoom.profileTarget, playerId: secondPlayerId } },
+        gameLink,
+      ),
+    );
+    const [first, second] = participantButtons();
+    expect(first?.getAttribute("aria-label")).toBe("ルーム12345の参加者1のプレイヤー情報");
+    expect(second?.getAttribute("aria-label")).toBe(
+      "ルーム12345の参加者2（ホスト）のプレイヤー情報",
+    );
+    expect(view.querySelectorAll(crownSelector)).toHaveLength(1);
+    expect(first?.querySelector(crownSelector)).toBeNull();
+    expect(second?.querySelector(crownSelector)).not.toBeNull();
+
+    enter(second!);
+    clock.advance(299);
+    expect(requests).toHaveLength(0);
+    clock.advance(1);
+    await flush();
+    expect(requests).toHaveLength(1);
+    expect(new URL(requests[0]!.url, "https://tetraboard.test").searchParams.get("playerId")).toBe(
+      secondPlayerId,
+    );
+  });
+
+  test(`${lobby}ロビーで大会・レート戦、種別不明・未指定、ホストを特定できない通常ルームには王冠を付けない`, () => {
+    const view = render(renderCard(namedRoom, gameLink));
+    const retiredRoom: RoomCardData = {
+      ...namedRoom,
+      participants: [
+        { kind: "human", avatarUrl: null, retired: true, profileTarget: null },
+        ...room.participants.slice(1),
+      ],
+    };
+    for (const [data, title] of [
+      [{ ...namedRoom, matchKind: "rated", matchSequence: 3 }, "レート戦 #3"],
+      [{ ...namedRoom, matchKind: "tournament", matchSequence: 2 }, "大会2局目"],
+      [{ ...namedRoom, matchKind: "unknown" }, namedRoom.roomName],
+      [{ ...room, profileTarget: namedRoom.profileTarget }, "同じ名前の部屋"],
+      [{ ...namedRoom, profileTarget: null }, namedRoom.roomName],
+      [{ ...namedRoom, profileTarget: undefined }, namedRoom.roomName],
+      [retiredRoom, namedRoom.roomName],
+    ] satisfies [RoomCardData, string][]) {
+      rerender(view, renderCard(data, gameLink));
+      expect(view.querySelector("strong")?.textContent).toBe(title);
+      expect(view.querySelectorAll(crownSelector)).toHaveLength(0);
+      const group = view.querySelector('[role="group"]')!;
+      expect(group.querySelectorAll('button[aria-label*="（ホスト）"]')).toHaveLength(0);
+      expect(
+        group.querySelector('button[aria-label="ルーム12345の参加者2のプレイヤー情報"]'),
+      ).not.toBeNull();
+    }
+  });
+}
