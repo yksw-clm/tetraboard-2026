@@ -9,6 +9,7 @@ import { roomLoader } from "../features/room/roomLoader";
 import { AppPageLoading } from "../shared/ui/AppPageState";
 import { AppRouteErrorPage } from "../shared/ui/AppErrorPage";
 import { gameThemes } from "../shared/ui/appTheme";
+import { allBoardPath } from "../shared/siteNavigation";
 import {
   fourShogiRulesPath,
   gameIds,
@@ -143,6 +144,13 @@ export const router = createBrowserRouter([
             theme={isGameId(initialBoardGameId) ? gameThemes[initialBoardGameId] : undefined}
           />
         ),
+      },
+      {
+        path: allBoardPath,
+        lazy: async () => ({
+          Component: (await loadBoardPages()).BoardTimelinePage,
+        }),
+        hydrateFallbackElement: <AppPageLoading message="掲示板を読み込んでいます…" />,
       },
       {
         path: "/posts/:id",

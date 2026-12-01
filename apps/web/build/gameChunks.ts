@@ -118,6 +118,17 @@ export function gameChunks(): Plugin {
         chunks.some((chunk) => chunk.imports.includes(rulesRoute.fileName))
       )
         this.error("The four-shogi rules page must be a lazy entry");
+      const eagerBoard = [
+        ...initialModules,
+        ...lobbyModules,
+        ...modulesFor(rulesRoute.fileName),
+      ].find((id) =>
+        /\/(?:packages\/protocol\/src\/(?:board|boardLinks)\.ts|features\/board\/(?:BoardPages\.tsx|boardTimelineVisit\.ts))$/.test(
+          id,
+        ),
+      );
+      if (eagerBoard)
+        this.error(`Initial pages must not statically load board implementation: ${eagerBoard}`);
       for (const module of [
         "FourShogiRulesPage.tsx",
         "FourShogiRuleDiagrams.tsx",

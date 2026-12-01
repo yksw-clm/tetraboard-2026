@@ -26,6 +26,7 @@ export function AccountLayout() {
     error: string | null;
     pendingSource: string | null;
     generation: number;
+    identityGeneration: number;
     sessionLost: boolean;
   }>({
     user: null,
@@ -33,9 +34,11 @@ export function AccountLayout() {
     error: null,
     pendingSource: null,
     generation: accountRequestGeneration(),
+    identityGeneration: accountRequestGeneration(),
     sessionLost: false,
   });
   const userRef = useRef<AccountProfile | null>(null);
+  const confirmed = useRef(false);
   const version = useRef(0);
   const active = useRef<{
     controller: AbortController;
@@ -50,73 +53,85 @@ export function AccountLayout() {
     if (navigationType === "PUSH" && location.state?.scrollToTop === true) window.scrollTo(0, 0);
   }, [location, navigationType]);
   const guestMergePending = new URLSearchParams(location.search).has("guestMerge");
-  const update = useCallback((user: AccountProfile | null) => {
-    version.current++;
-    active.current?.controller.abort();
-    recovery.current = null;
+  const confirm = useCallback((user: AccountProfile | null, preserveSessionLoss: boolean) => {
+    const sessionLost = preserveSessionLoss && Boolean(userRef.current && !user);
     userRef.current = user;
-    setState({
+    confirmed.current = true;
+    const generation = advanceAccountRequestGeneration();
+    setState((previous) => ({
       user,
       loading: false,
       error: null,
       pendingSource: null,
-      generation: advanceAccountRequestGeneration(),
-      sessionLost: false,
-    });
-  }, []);
-  const verify = useCallback((source?: string) => {
-    const current = ++version.current;
-    active.current?.controller.abort();
-    const controller = new AbortController();
-    setState((previous) => ({
-      ...previous,
-      loading: true,
-      pendingSource: source ?? null,
-      error: source ? previous.error : null,
+      generation,
+      identityGeneration:
+        accountIdentity(previous.user) === accountIdentity(user)
+          ? previous.identityGeneration
+          : generation,
+      sessionLost: sessionLost || (preserveSessionLoss && !user && previous.sessionLost),
     }));
-    const promise = (async (): Promise<AccountRecoveryResult> => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let onAbort: (() => void) | undefined;
-      try {
-        const stopped = new Promise<never>((_, reject) => {
-          onAbort = () => reject(new DOMException("Session request canceled", "AbortError"));
-          controller.signal.addEventListener("abort", onAbort, { once: true });
-          timer = setTimeout(() => controller.abort(), 10000);
-        });
-        const user = await Promise.race([readAccount(controller.signal), stopped]);
-        if (current !== version.current)
-          return { status: "stale", generation: accountRequestGeneration() };
-        const sessionLost = Boolean(userRef.current && !user);
-        userRef.current = user;
-        const generation = advanceAccountRequestGeneration();
-        setState((previous) => ({
-          user,
-          loading: false,
-          error: null,
-          pendingSource: null,
-          generation,
-          sessionLost: sessionLost || (!user && previous.sessionLost),
-        }));
-        return { status: user ? "authenticated" : "signed-out", generation };
-      } catch {
-        if (current !== version.current)
-          return { status: "stale", generation: accountRequestGeneration() };
-        setState((previous) => ({
-          ...previous,
-          loading: false,
-          pendingSource: null,
-          error: "ログイン状態を確認できません。再試行してください。",
-        }));
-        return { status: "unavailable", generation: accountRequestGeneration() };
-      } finally {
-        clearTimeout(timer);
-        if (onAbort) controller.signal.removeEventListener("abort", onAbort);
-        if (active.current?.controller === controller) active.current = null;
-      }
-    })();
-    active.current = { controller, promise };
-    return promise;
+    return generation;
   }, []);
+  const update = useCallback(
+    (user: AccountProfile | null) => {
+      version.current++;
+      active.current?.controller.abort();
+      recovery.current = null;
+      confirm(user, false);
+    },
+    [confirm],
+  );
+  const isConfirmedSession = useCallback(
+    (user: AccountProfile | null) => confirmed.current && user === userRef.current,
+    [],
+  );
+  const verify = useCallback(
+    (source?: string) => {
+      const current = ++version.current;
+      active.current?.controller.abort();
+      const controller = new AbortController();
+      confirmed.current = false;
+      setState((previous) => ({
+        ...previous,
+        loading: true,
+        pendingSource: source ?? null,
+        error: source ? previous.error : null,
+      }));
+      const promise = (async (): Promise<AccountRecoveryResult> => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let onAbort: (() => void) | undefined;
+        try {
+          const stopped = new Promise<never>((_, reject) => {
+            onAbort = () => reject(new DOMException("Session request canceled", "AbortError"));
+            controller.signal.addEventListener("abort", onAbort, { once: true });
+            timer = setTimeout(() => controller.abort(), 10000);
+          });
+          const user = await Promise.race([readAccount(controller.signal), stopped]);
+          if (current !== version.current)
+            return { status: "stale", generation: accountRequestGeneration() };
+          const generation = confirm(user, true);
+          return { status: user ? "authenticated" : "signed-out", generation };
+        } catch {
+          if (current !== version.current)
+            return { status: "stale", generation: accountRequestGeneration() };
+          setState((previous) => ({
+            ...previous,
+            loading: false,
+            pendingSource: null,
+            error: "ログイン状態を確認できません。再試行してください。",
+          }));
+          return { status: "unavailable", generation: accountRequestGeneration() };
+        } finally {
+          clearTimeout(timer);
+          if (onAbort) controller.signal.removeEventListener("abort", onAbort);
+          if (active.current?.controller === controller) active.current = null;
+        }
+      })();
+      active.current = { controller, promise };
+      return promise;
+    },
+    [confirm],
+  );
   const refresh = useCallback(
     async (source?: string) => {
       recovery.current = null;
@@ -170,8 +185,10 @@ export function AccountLayout() {
     window.addEventListener(accountPrivacyEvent, onPrivacy);
     window.addEventListener("focus", onFocus);
     const requests = version;
+    const session = confirmed;
     return () => {
       requests.current++;
+      session.current = false;
       active.current?.controller.abort();
       recovery.current = null;
       advanceAccountRequestGeneration();
@@ -180,7 +197,9 @@ export function AccountLayout() {
     };
   }, [refresh]);
   return (
-    <AccountContext.Provider value={{ ...state, refresh, update, recoverUnauthorized }}>
+    <AccountContext.Provider
+      value={{ ...state, refresh, update, recoverUnauthorized, isConfirmedSession }}
+    >
       <LastLobbyGameTracker />
       <GuestMergeConfirmation />
       <NotificationProvider>

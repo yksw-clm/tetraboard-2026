@@ -1,4 +1,4 @@
-import { boardAttachmentSchema, type BoardAttachment } from "@tetraboard/protocol/board";
+import { boardAttachmentSchema, type BoardAttachment } from "@tetraboard/protocol/board-draft";
 
 export function readBoardAttachmentSearch(search: URLSearchParams) {
   const [matchId, ...matches] = search.getAll("match");

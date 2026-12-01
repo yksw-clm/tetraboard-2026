@@ -39,7 +39,7 @@ test("共通ヘッダーは新ナビを表示し、お知らせはフッター�
     );
     expect(view.querySelector('header a[href="/updates"]')).toBeNull();
     expect(
-      view.querySelector('[aria-label="メインナビゲーション"] a[href="/how-to-play"]'),
+      view.querySelector('[aria-label="メインナビゲーション"] a[href="/posts"]'),
     ).not.toBeNull();
     expect(view.textContent).toContain(user?.name ?? "登録・ログイン");
     const updates = view.querySelector<HTMLAnchorElement>('footer a[href="/updates"]')!;

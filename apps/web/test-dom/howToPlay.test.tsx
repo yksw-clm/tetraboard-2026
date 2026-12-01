@@ -30,6 +30,10 @@ test("未認証でも8章の共通ガイドを読め、目次が各章の見出�
     expect(section.getAttribute("aria-labelledby")).toBe(heading.id);
   }
   expect(main.textContent).toContain("各ゲームのロビー右上にある「遊び方」");
+  expect(main.querySelector("#choose-game")!.textContent).toContain("「掲示板」では全ゲームの投稿");
+  expect(main.querySelector("#choose-game")!.textContent).toContain(
+    "「ゲーム一覧」見出しの横にある「遊び方ガイド」",
+  );
   expect(main.textContent).toContain("人数や設定項目はゲームによって異なります");
   expect(main.querySelector("#cpu")!.textContent).toContain("下へスクロールして");
   expect(main.querySelector("#friends")!.textContent).toContain("すべてのルームは公開され");

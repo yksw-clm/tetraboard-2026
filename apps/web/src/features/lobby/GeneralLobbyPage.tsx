@@ -8,6 +8,7 @@ import { appPageWidthClasses } from "../../shared/ui/pageLayout";
 import { AccountMenu } from "../account/AccountMenu";
 import { useAccount } from "../account/useAccount";
 import { LobbyFooter } from "./LobbyFooter";
+import { LobbyGameListHeading } from "./LobbyGameListHeading";
 import { LobbyGameGrid } from "./LobbyGameGrid";
 import { AppDialog } from "../../shared/ui/AppDialog";
 import { GeneralLobbyRooms } from "./GeneralLobbyRooms";
@@ -108,9 +109,7 @@ export function GeneralLobbyPage() {
           </p>
           <ActiveTournamentNotice />
           <section aria-labelledby="game-list-title" className="min-w-0">
-            <h2 id="game-list-title" className="mb-4 text-xl font-bold">
-              ゲーム一覧
-            </h2>
+            <LobbyGameListHeading />
             <LobbyGameGrid mobile={mobile} ratings={ratings} />
             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
               {!account.loading && !account.error && !ratings.registered && (

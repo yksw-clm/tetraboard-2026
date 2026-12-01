@@ -6,7 +6,7 @@ import { basename, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Manifest } from "vite";
 import { fourShogiRulesPath, gameCatalog, gameIds } from "@tetraboard/protocol/games";
-import { generalLobbyMetadata, lobbyMetadata } from "../src/seo/lobbyMetadata";
+import { lobbyMetadata } from "../src/seo/lobbyMetadata";
 import { lobbyBoardSources, resolveRulesDiagramAsset } from "./fixtures/lobbyBoardSources";
 import { expectPublicPageSocialTags } from "./fixtures/publicPageSocialTags";
 import { expectPublicPageStructuredData, readJsonLd } from "./fixtures/publicPageStructuredData";
@@ -56,7 +56,7 @@ test.each([...gameIds])("公開後のHTML検証は%sの生成済みナビゲー�
   );
 });
 
-test.each(["/", "/how-to-play", "/games/gomoku"])(
+test.each(["/", "/posts", "/games/gomoku"])(
   "公開後のHTML検証はナビ内の%sリンク欠落を本文のリンクで代用しない",
   (path) => {
     const html = renderPublicLobby(template, "gomoku", lobbyBoardSources);
@@ -217,7 +217,7 @@ test("四人ゲームの初期HTMLは固有本文・正規URL・描画資産と�
     expect(html).toContain("CPU3人との待機室");
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain(`href="${gameCatalog[game].lobbyPath}"`);
-    expect(html).toContain('href="/how-to-play"');
+    expect(html).toContain('href="/posts"');
     expect(html).toContain('aria-label="メインナビゲーション"');
     expect(html).not.toContain('aria-label="ゲームを選択"');
     expect(html).toContain('src="/assets/app-123.js"');
@@ -310,7 +310,8 @@ test("利用ガイドの初期HTMLに8章・実在する11枚の画像・検索�
       ],
     });
     expect(html).toContain('data-public-lobby="how-to-play"');
-    expect(html).toContain('href="/how-to-play" aria-current="page"');
+    expect(html).toContain('href="/posts"');
+    expect(html).not.toContain('href="/how-to-play" aria-current="page"');
     expect(html).toMatch(/<h1\b[^>]*>TetraBoardの使い方<\/h1>/);
     expect(
       [...html.matchAll(/<section\b[^>]*>[\s\S]*?<h2\b[^>]*>([^<]+)<\/h2>/g)].map(
@@ -350,9 +351,9 @@ test("サイトマップは総合と6ゲームのロビー、四人将棋のル�
   expect(xml.match(/<loc>/g)).toHaveLength(9);
   expect(xml.match(/<lastmod>/g)).toHaveLength(9);
   for (const [url, lastModified] of [
-    ["https://tetraboard.net/", generalLobbyMetadata.lastModified],
+    ["https://tetraboard.net/", "2026-12-02"],
     [`https://tetraboard.net${fourShogiRulesPath}`, "2026-11-24"],
-    ["https://tetraboard.net/how-to-play", "2026-11-24"],
+    ["https://tetraboard.net/how-to-play", "2026-12-02"],
     ...gameIds.map((game) => [
       `https://tetraboard.net${gameCatalog[game].lobbyPath}`,
       game === "four-shogi" ? "2026-11-24" : lobbyMetadata[game].lastModified,
@@ -364,6 +365,7 @@ test("サイトマップは総合と6ゲームのロビー、四人将棋のル�
   }
   expect(xml).toContain("https://tetraboard.net/games/four-shogi</loc>");
   expect(xml).toContain("https://tetraboard.net/games/four-reversi</loc>");
+  expect(xml).not.toContain("https://tetraboard.net/posts</loc>");
   expect(robotsText).toBe(
     "User-agent: *\nAllow: /\nSitemap: https://tetraboard.net/sitemap.xml\nSitemap: https://tetraboard.net/sitemap-posts.xml\n",
   );
@@ -385,5 +387,11 @@ test("総合ロビーの初期HTMLは全ゲームへの入口と正規URLを持�
   expect(html).toContain('data-public-lobby="all"');
   expect(html).toContain('href="https://tetraboard.net/"');
   expect(html).toContain("<h1>総合ロビー</h1>");
+  expect(html).toMatch(
+    /<nav[^>]*aria-label="メインナビゲーション"[\s\S]*?href="\/posts"[\s\S]*?掲示板<\/a>/,
+  );
+  expect(html).toMatch(
+    /id="game-list-title"[^>]*>ゲーム一覧<\/h2><a[^>]*href="\/how-to-play"[^>]*>遊び方ガイド<\/a>/,
+  );
   expect(html).not.toContain("chat-1");
 });

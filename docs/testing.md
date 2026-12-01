@@ -2,7 +2,7 @@
 
 開発環境のSEOは `apps/web/test/developmentSeo.test.ts` で、開発設定を渡した別プロセスの初期HTML・サイトマップ・robots.txt・happy-dom上の画面内遷移を確認します。Workerの `apiRouting.test.ts` では開発用HTTP応答のnoindexと本番への誤転送がないことを検証します。本番SEOとWebSocket・認証Cookieの回帰は既存テストで維持します。公開後の確認は `scripts/checkDeployment.ts <URL> development` または `production` を指定します。dry-run成功だけでは実DB・R2・Secrets・OAuth設定の準備完了を意味しません。
 
-公開後のロビーHTML検証は `scripts/deploymentLobbyHtml.ts` を共用し、`publicLobbies.test.ts` で本番の全6ゲーム、`developmentSeo.test.ts` で開発環境の実生成HTMLを確認します。ホーム・遊び方・当該ゲームのリンクはメインナビ内にあることを検査し、ナビや各リンクの欠落を本文のリンクで代用しないこと、既存のtitle・canonical URL・robots・description・対象ゲーム・紹介本文の欠落も検出することをBunで確認します。HTTPの状態・ヘッダー、転送、再試行は既存の公開確認スクリプトが担当します。
+公開後のロビーHTML検証は `scripts/deploymentLobbyHtml.ts` を共用し、`publicLobbies.test.ts` で本番の全6ゲーム、`developmentSeo.test.ts` で開発環境の実生成HTMLを確認します。ホーム・掲示板・当該ゲームのリンクはメインナビ内にあることを検査し、ナビや各リンクの欠落を本文のリンクで代用しないこと、既存のtitle・canonical URL・robots・description・対象ゲーム・紹介本文の欠落も検出することをBunで確認します。HTTPの状態・ヘッダー、転送、再試行は既存の公開確認スクリプトが担当します。
 
 `scripts/checkDeployment.ts` 自体もWebの `tsconfig.build.json` で型検査し、サイトマップの本番分岐を含む未定義参照を通常のcheck・buildで検出します。公開先に対するHTTP確認は既存の公開確認スクリプトを実行します。
 

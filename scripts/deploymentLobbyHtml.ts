@@ -1,5 +1,6 @@
 import { gameCatalog, type GameId } from "../packages/protocol/src/games";
 import { lobbyMetadata } from "../apps/web/src/seo/lobbyMetadata";
+import { allBoardPath } from "../apps/web/src/shared/siteNavigation";
 
 export function validateDeploymentLobbyHtml(
   html: string,
@@ -20,7 +21,7 @@ export function validateDeploymentLobbyHtml(
     /<nav\b[^>]*aria-label="メインナビゲーション"[^>]*>([\s\S]*?)<\/nav>/,
   )?.[1];
   if (!navigation) throw new Error("Missing lobby navigation");
-  for (const path of ["/", "/how-to-play", gameCatalog[game].lobbyPath]) {
+  for (const path of ["/", allBoardPath, gameCatalog[game].lobbyPath]) {
     const expected = `href="${path}"`;
     if (!navigation.includes(expected)) throw new Error(`Missing lobby navigation: ${expected}`);
   }

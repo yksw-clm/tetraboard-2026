@@ -215,6 +215,10 @@ test("robots・sitemap・資産のContent-Typeを保持し、画面のPOST・Web
   const post = await assets.fetch("/games/four-shogi", { method: "POST" });
   expect(post.status).toBe(405);
   expect(post.headers.get("Allow")).toBe("GET, HEAD");
+  const boardPost = await assets.fetch("/posts", { method: "POST" });
+  expect(boardPost.status).toBe(405);
+  expect(boardPost.headers.get("Allow")).toBe("GET, HEAD");
+  expect(boardPost.headers.get("X-Robots-Tag")).toBe("noindex, follow");
   const upgrade = await assets.fetch("/games/four-shogi", { headers: { Upgrade: "websocket" } });
   expect(upgrade.status).toBe(404);
   const api = await assets.fetch("/api/missing");

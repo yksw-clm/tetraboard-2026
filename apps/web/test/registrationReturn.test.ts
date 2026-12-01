@@ -137,4 +137,34 @@ describe("登録後の復帰情報", () => {
     ])
       expect(parseRegistrationReturn(invalid, now)).toBeNull();
   });
+
+  test("横断掲示板へは投稿先と添付を本文とともに復元し、返信やURLの添付指定を拒否する", () => {
+    const boardDraft = {
+      kind: "post",
+      text: "開始局面の下書き",
+      game: "gomoku",
+      attachment: { matchId: "00000000-0000-4000-8000-000000000010", position: 0 },
+    };
+    const draft = { path: "/posts", boardDraft, createdAt: now, oauthStarted: true };
+    expect(parseRegistrationReturn(draft, now)).toEqual(draft);
+    expect(parseRegistrationReturn({ ...draft, path: "/posts/" }, now)?.boardDraft).toEqual(
+      boardDraft,
+    );
+    for (const invalid of [
+      { ...draft, path: `/posts?match=${boardDraft.attachment.matchId}&position=0` },
+      { ...draft, path: "/posts/123" },
+      { ...draft, boardDraft: { ...boardDraft, kind: "reply" } },
+      { ...draft, boardDraft: { ...boardDraft, game: undefined } },
+      { ...draft, boardDraft: { ...boardDraft, game: "unknown" } },
+      {
+        ...draft,
+        boardDraft: { ...boardDraft, attachment: { ...boardDraft.attachment, position: -1 } },
+      },
+      {
+        ...draft,
+        boardDraft: { ...boardDraft, attachment: { ...boardDraft.attachment, matchId: "bad" } },
+      },
+    ])
+      expect(parseRegistrationReturn(invalid, now)).toBeNull();
+  });
 });
