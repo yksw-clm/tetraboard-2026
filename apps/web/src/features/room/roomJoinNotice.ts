@@ -1,6 +1,5 @@
 import type { Room } from "@tetraboard/protocol";
 import { managedRoomPath } from "../matchmaking/managedRoom";
-import { addedRoomPlayers } from "./roomSoundEvents";
 
 export function canUseRoomJoinNotice(room: Room, playerId: string | undefined): boolean {
   return (
@@ -12,9 +11,11 @@ export function canUseRoomJoinNotice(room: Room, playerId: string | undefined): 
   );
 }
 
-export function roomJoinNoticeNames(previous: Room, room: Room, playerId: string | undefined) {
-  if (previous.instanceId !== room.instanceId || !canUseRoomJoinNotice(room, playerId)) return [];
-  return addedRoomPlayers(previous, room)
-    .filter((player) => player.kind === "human" && player.id !== playerId)
-    .map((player) => player.name);
+export function roomJoinNoticePlayers(
+  room: Room,
+  playerId: string | undefined,
+  joined: Room["players"][number][],
+) {
+  if (!canUseRoomJoinNotice(room, playerId)) return [];
+  return joined.filter((player) => player.kind === "human" && player.id !== playerId);
 }

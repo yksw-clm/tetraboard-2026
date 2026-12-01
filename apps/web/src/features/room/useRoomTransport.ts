@@ -37,8 +37,8 @@ import {
 import { assertRoomIdentity, roomChangedMessage } from "../../shared/roomAccess";
 import { fetchRoom, leaveRoom } from "./roomApi";
 import { roomSounds, useSoundEffects } from "../../shared/soundEffects";
-import { RoomSoundTracker, type SoundGameState } from "./roomSoundEvents";
-import { canUseRoomJoinNotice, roomJoinNoticeNames } from "./roomJoinNotice";
+import { addedRoomPlayers, RoomSoundTracker, type SoundGameState } from "./roomSoundEvents";
+import { canUseRoomJoinNotice, roomJoinNoticePlayers } from "./roomJoinNotice";
 import { useRoomJoinNotice } from "./useRoomJoinNotice";
 import { ClockWarningTracker, roomClockCount } from "./clockWarning";
 import {
@@ -174,6 +174,7 @@ export function useRoomTransport<T extends Room>({
   const [socketError, setSocketError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const leavingRef = useRef(false);
+  const pendingJoinNoticeIds = useRef(new Set<string>());
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
   const [chatNotifications, setChatNotifications] = useState<ChatEntry[]>([]);
   const [chatError, setChatError] = useState<string | null>(null);
@@ -277,6 +278,7 @@ export function useRoomTransport<T extends Room>({
     let soundReady = true;
     let resumeBaselineAtMs: number | null = null;
     let previousJoinRoom: T | null = null;
+    const pendingJoinIds = pendingJoinNoticeIds.current;
     let latestSnapshot: {
       room: T;
       presence: RoomPresence;
@@ -417,6 +419,7 @@ export function useRoomTransport<T extends Room>({
       timer = null;
       for (const key of waits.keys()) clearWait(key);
       pendingChat = null;
+      pendingJoinIds.clear();
       clearPendingStamp();
       resetStamps();
       stampIds.clear();
@@ -638,6 +641,7 @@ export function useRoomTransport<T extends Room>({
       resetStamps();
       pauseClock();
       if (document.visibilityState !== "visible") return;
+      pendingJoinIds.clear();
       if ([...waits.values()].some((wait) => wait.expiresAt <= Date.now())) {
         recover();
       } else if (timer === null) {
@@ -655,6 +659,7 @@ export function useRoomTransport<T extends Room>({
       soundReady = true;
       resumeBaselineAtMs = null;
       previousJoinRoom = null;
+      pendingJoinIds.clear();
       stampBaselineAtMs = null;
       socketStampSupported = stampSupported;
       socketHandsSupported = handsSupported;
@@ -773,9 +778,15 @@ export function useRoomTransport<T extends Room>({
           }
           if (!synchronizing && afterResumeBaseline) {
             if (previousJoinRoom !== null && document.visibilityState === "hidden") {
-              announce(
-                roomJoinNoticeNames(previousJoinRoom, snapshot, currentMembership?.playerId),
+              const players = roomJoinNoticePlayers(
+                snapshot,
+                currentMembership?.playerId,
+                addedRoomPlayers(previousJoinRoom, snapshot),
               );
+              if (authenticationConfirmed) announce(players.map((player) => player.name));
+              else if (!leavingRef.current) {
+                for (const player of players) pendingJoinIds.add(player.id);
+              }
             }
             previousJoinRoom = snapshot;
           }
@@ -900,6 +911,7 @@ export function useRoomTransport<T extends Room>({
             setAuthenticated(false);
             setSocketError("参加資格を確認できませんでした。再読み込みしてください。");
             authenticationConfirmed = false;
+            pendingJoinIds.clear();
             pauseClock();
             startWait("connection");
             return;
@@ -909,6 +921,13 @@ export function useRoomTransport<T extends Room>({
           currentMembership = message.data.membership;
           setMembership(message.data.membership);
           authenticationConfirmed = true;
+          if (pendingJoinIds.size > 0 && latestSnapshot !== null) {
+            const { room } = latestSnapshot;
+            const joined = room.players.filter((player) => pendingJoinIds.has(player.id));
+            const players = roomJoinNoticePlayers(room, currentMembership.playerId, joined);
+            pendingJoinIds.clear();
+            announce(players.map((player) => player.name));
+          }
           finishConnection();
           setSocketError(null);
           return;
@@ -925,6 +944,7 @@ export function useRoomTransport<T extends Room>({
           setAuthenticated(false);
           setSocketError("参加資格を確認できませんでした。再読み込みしてください。");
           authenticationConfirmed = false;
+          pendingJoinIds.clear();
           clearWait("connection");
           void refresh(true);
         } else {
@@ -1143,6 +1163,7 @@ export function useRoomTransport<T extends Room>({
       return;
     }
     leavingRef.current = true;
+    pendingJoinNoticeIds.current.clear();
     setLeaving(true);
     clockSoundRef.current?.leave(true);
     setSocketError(null);

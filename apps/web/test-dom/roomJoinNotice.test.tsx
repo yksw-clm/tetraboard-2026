@@ -234,6 +234,87 @@ test("非表示中の再接続では取得済みの参加を知らせず、再�
   expect(shown.map((notice) => notice.options.body)).toEqual(["参加者4さんが参加しました"]);
 });
 
+async function reconnectBeforeAuth(room: FourReversiRoom, at: number) {
+  clock.advance(1000);
+  requests.at(-1)!.respond({ room, presence, serverNowMs: at - 1 });
+  await flush();
+  requests.at(-1)!.respond(membership);
+  await flush();
+  return connect(room, null, at);
+}
+
+test("再接続の認証前に届いた参加は、認証が成功した時点で知らせる", async () => {
+  BrowserNotification.permission = "granted";
+  const room = withSeats(2);
+  const { originalTitle } = mount(room);
+  const socket = connect(room);
+  setVisibility("hidden");
+  act(() => socket.close());
+  const resumed = await reconnectBeforeAuth(room, now + 1000);
+
+  resumed.snapshot(withSeats(3), now + 1001);
+  expect(document.title).toBe(originalTitle);
+  expect(shown).toHaveLength(0);
+
+  resumed.receive({ type: "room.authenticated", membership });
+  expect(document.title).toBe("(1) 参加者が来ました");
+  expect(shown.map((notice) => notice.options.body)).toEqual(["参加者3さんが参加しました"]);
+});
+
+test.each(["unauthorized", "close"] as const)(
+  "再接続の認証前に %s が起きると、保留した参加を以後も知らせない",
+  async (failure) => {
+    BrowserNotification.permission = "granted";
+    const room = withSeats(2);
+    const { originalTitle } = mount(room);
+    const socket = connect(room);
+    setVisibility("hidden");
+    act(() => socket.close());
+    const resumed = await reconnectBeforeAuth(room, now + 1000);
+
+    const joined = withSeats(3);
+    resumed.snapshot(joined, now + 1001);
+    let next = resumed;
+    if (failure === "unauthorized") {
+      resumed.receive({ type: "room.error", error: "unauthorized" });
+      requests.at(-1)!.respond({ room: joined, presence, serverNowMs: now + 1002 });
+      await flush();
+      requests.at(-1)!.respond(membership);
+      await flush();
+    } else {
+      act(() => resumed.close());
+      resumed.receive({ type: "room.authenticated", membership });
+      next = await reconnectBeforeAuth(joined, now + 2000);
+    }
+    expect(document.title).toBe(originalTitle);
+    expect(shown).toHaveLength(0);
+
+    next.receive({ type: "room.authenticated", membership });
+    expect(document.title).toBe(originalTitle);
+    expect(shown).toHaveLength(0);
+  },
+);
+
+test.each(["対局開始", "参加者の退室"] as const)(
+  "認証までに %s が起きたときは、最新のルームで通知対象を判定する",
+  async (change) => {
+    BrowserNotification.permission = "granted";
+    const room = withSeats(2);
+    const { originalTitle } = mount(room);
+    const socket = connect(room);
+    setVisibility("hidden");
+    act(() => socket.close());
+    const resumed = await reconnectBeforeAuth(room, now + 1000);
+
+    resumed.snapshot(withSeats(3), now + 1001);
+    resumed.snapshot(change === "対局開始" ? playingRoom() : room, now + 1002);
+    resumed.receive({ type: "room.authenticated", membership });
+
+    expect(document.title).toBe(originalTitle);
+    expect(shown).toHaveLength(0);
+  },
+);
+
 test("表示復帰の取得で見えた席を再通知せず、非表示に戻ると人数を数え直す", async () => {
   const room = withSeats(1);
   const { originalTitle } = mount(room);
