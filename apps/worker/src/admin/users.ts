@@ -24,13 +24,17 @@ type AdminUserRow = AdminAccountTimestamps & {
   isAnonymous: number | null;
 };
 
-const hasLinkedProvider = `EXISTS(
-  SELECT 1 FROM account a WHERE a.userId=u.id AND a.providerId IN ('google','discord')
-)`;
+const linkedProviderLookup =
+  "SELECT 1 FROM account a WHERE a.userId=u.id AND a.providerId IN ('google','discord')";
 
 function adminUsersPageSql(linked: boolean, continuing: boolean) {
   const createdAtMs = accountCreatedAtMsSql("u.createdAt");
-  const provider = linked ? hasLinkedProvider : `NOT ${hasLinkedProvider}`;
+  // 統計収集後も連携資格を候補ごとに照会し、連携表全体の読取りを避けます。
+  const provider = linked
+    ? `(${linkedProviderLookup} LIMIT 1) IS NOT NULL`
+    : `NOT EXISTS(
+  ${linkedProviderLookup}
+)`;
   const candidates = `SELECT u.rowid AS rowId, ${createdAtMs} AS createdAtMs
     FROM user u
     WHERE COALESCE(u.isAnonymous, 0) = ?1 AND ${provider} AND ${adminAccountVisibleSql}`;

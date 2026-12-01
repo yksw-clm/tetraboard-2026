@@ -109,8 +109,10 @@ async function getPage(owner: Awaited<ReturnType<typeof admin>>, params: string)
   return adminUsersContract.response.parse(await response.json());
 }
 
-function explainPageQueries(plan: string[]) {
-  return {
+function observePageQuery() {
+  const plan: string[] = [];
+  const rowsRead: number[] = [];
+  const database = {
     prepare(sql: string) {
       return {
         bind(...values: number[]) {
@@ -121,16 +123,19 @@ function explainPageQueries(plan: string[]) {
                 .bind(...values)
                 .all<{ detail: string }>();
               plan.push(...results.map(({ detail }) => detail));
-              return db
+              const page = await db
                 .prepare(sql)
                 .bind(...values)
                 .all();
+              rowsRead.push(page.meta.rows_read);
+              return page;
             },
           };
         },
       };
     },
   } as unknown as D1Database;
+  return { database, plan, rowsRead };
 }
 
 test("両タブの先頭と同時刻の続きは実クエリで索引の範囲を検索する", async () => {
@@ -157,8 +162,8 @@ test("両タブの先頭と同時刻の続きは実クエリで索引の範囲�
         .bind(`u${id}`)
         .first<number>("rowid"))!;
     for (const cursor of [null, { createdAtMs, rowId: await rowId(boundary) }]) {
-      const plan: string[] = [];
-      const page = await readAdminUsers(explainPageQueries(plan), { status, cursor });
+      const { database, plan } = observePageQuery();
+      const page = await readAdminUsers(database, { status, cursor });
       expect(page.users).toHaveLength(50);
       expect(page.nextCursor).not.toBeNull();
       expect(page.users[0]).toMatchObject({
@@ -173,6 +178,35 @@ test("両タブの先頭と同時刻の続きは実クエリで索引の範囲�
         expect(plan).toContain(`SEARCH u USING INDEX ${index} (<expr>=? AND <expr>=? AND rowid<?)`);
       else expect(plan.some((detail) => detail.includes("USE TEMP B-TREE"))).toBe(false);
     }
+  }
+});
+
+test("統計収集後も連携済みのページ取得で連携表全体を読まない", async () => {
+  const linkedUsers = 1000;
+  await db
+    .prepare(`WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<?1)
+    INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt,isAnonymous)
+    SELECT 'stats-'||i,'名前','stats-'||i||'@example.test',0,
+      strftime('%Y-%m-%dT%H:%M:%fZ', (?2+i/20)/1000.0, 'unixepoch'),
+      '2026-10-03T00:00:00.000Z', CASE WHEN i%10=0 THEN NULL ELSE 1 END FROM ids`)
+    .bind(linkedUsers * 10, createdAtMs)
+    .run();
+  await db
+    .prepare(`INSERT INTO account (id,userId,providerId,accountId,createdAt,updatedAt)
+    SELECT id,id,'google',id,createdAt,updatedAt FROM user WHERE isAnonymous IS NULL`)
+    .run();
+  await db.prepare("ANALYZE").run();
+
+  const first = observePageQuery();
+  const page = await readAdminUsers(first.database, { status: "linked", cursor: null });
+  const query = adminUsersContract.query.parse({ status: "linked", cursor: page.nextCursor });
+  const second = observePageQuery();
+  const nextPage = await readAdminUsers(second.database, query);
+  expect(page.users).toHaveLength(50);
+  expect(nextPage.users).toHaveLength(50);
+  for (const { rowsRead } of [first, second]) {
+    expect(rowsRead).toHaveLength(1);
+    expect(rowsRead[0]).toBeLessThan(linkedUsers);
   }
 });
 
