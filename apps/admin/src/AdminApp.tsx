@@ -35,6 +35,7 @@ const LobbyChat = lazy(() =>
 const Rooms = lazy(() => import("./Rooms").then((module) => ({ default: module.Rooms })));
 const Board = lazy(() => import("./Board").then((module) => ({ default: module.Board })));
 const Kpi = lazy(() => import("./Kpi").then((module) => ({ default: module.Kpi })));
+const Users = lazy(() => import("./Users").then((module) => ({ default: module.Users })));
 const parseSession = (body: unknown) => adminSessionSchema.parse(body);
 export function AdminApp() {
   const { pathname } = useLocation();
@@ -80,6 +81,7 @@ export function AdminApp() {
             <Route path="/" element={<Navigate to="/kpi" replace />} />
             <Route path="/lobby-chat" element={<LobbyChat />} />
             <Route path="/rooms" element={<Rooms />} />
+            <Route path="/users" element={<Users />} />
             <Route path="/board" element={<Board />} />
             <Route path="/announcements" element={<Announcements />} />
             <Route path="/announcements/new" element={<AnnouncementCreatePage />} />

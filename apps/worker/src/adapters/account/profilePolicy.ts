@@ -10,6 +10,7 @@ import {
   avatarPresetUrl,
   isAvatarPresetId,
   profileDetailsSchema,
+  profileInputSchema,
 } from "@tetraboard/protocol";
 export { avatarKeyPattern } from "@tetraboard/context-account";
 export const profilePolicy: ProfilePolicy = {
@@ -23,3 +24,5 @@ export const accountAvatarUrl = (user: Parameters<typeof toAccountAvatarUrl>[0])
   toAccountAvatarUrl(user, profilePolicy);
 export const profileAvatarUrl = (key: string | null, presetId?: string | null) =>
   toProfileAvatarUrl(key, presetId, profilePolicy);
+export const validPublicProfileInput = (profile: { name: string; username: string | null }) =>
+  profileInputSchema.safeParse(profile).success;

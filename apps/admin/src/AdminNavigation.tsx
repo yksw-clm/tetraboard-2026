@@ -9,6 +9,7 @@ import {
   MessageCircleIcon,
   MessagesSquareIcon,
   TrophyIcon,
+  UsersIcon,
 } from "lucide-react";
 import {
   Sidebar,
@@ -28,6 +29,7 @@ import { Separator } from "./components/ui/separator";
 import { ThemeSelect } from "./components/ThemeProvider";
 const analysis = [{ path: "/kpi", label: "KPI", icon: ActivityIcon }];
 const operations = [
+  { path: "/users", label: "ユーザー", icon: UsersIcon },
   { path: "/rooms", label: "ルーム", icon: Gamepad2Icon },
   { path: "/lobby-chat", label: "大会チャット", icon: MessageCircleIcon },
   { path: "/board", label: "掲示板", icon: MessagesSquareIcon },

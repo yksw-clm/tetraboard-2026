@@ -30,6 +30,7 @@ test("画面選択は全管理メニューへadmin配下で移動し、PCリン�
   const select = view.querySelector("select")!;
   const destinations = [
     ["/kpi", "KPI"],
+    ["/users", "ユーザー"],
     ["/rooms", "ルーム"],
     ["/lobby-chat", "大会チャット"],
     ["/board", "掲示板"],
@@ -55,6 +56,9 @@ test("画面選択は全管理メニューへadmin配下で移動し、PCリン�
   }
   act(() => [...view.querySelectorAll("button")].find((b) => b.textContent === "戻る")!.click());
   expect(select.value).toBe("/announcements");
+  act(() => (view.querySelector('nav a[href="/admin/users"]') as HTMLAnchorElement).click());
+  expect(view.querySelector("output")?.textContent).toBe("/users");
+  expect(select.value).toBe("/users");
 });
 
 test("詳細・新規作成への直接アクセスは親メニューを現在地にし、画面切り替えと戻るに対応する", () => {
