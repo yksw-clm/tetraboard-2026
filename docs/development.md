@@ -33,6 +33,8 @@ CPUの探索方式・上限・評価値など、現在の採用仕様はルー�
 
 Webの最低対応Workerは2026-11-06時点の本番main `35ddc5ee32127425ea875f1e2bc6457c3e09163d` 以降です。ルームの `eliminatedHands`、ランキングの `profilePreview`・`includeKnockouts`、公開プロフィールの `includeBadges`・`includeStats` を受理することを前提とします。ひとこと・お気に入りゲームを表示するWebには、追加の `includeDetails=1` を受理する本変更以降のWorkerが必要です。400を受けてオプションを除去する自動再取得は行いません。古いWorkerへ切り戻す場合は対応するWebも戻し、欠落公開IDや平文トークンを現行環境へ持ち込まない移行・復元確認が必要です。新Workerの省略可能な応答項目は維持するため、既存Webのタブも引き続き利用できます。
 
+名前付きのルームは、旧Workerの厳格な保存スキーマでは読み取れません。戻す場合は [TB-254 より前の Worker への切り戻し](runbooks/deploy.md#tb-254-より前の-worker-への切り戻し) に従います。更新前のWebを開いたままのタブで名前付きのルームを開くと、ルーム画面は既存の再読み込みの案内になります。
+
 `scheduledMaintenance.ts` は定期処理を固定順に実行し、一つのジョブが失敗しても後続を実行します。ジョブ名・成否・所要時間を記録し、すべての実行後に失敗名だけを例外として報告します。ログの成功時刻で各ジョブの最終成功を確認し、失敗は次のcronで再試行します。例外本文・認証値・個人情報は追加ログに含めません。退会などの既存の処理順は保ち、全ジョブを並列化しません。
 
 `0027_lookup_indexes.sql` は退会対象ルームの検索に `(room_id, account_id)`、ゲーム横断の最新対局に `(started_at_ms DESC, id DESC)` の索引を追加します。適用は通常の開発・本番デプロイ手順で行い、データを書き換えません。チャットの本文・受付設定・投稿制限・大会状態は `chatPage` の1回のD1 batchで取得します。
@@ -386,6 +388,8 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 部分検証は `bun test --cwd apps/web ./test/roomSoundEvents.test.ts ./test/roomInvitation.test.ts` と `bun test --cwd apps/web --preload ../../test-support/dom.ts ./test-dom/roomSounds.test.tsx ./test-dom/soundPlayer.test.ts` を使います。音声API・時刻・取得を制御し、実デコード・ネイティブ操作・他アプリとの同時再生は自動テストに含めません。マージ前にiPhone Safari／Android ChromeでYouTubeとの同時再生、初回有効化、消音モード、スピーカー・イヤホン、アプリ切替からの復帰を実機確認し、端末・OS・ブラウザの版と結果を記載します。
 
+[参加の通知](specs/room.md#参加の通知)（TB-255）は、共有transportが非表示の間も受けたスナップショットを `roomJoinNotice.ts` で比べ（`join` 音と同じ `addedRoomPlayers`）、`useRoomJoinNotice.ts` がタブ名とブラウザ通知を出します。タブ名は `seo/pageMetadata.ts` の `setRoomJoinNoticeTitle` を通し、メタ情報の再設定で人数の表示が消えないようにしています。テストは `test-dom/roomJoinNotice.test.tsx` です。
+
 ### 時間切れ5秒前の通知（#131）
 
 仕様の正本は[時間切れ5秒前の通知](specs/room.md#時間切れ5秒前の通知)です。時計音と強調は実際の期限まで5秒以下を共通の境界とします。
@@ -443,6 +447,7 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 - ルームの Durable Object は、ADR 0010 の殻の形に分かれています（TB-68、TB-88）。
   - `packages/contexts/room/src/use-cases/`: ルームの進行の決定（作成、参加、退室、準備、設定、開始、着手、期限の処理、終局、再戦、閉鎖）。Cloudflare と zod に依存せず、状態は `ports.ts` のポートで読み書きし、配信などの外への効果は `effects.ts` の `RoomEffect` で返します。テストは同じパッケージの `test/`（Bun、メモリの上のポート）です。
+  - ルーム名の更新は `packages/contexts/room/src/use-cases/roomName.ts`、管理 API は `apps/worker/src/routes/roomAdminRoutes.ts` にあります。
   - `apps/worker/src/durableObjects/gameRoom/`: `GameRoom` のクラス（RPC の入口だけ）と、入口の処理（`socket/` の WebSocket のメッセージ、`fetch.ts`、`admissions.ts`、`queries.ts`、`profiles.ts`）、配信、チャット、スタンプ、通報、期限の処理の外部への await（`deadlines.ts`）、`RoomRuntime` の組み立て（`createRuntime.ts`）。
   - `apps/worker/src/adapters/room/`: ポートの実装と保存。状態の読み書き（版の移行を含む）、`withIndexTransaction`、効果を transaction の確定後に実行する口、外部への反映のジョブ 7 種類、外部 AI の枠、利用イベント、Alarm の入力。
   - `apps/worker/src/flows/`: 他の文脈にまたがる処理（大会とレート戦のルーム、退会したアカウントの消去、ゲストの登録、席の台帳）。それぞれの文脈のパッケージへは、TB-71〜74 で移します。
@@ -520,7 +525,7 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 - `TournamentStandings` は768px以上で全成績列、767px以下で基本4項目と成績展開ボタンを表示します。行ごとの開閉と `aria-expanded`・`aria-controls` を持ち、プレイヤー情報カードの操作とは分けます。公開プロフィールIDをReactの行キーにも使い、ゲスト・本人の行を更新時も維持します。順位の上位3色と勝ち点の数字・単位の文字サイズはこの部品に置きます。
 - 大会詳細・順位APIは `includeProfiles=1` の指定時だけユーザーの `publicProfileId` を任意の `profileId` として返し、指定なしでは旧Webの厳密なスキーマにも従来の応答を維持します。既存 `PlayerProfileTrigger` の対象ゲーム・シングルスへ接続します。内部アカウントIDは公開しません。退会受付時の既存JOIN条件と削除フラグで公開IDもnullにし、旧応答に公開IDがない場合は操作を置きません。大会一覧の優勝者の応答項目は増やしません。
-- ルーターの `ActiveTournamentProvider` がホームと共通ヘッダーの開催中案内用に区分別APIの `game=all` を1回ずつ5秒更新し、本人の参加状態を取得しません。`serverTimeMs` に受信後の単調時計の経過時間を加え、期限タイマーで終了時に除外します。取得失敗時の保持は期限内だけです。非表示時は中断、復帰時は時刻と取得を更新し、対局・観戦・棋譜では停止します。`TournamentStatus` の開催中表示と `AppHeader` の大会リンクに `gameThemes` の対象ゲームテーマを局所的に適用します。区分別・詳細APIは大会の保存設定、大会一覧はゲームと保存設定を参照します。`ActiveTournamentNotice` をホームの説明直後に置き、`AppHeader` では大会ページの既存ナビゲーション制御も引き継ぎます。
+- ルーターの `ActiveTournamentProvider` がホームと共通ヘッダーの開催中案内、およびスマートフォンの大会状態で使う区分別APIの `game=all` を5秒ごとに取得します。公開の区分取得は `tournamentLobbyApi.ts` が担当し、初期JSから分離した `tournamentApi.ts` が大会詳細・本人の参加状態・参加操作を扱います。`serverTimeMs` に受信後の単調時計の経過時間を加え、開催中の大会の終了と次回候補の開始に合わせて時刻を更新します。取得失敗時の保持は期限内だけです。非表示時は中断、復帰時は時刻と取得を更新し、対局・観戦・棋譜では停止します。`TournamentStatus` の開催中表示と `AppHeader` の大会リンクに `gameThemes` の対象ゲームテーマを局所的に適用します。区分別・詳細APIは大会の保存設定、大会一覧はゲームと保存設定を参照します。`ActiveTournamentNotice` をホームの説明直後に置き、`AppHeader` では大会ページの既存ナビゲーション制御も引き継ぎます。
 - `TournamentStandings` の上位表示は、結果0件でも列見出しを表示し、その下の空表示自体に最小240pxを確保します。5人未満や結果0件でも架空の行を追加せず、取得済みの本人枠と全参加者表示を維持します。`tournamentPresentation.ts` の残り時間は分単位の切り上げ・0下限を共用し、60分以上を時間と2桁の分で整形します。
 - `TournamentRooms` は大会詳細の開催中・集計中に、対局操作・順位表の下へ置きます。対象ゲームの `useGeneralLobbyRooms(game)` の既存cards API・全ページ取得を共用し、大会番号の一致と `status === "playing"` で絞り込みます。10秒の表示中更新・非表示停止・復帰時更新・全ページ成功時の一括反映を引き継ぎ、更新失敗時も既存カードを保ちます。共通 `LobbyRoomCard` には世代付きの既存観戦URLだけを渡し、参加操作は置きません。新API・migrationは追加しません。
 - 大会チャットは `features/lobby/LobbyChat.tsx` と `useLobbyChat.ts` を使い、`TournamentPage` が大会IDと既存エントリー導線を渡します。大会別の下書きは大会IDで分離し、チャットの取得・エラー・5秒更新は成績と独立します。結果確定後も更新を続け、APIのサーバー時刻と締切で投稿欄を閉じます。
@@ -528,7 +533,7 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 - 大会管理の公開済み詳細に共用の `apps/admin/src/LobbyChat.tsx` を組み込みます。`/api/admin/lobby-chat?tournamentId=:id` で対象の受付・通報を取得し、受付操作にだけ任意の `tournamentId` を渡します。全体設定・利用者停止・削除・通報証拠・退会・毎時削除は既存の公開チャット基盤を使います。ゲスト統合では大会番号・再送台帳・過去投稿の非表示用識別子を維持します。
 
 - 公開APIは `apps/worker/src/routes/tournaments.ts` と `tournamentsParticipation.ts`、Admin APIは `tournamentsAdmin.ts`、定義・名簿・順位と確定、待機・抽選・入室配信・席移譲・補償は[大会の入口](#大会の入口)の文脈と adapter です。定義は内部UUID、公開URLは公開時の数字連番です。Adminは `/admin/tournaments` から一覧・新規・編集・名簿へ進みます。
-- ロビーの `TournamentEntrance` は全ゲームの共通 `LobbyView` からゲームIDを受け、対局操作とお知らせの後に「大会」「次回の大会」を配置します。対象3ゲームで公開情報の初回取得中に共通のスケルトンを1枚表示します。新UIは `/api/tournaments/lobby?view=sections&game=<GameId>` の `current`・`upcoming`・`serverTimeMs` を使い、公開済みの開催中／終了後24時間未満と開催前を別々に全件表示します。対象なしの見出し・余白は出しません。`TournamentEntranceCard` は開催前の「次回の大会」では `tournamentSettingsDescription` のルール説明を省き、大会名・状態・日時・人数と詳細／エントリー操作を表示します。対象ゲームの保存設定とルールを返し、対象外の2人用ゲームは空一覧にします。旧形式の指定なしAPIは1件の `tournament` を返す既存契約を維持します。分類・状態・件数は同じサーバー時刻を使います。大会設定には0030のmigrationが必要です。
+- `LobbyView` は `TournamentEntranceContent` にゲーム別の区分データを渡します。PCでは対局操作とお知らせの後、スマートフォンでは大会タブ本文に配置します。スマートフォンでは `useMobileLobbyTournaments` の公開大会番号・状態を、共通案内、入口カード、大会一覧で共用します。`LobbyView` は共有の初回取得前にゲーム別区分から入口カードを組み立てます。共有が空の結果を返したときも取得済みとして扱います。カードの人数はゲーム別の取得値を優先し、本人の参加状態は公開大会番号と閲覧者をひもづけてゲームロビー側で取得します。対象3ゲームで公開情報の初回取得中に共通のスケルトンを1枚表示します。新UIは `/api/tournaments/lobby?view=sections&game=<GameId>` の `current`・`upcoming`・`serverTimeMs` を使い、開催中と開催前を分け、PCでは終了後24時間未満の大会も開催中と同じ区分に表示します。対象なしの見出し・余白は出しません。`TournamentEntranceCard` は開催前の「次回の大会」では `tournamentSettingsDescription` のルール説明を省き、大会名・状態・日時・人数と詳細／エントリー操作を表示します。対象ゲームの保存設定とルールを返し、対象外の2人用ゲームは空一覧にします。旧形式の指定なしAPIは1件の `tournament` を返す既存契約を維持します。分類・状態・件数は同じサーバー時刻を使います。大会設定には0030のmigrationが必要です。
 - 大会カードは5秒更新、非表示停止と復帰時取得、失敗時の取得済み表示保持を使います。参加状態は大会IDと本人を区別し、本人を切り替えた後に古い応答を反映しません。ロビーと大会詳細の見出しでは日時の日本時間ラベルを外し、共有の日付整形の既定表記と次回案内は維持します。ロビーの人数は詳細／結果リンク左へ数字を大きく配置し、開催中は詳細ページとともに「参加中」と表記します。大会詳細は開催前の帯に「開催前です。」を加え、見出しの簡易条件から「人間4人・」を外してルールの記載へ集約します。詳細の人数・参加操作はPCで右寄せ、スマートフォンでは左寄せと全幅ボタンにします。
 - 大会詳細の全状態で `TournamentRules` の直後に大会チャットを置きます。大会用 `LobbyChat` はPC560px／スマートフォン480pxにし、履歴の内部スクロールと下部の投稿操作を保ちます。
 - 下部の `TournamentList` はホームの全ゲームとゲーム別ロビーで共用します。`GET /api/tournaments?game=all|<GameId>&cursor=...` は公開大会を開始日時降順・公開番号降順の20件で返し、カーソルは同じ2項目を使います。応答は `tournaments`・`nextCursor`・`serverTimeMs`、各行は大会番号・ゲーム・名前・日時・状態・`entryCount` と優勝者の名前・画像・ゲスト表示に絞ります。登録済みエントリー人数は削除済みを除き、一覧と同じSELECT内で取得します。カードの下段は開催前・開催中・結果発表待ちに登録済みエントリー人数を表示し、0人も省略しません。開催中は「開催中」、結果発表待ちは「結果集計中」を人数に添えます。結果確定済みの保存順位1位かつ対局数ありの全員を一括取得し、現在プロフィール・ゲスト統合・退会匿名化の既存方針に従います。未確定で暫定優勝者を出さず、確定後に退会しても次順位を繰り上げません。既存の単一大会・区分別APIとDB形式は維持します。
@@ -537,7 +542,7 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 - 大会一覧は取得済みページを5秒更新で先頭から再取得し、全成功時だけ差し替えます。追加取得と更新を直列化し、非表示時中断・復帰時取得、ゲーム切替時の旧応答破棄、失敗時の既存表示保持を行います。優勝者は `AppAvatar` と名前の静的表示を使います。ローカルで過去大会・アカウント・画像が既にある場合はそれを確認に使い、存在しない場合だけ少数の表示用データをローカルD1へ追加します。本番・開発の共有環境や本番画面のフォールバックへ架空データを混ぜません。
 - 設定契約・ルール説明・整数点数とゲーム別順位比較は `packages/protocol/src/tournaments.ts`。`0018_tournaments.sql` の基盤と `0030_tournament_settings.sql` の設定移行、各環境の既存 `TOURNAMENT_COORDINATOR` bindingを使用します。新しいSecretsや外部サービスの設定はありません。環境への適用は既存のdb:migrateコマンドとデプロイ手順に従い、開発・本番への適用を区別します。
 - 対局側は大会の文脈の `domain/room.ts`（大会ルームの型と保存キー）とGameRoomの専用RPCを使い、通常のホスト開始を維持します。大会contextは `ActiveShogiMatch`・`PendingShogiMatch` の外側へ保持し、既存の厳密な棋譜JSONを変えません。将棋の最終保存batchで得点イベントと保存済み台帳を一緒に確定します。
-- Webの実画面は `features/tournaments`、入口は `features/lobby/LobbyView.tsx`。`tournamentController.ts` がdocumentの操作元とブラウザ内の生存確認、`tournamentRoomRecovery.ts` が入室先の復旧を扱います。ブラウザ内のロックと通知は補助であり、権限はサーバーの世代照合で確定します。`registrationReturn.ts` がエントリー意図付きの認証復帰を許可し、ルームの次局操作は旧席の退室成功後に大会へ戻ります。専用mock HTMLは開発時の参照として残し、実画面へは読み込みません。
+- Webの実画面は `features/tournaments`、入口は `features/lobby/LobbyView.tsx`。`tournamentController.ts` がdocumentの操作元とブラウザ内の生存確認、`tournamentRoomRecovery.ts` が入室先の復旧を扱います。`roomLoader` は観戦以外で、対象ルームの保存済み大会参照が招待または取得したルームの世代と一致したときに復旧モジュールを遅延読み込みします。ブラウザ内のロックと通知は補助であり、権限はサーバーの世代照合で確定します。`registrationReturn.ts` がエントリー意図付きの認証復帰を許可し、ルームの次局操作は旧席の退室成功後に大会へ戻ります。専用mock HTMLは開発時の参照として残し、実画面へは読み込みません。
 - Adminの画面は `apps/admin/src/Tournaments.tsx`、追加ページ取得は `useAdminPages.ts`。権限喪失時に取得中の一覧と編集状態を破棄し、version競合時は入力を保持します。大会ごとの自由文は改行付きテキストとして表示し、機械条件は編集させません。
 
 
@@ -561,13 +566,13 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 `features/lobby/GeneralLobbyPage.tsx` がトップ、`GeneralLobbyRooms.tsx`・`useGeneralLobbyRooms.ts` が横断一覧です。架空データ・プレビュー操作・疑似ログイン・DEV限定分岐は撤去し、`/` を両環境のbuildへ含めます。既存の `AccountMenu`・`useRoomEntry`・`RoomEntryDialog`・`RecentMatches` を使い、参加時と観戦URLにルーム世代を渡します。観戦URLは世代確認用の `invite` と `watch=1` を持ち、参加ダイアログを自動表示しません。通常の招待URLは従来どおり参加案内を表示します。登録復帰先に `/` を許可し、チャット下書きはsessionStorage、送信者非表示は公開IDをキーにlocalStorageへ保存します。
 
-ホームはブランド見出し・紹介文、6ゲームカード、公開ルーム、大会一覧、最近の対局を縦に並べ、スマートフォンでは大会一覧を最近の対局の下へ移します。幅の購読でkey付きの領域を並べ替え、DOMと表示の順序をそろえます。ゲームカードはPC6列／スマートフォン3列、公開ルームはPC2列／スマートフォン1列です。2026-10-30の開発者の承認により、スマートフォンのゲームカードの画像を32pxへ縮め、余白を削減しました。`LobbyGameGrid` は既存の優先順の後に未掲載の `gameIds` を追加し、`HomeGameList` は既存の幅購読結果を受け取って初期6件／全件を切り替えます。7件以上のスマートフォンだけに残件数付きの展開・折りたたみボタンを置き、`aria-expanded` と `aria-controls` を付けます。PCは全件、作成ダイアログは従来の全件・画像寸法を維持します。展開状態は幅切替で保持し、ページの再マウントで初期化します。一覧は最大480px／400pxで内部スクロールします。作成入口はゲーム選択後に対象ロビーへ `roomEntryIntent: "create"` を渡し、既存ダイアログを一度だけ開きます。
+ホームはブランド見出し・紹介文、6ゲームカード、公開ルーム、大会一覧、最近の対局を縦に並べ、スマートフォンでは大会一覧を最近の対局の下へ移します。幅の購読でkey付きの領域を並べ替え、DOMと表示の順序をそろえます。ホームのゲームリンクと作成ダイアログのカードは `LobbyGameGrid` で用途別に描画します。ゲームの表示順は既存の優先順の後に未掲載の `gameIds` を追加して決め、`HomeGameList` は既存の幅購読結果を受け取って初期6件／全件を切り替えます。7件以上のスマートフォンだけに残件数付きの展開・折りたたみボタンを置き、`aria-expanded` と `aria-controls` を付けます。PCと作成ダイアログは全件を表示します。展開状態は幅切替で保持し、ページの再マウントで初期化します。公開ルーム一覧はPC2列／スマートフォン1列で、最大480px／400pxを超えると内部スクロールします。作成入口はゲーム選択後に対象ロビーへ `roomEntryIntent: "create"` を渡し、既存ダイアログを一度だけ開きます。
 
 `GeneralLobbyRooms` は取得済みデータと空表示を自動更新中も保ち、`pendingSource === "refresh"` のときだけ一覧に共通スピナーを重ねます。ゲーム選択後は履歴stateの `roomEntryIntent: "create"` を渡し、共通の `LobbyView` が既存ダイアログを初期表示します。stateの作成意図だけを履歴置換で消費し、他のstateを残して再訪時の自動再表示を防ぎます。
 
-総合ロビーのレート表示は `useLobbyGameRatings.ts` が本人と認証世代を照合して取得し、`LobbyGameGrid` が対応マーク・受付状態・本人のレートまたは認定進捗を描画します。作成ダイアログはレート情報を渡さず使います。`GET /api/lobby/game-ratings` は対応ゲームの全件について受付状態を返し、登録者には既存の `ratedMatchmakingPolicy.readSummary` から得た本人の数値・進捗をまとめます。待機列の操作は行いません。1ゲームの読み取り失敗はそのゲームのエラーとして返します。応答は `no-store` とし、公開プロフィールID・ユーザー名を使って取得中の本人切替を照合します。認定中の内部値・ランク・内部アカウントIDを返しません。
+総合ロビーのレート表示は `useLobbyGameRatings.ts` が本人と認証世代を照合して取得し、`LobbyGameGrid` が本人レートまたは認定進捗と、ゲームごとの受付状態を別々に描画します。作成ダイアログはレート情報を渡さず使います。`GET /api/lobby/game-ratings` は対応ゲームの全件について受付状態を返し、登録者には既存の `ratedMatchmakingPolicy.readSummary` から得た本人の数値・進捗をまとめます。待機列の操作は行いません。1ゲームの読み取り失敗はそのゲームのエラーとして返します。応答は `no-store` とし、公開プロフィールID・ユーザー名を使って取得中の本人切替を照合します。認定中の内部値・ランク・内部アカウントIDを返しません。
 
-通信契約は `@tetraboard/protocol/general-lobby` です。新UIは総合・ゲーム別とも `/lobby/rooms?view=cards` を使い、`game`・`capacity` 条件で20件ずつ最後まで取得します。APIの任意の `mode`・`joinable` 条件と条件適用後の `totalCount` は維持し、Webはモード・参加可能条件を取得済み全件へ適用します。各roomの席順の `participants` は既存appearanceに、人間だけ公開用の `profileTarget` を追加します。通常は部屋番号・世代・席の公開参照、退会者はnullで、CPUの形は変更しません。内部アカウントID・参加資格情報は公開しません。ホスト用公開プロフィール参照も維持します。指定なしの `/lobby/rooms` と既存 `/rooms` の形と順序は変更せず、strict schemaを使う更新前タブとの互換性を保ちます。
+通信契約は `@tetraboard/protocol/general-lobby` です。新UIは総合・ゲーム別とも `/lobby/rooms?view=cards` を使い、`game`・`capacity` 条件で20件ずつ最後まで取得します。APIの任意の `mode`・`joinable` 条件と条件適用後の `totalCount` は維持し、Webはモード・参加可能条件を取得済み全件へ適用します。各roomの席順の `participants` は既存appearanceに、人間だけ公開用の `profileTarget` を追加します。通常は部屋番号・世代・席の公開参照、退会者はnullで、CPUの形は変更しません。内部アカウントID・参加資格情報は公開しません。ホスト用公開プロフィール参照も維持します。公開ルームカードの `roomName` は、`includeRoomName=1` で要求した場合だけ返します。
 
 ルームの並びは募集可能・満室・対局中、更新日時降順・番号降順です。共通hookは初回・10秒更新・手動更新・表示復帰時にカーソルがなくなるまで順次取得し、全ページ成功時だけ一括反映します。取得中の重複要求と繰り返しカーソルを防ぎ、非表示時は中断し、復帰は先頭から取得します。初回途中失敗はエラーだけを表示し、更新途中失敗は前回の全件・選択条件・位置と0件表示を保持します。モード・参加可能条件の切替は通信状態を変えず、画面内でAND適用して件数を算出します。ホームの定員変更だけ取得条件を切り替えます。ゲーム別は初期3件から全件へページ内展開し、条件変更で展開・位置を戻します。追加取得ボタンは使いません。最近の終局は既存記録から最新20件を取得し、人間限定をページ分割より先に適用します。
 
@@ -589,7 +594,7 @@ D1 migration `0017_general_lobby.sql` はチャット・送信者・再送台帳
 
 四人将棋の盤上駒と持ち駒は、PC・スマートフォンとも `shogiPieceDirection(side, viewerSide)` で同じ向きを求めます。`FourShogiBoardLayout` はスマートフォン用の `FourShogiHand` に上2席は `reverseOrder=true`、下2席は `false` を指定して、向きと駒種の並び順を分けます。PCと通常将棋は方向から求めた既定の並び順を使います。対局・観戦・ルーム内棋譜・保存済み棋譜は同じ部品を共用します。表示仕様の正本は [README](../README.md#四人将棋のルーム画面) です。
 
-全6ゲームは `features/lobby/LobbyView` を共用します。スマートフォンのタブ配置は[ロビー仕様](../README.md#四人リバーシのロビー)に従います。投稿タブには既存の掲示板タイムラインを使います。ロビーとタイムラインでゲーム名・遊び方・タブ行を共用し、ロビー初回JSには掲示板全体を含めません。PCの「みんなの投稿」は `LobbyPostPreview` が見出し・スケルトン・計測を受け持ち、取得と一覧は `loadLobbyPostPreview` を動的 import します。チャンクの読み込み失敗は投稿の取得失敗と分け、区画の中の手動の再読み込み（`preloadRecovery.reload`）で扱います。公開ルームの更新操作は見出し行に置きます。総合・ゲーム別ロビーの一覧は `AppSkeleton` と `AppSkeletonCard` を共用します。
+全6ゲームは `features/lobby/LobbyView` を共用します。スマートフォンのタブ配置は[ロビー仕様](../README.md#四人リバーシのロビー)に従います。投稿タブには既存の掲示板タイムラインを使います。ロビーとタイムラインは `MobileLobbyHeader` を共用します。投稿タイムラインは共通案内から大会詳細へ進む際にも、投稿詳細への遷移と同じ訪問保存を使います。ロビー初回JSには掲示板全体を含めません。PCの「みんなの投稿」は `LobbyPostPreview` が見出し・スケルトン・計測を受け持ち、取得と一覧は `loadLobbyPostPreview` を動的 import します。チャンクの読み込み失敗は投稿の取得失敗と分け、区画の中の手動の再読み込み（`preloadRecovery.reload`）で扱います。公開ルームの更新操作は見出し行に置きます。総合・ゲーム別ロビーの一覧は `AppSkeleton` と `AppSkeletonCard` を共用します。
 
 全6ゲームのタイトル横と総合ロビーのゲーム一覧は `LobbyBoardPreview` を共用し、`assets/lobby/` の専用WebP画像を1枚の `img` で表示します。五目並べと四人五目並べは同じ空の15路盤画像を使い、画像は計5枚です。実行時にゲームエンジン・対局用の盤面部品・`ShogiPiece` を読み込まず、将棋の盤・駒画像の準備も始めません。`width`／`height` で画像の縦横比を確保し、`aria-hidden`・空のalt・ドラッグ無効の装飾として表示します。入力中のモードや通信状態には連動させません。
 
@@ -597,7 +602,7 @@ D1 migration `0017_general_lobby.sql` はチャット・送信者・再送台帳
 
 `GameBadge` は棋譜カードのゲーム名表示に使い、`showGame` で表示を切り替えます。公開ルームカードは常にゲーム名を表示し、総合ロビーでは `gameLink` で各ゲームのロビーへのリンクにします。`LobbyFooter` は総合・各ゲームロビーの規約導線と著作権表記を共用します。
 
-`LobbyRoomCard` は総合・ゲーム別の表示を共用し、盤面、ゲームとモード、時計、ホスト名から作る部屋名、番号、募集状態、実参加者画像と空席、人数、観戦／参加を配置します。ホストと各人間のアイコンは既存の `PlayerProfileTrigger`、CPUは通信不要のlocalProfileを使います。空席・退会者は操作対象にせず、アバター列は操作可能なgroupとして人数も読み上げます。「募集中」は薄いテーマ色と濃い本文色で表示します。参加不可のボタンは無効にし、大会ルームの参加は「大会へ」に接続します。
+`LobbyRoomCard` は総合・ゲーム別の表示を共用し、盤面、ゲームとモード、時計、通常ルームの名前とホスト名（名前がない場合はホスト名から作る部屋名）、番号、募集状態、実参加者画像と空席、人数、観戦／参加を配置します。ホストと各人間のアイコンは既存の `PlayerProfileTrigger`、CPUは通信不要のlocalProfileを使います。空席・退会者は操作対象にせず、アバター列は操作可能なgroupとして人数も読み上げます。「募集中」は薄いテーマ色と濃い本文色で表示します。参加不可のボタンは無効にし、大会ルームの参加は「大会へ」に接続します。
 
 ランキングの詳細、モード・指標の切り替え、更新は共通の `AppTabs` を使います。PCでは詳細ダイアログ、スマートフォンではランキングタブ内に表示します。取得結果を共有し、更新失敗時は取得済みの値を保持します。
 
@@ -854,7 +859,7 @@ PCのルーム画面と保存済み棋譜は `RoomLayout` に `statusBelowBoard`
 
 `RoomViewShell` が共通の `RoomSettingsDialog` を開き、`RoomInfo` は起動ボタンだけを配置します。ダイアログのPortalで表示するため、設定の項目数はチャットや盤面の高さに影響しません。`RoomModeSetting` はルーム作成と設定のカード選択を共用し、CPUレベルはquietボタンの `CpuLevelSelector` で薄いテーマ色のホバーを使います。モード・時間・CPU一覧・三人攻撃禁止／禁手はダイアログ内で下書きにし、キャンセル時は破棄します。ログインホストの最初のCPU追加は `useCpuAddition` と共通の注意文を使い、適用時に同じダイアログ内で確認します。
 
-`room.settings.apply` は `expectedPublicUpdatedAtMs` と全設定・希望CPU一覧を一度に送ります。既存CPUのUUIDを維持し、新しいCPUは `playerId: null` とします。protocolで重複ID・値を検査し、Workerの `prepareRoomSettings` で待機状態・編集版・ゲーム固有の項目・CPUの存在・定員を検査してから、GameRoomの一つの `withIndexTransaction` で保存・チャット通知・公開索引を更新します。失敗時はどの項目も反映しません。時間・モード・固有設定が変わる場合の準備解除とCPU変更時の既存方針、前局の棋譜を維持します。旧画面の個別設定コマンドも引き続き受け付けます。
+`room.settings.apply` は `expectedPublicUpdatedAtMs` と全設定・希望CPU一覧を一度に送ります。設定ダイアログは変更したルーム名だけを `roomName` として同じメッセージに含めます。省略時は名前を維持し、`null` で削除します。既存CPUのUUIDを維持し、新しいCPUは `playerId: null` とします。protocolで重複ID・値を、room文脈で権限・待機状態・編集版を、Workerの `prepareRoomSettings` でゲーム固有の項目・CPUの存在・定員を検査します。GameRoomの一つの `withIndexTransaction` で保存・チャット通知・公開索引を更新し、失敗時はどの項目も反映しません。名前だけを変更するときの `room.name.set` も同じ編集版を検査し、準備状態を維持します。時間・モード・固有設定が変わる場合の準備解除とCPU変更時の既存方針、前局の棋譜を維持します。旧画面の個別設定コマンドも引き続き受け付けます。
 
 Webの送信ロック・タイムアウト・再接続は既存transportを使います。`commonSettingsComplete` で全項目と追加CPUのレベルを照合し、確定後だけダイアログを閉じます。失敗時は下書きを保持します。編集中の公開更新日時が変わった場合は「設定を読み直す」で最新情報から下書きを作り直し、古い版での上書きを防ぎます。`roomSettingsPresentation` の無効時の透明度保持を適用中だけ使います。
 
@@ -1029,7 +1034,7 @@ migration 0021はゲストセッション、OAuth対応、統合済み内部ID�
 
 登録者の初回設定・プロフィール更新multipartは `profileMessage` とJSON配列文字列の `favoriteGames` を受け付けます。全入力を画像アップロード前に検証し、既存項目と一緒にD1 batchで保存します。省略項目はSQLの `COALESCE` でDBの現在値を保持し、空文字・空配列は削除に使います。保存応答には更新後の値を返します。本人応答の追加項目は省略可能で、旧応答ではフォームが空欄で初期化します。
 
-公開カードは `includeDetails=1` の場合だけ登録者の現在値を返し、指定しない旧Webへの応答形状を維持します。ゲスト・CPU・退会者には返しません。`ProfileDetails` をホバーカードとマイページで共有し、既存のアイコン・名前・IDの下に吹き出しとゲームのタグを並べます。タグには20px、選択ボタンには24pxの `LobbyBoardPreview` を影・回転なしで使います。`gameAccentClasses` が共通パレットの識別色を指定し、親のゲームテーマへ依存しない淡い背景・文字色を表示します。選択画面は2列（359px以下は1列）で、ゲーム色の枠とチェック・`aria-pressed` を組み合わせます。編集の保存・破棄・下書き保持・本人キャッシュ無効化は既存の共有フォームの仕組みを使います。公開項目の説明は規約・ポリシーにも追記し、既存の同意方式と版を維持します。
+公開カードは `includeDetails=1` の場合だけ登録者の現在値を返し、指定しない旧Webへの応答形状を維持します。ゲスト・CPU・退会者には返しません。`ProfileDetails` をホバーカード・公開プロフィール・マイページで共有します。ホバーカードの `PlayerProfileCard` は、取得済みの `rating` の表示を `ProfileDetails` の吹き出しとゲームのタグの間へ渡します。タグには20px、選択ボタンには24pxの `LobbyBoardPreview` を影・回転なしで使います。`gameAccentClasses` が共通パレットの識別色を指定し、親のゲームテーマへ依存しない淡い背景・文字色を表示します。選択画面は2列（359px以下は1列）で、ゲーム色の枠とチェック・`aria-pressed` を組み合わせます。編集の保存・破棄・下書き保持・本人キャッシュ無効化は既存の共有フォームの仕組みを使います。公開項目の説明は規約・ポリシーにも追記し、既存の同意方式と版を維持します。
 
 ### 共通のアカウント連携ダイアログ
 
@@ -1106,7 +1111,7 @@ Webの編集先は `features/account/`、プロフィールの共通フォーム
 
 ルーム作成・参加APIはログイン中に `name` を省略できます。サーバーがCookieから本人を確認し、最新プロフィールを取得します。ゲストには従来どおり1〜10文字の `name` が必要です。内部アカウントIDや画像をJSONで指定することはできません。ログイン参加は `APP_ORIGIN` と一致するOriginを要求します。既存の参加トークンと再接続の手順は変更しません。
 
-作成・参加のPOSTに `snapshot=1` を指定すると、初期表示用の `snapshot` と本人の `currentMembership` を返します。追加の読み取りに失敗したときは両項目を省きます。Webは応答内の部屋番号・世代と本人ID・役割を照合し、発行した資格とともにメモリで一度だけ渡します。 `roomLoader` は受信から10秒以内で、部屋番号・保存トークン・招待世代が一致し、本人がルームにいて、マッチング・大会の復旧参照がない場合に2回のGETを省きます。操作はWebSocketの `room.auth` 後に有効になります。
+作成・参加のPOSTに `snapshot=1` を指定すると、初期表示用の `snapshot` と本人の `currentMembership` を返します。追加の読み取りに失敗したときは両項目を省きます。旧Webが資格を保存できるよう、成功応答の `room` と `snapshot.room` はルーム名を含めず、ルーム名は GET と WebSocket のスナップショットで返します。Webは応答内の部屋番号・世代と本人ID・役割を照合し、発行した資格とともにメモリで一度だけ渡します。 `roomLoader` は受信から10秒以内で、部屋番号・保存トークン・招待世代が一致し、本人がルームにいて、マッチング・大会の復旧参照がない場合に2回のGETを省きます。操作はWebSocketの `room.auth` 後に有効になります。
 
 `0004_account_room_entry.sql` でD1に全ルーム共通の席予約・画像参照と、索引のホストアイコン列を追加します。`account_seated` / HTTP 409は既にほかの席を持つアカウント、`profile_required` / HTTP 403は初回設定未完了を示します。認証・D1取得に失敗したときはゲストへ自動降格しません。
 
@@ -1198,6 +1203,8 @@ Workerテストで両ゲーム・両モードの人間4人、CPU1〜3人の過�
 
 ## 公開プレイヤー情報
 
+`GET /api/players/:profileId/tournament-wins` は、公開プロフィールとマイページから大会優勝の件数を取得します。`view=history` でだけ正式名・開始時刻・公開大会番号を20件ずつ返します。account文脈で公開対象を解決し、Workerがその内部IDの有効な大会エントリーを起点に保存済みの確定順位を読み、応答直前に対象を再照合します。統合済みゲストの公開UUIDから統合先を解決したときは、統合先の公開UUIDを返します。読み取り中に内部IDまたは公開UUIDが変わった場合や、公開対象から外れた場合は404を返します。ゲーム・モードは集計条件に含めません。有効なエントリーだけに張る部分索引 `tournament_entries_active_account` は内部アカウントID・大会キーの順です。ゲスト統合や退会の処理に称号の書き込みはありません。既存のプロフィールAPIの応答形状は維持します。新Workerを先に配信し、旧Workerに戻すときはWebも対応する版に戻します。
+
 公開ページ `/users/@id` と `/players/:profileId` の入口は Web の [PublicPlayerPage.tsx](../apps/web/src/features/players/PublicPlayerPage.tsx) と Worker の [playerProfileRoutes.ts](../apps/worker/src/routes/playerProfileRoutes.ts) です。前者は公開ID、後者は公開参照UUIDで対象を解決し、取得できた公開UUIDで棋譜と4ゲームのレートを読みます。モード切替は取得済みの戦績を使います。プロフィール・棋譜のどちらかが404を返した場合、開いている公開IDまたは公開参照UUID単位で閲覧不可を保持し、表示データと進行中の取得を破棄します。公開ページ内の履歴移動でも閲覧不可を維持します。ページはSPAで配信し、HTTPヘッダーと画面に `noindex` を指定します。
 
 `GET /api/players/:profileId/matches?game=…&mode=…` は認証不要です。`game` は必須で、`mode` は四人ゲームだけに指定します。account 文脈が公開プロフィールと同じ条件で対象・統合先を解決し、record 文脈の `readMatchHistory` が参加索引と保存済み対局から公開要約を生成します。応答直前に公開可否と解決先を再照合し、読取中の退会や統合で対象が変わった場合は404を返します。応答は `{ matches: MatchSummary[] }` で、全応答が `no-store` です。条件不正は400、閲覧できない対象は404、取得障害は503を返します。
@@ -1249,6 +1256,8 @@ Webの `useMatchHistoryFilter` は本人の公開識別子と選択をブラウ�
 番号は内部予約と公開索引へ保存し、索引のrevision・instanceId照合と通常ルームへの再利用時の消去を維持します。`GET /api/lobby/rooms?view=cards&includeMatchSequence=1` の要求時だけ省略可能な正整数 `matchSequence` を返します。カード以外の指定と不正値は400です。未採番の部屋は省略し、一覧取得で採番しません。旧公開メタ情報RPC、既存APIの省略時応答、WebSocket・保存済み棋譜の形式は維持します。
 
 新Webは `includeMatchKind=1` とともに要求し、共通カードが名前を整形します。新Webには対応Workerが必要で、旧Workerへの自動再取得は行いません。反映順はmigration→Worker→Webとし、Workerを切り戻す場合は対応するWebも戻します。
+
+`GET /api/lobby/rooms?view=cards&includeRoomName=1` の要求時だけ、名前付きの通常ルームに `roomName` を返します。カード以外の指定と不正値は400です。省略時の一覧と既存の公開メタ情報RPCの応答形式を維持します。新Webは総合・ゲーム別ロビーの共通取得でこの指定を追加し、400時に指定を外して自動再取得しません。
 
 ## ゲーム別のランキング
 

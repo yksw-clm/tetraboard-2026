@@ -36,6 +36,20 @@
       "when": 1795772765873,
       "tag": "0004_board_post_numbers",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796107057829,
+      "tag": "0005_room_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796131802946,
+      "tag": "0006_tournament_win_entries",
+      "breakpoints": true
     }
   ]
 }

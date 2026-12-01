@@ -20,7 +20,7 @@ function post(body: unknown, headers: HeadersInit = { "Content-Type": "applicati
 
 type EntryResponse = ReturnType<typeof createRoomContract.responseWithSnapshot.parse>;
 
-async function expectEntryMatchesReads(entry: EntryResponse) {
+async function expectEntryMatchesReads(entry: EntryResponse, roomName: string) {
   const [loaded, me] = await Promise.all([
     request(`/rooms/${entry.room.id}?stamps=1&eliminatedHands=1`),
     request(`/rooms/${entry.room.id}/me`, {
@@ -30,30 +30,36 @@ async function expectEntryMatchesReads(entry: EntryResponse) {
   expect(loaded.status).toBe(200);
   expect(me.status).toBe(200);
   const snapshot = getRoomContract.response.parse(await loaded.json());
-  expect(entry.snapshot).toEqual({ ...snapshot, serverNowMs: expect.any(Number) });
+  const { roomName: fetchedName, ...room } = snapshot.room;
+  expect(fetchedName).toBe(roomName);
+  expect(entry.snapshot).toEqual({ ...snapshot, room, serverNowMs: expect.any(Number) });
   expect(entry.currentMembership).toEqual(
     getRoomMembershipContract.response.parse(await me.json()),
   );
 }
 
 test("指定なしの作成と参加を旧クライアントの strict schema が受理する", async () => {
-  const created = await request("/rooms", post(createBody));
+  const created = await request("/rooms", post({ ...createBody, roomName: "対戦しませんか" }));
   expect(created.status).toBe(201);
   const entry = createRoomContract.response.parse(await created.json());
   expect(Object.keys(entry).sort()).toEqual(["membership", "room"]);
+  expect(entry.room).not.toHaveProperty("roomName");
   const joined = await request(`/rooms/${entry.room.id}/players`, post(joinBody));
   expect(joined.status).toBe(200);
-  expect(Object.keys(joinRoomContract.response.parse(await joined.json())).sort()).toEqual([
-    "membership",
-    "room",
-  ]);
+  const participant = joinRoomContract.response.parse(await joined.json());
+  expect(Object.keys(participant).sort()).toEqual(["membership", "room"]);
+  expect(participant.room).not.toHaveProperty("roomName");
 });
 
 test.each(["four-reversi", "four-shogi"])(
-  "%s の作成と参加はスナップショットと発行した資格の本人情報を GET と同じ形で返す",
+  "%s の名前付きルームの作成と参加は旧クライアントが読める初期表示と本人情報を返す",
   async (game) => {
     const host = await accountFixture();
-    const created = await request("/rooms?snapshot=1", post({ ...createBody, game }, host.headers));
+    const roomName = "対戦しませんか";
+    const created = await request(
+      "/rooms?snapshot=1",
+      post({ ...createBody, game, roomName }, host.headers),
+    );
     expect(created.status).toBe(201);
     const entry = createRoomContract.responseWithSnapshot.parse(await created.json());
     expect(entry.currentMembership).toMatchObject({
@@ -61,7 +67,7 @@ test.each(["four-reversi", "four-shogi"])(
       role: "host",
       accountLinked: true,
     });
-    await expectEntryMatchesReads(entry);
+    await expectEntryMatchesReads(entry, roomName);
 
     const joined = await request(
       `/rooms/${entry.room.id}/players?snapshot=1`,
@@ -73,7 +79,11 @@ test.each(["four-reversi", "four-shogi"])(
       playerId: participant.membership.playerId,
       role: "player",
     });
-    await expectEntryMatchesReads(participant);
+    await expectEntryMatchesReads(participant, roomName);
+    for (const value of [entry, participant]) {
+      expect(value.room).not.toHaveProperty("roomName");
+      expect(value.snapshot?.room).not.toHaveProperty("roomName");
+    }
     if (game === "four-reversi") {
       for (const value of [entry, participant]) {
         expect(value.room).not.toHaveProperty("roundId");

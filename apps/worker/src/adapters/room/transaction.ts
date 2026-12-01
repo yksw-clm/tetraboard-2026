@@ -6,7 +6,7 @@ import { type PendingRoomIndex } from "./roomIndexWrite";
 import { pendingTournamentStatePrefix } from "@tetraboard/context-tournament";
 import { indexRevisionKey, pendingIndexKey } from "./indexJob";
 import { pendingMatches } from "./matchJob";
-import { publicMetadata } from "./metadata";
+import { indexedRoomMetadata } from "./metadata";
 import { pendingShogiMatches } from "./shogiMatchJob";
 import { readRoom } from "./state";
 
@@ -23,7 +23,7 @@ export function withIndexTransaction<T>(
     runtime.usageEvents.run(() =>
       runtime.ctx.storage.transactionSync(() => {
         const before = previousRoom === undefined ? readRoom(runtime) : previousRoom;
-        const previous = before === null ? null : publicMetadata(runtime, before);
+        const previous = before === null ? null : indexedRoomMetadata(runtime, before);
         const value = action(before);
         const after = resultingRoom ? resultingRoom(value) : readRoom(runtime);
         committedRoom = after;
@@ -45,7 +45,7 @@ export function withIndexTransaction<T>(
             after.publicUpdatedAtMs !== before.publicUpdatedAtMs);
         if (changed) {
           const revision = (runtime.ctx.storage.kv.get<number>(indexRevisionKey) ?? 0) + 1;
-          const metadata = after === null ? previous : publicMetadata(runtime, after);
+          const metadata = after === null ? previous : indexedRoomMetadata(runtime, after);
           if (metadata === null) throw new Error("Missing room metadata for index update");
           const now = Date.now();
           runtime.ctx.storage.kv.put(indexRevisionKey, revision);

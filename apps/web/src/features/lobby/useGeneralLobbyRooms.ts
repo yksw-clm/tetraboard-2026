@@ -56,6 +56,7 @@ export function useGeneralLobbyRooms(game?: GameId) {
             view: "cards",
             includeMatchKind: "1",
             includeMatchSequence: "1",
+            includeRoomName: "1",
           });
           if (game) query.set("game", game);
           if (capacity !== "all") query.set("capacity", String(capacity));

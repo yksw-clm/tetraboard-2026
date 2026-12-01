@@ -137,6 +137,33 @@ export const getPlayerGameRatingsContract = {
     games: z.record(z.enum(ratedMatchmakingGameIds), gameRatingSummarySchema).nullable(),
   }),
 } as const;
+export const playerTournamentWinsPageSize = 20;
+const tournamentWinIdSchema = z.int().positive();
+export const getPlayerTournamentWinsContract = {
+  method: "GET",
+  path: "/players/:profileId/tournament-wins",
+  params: z.strictObject({ profileId: z.uuid() }),
+  query: z.union([
+    z.strictObject({}),
+    z.strictObject({
+      view: z.literal("history"),
+      cursor: z
+        .string()
+        .regex(/^[1-9]\d*$/)
+        .transform(Number)
+        .pipe(tournamentWinIdSchema)
+        .optional(),
+    }),
+  ]),
+  countResponse: z.strictObject({ profileId: z.uuid(), count }),
+  historyResponse: z.strictObject({
+    profileId: z.uuid(),
+    items: z
+      .array(z.strictObject({ id: tournamentWinIdSchema, name: z.string(), startsAtMs: count }))
+      .max(playerTournamentWinsPageSize),
+    nextCursor: tournamentWinIdSchema.nullable(),
+  }),
+} as const;
 export const previewRoomSchema = roomPublicMetadataSchema.safeExtend({
   profileTarget: playerProfileTargetSchema.optional().nullable(),
 });

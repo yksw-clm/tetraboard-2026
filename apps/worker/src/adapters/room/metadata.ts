@@ -42,17 +42,7 @@ export function publicMetadata(
     matchKind: kind,
     ...(matchSequence === undefined ? {} : { matchSequence }),
     hostPlayerId: host?.id ?? null,
-    participantPreviews: room.players.map((player) => ({
-      playerId: player.id,
-      appearance:
-        player.kind === "cpu"
-          ? cpuPlayerAppearance(player)
-          : {
-              kind: "human",
-              avatarUrl: player.retired ? null : player.avatarUrl,
-              ...(player.retired ? { retired: true as const } : {}),
-            },
-    })),
+    participantPreviews: metadataParticipants(room),
     ...roomPublicMetadataSchema.parse({
       id: room.id,
       ...("matchmaking" in room && room.matchmaking ? { matchmaking: true } : {}),
@@ -73,6 +63,27 @@ export function publicMetadata(
       updatedAtMs: room.publicUpdatedAtMs,
     }),
   };
+}
+
+export function indexedRoomMetadata(runtime: RoomRuntime, room: Room) {
+  return {
+    ...publicMetadata(runtime, room),
+    ...(room.roomName === undefined ? {} : { roomName: room.roomName }),
+  };
+}
+
+function metadataParticipants(room: Room): IndexedRoomParticipant[] {
+  return room.players.map((player) => ({
+    playerId: player.id,
+    appearance:
+      player.kind === "cpu"
+        ? cpuPlayerAppearance(player)
+        : {
+            kind: "human",
+            avatarUrl: player.retired ? null : player.avatarUrl,
+            ...(player.retired ? { retired: true as const } : {}),
+          },
+  }));
 }
 
 function metadataHost(runtime: RoomRuntime, room: Room) {

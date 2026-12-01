@@ -1,4 +1,4 @@
-import { guestStorageNotice } from "./guestAccount";
+import { guestStorageNotice } from "./guestStorageNotice";
 import { AppAvatar } from "../../shared/ui/AppAvatar";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppTextField } from "../../shared/ui/AppTextField";
@@ -8,6 +8,7 @@ import { Tooltip } from "@heroui/react";
 import { useState } from "react";
 import { AppIcon } from "../../shared/ui/AppIcon";
 import { randomGuestAvatar } from "./guestAvatar";
+import { getRoomEntryProfile } from "./roomEntryProfile";
 
 export function RoomIdentityFields({
   name,
@@ -49,14 +50,15 @@ export function RoomIdentityFields({
         </AppButton>
       </div>
     );
-  if (account.user && (!account.user.isGuest || account.user.nameCustomized))
+  const profile = getRoomEntryProfile(account.user);
+  if (profile)
     return (
       <div className="flex items-center gap-3 min-w-0" aria-label="参加するアカウント">
-        <AppAvatar src={account.user.avatarUrl} label={account.user.name} />
+        <AppAvatar src={profile.avatarUrl} label={profile.name} />
         <div className="min-w-0">
-          <strong className="block wrap-anywhere">{account.user.name}</strong>
+          <strong className="block wrap-anywhere">{profile.name}</strong>
           <p className="text-muted text-xs">
-            {account.user.isGuest ? "ゲスト" : "このアカウントで参加します。"}
+            {profile.isGuest ? "ゲスト" : "このアカウントで参加します。"}
           </p>
         </div>
       </div>

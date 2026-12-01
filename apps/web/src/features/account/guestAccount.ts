@@ -6,22 +6,22 @@ import {
 } from "@tetraboard/protocol";
 import { legalVersion } from "@tetraboard/protocol/privacy";
 import { accountRequest, readAccount } from "./accountApi";
+import { getRoomEntryProfile } from "./roomEntryProfile";
 
-export const guestStorageNotice =
-  "ゲストの名前と記録はこのブラウザで使えます。Cookieを削除すると復旧できません。Google・Discordに連携すると別端末でも使えます。";
 let pending: Promise<AccountProfile> | null = null;
 export async function ensureGuestAccount(
   name: string,
   user: AccountProfile | null,
   avatarPresetId?: AvatarPresetId,
 ): Promise<AccountProfile> {
-  if (user && (!user.isGuest || user.nameCustomized)) return user;
+  const profile = getRoomEntryProfile(user);
+  if (profile) return profile;
   const parsed = profileInputSchema.shape.name.safeParse(name);
   if (!parsed.success) throw new Error("ニックネームを1〜10文字で入力してください。");
   if (pending) return pending;
   const create = async () => {
-    const current = await readAccount(AbortSignal.timeout(10000));
-    if (current && (!current.isGuest || current.nameCustomized)) return current;
+    const current = getRoomEntryProfile(await readAccount(AbortSignal.timeout(10000)));
+    if (current) return current;
     const result = accountProfileSchema.parse(
       await accountRequest("/api/account/guest", {
         method: "POST",

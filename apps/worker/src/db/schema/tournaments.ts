@@ -79,6 +79,9 @@ export const tournamentEntries = sqliteTable(
     primaryKey({ columns: [t.id] }),
     unique("tournament_entries_tournament_key_account_id_unique").on(t.tournamentKey, t.accountId),
     index("tournament_entries_list").on(t.tournamentKey, t.enteredAtMs, t.id),
+    index("tournament_entries_active_account")
+      .on(t.accountId, t.tournamentKey)
+      .where(sql`deleted = 0`),
   ],
 );
 

@@ -3,13 +3,14 @@ import { createMemoryRouter, NavigationType, RouterProvider } from "react-router
 import { type GameId, gameCatalog, gameIds } from "@tetraboard/protocol/games";
 import { type MatchSummary } from "@tetraboard/protocol";
 import { AccountLayout } from "../src/features/account/AccountSession";
+import { BoardAuthor } from "../src/features/board/BoardAuthor";
 import { PlayerProfileProvider } from "../src/features/players/PlayerProfileProvider";
 import { PlayerProfileTrigger } from "../src/features/players/PlayerProfileTrigger";
 import { PublicPlayerPage } from "../src/features/players/PublicPlayerPage";
 import { startPageMetadata } from "../src/seo/pageMetadata";
 import { match } from "../test/fixtures/matchSummary";
 import { profile as signedIn } from "../test/fixtures/account";
-import { act, flush, press, render, requests } from "./harness";
+import { act, clock, flush, press, render, requests } from "./harness";
 
 const playerId = "10000000-0000-4000-8000-000000000001";
 const otherId = "20000000-0000-4000-8000-000000000002";
@@ -18,6 +19,7 @@ const pagePath = `/players/${playerId}`;
 const otherPath = `/players/${otherId}`;
 const usernamePath = "/users/@public_player";
 const otherUsernamePath = "/users/@other_player";
+const boardSource = "/posts/1001?from=timeline#reply-1002";
 const zero = { total: 0, wins: 0, losses: 0, draws: 0 };
 const reversiMatch: MatchSummary = {
   game: "reversi",
@@ -63,6 +65,7 @@ const histories = () =>
 const session = () => requests.findLast((request) => request.url === "/api/account/session")!;
 const ratings = () =>
   requests.filter(({ url }) => url.startsWith("/api/players/") && url.endsWith("/game-ratings"));
+const winRequests = () => requests.filter(({ url }) => url.includes("/tournament-wins"));
 const games = {
   "four-reversi": { status: "rated", rating: 1620 },
   "four-shogi": { status: "placement", games: 2 },
@@ -75,7 +78,13 @@ const gameButtons = (view: HTMLElement) => [
 const gameButton = (view: HTMLElement, game: GameId) =>
   gameButtons(view).find((button) => button.textContent?.startsWith(gameCatalog[game].name))!;
 
-function open(initialEntry = pagePath) {
+function open(initialEntry = pagePath, sameUrlLink = false) {
+  const author = {
+    name: "掲示板の投稿者",
+    avatarUrl: null,
+    profileTarget: { source: "profile" as const, profileId: playerId },
+  };
+  const publicAuthor = { ...author, username: "public_player" };
   const router = createMemoryRouter(
     [
       {
@@ -98,8 +107,25 @@ function open(initialEntry = pagePath) {
               </PlayerProfileTrigger>
             ),
           },
+          {
+            path: "/posts/:id",
+            element: (
+              <>
+                <BoardAuthor author={author} game="four-shogi" />
+                <BoardAuthor author={publicAuthor} game="four-shogi" />
+              </>
+            ),
+          },
           { path: "/players/:profileId", element: <PublicPlayerPage /> },
-          { path: "/users/:handle", element: <PublicPlayerPage /> },
+          {
+            path: "/users/:handle",
+            element: (
+              <>
+                <PublicPlayerPage />
+                {sameUrlLink && <BoardAuthor author={publicAuthor} game="four-shogi" />}
+              </>
+            ),
+          },
           { path: "/matches/:matchId", element: <p>公開棋譜の画面</p> },
           { path: "/account", element: <p>マイページ</p> },
           { path: "/account/setup", element: <p>初回設定の画面</p> },
@@ -111,6 +137,341 @@ function open(initialEntry = pagePath) {
   const view = render(<RouterProvider router={router} />);
   return { view, router };
 }
+
+const backButton = (view: HTMLElement) =>
+  [...view.querySelectorAll("main button")].find((button) => button.textContent === "戻る");
+
+test("公開ゲストの大会優勝はゲーム切替後も同じ件数を使う", async () => {
+  const { view } = open();
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond({ ...player("four-reversi"), isGuest: true });
+  await flush();
+  expect(winRequests().map(({ url }) => url)).toEqual([`/api${pagePath}/tournament-wins`]);
+  expect(view.querySelector('[aria-label^="大会優勝"]')).toBeNull();
+  winRequests()[0]!.respond({ profileId: playerId, count: 1 });
+  await flush();
+  expect(view.querySelector('[aria-label="大会優勝 1回"]')?.textContent).toContain("大会優勝");
+
+  act(() => gameButton(view, "four-shogi").click());
+  await flush();
+  profiles()
+    .at(-1)!
+    .respond({ ...player("four-shogi"), isGuest: true });
+  await flush();
+  press(view, "ダブルス");
+  expect(view.querySelector('[aria-label="大会優勝 1回"]')).not.toBeNull();
+  expect(winRequests()).toHaveLength(1);
+});
+
+test("公開プロフィールの大会優勝歴をキーボードで開き、追加取得を再試行して元のボタンに戻る", async () => {
+  const { view } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  winRequests()[0]!.respond({ profileId: playerId, count: 21 });
+  await flush();
+  const title = view.querySelector<HTMLButtonElement>('[aria-label="大会優勝 21回"]')!;
+  expect(title.textContent).toBe("🏆 大会優勝 ×21");
+  expect(title.querySelector('[aria-hidden="true"]')?.textContent).toBe("🏆");
+  expect(winRequests()).toHaveLength(1);
+  const keyPress = (target: HTMLElement, key: string) =>
+    act(() => {
+      for (const type of ["keydown", "keyup"]) {
+        target.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
+      }
+    });
+  act(() => title.focus());
+  keyPress(title, "Enter");
+  await flush();
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("大会の優勝歴");
+  expect(winRequests()[1]!.url).toBe(`/api${pagePath}/tournament-wins?view=history`);
+  const longName = "長".repeat(80);
+  const startsAtMs = Date.UTC(2025, 11, 31, 15, 30);
+  const items = Array.from({ length: 20 }, (_, index) => ({
+    id: 21 - index,
+    name: index === 0 ? longName : `大会 ${21 - index}`,
+    startsAtMs,
+  }));
+  winRequests()[1]!.respond({ profileId: playerId, items, nextCursor: 2 });
+  await flush();
+  expect(dialog.querySelector("li")?.textContent).toContain(longName);
+  expect(dialog.querySelector("li")?.textContent).toContain("2026年1月1日");
+  expect(dialog.querySelector("li a")?.getAttribute("href")).toBe("/tournaments/21");
+  expect(dialog.querySelector("li a")?.textContent).toBe("結果を見る");
+
+  const more = [...dialog.querySelectorAll("button")].find(
+    (button) => button.textContent === "もっと見る",
+  )!;
+  act(() => more.focus());
+  press(dialog, "もっと見る");
+  await flush();
+  expect(document.activeElement === more).toBe(true);
+  expect(winRequests()[2]!.url).toEndWith("?view=history&cursor=2");
+  winRequests()[2]!.respond({}, 503);
+  await flush();
+  expect(dialog.querySelectorAll("li")).toHaveLength(20);
+  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain("取得できませんでした");
+  expect(document.activeElement === more).toBe(true);
+  press(dialog, "再試行");
+  await flush();
+  expect(document.activeElement === more).toBe(true);
+  expect(winRequests()[3]!.url).toBe(winRequests()[2]!.url);
+  winRequests()[3]!.respond({
+    profileId: playerId,
+    items: [{ id: 1, name: "最初の大会", startsAtMs }],
+    nextCursor: null,
+  });
+  await flush();
+  expect([...dialog.querySelectorAll("li a")].map((link) => link.getAttribute("href"))).toEqual(
+    Array.from({ length: 21 }, (_, i) => `/tournaments/${21 - i}`),
+  );
+  const finalResult = dialog.querySelector<HTMLAnchorElement>('a[href="/tournaments/1"]')!;
+  expect(document.activeElement === finalResult).toBe(true);
+  keyPress(finalResult, "Escape");
+  clock.advance(16);
+  await flush();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement === title).toBe(true);
+
+  keyPress(title, " ");
+  await flush();
+  winRequests()[4]!.respond({}, 503);
+  await flush();
+  const reopened = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const retry = [...reopened.querySelectorAll("button")].find(
+    (button) => button.textContent === "再試行",
+  )!;
+  act(() => retry.focus());
+  press(reopened, "再試行");
+  await flush();
+  expect(document.activeElement === retry).toBe(true);
+  const close = document.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="閉じる"]')!;
+  act(() => close.click());
+  clock.advance(16);
+  await flush();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement === title).toBe(true);
+  expect(winRequests()[5]!.init.signal?.aborted).toBe(true);
+});
+
+test("優勝歴APIの404ではプロフィールを再確認し、公開中なら称号欄だけ再試行できる", async () => {
+  const { view } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  winRequests()[0]!.respond("Not Found", 404);
+  await flush();
+  expect(view.querySelector("h1")?.textContent).toBe("公開プレイヤー");
+  expect(profiles()).toHaveLength(2);
+  profiles()[1]!.respond(player("four-reversi"));
+  await flush();
+  const retry = view.querySelector<HTMLButtonElement>('[aria-label="大会の優勝歴を再試行"]')!;
+  act(() => retry.click());
+  await flush();
+  winRequests()[1]!.respond({ profileId: playerId, count: 1 });
+  await flush();
+  const champion = view.querySelector<HTMLButtonElement>('[aria-label="大会優勝 1回"]')!;
+  act(() => champion.click());
+  await flush();
+  winRequests()[2]!.respond({ message: "プロフィールを表示できません。" }, 404);
+  await flush();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(view.querySelector('[aria-label="大会優勝 1回"]')).toBeNull();
+  profiles()[2]!.respond({ message: "プロフィールを表示できません。" }, 404);
+  await flush();
+  expect(view.querySelector("h1")?.textContent).toBe("プレイヤーページ");
+  expect(view.textContent).toContain("プロフィールを表示できません。");
+});
+
+test("別の公開プロフィールへ移ると、前の人の件数と履歴の遅い応答を破棄する", async () => {
+  const { view, router } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  const staleCount = winRequests()[0]!;
+  const visit = async (path: string, id: string) => {
+    await act(() => router.navigate(path));
+    await flush();
+    profiles().at(-1)!.respond(player("four-reversi", id));
+    await flush();
+  };
+  await visit(otherUsernamePath, otherId);
+  expect(staleCount.init.signal?.aborted).toBe(true);
+  winRequests()[1]!.respond({ profileId: otherId, count: 0 });
+  staleCount.respond({ profileId: playerId, count: 10 });
+  await flush();
+  expect(view.querySelector('[aria-label^="大会優勝"]')).toBeNull();
+
+  await visit(usernamePath, playerId);
+  winRequests()[2]!.respond({ profileId: playerId, count: 1 });
+  await flush();
+  press(view, "🏆 大会優勝");
+  await flush();
+  const staleHistory = winRequests()[3]!;
+  await visit(otherUsernamePath, otherId);
+  winRequests()[4]!.respond({ profileId: otherId, count: 0 });
+  expect(staleHistory.init.signal?.aborted).toBe(true);
+  staleHistory.respond({
+    profileId: playerId,
+    items: [{ id: 1, name: "前の人が優勝した大会", startsAtMs: 1 }],
+    nextCursor: null,
+  });
+  await flush();
+  expect(document.body.textContent).not.toContain("前の人が優勝した大会");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(view.querySelector('[aria-label^="大会優勝"]')).toBeNull();
+});
+
+test.each(["/lobby", boardSource, `${usernamePath}?game=four-shogi&mode=singles`])(
+  "%s から通常の公開IDを開くと現在の所有者を表示する",
+  async (source) => {
+    const { view, router } = open(source);
+    const direct = source.startsWith(usernamePath);
+    session().respond({ user: { ...signedIn, profileId: playerId } });
+    await flush();
+    if (source === "/lobby") {
+      press(view, "カードの名前");
+      await flush();
+      profiles()[0]!.respond(player("four-shogi"));
+      await flush();
+      expect(winRequests()).toHaveLength(0);
+    }
+    if (!direct) {
+      act(() => document.querySelector<HTMLAnchorElement>(`a[href^="${usernamePath}?"]`)!.click());
+      await flush();
+    }
+
+    const currentOwner = {
+      ...player("four-shogi", otherId),
+      username: "public_player",
+      name: "現在の所有者",
+    };
+    profiles().at(-1)!.respond(currentOwner);
+    await flush();
+    expect(view.querySelector("h1")?.textContent).toBe(currentOwner.name);
+    expect(histories()[0]!.url).toStartWith(`/api${otherPath}/matches?`);
+    expect(ratings()[0]!.url).toBe(`/api${otherPath}/game-ratings`);
+    if (direct) {
+      expect(backButton(view)).toBeUndefined();
+    } else {
+      press(view, "戻る");
+      await flush();
+      const { pathname, search, hash } = router.state.location;
+      expect(pathname + search + hash).toBe(source);
+    }
+  },
+);
+
+test("ロビーの名前リンクから開き、モード・ゲーム切替後も元のURLと履歴stateへ戻る", async () => {
+  const source = "/lobby?lobbyTab=rankings#ranking";
+  const { view, router } = open(source);
+  session().respond({ user: null });
+  await flush();
+  const sourceState = { restore: "rankings" };
+  await act(async () => router.navigate(source, { replace: true, state: sourceState }));
+
+  press(view, "カードの名前");
+  await flush();
+  profiles()[0]!.respond(player("four-shogi"));
+  await flush();
+  act(() => document.querySelector<HTMLAnchorElement>(`a[href^="${usernamePath}?"]`)!.click());
+  await flush();
+  expect(router.state.historyAction).toBe(NavigationType.Push);
+  profiles()[1]!.respond(player("four-shogi"));
+  await flush();
+  expect(backButton(view)).toBe(view.querySelector("main")!.firstElementChild!);
+  press(view, "シングルス");
+  await flush();
+  expect(router.state.historyAction).toBe(NavigationType.Push);
+  press(view, "シングルス");
+  press(view, "リバーシ");
+  await flush();
+  expect(router.state.historyAction).toBe(NavigationType.Push);
+  press(view, "リバーシ");
+  await flush();
+  expect(router.state.location.search).toBe("?game=reversi");
+  await act(async () => router.navigate(-1));
+  expect(router.state.location.search).toBe("?game=four-shogi&mode=singles");
+  await act(async () => router.navigate(-1));
+  expect(router.state.location.search).toBe("?game=four-shogi&mode=doubles");
+  await act(async () => router.navigate(1));
+  expect(router.state.location.search).toBe("?game=four-shogi&mode=singles");
+  await act(async () => router.navigate(1));
+  expect(router.state.location.search).toBe("?game=reversi");
+  press(view, "戻る");
+  await flush();
+  expect(router.state.historyAction).toBe(NavigationType.Pop);
+  expect(router.state.location).toMatchObject({
+    pathname: "/lobby",
+    search: "?lobbyTab=rankings",
+    hash: "#ranking",
+    state: sourceState,
+  });
+  await act(async () => router.navigate(1));
+  expect(router.state.location.search).toBe("?game=four-shogi&mode=doubles");
+  expect(backButton(view)).toBeDefined();
+});
+
+test("投稿者リンクは旧URLと同じURLの置換後も本人照合と掲示板への戻り先を保つ", async () => {
+  const { view, router } = open(boardSource, true);
+  session().respond({ user: null });
+  await flush();
+  const clickAuthor = (path: string) =>
+    act(() => view.querySelector<HTMLAnchorElement>(`a[href^="${path}?"]`)!.click());
+  clickAuthor(pagePath);
+  await flush();
+  expect(router.state.location.pathname).toBe(pagePath);
+  expect(router.state.location.state?.expectedProfileId).toBeUndefined();
+  profiles()[0]!.respond(player("four-shogi"));
+  await flush();
+  expect(router.state.location.pathname).toBe(usernamePath);
+  expect(router.state.historyAction).toBe(NavigationType.Replace);
+  expect(router.state.location.state.expectedProfileId).toBe(playerId);
+  profiles()[1]!.respond(player("four-shogi"));
+  await flush();
+  press(view, "ダブルス");
+  await flush();
+  press(view, "シングルス");
+  await flush();
+  clickAuthor(usernamePath);
+  await flush();
+  expect(router.state.historyAction).toBe(NavigationType.Replace);
+  expect(router.state.location.state.expectedProfileId).toBe(playerId);
+  press(view, "リバーシ");
+  await flush();
+  profiles()
+    .at(-1)!
+    .respond({ ...player("reversi", otherId), username: "public_player" });
+  await flush();
+  expect(view.textContent).toContain("プロフィールを表示できません。");
+  press(view, "戻る");
+  await flush();
+  expect(router.state.location).toMatchObject({
+    pathname: "/posts/1001",
+    search: "?from=timeline",
+    hash: "#reply-1002",
+  });
+});
+
+test("共有URLで直接開き、同じURLへのリンクで履歴を置き換えても戻るは表示しない", async () => {
+  const { view, router } = open(`${usernamePath}?game=four-shogi&mode=singles`, true);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-shogi"));
+  await flush();
+  expect(backButton(view)).toBeUndefined();
+  act(() => view.querySelector<HTMLAnchorElement>(`a[href^="${usernamePath}?"]`)!.click());
+  await flush();
+  expect(router.state.historyAction).toBe(NavigationType.Replace);
+  press(view, "ダブルス");
+  await flush();
+  expect(backButton(view)).toBeUndefined();
+});
 
 test("本人のカード内の名前リンクは再確認中でもマイページへ移動し、戻るとロビーを開く", async () => {
   const { view, router } = open("/lobby");
@@ -125,6 +486,7 @@ test("本人のカード内の名前リンクは再確認中でもマイペー�
   act(() => document.querySelector<HTMLAnchorElement>(`a[href^="${usernamePath}?"]`)!.click());
   await flush();
   expect(router.state.location.pathname).toBe(usernamePath);
+  expect(backButton(view)).toBeUndefined();
   profiles()[1]!.respond(player("four-shogi"));
   await flush();
   expect(router.state.historyAction).toBe(NavigationType.Replace);
@@ -135,6 +497,7 @@ test("本人のカード内の名前リンクは再確認中でもマイペー�
     modes: { "four-shogi": "doubles" },
   });
   expect(view.textContent).toContain("マイページ");
+  expect(backButton(view)).toBeUndefined();
   expect(profiles()).toHaveLength(2);
   expect(histories()).toHaveLength(0);
   expect(ratings()).toHaveLength(0);
@@ -163,6 +526,7 @@ test("直アクセスでは本人の確認を待ち、公開プロフィール�
   expect(profiles()).toHaveLength(0);
   expect(histories()).toHaveLength(0);
   expect(ratings()).toHaveLength(0);
+  expect(winRequests()).toHaveLength(0);
 });
 
 test.each([
@@ -608,6 +972,7 @@ test("以前のUUIDリンクは現在の公開IDに履歴置換し、ゲーム�
   await flush();
   expect(view.textContent).toContain("@renamed_player");
   expect(view.textContent).toContain("4局 2勝 (.500)");
+  expect(backButton(view)).toBeUndefined();
   await act(async () => router.navigate(-1));
   expect(router.state.location.pathname).toBe("/lobby");
 });

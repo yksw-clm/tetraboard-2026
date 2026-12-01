@@ -1,0 +1,1 @@
+ALTER TABLE `room_index` ADD `room_name` text;

@@ -86,6 +86,8 @@ async function tryRoomCodes(
       request,
     });
 
+    if (request.roomName !== undefined) initialRoom.roomName = request.roomName;
+
     let admission: AccountAdmission | undefined;
     try {
       if (profile.user) {

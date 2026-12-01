@@ -35,23 +35,38 @@ function visibility(value: string) {
   act(() => document.dispatchEvent(new Event("visibilitychange")));
 }
 
-test("総合ロビーは4ゲームのレートを表示し、掲示板の初回案内を開かない", async () => {
+test("総合ロビーはゲーム名、本人レート、受付状態の順に表示する", async () => {
   visibility("visible");
   const view = render(wrap(user)(<GeneralLobbyPage />));
   clock.advance(0);
   expect(latest().init.cache).toBe("no-store");
-  expect(section(view).textContent).toContain("読み込んでいます");
+  const notices = section(view).querySelectorAll('[role="status"]');
+  expect(notices).toHaveLength(1);
+  expect(notices[0].textContent).toContain("レート情報を読み込んでいます");
+  for (const game of ratedMatchmakingGameIds) {
+    expect(card(view, game).textContent).toContain("受付確認中");
+    expect(card(view, game).querySelectorAll('span[aria-hidden="true"]')).toHaveLength(1);
+  }
   latest().respond(result());
   await flush();
-  expect(card(view, "shogi").textContent).toContain("レート1542");
+  for (const [game, name, rating] of [
+    ["shogi", "将棋", 1542],
+    ["reversi", "リバーシ（オセロ）", 1723],
+  ] as const) {
+    const link = card(view, game);
+    expect(link.textContent).toMatch(new RegExp(`${name}.*現在のレート ${rating}.*レート戦`, "s"));
+    const icons = link.querySelectorAll("svg");
+    expect(icons).toHaveLength(1);
+    expect(icons[0].getAttribute("aria-hidden")).toBe("true");
+    expect(icons[0].parentElement?.textContent).toBe(`現在のレート ${rating}`);
+  }
   expect(card(view, "reversi").textContent).toContain("受付停止中");
-  expect(card(view, "reversi").textContent).toContain("1723");
-  expect(card(view, "four-reversi").textContent).toContain("認定中 2/5局");
-  expect(card(view, "four-shogi").textContent).toContain("認定前 0/5局");
-  for (const game of ratedMatchmakingGameIds)
-    expect(card(view, game).textContent).toContain("レート戦");
-  for (const game of ["gomoku", "four-gomoku"])
-    expect(card(view, game).textContent).not.toContain("レート");
+  expect(card(view, "four-reversi").textContent).toContain("認定中 2/5局レート戦");
+  expect(card(view, "four-shogi").textContent).toContain("認定前 0/5局レート戦");
+  expect(card(view, "four-reversi").querySelectorAll("svg")).toHaveLength(0);
+  expect(card(view, "four-shogi").querySelectorAll("svg")).toHaveLength(0);
+  expect(card(view, "gomoku").textContent).toBe("五目並べ");
+  expect(card(view, "four-gomoku").textContent).toBe("四人五目並べ");
   clock.advance(30000);
   expect(requests.filter(({ url }) => url === path)).toHaveLength(1);
   expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -60,9 +75,11 @@ test("総合ロビーは4ゲームのレートを表示し、掲示板の初回�
   visibility("visible");
   const refreshed = result();
   refreshed.games.shogi.summary = { status: "rated", rating: 1558 };
+  refreshed.games["four-shogi"].summary = { status: "rated", rating: 1634 };
   latest().respond(refreshed);
   await flush();
   expect(card(view, "shogi").textContent).toContain("1558");
+  expect(card(view, "four-shogi").textContent).toContain("現在のレート 1634");
 });
 
 test.each([null, guestProfile()])(
@@ -77,6 +94,8 @@ test.each([null, guestProfile()])(
     await flush();
     expect(section(view).querySelectorAll('a[href="/login"]')).toHaveLength(1);
     expect(card(view, "shogi").textContent).toContain("レート戦");
+    expect(card(view, "reversi").textContent).toContain("受付停止中");
+    expect(section(view).querySelectorAll('a[href^="/games/"] svg')).toHaveLength(0);
     expect(section(view).textContent).not.toContain("認定前");
     expect(section(view).textContent).not.toContain("1542");
   },
@@ -98,6 +117,8 @@ test("取得失敗を認定前や受付停止にせず、再取得でゲーム�
   await flush();
   expect(card(view, "shogi").textContent).toContain("1542");
   expect(card(view, "reversi").textContent).toContain("取得できませんでした");
+  expect(card(view, "reversi").textContent).toContain("受付停止中");
+  expect(card(view, "reversi").querySelectorAll("svg")).toHaveLength(0);
   press(section(view), "レート情報を再取得");
   latest().respond(result());
   await flush();

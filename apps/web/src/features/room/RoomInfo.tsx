@@ -12,6 +12,13 @@ import { formatClock } from "./roomCommonPresentation";
 import type { SharedRoomSession } from "./useRoomTransport";
 import { BrowserSettingsButton } from "../../shared/ui/BrowserSettings";
 
+const joinNoticeLabels = {
+  default: "参加を通知する",
+  granted: "参加を通知中",
+  denied: "通知はブラウザで許可されていません",
+  unavailable: "このブラウザでは通知を使えません",
+};
+
 export function RoomInfo({
   session,
   onLeave,
@@ -37,11 +44,12 @@ export function RoomInfo({
   onFeedback: () => void;
   feedbackButtonRef: RefObject<HTMLButtonElement | null>;
 }) {
-  const { room, membership } = session;
+  const { room, membership, joinNotice } = session;
   const managedPath = managedRoomPath(room);
   return (
     <RoomInfoCard
       roomId={room.id}
+      roomName={room.roomName}
       settings={room.settings}
       settingsAction={
         <BrowserSettingsButton
@@ -72,6 +80,17 @@ export function RoomInfo({
         <AppIcon name="copy" />
         ルームを共有
       </AppButton>
+      {joinNotice && (
+        <AppButton
+          appearance="secondary"
+          size="compact"
+          className="w-full whitespace-normal"
+          isDisabled={joinNotice.permission !== "default"}
+          onPress={joinNotice.requestPermission}
+        >
+          {joinNoticeLabels[joinNotice.permission]}
+        </AppButton>
+      )}
       {membership === null && <p className="text-muted text-xs">観戦中です</p>}
       {managedPath === null && room.status === "waiting" && membership?.role === "host" && (
         <AppButton
@@ -118,11 +137,13 @@ export function RoomInfo({
 
 export function RoomInfoCard({
   roomId,
+  roomName,
   settings,
   children,
   settingsAction,
 }: {
   roomId: string;
+  roomName?: string;
   settings: Room["settings"];
   children: ReactNode;
   settingsAction?: ReactNode;
@@ -144,6 +165,7 @@ export function RoomInfoCard({
           {settingsAction ?? <BrowserSettingsButton compact theme={gameThemes[settings.game]} />}
         </div>
       </div>
+      {roomName !== undefined && <p className="text-sm font-semibold wrap-anywhere">{roomName}</p>}
       <dl
         className={`grid grid-cols-2 py-1 px-[10px] border border-solid rounded-[18px] [&>div]:flex [&>div]:items-center [&>div]:gap-2 [&>div]:p-1 [&>div]:min-w-0 [&>div>svg]:box-content [&>div>svg]:p-[7px] [&>div>svg]:rounded-control [&>div>svg]:text-brand [&>div>svg]:size-[18px] [&_dt]:text-muted [&_dt]:text-[10px] [&_dt]:font-[650] [&_dd]:text-xs [&_dd]:font-bold [&>div:nth-child(odd)]:border-r [&>div:nth-child(odd)]:border-solid [&>div:nth-child(odd)]:border-line [&>div:nth-child(even)]:pl-[10px] [&>div:nth-child(-n+2)]:border-b [&>div:nth-child(-n+2)]:border-solid [&>div:nth-child(-n+2)]:border-line ${settings.game === "gomoku" || settings.game === "four-gomoku" ? "bg-surface-muted border-line [&>div>svg]:bg-surface-hover" : settings.game === "four-shogi" ? "bg-[#fffaf0] border-[#eee4cd] [&>div>svg]:bg-[#fff0c9]" : "bg-[#f9fbf9] border-[#e8eee8] [&>div>svg]:bg-[#edf5ef]"}`}
       >

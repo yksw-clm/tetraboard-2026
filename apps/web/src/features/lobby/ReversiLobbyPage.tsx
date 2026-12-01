@@ -22,6 +22,7 @@ export function ReversiLobbyPage() {
         showRatedMatchmaking={ratedAvailable}
         registrationDraft={entry.registrationDraft}
         name={entry.name}
+        roomNameDraft={entry.roomNameDraft}
         roomCode={entry.roomCode}
         mode={entry.mode}
         cpuLevel={entry.cpuLevel}
@@ -55,9 +56,7 @@ export function ReversiLobbyPage() {
         onModeChange={entry.setMode}
         onTimeControlChange={entry.setTimeControl}
         onClearMessage={entry.clearMessage}
-        onSubmitRoom={(intent, roomId, instanceId, avatarPresetId) =>
-          void entry.submitRoom(intent, roomId, instanceId, avatarPresetId)
-        }
+        onSubmitRoom={entry.submitRoom}
       />
       {search.get("matchmaking") === "1" && <RatedMatchmakingDialog game="reversi" />}
     </>

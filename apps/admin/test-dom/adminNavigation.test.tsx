@@ -30,6 +30,7 @@ test("画面選択は全管理メニューへadmin配下で移動し、PCリン�
   const select = view.querySelector("select")!;
   const destinations = [
     ["/kpi", "KPI"],
+    ["/rooms", "ルーム"],
     ["/lobby-chat", "大会チャット"],
     ["/board", "掲示板"],
     ["/feedback", "フィードバック"],

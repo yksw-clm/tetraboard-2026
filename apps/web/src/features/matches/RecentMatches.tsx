@@ -16,6 +16,8 @@ import { AppSkeleton, AppSkeletonCard } from "../../shared/ui/AppSkeleton";
 import { MatchHistoryCard } from "./MatchHistoryCard";
 import { useRecentMatches } from "./useRecentMatches";
 
+const recentMatchCardWidth = "[width:min(360px,100%)]";
+
 function RecentMatchList({ game }: { game: GameId | "all" }) {
   const page = useRecentMatches(game);
   const [nowMs, setNowMs] = useState(Date.now);
@@ -62,8 +64,8 @@ function RecentMatchList({ game }: { game: GameId | "all" }) {
       </label>
       {page.isInitialLoading && (
         <div className="flex gap-3 overflow-hidden pb-1">
-          <AppSkeletonCard className="h-40 shrink-0 [width:min(320px,100%)]" />
-          <AppSkeletonCard className="h-40 shrink-0 [width:min(320px,100%)]" />
+          <AppSkeletonCard className={`h-40 shrink-0 ${recentMatchCardWidth}`} />
+          <AppSkeletonCard className={`h-40 shrink-0 ${recentMatchCardWidth}`} />
         </div>
       )}
       <div className="relative isolate min-w-0">
@@ -74,7 +76,7 @@ function RecentMatchList({ game }: { game: GameId | "all" }) {
           className="m-0 flex w-full min-w-0 flex-nowrap gap-3 overflow-x-auto list-none p-0 pb-1"
         >
           {page.matches.map((match) => (
-            <li key={match.id} className="min-w-0 shrink-0 [width:min(320px,100%)]">
+            <li key={match.id} className={`min-w-0 shrink-0 ${recentMatchCardWidth}`}>
               <MatchHistoryCard
                 match={match}
                 to={`/matches/${match.id}`}

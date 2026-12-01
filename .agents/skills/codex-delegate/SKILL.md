@@ -1,11 +1,18 @@
 ---
 name: codex-delegate
-description: Claude Code が Codex CLI を呼んで実装を任せ、差分をレビューして PR にするまでの手順。Notion のタスクを実装に回すとき、Codex に修正を頼むとき、Codex に追加レビューを頼むときに使う。
+description: TetraBoard で、開発者が選んだ設計者が別セッションの Codex に実装を任せ、差分をレビューして PR にする手順。Notion のタスクを実装に回すとき、Codex に修正や追加レビューを頼むときに使う。
 ---
 
 # Codex への実装の委任
 
-Claude Code が設計とレビューを受け持ち、実装は Codex CLI（`codex exec`）に任せる。Codex は worktree の中のファイルを変えるだけで、commit、push、PR 作成は Claude Code が行う。
+設計者が設計とレビューを受け持ち、実装は別セッションの Codex に任せる。実装者は worktree 内のファイルを変更し、設計者が commit、push、PR 作成を行う。
+
+## 設計者のモデルを決める
+
+- 設計者を起動する前に、使う AI モデルを必ず開発者本人に確認する。そのタスクで開発者が明示した選択は確認済みとする。
+- Claude Code の利用枠に余裕がある場合は、Claude Opus 5.5 を推奨する。
+- Codex の利用枠のリセットが近く、利用枠がまだ残っている場合、またはリセットの有効期限が近く、まだそのリセットを使っていない場合は、Codex GPT-6.2 Astra High を推奨する。
+- 利用枠や期限が分からない場合は、開発者に状況を確認する。
 
 試運転（TB-18、2026-11-14、codex-cli 0.162.1）で確かめたこと:
 
@@ -13,7 +20,7 @@ Claude Code が設計とレビューを受け持ち、実装は Codex CLI（`cod
 - 書き込めるのは、worktree、`/tmp`、`$TMPDIR` だけである。
 - Bun のコマンドは `mise exec --` を付けて実行する。付けないと、手元の古い Bun が使われて型チェックが失敗する。依頼文に書くコマンドにも付ける。
 
-- サンドボックスの中では localhost のポートを開けないため、Worker の統合テスト（Miniflare）を含む `bun run check` は一度失敗する。Codex は権限を上げて再実行し、成功させた（TB-20、TB-32）。いずれにしても、check は Claude Code が worktree で実行し直す。
+- サンドボックスの中では localhost のポートを開けないため、Worker の統合テスト（Miniflare）を含む `bun run check` は一度失敗する。Codex は権限を上げて再実行し、成功させた（TB-20、TB-32）。設計者も worktree で check を実行する。
 
 - 直しを頼むときは、前の会話を引き継いで `codex exec resume <セッション ID>` で再開する（TB-40 で確認）。セッション ID は最初の実行のログの冒頭（`session id:`）にある。`resume` は `-C` と `-s` を受け付けないので、worktree に移ってから実行する。
 
@@ -68,19 +75,17 @@ Claude Code が設計とレビューを受け持ち、実装は Codex CLI（`cod
 
 8. **Notion を In Review にし、PR の URL を入れる。** 開発者に、何を変えたか、何を確かめたか、何が未確認かを報告する。
 
-9. **マージして片づける。** 開発者の承認と GitHub CI の成功を確かめてから、スカッシュマージする。件名は PR タイトルに PR 番号を付けたものにする。`--match-head-commit` には完全なコミット ID を渡す（短縮形は拒否される）。
+9. **マージする。** 開発者の承認と GitHub CI の成功を確かめてから、スカッシュマージする。件名は PR タイトルに PR 番号を付けたものにする。`--match-head-commit` には完全なコミット ID を渡す（短縮形は拒否される）。
 
    ```sh
    SHA=$(gh pr view 123 --json headRefOid --jq .headRefOid)
-   gh pr merge 123 --squash --match-head-commit "$SHA" --delete-branch \
+   gh pr merge 123 --squash --match-head-commit "$SHA" \
      --subject "feat: 日本語の説明（TB-123） (#123)"
    ```
 
-   `--delete-branch` は、リモートのブランチに加えて、手元のブランチと、そのブランチを使っている worktree も消す（2026-11-14 に確認）。マージしたら Notion を Done にし、`git worktree list` で worktree が残っていないことを確かめる。残っていれば消す。
+10. **マージを確認して関連セッションと worktree を破棄する。** GitHub で PR が `MERGED` になったことを確認し、Notion を Done にする。対象の worktree の HEAD がマージされた PR の head と一致し、未コミットの変更や未追跡の作業ファイルがないことを確かめてから、設計・実装・レビューで使ったセッションを終了して worktree を削除する。
 
-   ```sh
-   git worktree remove ../tetraboard-2026-wt/tb-123
-   ```
+    Orca 管理下では `orca-cli` の手順で対象の worktree ID を指定し、`orca worktree rm` で関連セッションごと削除する。ほかの worktree は `git worktree remove` を使う。作業ブランチも片づけ、`git worktree list` と、Orca を使った場合は Orca の一覧で対象の worktree とセッションが消えたことを確認する。
 
 ## 追加レビューを頼むとき
 

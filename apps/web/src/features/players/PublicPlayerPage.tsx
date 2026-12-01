@@ -8,8 +8,8 @@ import {
   type RoomMode,
 } from "@tetraboard/protocol";
 import { defaultGameId, gameCatalog, isGameId, type GameId } from "@tetraboard/protocol/games";
-import { useCallback, useEffect, useState } from "react";
-import { Navigate, useLocation, useParams, useSearchParams } from "react-router";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AppHeader } from "../../shared/ui/AppHeader";
@@ -23,6 +23,7 @@ import { PlayerAvatar } from "../room/PlayerAvatar";
 import { PlayerProfileId, PublicPlayerStats, type PublicAccountProfile } from "./PlayerProfileCard";
 import { ProfileDetails } from "./ProfileDetails";
 import { ProfileGameButtons } from "./ProfileGameButtons";
+import { TournamentChampionTitle } from "./TournamentChampionTitle";
 import { playerGameQuery, playerProfileApiUrl, playerUsernamePath } from "./playerProfileQuery";
 import { usePublicPlayerRequest } from "./usePublicPlayerRequest";
 
@@ -40,6 +41,7 @@ function publicPlayerTarget(profileId?: string, handle?: string): PublicPlayerTa
 export function PublicPlayerPage() {
   const { profileId, handle } = useParams();
   const { state } = useLocation();
+  const navigate = useNavigate();
   const target = publicPlayerTarget(profileId, handle);
   const expectedProfileId =
     target?.source === "username" && typeof state?.expectedProfileId === "string"
@@ -51,6 +53,12 @@ export function PublicPlayerPage() {
       : profileId;
   const [search, setSearch] = useSearchParams();
   const { user, loading } = useAccount();
+  const backSteps =
+    typeof state?.profileBackSteps === "number" &&
+    Number.isSafeInteger(state.profileBackSteps) &&
+    state.profileBackSteps > 0
+      ? state.profileBackSteps
+      : null;
   const [accountChecked, setAccountChecked] = useState(!loading);
   const [unavailableProfiles, setUnavailableProfiles] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -62,6 +70,13 @@ export function PublicPlayerPage() {
   const game = isGameId(selectedGame) ? selectedGame : defaultGameId;
   const mode =
     gameCatalog[game].hasModes && search.get("mode") === "doubles" ? "doubles" : "singles";
+  const changeSelection = (nextGame: GameId, nextMode: RoomMode) => {
+    // 履歴を1項目追加するので、遷移元までの距離も1つ増やします。
+    setSearch(playerGameQuery(nextGame, nextMode), {
+      replace: false,
+      state: backSteps === null ? state : { ...state, profileBackSteps: backSteps + 1 },
+    });
+  };
 
   if (!accountChecked && !loading) setAccountChecked(true);
   if (target?.source === "profile" && user?.profileId === target.profileId)
@@ -70,6 +85,17 @@ export function PublicPlayerPage() {
     return <AppPageLoading message="ログイン状態を確認しています…" />;
 
   const theme = gameThemes[game];
+  const backButton =
+    target && backSteps !== null ? (
+      <AppButton
+        appearance="secondary"
+        size="compact"
+        className="self-start"
+        onPress={() => void navigate(-backSteps)}
+      >
+        戻る
+      </AppButton>
+    ) : null;
 
   return (
     <div className="app-theme flex min-h-dvh flex-col text-ink">
@@ -77,16 +103,20 @@ export function PublicPlayerPage() {
       <div className={`lobby-background flex-1 text-ink ${appThemeClasses[theme]}`}>
         <main className={`${appPageWidthClasses} flex flex-col gap-5 py-6 sm:py-8`}>
           {!target || (targetKey && unavailableProfiles.has(targetKey)) ? (
-            <UnavailablePlayerCard />
+            <>
+              {backButton}
+              <UnavailablePlayerCard />
+            </>
           ) : (
             <PublicPlayerContent
               key={targetKey}
               target={target}
               expectedProfileId={expectedProfileId}
+              backButton={backButton}
               game={game}
               mode={mode}
-              onGameChange={(next) => setSearch(playerGameQuery(next, "singles"), { state })}
-              onModeChange={(next) => setSearch(playerGameQuery(game, next), { state })}
+              onGameChange={(next) => changeSelection(next, "singles")}
+              onModeChange={(next) => changeSelection(game, next)}
               onUnavailable={markUnavailable}
             />
           )}
@@ -116,6 +146,7 @@ function OwnPlayerPage({ game, mode }: { game: GameId; mode: RoomMode }) {
 function PublicPlayerContent({
   target,
   expectedProfileId,
+  backButton,
   game,
   mode,
   onGameChange,
@@ -124,6 +155,7 @@ function PublicPlayerContent({
 }: {
   target: PublicPlayerTarget;
   expectedProfileId?: string;
+  backButton: ReactNode;
   game: GameId;
   mode: RoomMode;
   onGameChange: (game: GameId) => void;
@@ -158,6 +190,9 @@ function PublicPlayerContent({
   const redirectToCanonical = canonicalPath && canonicalPath !== location.pathname;
   const legacyProfileId = target.source === "profile" ? target.profileId : null;
   const [confirmedProfileId, setConfirmedProfileId] = useState<string | null>(null);
+  const [confirmedWinsProfileId, setConfirmedWinsProfileId] = useState<string>();
+  if (player && player.profileId !== confirmedWinsProfileId)
+    setConfirmedWinsProfileId(player.profileId);
   const playerProfileId = player && !player.isGuest ? player.profileId : null;
   // ゲーム切替中はレートの再取得を省き、表示は現行プロフィールの照合を待ちます。
   const ratingProfileId =
@@ -184,32 +219,40 @@ function PublicPlayerContent({
       ? ratings.result.data.games
       : null;
   if (ownProfile) return <OwnPlayerPage game={game} mode={mode} />;
-  if (unexpectedOwner) return <UnavailablePlayerCard />;
+  if (unexpectedOwner)
+    return (
+      <>
+        {backButton}
+        <UnavailablePlayerCard />
+      </>
+    );
   if (player && redirectToCanonical)
     return (
       <Navigate
-        to={{ pathname: canonicalPath, search: location.search }}
+        to={{ pathname: canonicalPath, search: location.search, hash: location.hash }}
         replace
         state={{
+          ...location.state,
           expectedProfileId: target.source === "profile" ? player.profileId : expectedProfileId,
         }}
       />
     );
+  const checkingOwnProfile =
+    user &&
+    target.source === "username" &&
+    profile.result.status === "loading" &&
+    confirmedProfileId === null;
   return (
     <>
+      {!checkingOwnProfile && backButton}
       <AppCard>
-        {player ? (
-          <PlayerIdentity profile={player} />
-        ) : (
-          <>
-            <h1 className="m-0 text-xl font-bold">プレイヤーページ</h1>
-            <PlayerRequestNotice
-              loading={profile.result.status === "loading"}
-              label="プレイヤー情報"
-              onRetry={profile.retry}
-            />
-          </>
-        )}
+        <PlayerIdentity
+          profile={player}
+          winsProfileId={player?.profileId ?? confirmedWinsProfileId}
+          retryProfile={profile.retry}
+          recheckProfile={profile.recheck}
+          loading={profile.result.status === "loading"}
+        />
       </AppCard>
       <div className="flex flex-col gap-3">
         <ProfileGameButtons
@@ -242,7 +285,7 @@ function PublicPlayerContent({
             戦績
           </h2>
           {player ? (
-            <PublicPlayerStats profile={player} game={game} mode={mode} showRating={false} />
+            <PublicPlayerStats profile={player} game={game} mode={mode} />
           ) : (
             <PlayerRequestNotice loading={profile.result.status === "loading"} label="戦績" />
           )}
@@ -283,23 +326,52 @@ function PublicPlayerContent({
   );
 }
 
-function PlayerIdentity({ profile }: { profile: PublicAccountProfile }) {
+function PlayerIdentity({
+  profile,
+  winsProfileId,
+  retryProfile,
+  recheckProfile,
+  loading,
+}: {
+  profile: PublicAccountProfile | null;
+  winsProfileId?: string;
+  retryProfile: () => void;
+  recheckProfile: () => void;
+  loading: boolean;
+}) {
   return (
     <>
-      <div className="flex min-w-0 items-center gap-3">
-        <PlayerAvatar
-          appearance={{ kind: "human", avatarUrl: profile.avatarUrl }}
-          className="size-14"
-        />
-        <div className="min-w-0">
-          <h1 className="m-0 text-xl font-bold wrap-anywhere">{profile.name}</h1>
-          <PlayerProfileId profile={profile} />
+      {profile ? (
+        <div className="flex min-w-0 items-center gap-3">
+          <PlayerAvatar
+            appearance={{ kind: "human", avatarUrl: profile.avatarUrl }}
+            className="size-14"
+          />
+          <div className="min-w-0">
+            <h1 className="m-0 text-xl font-bold wrap-anywhere">{profile.name}</h1>
+            <PlayerProfileId profile={profile} />
+          </div>
         </div>
-      </div>
-      <ProfileDetails
-        profileMessage={profile.profileMessage}
-        favoriteGames={profile.favoriteGames}
-      />
+      ) : (
+        <>
+          <h1 className="m-0 text-xl font-bold">プレイヤーページ</h1>
+          <PlayerRequestNotice loading={loading} label="プレイヤー情報" onRetry={retryProfile} />
+        </>
+      )}
+      {winsProfileId && (
+        <TournamentChampionTitle
+          key={winsProfileId}
+          profileId={winsProfileId}
+          visible={profile !== null}
+          onUnavailable={recheckProfile}
+        />
+      )}
+      {profile && (
+        <ProfileDetails
+          profileMessage={profile.profileMessage}
+          favoriteGames={profile.favoriteGames}
+        />
+      )}
     </>
   );
 }

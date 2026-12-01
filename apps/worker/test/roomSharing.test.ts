@@ -52,6 +52,7 @@ test("全6ゲームの共有URLは通常UAとクローラーへゲーム別初�
   for (const game of gameIds) {
     const entry = await fixtures.create({
       name: "ホスト",
+      roomName: "誰でもどうぞ",
       quickPlay: false,
       game,
       ...(gameCatalog[game].hasModes ? { mode: "singles" } : {}),
@@ -62,6 +63,7 @@ test("全6ゲームの共有URLは通常UAとクローラーへゲーム別初�
     const bot = await page.fetch(path, { headers: { "User-Agent": "Twitterbot" } });
     const html = await user.text();
     expect(html).toBe(await bot.text());
+    expect(html).not.toContain("誰でもどうぞ");
     expect(html).toContain(`<title>${gameCatalog[game].name}のルーム | TetraBoard</title>`);
     expect(html).toContain(`content="https://tetraboard.net/assets/ogp/${game}.png"`);
     expect(html).toContain(`content="https://tetraboard.net${path}"`);

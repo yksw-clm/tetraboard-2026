@@ -41,6 +41,7 @@ export const roomIndex = sqliteTable(
     matchSequence: integer("match_sequence"),
     closedAtMs: integer("closed_at_ms"),
     closedObservedAtMs: integer("closed_observed_at_ms"),
+    roomName: text("room_name"),
   },
   (t) => [
     primaryKey({ columns: [t.roomId] }),

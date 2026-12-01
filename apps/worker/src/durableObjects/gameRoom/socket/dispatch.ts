@@ -3,7 +3,13 @@ import { unreachable } from "../../../adapters/room/games/gameProgress";
 import type { RoomRuntime } from "../runtime";
 import { authenticate } from "./authenticate";
 import { handleChat, handleStamp } from "./interactions";
-import { handleReady, handleSettings, handleGameSettings, handleTimeControl } from "./settings";
+import {
+  handleReady,
+  handleSettings,
+  handleRoomName,
+  handleGameSettings,
+  handleTimeControl,
+} from "./settings";
 import { handleStart, handleDrawOrDeclare, handleResign, handleAction } from "./game";
 
 export async function dispatchMessage(
@@ -21,6 +27,8 @@ export async function dispatchMessage(
       return handleChat(runtime, socket, command, tokenHash!);
     case "room.ready.set":
       return handleReady(runtime, socket, command, tokenHash!);
+    case "room.name.set":
+      return handleRoomName(runtime, socket, command, tokenHash!);
     case "room.settings.apply":
       return handleSettings(runtime, socket, command, tokenHash!);
     case "room.gomoku-forbidden.set":

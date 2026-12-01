@@ -1,0 +1,1 @@
+CREATE INDEX `tournament_entries_active_account` ON `tournament_entries` (`account_id`,`tournament_key`) WHERE deleted = 0;

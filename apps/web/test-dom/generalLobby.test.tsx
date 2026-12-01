@@ -87,7 +87,7 @@ test("初回失敗では空と断定せず、成功した0件表示は更新失�
   expect(view.querySelector('[role="alert"]')?.textContent).toContain("更新失敗");
   expect(view.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
 });
-test("ホームの全登録ゲームと作成ボタンはゲーム選択を経由し、作成意図とともにロビーへ移動", async () => {
+test("ホームの通常選択とルーム作成のゲーム選択は同じロビーへ移動し、作成時だけ意図を渡す", async () => {
   function Page() {
     const location = useLocation();
     return (
@@ -98,16 +98,20 @@ test("ホームの全登録ゲームと作成ボタンはゲーム選択を経�
     );
   }
   const view = render(wrap()(<Page />));
-  expect(
-    view
-      .querySelector('section[aria-labelledby="game-list-title"]')!
-      .querySelectorAll('a[href^="/games/"]'),
-  ).toHaveLength(gameIds.length);
+  const gameList = view.querySelector('section[aria-labelledby="game-list-title"]')!;
+  expect(gameList.querySelectorAll('a[href^="/games/"]')).toHaveLength(gameIds.length);
   expect(view.querySelector("h1")!.textContent).toBe("TetraBoard");
+  act(() => gameList.querySelector<HTMLAnchorElement>('a[href="/games/shogi"]')!.click());
+  expect(JSON.parse(view.querySelector("output")!.textContent!)).toEqual({
+    path: "/games/shogi",
+    state: null,
+  });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
   press(view, "ルームを作る");
   await flush();
   const dialog = document.querySelector('[role="dialog"]')!;
   expect(dialog.querySelectorAll("a")).toHaveLength(gameIds.length);
+  expect(dialog.textContent).not.toMatch(/レート|受付/);
   for (const game of gameIds) {
     const link = dialog.querySelector<HTMLAnchorElement>(
       `a[href="${gameCatalog[game].lobbyPath}"]`,

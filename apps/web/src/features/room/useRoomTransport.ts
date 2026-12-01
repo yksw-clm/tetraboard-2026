@@ -37,7 +37,9 @@ import {
 import { assertRoomIdentity, roomChangedMessage } from "../../shared/roomAccess";
 import { fetchRoom, leaveRoom } from "./roomApi";
 import { roomSounds, useSoundEffects } from "../../shared/soundEffects";
-import { RoomSoundTracker, type SoundGameState } from "./roomSoundEvents";
+import { addedRoomPlayers, RoomSoundTracker, type SoundGameState } from "./roomSoundEvents";
+import { canUseRoomJoinNotice, roomJoinNoticePlayers } from "./roomJoinNotice";
+import { useRoomJoinNotice } from "./useRoomJoinNotice";
 import { ClockWarningTracker, roomClockCount } from "./clockWarning";
 import {
   requestRoomReload,
@@ -58,6 +60,7 @@ type CommonSettingsCommand = Extract<
       | "room.mode.set"
       | "room.time-control.set"
       | "room.settings.apply"
+      | "room.name.set"
       | "room.cpu.add"
       | "room.cpu.level.set"
       | "room.cpu.remove";
@@ -139,6 +142,7 @@ export function useRoomTransport<T extends Room>({
   initialStampsSupported = false,
 }: RoomTransportOptions<T>) {
   useSoundEffects();
+  const { announce, permission, requestPermission } = useRoomJoinNotice(initialRoom.instanceId);
   const navigate = useNavigate();
   const queueController = useContext(QueueControllerContext);
   const initialMatchmaking = isMatchmakingRoom(initialRoom);
@@ -171,6 +175,7 @@ export function useRoomTransport<T extends Room>({
   const [socketError, setSocketError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const leavingRef = useRef(false);
+  const pendingJoinNoticeIds = useRef(new Set<string>());
   const [chatMessages, setChatMessages] = useState<ChatEntry[]>([]);
   const [chatNotifications, setChatNotifications] = useState<ChatEntry[]>([]);
   const [chatError, setChatError] = useState<string | null>(null);
@@ -272,7 +277,9 @@ export function useRoomTransport<T extends Room>({
     let clockReceivedAt = performance.now();
     let soundingCount: string | null = null;
     let soundReady = true;
-    let soundBaselineAtMs: number | null = null;
+    let resumeBaselineAtMs: number | null = null;
+    let previousJoinRoom: T | null = null;
+    const pendingJoinIds = pendingJoinNoticeIds.current;
     let latestSnapshot: {
       room: T;
       presence: RoomPresence;
@@ -413,6 +420,7 @@ export function useRoomTransport<T extends Room>({
       timer = null;
       for (const key of waits.keys()) clearWait(key);
       pendingChat = null;
+      pendingJoinIds.clear();
       clearPendingStamp();
       resetStamps();
       stampIds.clear();
@@ -582,7 +590,8 @@ export function useRoomTransport<T extends Room>({
         if (keepSocket && socket?.readyState === WebSocket.OPEN) {
           // 復帰中に受信した新しい局面を基準にし、溜まった通知を再演しません。
           soundTracker.baseline(latestSnapshot!.room);
-          soundBaselineAtMs = latestSnapshot!.serverNowMs;
+          resumeBaselineAtMs = latestSnapshot!.serverNowMs;
+          previousJoinRoom = latestSnapshot!.room;
           soundReady = true;
           synchronizing = false;
           if (currentMembership === null) {
@@ -633,6 +642,7 @@ export function useRoomTransport<T extends Room>({
       resetStamps();
       pauseClock();
       if (document.visibilityState !== "visible") return;
+      pendingJoinIds.clear();
       if ([...waits.values()].some((wait) => wait.expiresAt <= Date.now())) {
         recover();
       } else if (timer === null) {
@@ -648,7 +658,9 @@ export function useRoomTransport<T extends Room>({
       pauseClock();
       soundTracker.reset();
       soundReady = true;
-      soundBaselineAtMs = null;
+      resumeBaselineAtMs = null;
+      previousJoinRoom = null;
+      pendingJoinIds.clear();
       stampBaselineAtMs = null;
       socketStampSupported = stampSupported;
       socketHandsSupported = handsSupported;
@@ -752,9 +764,10 @@ export function useRoomTransport<T extends Room>({
           }
           if (latestSnapshot !== null && message.data.serverNowMs < latestSnapshot.serverNowMs)
             return;
+          const afterResumeBaseline =
+            resumeBaselineAtMs === null || message.data.serverNowMs > resumeBaselineAtMs;
           const sounds =
-            !soundReady ||
-            (soundBaselineAtMs !== null && message.data.serverNowMs <= soundBaselineAtMs)
+            !soundReady || !afterResumeBaseline
               ? []
               : soundTracker.observe(
                   snapshot,
@@ -763,6 +776,20 @@ export function useRoomTransport<T extends Room>({
           for (const sound of sounds) {
             if (sound.type === "join") roomSounds.playJoin(sound.instanceId, sound.playerId);
             else roomSounds.play(sound.sounds);
+          }
+          if (!synchronizing && afterResumeBaseline) {
+            if (previousJoinRoom !== null && document.visibilityState === "hidden") {
+              const players = roomJoinNoticePlayers(
+                snapshot,
+                currentMembership?.playerId,
+                addedRoomPlayers(previousJoinRoom, snapshot),
+              );
+              if (authenticationConfirmed) announce(players.map((player) => player.name));
+              else if (!leavingRef.current) {
+                for (const player of players) pendingJoinIds.add(player.id);
+              }
+            }
+            previousJoinRoom = snapshot;
           }
           applySnapshot({
             room: snapshot,
@@ -885,6 +912,7 @@ export function useRoomTransport<T extends Room>({
             setAuthenticated(false);
             setSocketError("参加資格を確認できませんでした。再読み込みしてください。");
             authenticationConfirmed = false;
+            pendingJoinIds.clear();
             pauseClock();
             startWait("connection");
             return;
@@ -894,6 +922,13 @@ export function useRoomTransport<T extends Room>({
           currentMembership = message.data.membership;
           setMembership(message.data.membership);
           authenticationConfirmed = true;
+          if (pendingJoinIds.size > 0 && latestSnapshot !== null) {
+            const { room } = latestSnapshot;
+            const joined = room.players.filter((player) => pendingJoinIds.has(player.id));
+            const players = roomJoinNoticePlayers(room, currentMembership.playerId, joined);
+            pendingJoinIds.clear();
+            announce(players.map((player) => player.name));
+          }
           finishConnection();
           setSocketError(null);
           return;
@@ -910,6 +945,7 @@ export function useRoomTransport<T extends Room>({
           setAuthenticated(false);
           setSocketError("参加資格を確認できませんでした。再読み込みしてください。");
           authenticationConfirmed = false;
+          pendingJoinIds.clear();
           clearWait("connection");
           void refresh(true);
         } else {
@@ -956,6 +992,7 @@ export function useRoomTransport<T extends Room>({
       releaseSounds();
     };
   }, [
+    announce,
     initialTournamentId,
     initialMatchmaking,
     navigate,
@@ -1127,6 +1164,7 @@ export function useRoomTransport<T extends Room>({
       return;
     }
     leavingRef.current = true;
+    pendingJoinNoticeIds.current.clear();
     setLeaving(true);
     clockSoundRef.current?.leave(true);
     setSocketError(null);
@@ -1242,6 +1280,9 @@ export function useRoomTransport<T extends Room>({
     : null;
   return {
     room,
+    joinNotice: canUseRoomJoinNotice(room, membership?.playerId)
+      ? { permission, requestPermission }
+      : null,
     reloadRequired,
     eliminatedHands: eliminatedHands?.roundId === displayedRoundId ? eliminatedHands : null,
     unavailable,
@@ -1277,6 +1318,8 @@ export function useRoomTransport<T extends Room>({
     handleReadyClick,
     applySettings: (command: Extract<RoomSocketClientMessage, { type: "room.settings.apply" }>) =>
       sendSettingsMessage(command),
+    setRoomName: (roomName: string | null, expectedPublicUpdatedAtMs: number) =>
+      sendSettingsMessage({ type: "room.name.set", roomName, expectedPublicUpdatedAtMs }),
     changeMode,
     changeTimeControl: (timeControl: RoomTimeControl) =>
       sendSettingsMessage({ type: "room.time-control.set", timeControl }),

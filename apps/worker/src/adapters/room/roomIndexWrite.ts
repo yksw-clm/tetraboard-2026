@@ -10,6 +10,7 @@ export type PendingRoomIndex = {
   metadata: RoomPublicMetadata & {
     matchKind?: MatchKind;
     matchSequence?: number;
+    roomName?: string;
     instanceId?: string;
     hostPlayerId?: string | null;
     participantPreviews?: IndexedRoomParticipant[];
@@ -59,6 +60,7 @@ export async function writeRoomIndex(db: D1Database, pending: PendingRoomIndex):
       room.matchKind ?? null,
       room.matchSequence ?? null,
       pending.closed ? (pending.closedAtMs ?? null) : null,
+      pending.closed ? null : (room.roomName ?? null),
       retiredName,
     )
     .run();
@@ -72,8 +74,8 @@ function roomIndexUpsertSql(
         room_id, game, mode, main_time_ms, byoyomi_ms, status, host_name, host_avatar_url,
         human_count, cpu_count, capacity, open_seats, updated_at_ms, revision, closed,
         instance_id, host_player_id, tournament_id, matchmaking, participants_json, match_kind, match_sequence,
-        closed_at_ms
-      ) AS (VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)),
+        closed_at_ms, room_name
+      ) AS (VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)),
       scrub_input AS MATERIALIZED (
         SELECT incoming.*, ${retiredHost} AS retired_host FROM incoming
       )
@@ -81,7 +83,7 @@ function roomIndexUpsertSql(
         room_id, game, mode, main_time_ms, byoyomi_ms, status, host_name, host_avatar_url,
         human_count, cpu_count, capacity, open_seats, updated_at_ms, revision, closed,
         instance_id, host_player_id, tournament_id, matchmaking, participants_json, match_kind, match_sequence,
-        closed_at_ms
+        closed_at_ms, room_name
       )
       SELECT room_id, game, mode, main_time_ms, byoyomi_ms, status,
         CASE WHEN retired_host THEN ? ELSE host_name END,
@@ -90,7 +92,7 @@ function roomIndexUpsertSql(
         CASE WHEN retired_host THEN NULL ELSE host_player_id END,
         tournament_id, matchmaking,
         CASE WHEN ${participants.needed} THEN ${participants.scrubbed} ELSE participants_json END,
-        match_kind, match_sequence, closed_at_ms
+        match_kind, match_sequence, closed_at_ms, room_name
       FROM scrub_input
       WHERE NOT EXISTS (
         SELECT 1 FROM room_index_deleted_revisions AS deleted
@@ -120,6 +122,7 @@ function roomIndexUpsertSql(
         match_kind = excluded.match_kind,
         match_sequence = excluded.match_sequence,
         closed_at_ms = excluded.closed_at_ms,
+        room_name = excluded.room_name,
         closed_observed_at_ms = NULL
       WHERE excluded.revision > room_index.revision`;
 }

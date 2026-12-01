@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { gameCatalog } from "@tetraboard/protocol/games";
-import type { Room, RoomSettingsApplyCommand, CpuLevel } from "@tetraboard/protocol";
+import {
+  roomNameInputSchema,
+  type Room,
+  type RoomSettingsApplyCommand,
+  type CpuLevel,
+} from "@tetraboard/protocol";
 import { AppDialog } from "../../shared/ui/AppDialog";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppIcon } from "../../shared/ui/AppIcon";
@@ -15,6 +20,7 @@ import { CpuLevelSelector } from "./CpuLevelSelector";
 import type { SharedRoomSession } from "./useRoomTransport";
 import { commonSettingsComplete } from "./roomSettingsCompletion";
 import { updatingSettingsClasses } from "./roomSettingsPresentation";
+import { RoomNameField } from "./RoomNameField";
 import { useCpuAddition } from "./useCpuAddition";
 
 function settingsDraft(room: Room) {
@@ -35,10 +41,16 @@ function settingsDraft(room: Room) {
     ...command,
     cpus: command.cpus.map((cpu) => ({ ...cpu, key: cpu.playerId! })),
     playerIds: room.players.map((player) => player.id),
+    roomName: room.roomName ?? "",
   };
 }
 type Draft = ReturnType<typeof settingsDraft>;
-function draftCommand({ cpus, playerIds: _ids, ...command }: Draft): RoomSettingsApplyCommand {
+function draftCommand({
+  cpus,
+  playerIds: _ids,
+  roomName: _name,
+  ...command
+}: Draft): RoomSettingsApplyCommand {
   return { ...command, cpus: cpus.map(({ key: _key, ...cpu }) => cpu) };
 }
 
@@ -53,19 +65,33 @@ export function RoomSettingsDialog({
   const account = useAccount();
   const [initial, setInitial] = useState(() => settingsDraft(room));
   const [draft, setDraft] = useState(initial);
+  const parsedRoomName =
+    draft.roomName === initial.roomName ? undefined : roomNameInputSchema.safeParse(draft.roomName);
+  const invalidRoomName = parsedRoomName?.success === false;
+  const roomNameUpdate =
+    parsedRoomName?.success && parsedRoomName.data !== (room.roomName ?? null)
+      ? parsedRoomName.data
+      : undefined;
   const [level, setLevel] = useState<CpuLevel>(session.newCpuLevel);
   const [submitted, setSubmitted] = useState(false);
   const busy = session.pendingSettingsCommand !== null;
   const blocked = !session.canManageSettings || session.leaving;
   const stale = room.publicUpdatedAtMs !== draft.expectedPublicUpdatedAtMs;
   const command = draftCommand(draft);
-  const changed = JSON.stringify(command) !== JSON.stringify(draftCommand(initial));
+  const settingsChanged = JSON.stringify(command) !== JSON.stringify(draftCommand(initial));
+  const changed = settingsChanged || roomNameUpdate !== undefined;
   const added = draft.cpus.filter((cpu) => cpu.playerId === null);
   const accountUnavailable = added.length > 0 && (account.loading || Boolean(account.error));
+  const cannotApply = blocked || stale || !changed || accountUnavailable || invalidRoomName;
   const submit = () => {
-    if (blocked || stale || accountUnavailable) return;
+    if (cannotApply) return;
     setSubmitted(true);
-    session.applySettings(command);
+    if (settingsChanged)
+      session.applySettings(
+        roomNameUpdate === undefined ? command : { ...command, roomName: roomNameUpdate },
+      );
+    else if (roomNameUpdate !== undefined)
+      session.setRoomName(roomNameUpdate, draft.expectedPublicUpdatedAtMs);
   };
   const addition = useCpuAddition({
     room,
@@ -82,6 +108,8 @@ export function RoomSettingsDialog({
       submitted &&
       !busy &&
       !session.socketError &&
+      !invalidRoomName &&
+      roomNameUpdate === undefined &&
       commonSettingsComplete(room, command, new Set(initial.playerIds))
     )
       onClose();
@@ -91,6 +119,8 @@ export function RoomSettingsDialog({
     submitted,
     busy,
     session.socketError,
+    invalidRoomName,
+    roomNameUpdate,
     command,
     initial.playerIds,
     onClose,
@@ -115,9 +145,10 @@ export function RoomSettingsDialog({
       </p>
       <form
         className={`mt-5 flex min-w-0 flex-col gap-5 ${busy ? updatingSettingsClasses : ""}`}
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (blocked || stale || !changed || accountUnavailable) return;
+          if (cannotApply) return;
           if (confirming) addition.confirm();
           else if (
             added.length > 0 &&
@@ -132,6 +163,12 @@ export function RoomSettingsDialog({
           disabled={blocked || confirming}
           className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0"
         >
+          <RoomNameField
+            value={draft.roomName}
+            onChange={(roomName) => setDraft((current) => ({ ...current, roomName }))}
+            disabled={blocked || confirming}
+            error={parsedRoomName?.error?.issues[0]?.message}
+          />
           {draft.mode !== undefined && (
             <RoomModeSetting
               mode={draft.mode}
@@ -284,11 +321,7 @@ export function RoomSettingsDialog({
           >
             {confirming ? "編集に戻る" : "キャンセル"}
           </AppButton>
-          <AppButton
-            type="submit"
-            isPending={busy}
-            isDisabled={blocked || stale || !changed || accountUnavailable}
-          >
+          <AppButton type="submit" isPending={busy} isDisabled={cannotApply}>
             {confirming ? "CPUを追加して適用" : "適用"}
           </AppButton>
         </div>
