@@ -7,8 +7,12 @@ import {
 export interface DeletionJob {
   id: string;
   avatarKey: string | null;
+}
+
+export interface DeletionRevocation {
   provider: string | null;
-  revocationToken: string | null;
+  token: string;
+  legacy: boolean;
 }
 
 export interface DeletionJobStore {
@@ -18,7 +22,8 @@ export interface DeletionJobStore {
   readRooms(accountId: string, limit: number): Promise<string[]>;
   finishRoom(accountId: string, roomId: string): Promise<void>;
   hasPendingRooms(accountId: string): Promise<boolean>;
-  clearRevocationToken(accountId: string): Promise<void>;
+  readRevocations(accountId: string): Promise<DeletionRevocation[]>;
+  clearRevocationToken(accountId: string, revoke: DeletionRevocation): Promise<void>;
   completeJob(accountId: string, now: number): Promise<void>;
 }
 
@@ -55,12 +60,25 @@ export async function runDeletionJobs(
       await effects.purgeTournaments(job.id);
       await effects.deleteFeedback(job.id);
       await effects.deleteImages(job);
-      await effects.revokeProviderToken(job.provider, job.revocationToken);
-      await store.clearRevocationToken(job.id);
+      if (!(await revokeProviders(store, effects, job.id))) continue;
       await effects.deleteAccountData(job.id);
       await store.completeJob(job.id, now());
     } catch {
       effects.reportRetry();
     }
   }
+}
+
+async function revokeProviders(store: DeletionJobStore, effects: DeletionJobEffects, id: string) {
+  let failed = false;
+  for (const revoke of await store.readRevocations(id)) {
+    try {
+      await effects.revokeProviderToken(revoke.provider, revoke.token);
+      await store.clearRevocationToken(id, revoke);
+    } catch {
+      failed = true;
+    }
+  }
+  if (failed) effects.reportRetry();
+  return !failed;
 }

@@ -131,6 +131,7 @@ export function LoginPage() {
   const [destination] = useState(readRegistrationReturn);
   const [handoff] = useState(readGuestRegistration);
   const adminDestination = params.get("destination") === "admin";
+  const needsGoogle = adminDestination && params.get("reauth") === "google";
   const signIn = useSocialSignIn(
     "login-page",
     null,
@@ -141,12 +142,20 @@ export function LoginPage() {
       saveRegistrationReturn(destination, false);
   }, [params, destination, adminDestination]);
   useEffect(() => {
-    if (!loading && !error && user && !user.isGuest && adminDestination && !params.has("error"))
+    if (
+      !loading &&
+      !error &&
+      user &&
+      !user.isGuest &&
+      adminDestination &&
+      !needsGoogle &&
+      !params.has("error")
+    )
       window.location.replace("/admin");
-  }, [loading, error, user, adminDestination, params]);
+  }, [loading, error, user, adminDestination, needsGoogle, params]);
   if (handoff && !adminDestination && (!user || params.has("error") || handoff.linkGuest))
     return <GuestRegistrationCompletion flow={handoff} />;
-  if (!loading && !error && user && !user.isGuest && !params.has("error")) {
+  if (!loading && !error && user && !user.isGuest && !needsGoogle && !params.has("error")) {
     if (adminDestination) return <p role="status">管理画面へ移動しています…</p>;
     return <Navigate to={user.profileCompleted ? "/account" : "/account/setup"} replace />;
   }

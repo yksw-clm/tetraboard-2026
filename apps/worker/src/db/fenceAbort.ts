@@ -1,4 +1,5 @@
 type FenceAbortCode =
+  | "incomplete oauth registration"
   | "account_busy"
   | "account_deleted"
   | "guest_merge_conflict"

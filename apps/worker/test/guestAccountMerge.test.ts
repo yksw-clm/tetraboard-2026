@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { expect, test } from "vitest";
 import { avatarPresets, notificationListSchema } from "@tetraboard/protocol";
-import { accountFixture, origin } from "./accountFixtures";
+import { accountFixture, markGoogleSession, origin } from "./accountFixtures";
 import { AcceptedGameRequest } from "./acceptedGameRequest";
 import { accountIdentity } from "../src/adapters/account/auth";
 import { humanFixtureRecord } from "./matchFixtures";
@@ -252,6 +252,7 @@ test("ゲストの大会チャットは統合後も非表示用ID・再送・投
           .all()
       ).results,
     ).toHaveLength(1);
+    await markGoogleSession(linked.target.token);
     const moderation = await worker.fetch(
       new Request(`${origin}/api/admin/lobby-chat`, {
         method: "POST",

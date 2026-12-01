@@ -11,11 +11,22 @@ export function insertDeletionStatement(
   now: number,
 ) {
   return db
-    .prepare(`INSERT INTO deleted_accounts(id,requested_at_ms,receipt_hash,avatar_key,provider,revocation_token)
-  SELECT u.id,?,?,u.avatarKey,a.providerId,a.accessToken FROM user u LEFT JOIN account a ON a.userId=u.id
+    .prepare(`INSERT INTO deleted_accounts(id,requested_at_ms,receipt_hash,avatar_key)
+  SELECT u.id,?,?,u.avatarKey FROM user u
   WHERE u.id=? AND NOT EXISTS(SELECT 1 FROM account_room_seats s WHERE s.account_id=u.id)
-  AND NOT EXISTS(SELECT 1 FROM deleted_accounts d WHERE d.id=u.id) LIMIT 1 RETURNING id`)
+  AND NOT EXISTS(SELECT 1 FROM deleted_accounts d WHERE d.id=u.id) RETURNING id`)
     .bind(now, batchReceipt, accountId);
+}
+
+export function captureProviderRevocations(
+  db: D1Database,
+  { accountId, batchReceipt }: DeletionBatch,
+) {
+  return db
+    .prepare(`INSERT INTO deletion_revocations(account_id,provider,token)
+    SELECT userId,providerId,accessToken FROM account WHERE userId=?1 AND accessToken IS NOT NULL
+      AND providerId IN ('google','discord') AND ${acceptedDeletionSql}`)
+    .bind(accountId, batchReceipt);
 }
 
 export function queueDeletionStatements(

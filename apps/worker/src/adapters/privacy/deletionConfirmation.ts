@@ -31,13 +31,13 @@ export class D1DeletionConfirmation
   }
 
   async readProvider(accountId: string) {
-    const account = await this.db
+    const { results } = await this.db
       .prepare(
-        "SELECT providerId FROM account WHERE userId=? AND providerId IN ('google','discord')",
+        "SELECT providerId FROM account WHERE userId=? AND providerId IN ('google','discord') AND addedLoginProvider=0 LIMIT 2",
       )
       .bind(accountId)
-      .first<{ providerId: DeletionProvider }>();
-    return account?.providerId ?? null;
+      .all<{ providerId: DeletionProvider }>();
+    return results.length === 1 ? results[0].providerId : null;
   }
 
   async createChallenge(

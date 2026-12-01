@@ -9,8 +9,6 @@ test("退会ジョブを順に進め、アップロード中、部屋の残件�
   const jobs = ["uploading", "more-rooms", "purge-failure", "ready"].map((id) => ({
     id,
     avatarKey: null,
-    provider: "google",
-    revocationToken: "sealed",
   }));
   const events: string[] = [];
   const now = () => 1_000_000;
@@ -35,6 +33,9 @@ test("退会ジョブを順に進め、アップロード中、部屋の残件�
     },
     async hasPendingRooms(id) {
       return id === "more-rooms";
+    },
+    async readRevocations() {
+      return [{ provider: "google", token: "sealed", legacy: true }];
     },
     async clearRevocationToken(id) {
       events.push(`clear-token:${id}`);

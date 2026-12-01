@@ -127,3 +127,15 @@ export const privacyRoomPlayers = sqliteTable(
     index("privacy_room_players_by_room_player").on(t.roomId, t.instanceId, t.playerId),
   ],
 );
+
+export const deletionRevocations = sqliteTable(
+  "deletion_revocations",
+  {
+    accountId: text("account_id")
+      .notNull()
+      .references(() => deletedAccounts.id),
+    provider: text("provider").notNull(),
+    token: text("token").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.accountId, t.provider] })],
+);

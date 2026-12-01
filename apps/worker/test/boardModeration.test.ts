@@ -3,7 +3,7 @@ import { boardAuthorUsernameHeader, type BoardModeration } from "@tetraboard/pro
 import { tournamentChatSchema } from "@tetraboard/protocol/general-lobby";
 import { afterEach, expect, test } from "vitest";
 import { requestDeletion } from "../src/flows/accountPurge/requestDeletion";
-import { accountFixture, origin } from "./accountFixtures";
+import { accountFixture, adminAccountFixture, origin } from "./accountFixtures";
 import {
   allPostsPath,
   boardAdminPage,
@@ -46,7 +46,7 @@ async function change(admin: Account, input: BoardModeration) {
 }
 
 test("管理APIで管理者認証・Origin・入力を照合し、公開APIには通報を含めない", async () => {
-  const admin = await accountFixture();
+  const admin = await adminAccountFixture();
   const user = await accountFixture();
   const post = boardPostFixture({ accountId: admin.id });
   await post.statement.run();
@@ -94,7 +94,7 @@ test("管理APIで管理者認証・Origin・入力を照合し、公開APIに�
 });
 
 test("運営削除を次の取得に反映し、返信のある枠と再送情報を維持する", async () => {
-  const admin = await accountFixture();
+  const admin = await adminAccountFixture();
   const author = await accountFixture();
   const sole = boardPostFixture({ accountId: author.id });
   const root = boardPostFixture({ accountId: author.id });
@@ -162,7 +162,7 @@ test("運営削除を次の取得に反映し、返信のある枠と再送情�
 test("運営削除を期限内の通報に記録し、投稿者が退会しても証拠に残す", async () => {
   fixTestTime();
   const now = Date.now();
-  const admin = await accountFixture();
+  const admin = await adminAccountFixture();
   const author = await accountFixture();
   const other = await accountFixture();
   const post = boardPostFixture({ accountId: author.id });
@@ -223,7 +223,7 @@ test.each(["author", "withdrawn", "moderator"] as const)(
   "既に削除済みの投稿（%s）には今回の運営操作の時刻を記録しない",
   async (reason) => {
     fixTestTime();
-    const admin = await accountFixture();
+    const admin = await adminAccountFixture();
     const author = await accountFixture();
     const post = boardPostFixture({ accountId: author.id });
     await post.statement.run();
@@ -258,7 +258,7 @@ test.each(["author", "withdrawn", "moderator"] as const)(
 );
 
 test("掲示板の投稿停止・解除と全体の受付設定は投稿と返信に反映し、大会チャットと独立する", async () => {
-  const admin = await accountFixture();
+  const admin = await adminAccountFixture();
   const author = await accountFixture();
   const parent = boardPostFixture({ accountId: admin.id });
   const authored = boardPostFixture({ accountId: author.id, parentId: parent.id });

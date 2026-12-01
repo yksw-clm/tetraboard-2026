@@ -1,5 +1,6 @@
 import type { AuthEnv } from "../../adapters/account/auth";
 import {
+  captureProviderRevocations,
   insertDeletionStatement,
   queueDeletionStatements,
   saveDeletionReceiptStatement,
@@ -16,6 +17,7 @@ export async function requestDeletion(env: AuthEnv, id: string, receipt: string)
   const deletion = { accountId: id, batchReceipt: `batch:${crypto.randomUUID()}` };
   const results = await db.batch([
     insertDeletionStatement(db, deletion, Date.now()),
+    captureProviderRevocations(db, deletion),
     ...deletionCascadeStatements(db, deletion, reporterHash),
     ...queueDeletionStatements(db, deletion),
     ...[

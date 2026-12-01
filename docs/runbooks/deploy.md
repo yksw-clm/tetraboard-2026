@@ -154,3 +154,27 @@ TB-254（ルーム名）より前の Worker へ戻す場合も、`0063_room_name
 公開直後30分、翌日、1週間後にゲーム別の応答時間、タイムアウト・代替手、枠解放、保存待ち、コンテナ稼働時間と費用を確認します。4台を用意しても常時起動しません。メモリ・ディスクはアイドル中も割当分が課金され、月枠は開発環境と共有します。費用の過去条件はAIの測定記録を参照し、本番の実使用量は別途確認します。
 
 レート結果の不整合・保存不能、または同じゲームで正常対局が連続して成立・進行できない場合は、そのゲームの受付停止PRをdevelop経由で作成します。共通障害は4ゲームを停止します。`MATCHMAKING_ENABLED`（四人リバーシ）、`FOUR_SHOGI_MATCHMAKING_ENABLED`、`SHOGI_MATCHMAKING_ENABLED`、`REVERSI_MATCHMAKING_ENABLED` の対象だけをfalseにします。AI接続・有効化設定・token・コンテナは残し、新規joinを拒否します。受付済み待機は既存の成立・取消・失効処理、成立済み局は終局・保存まで継続します。停止にもCI・承認・再デプロイが必要で、即時停止ではありません。復旧は互換性確認済みの修正・revert PRとし、DBの自動巻き戻しや未確認の旧版復元は行いません。
+
+## ログイン方法の追加連携
+
+Google Cloud の OAuth クライアントの「承認済みのリダイレクト URI」と Discord Developer Portal の OAuth2 の Redirects に、使用する環境の次の URI を追加します。通常ログイン・ゲスト登録・退会再認証で使う既存の `/api/auth/callback/…` も登録したままにします。
+
+| 環境 | Google | Discord |
+| --- | --- | --- |
+| 開発 | `https://tetraboard-dev.chaossi-lab.workers.dev/api/account/login-providers/callback/google` | `https://tetraboard-dev.chaossi-lab.workers.dev/api/account/login-providers/callback/discord` |
+| 本番 | `https://tetraboard.net/api/account/login-providers/callback/google` | `https://tetraboard.net/api/account/login-providers/callback/discord` |
+
+ローカルで実認証を確認するときは同じパスを `http://localhost:5173` に登録します。環境の `APP_ORIGIN`、既存クライアントの ID・secret の組、登録 URI の一致を確認します。開発で両方向の追加、取消、使用中、ログアウト後の双方のログイン、退会時の両社解除を確認してから本番に進みます。
+
+D1 migration `0065_login_provider_links.sql` を Worker より先に適用します。適用前に次の読み取りで同一利用者・同一プロバイダーの重複グループ数を確認します。結果が 0 以外の場合は適用を止め、既存資格を個別に調査します。
+
+```sql
+SELECT COUNT(*) AS duplicate_groups
+FROM (
+  SELECT 1 FROM account
+  WHERE providerId IN ('google', 'discord')
+  GROUP BY userId, providerId HAVING COUNT(*) > 1
+);
+```
+
+追加連携を止める場合は新しい開始・専用 callback の受付を止めます。連携済みの資格、両社解除に対応する退会ジョブ、Google 認証を確認する管理認可を保つ版で修正・再配信します。複数連携が一度でも成立した環境で単一資格を前提にした旧 Worker に戻すと、退会時に外部資格が残り、管理権限の条件も変わります。D1 を巻き戻してアカウントや記録を失う操作は行いません。

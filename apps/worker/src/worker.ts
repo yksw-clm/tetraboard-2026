@@ -106,11 +106,13 @@ const worker = {
       }
       if (assetPath === "/admin" || assetPath.startsWith("/admin/")) {
         const identity = await adminIdentity(request, env as AdminEnv);
-        if (identity.status === 401)
+        const adminAsset = assetPath.startsWith("/admin/assets/");
+        const needsGoogle = identity.status === 403 && identity.needsGoogle && !adminAsset;
+        if (identity.status === 401 || needsGoogle)
           return new Response(null, {
             status: 302,
             headers: {
-              Location: `${env.APP_ORIGIN}/login?destination=admin`,
+              Location: `${env.APP_ORIGIN}/login?destination=admin${needsGoogle ? "&reauth=google" : ""}`,
               "Cache-Control": "no-store",
             },
           });
@@ -120,9 +122,7 @@ const worker = {
             headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" },
           });
         const assetUrl = new URL(request.url);
-        assetUrl.pathname = assetPath.startsWith("/admin/assets/")
-          ? assetPath
-          : "/admin/index.html";
+        assetUrl.pathname = adminAsset ? assetPath : "/admin/index.html";
         const asset = await env.ASSETS.fetch(new Request(assetUrl, request));
         const headers = new Headers(asset.headers);
         headers.set("Cache-Control", "no-store");

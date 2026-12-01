@@ -76,6 +76,7 @@ async function deleteExpiredCredentials(env: Env): Promise<void> {
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   await env.APP_DB.batch([
+    env.APP_DB.prepare("DELETE FROM login_provider_links WHERE expires_at_ms<=?").bind(now),
     env.APP_DB.prepare("DELETE FROM guest_sessions WHERE expires_at_ms<=?").bind(now),
     env.APP_DB.prepare("DELETE FROM guest_oauth_flows WHERE expires_at_ms<=?").bind(now),
     env.APP_DB.prepare("DELETE FROM session WHERE expiresAt < ?").bind(nowIso),

@@ -8,7 +8,7 @@ import {
   withAccountSessionCookies,
 } from "../src/adapters/account/auth";
 import type { AdminEnv } from "../src/admin/auth";
-import { accountFixture, origin } from "./accountFixtures";
+import { accountFixture, markGoogleSession, origin } from "./accountFixtures";
 
 const day = 86_400_000;
 const issuedAt = Date.parse("2026-10-01T00:00:00Z");
@@ -260,6 +260,7 @@ test.each([true, false])(
     for (const path of ["/api/admin/session", "/admin"]) {
       vi.setSystemTime(issuedAt);
       const user = await fixture();
+      await markGoogleSession(user.token);
       vi.setSystemTime(issuedAt + day);
       const bindings: AdminEnv = {
         ...env,

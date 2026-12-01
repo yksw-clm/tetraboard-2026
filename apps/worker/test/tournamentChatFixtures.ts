@@ -2,7 +2,7 @@ import { applyD1Migrations, env } from "cloudflare:test";
 import { afterEach, beforeAll, expect, onTestFinished, vi } from "vitest";
 import { tournamentChatSchema } from "@tetraboard/protocol/general-lobby";
 import worker from "../src/worker";
-import { accountFixture, origin } from "./accountFixtures";
+import { accountFixture, markGoogleSession, origin } from "./accountFixtures";
 
 export async function publishedChatTournament(db: D1Database, id: number) {
   const key = crypto.randomUUID();
@@ -57,7 +57,7 @@ export function useTournamentChatFixtures() {
     );
     await db.prepare("UPDATE lobby_chat_settings SET accepting=1").run();
   });
-  return { db, request, user, tournament, enroll, path, post, read, moderate };
+  return { db, request, user, adminUser, tournament, enroll, path, post, read, moderate };
 }
 
 const request = (path: string, init?: RequestInit, owner?: string) =>
@@ -67,6 +67,11 @@ const request = (path: string, init?: RequestInit, owner?: string) =>
     { waitUntil: () => {} } as unknown as ExecutionContext,
   );
 const user = () => accountFixture(true, crypto.randomUUID(), db);
+async function adminUser() {
+  const account = await user();
+  await markGoogleSession(account.token, db);
+  return account;
+}
 type User = Pick<Awaited<ReturnType<typeof user>>, "id" | "headers">;
 async function tournament(id = 1, finalized: number | null = null, published = true) {
   const key = crypto.randomUUID();

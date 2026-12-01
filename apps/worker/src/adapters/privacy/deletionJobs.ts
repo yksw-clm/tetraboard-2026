@@ -1,4 +1,8 @@
-import type { DeletionJob, DeletionJobStore } from "@tetraboard/context-privacy";
+import type {
+  DeletionJob,
+  DeletionJobStore,
+  DeletionRevocation,
+} from "@tetraboard/context-privacy";
 import { deletionGuard } from "../../db/deletionGuard";
 import { roomDeletionQuery } from "./roomDeletionQuery";
 
@@ -20,19 +24,15 @@ export class D1DeletionJobs implements DeletionJobStore {
   async readJobs(limit: number): Promise<DeletionJob[]> {
     const jobs = await this.db
       .prepare(
-        `SELECT id,avatar_key,provider,revocation_token FROM deleted_accounts WHERE completed_at_ms IS NULL ORDER BY last_attempted_at_ms,requested_at_ms LIMIT ${limit}`,
+        `SELECT id,avatar_key FROM deleted_accounts WHERE completed_at_ms IS NULL ORDER BY last_attempted_at_ms,requested_at_ms LIMIT ${limit}`,
       )
       .all<{
         id: string;
         avatar_key: string | null;
-        provider: string | null;
-        revocation_token: string | null;
       }>();
     return jobs.results.map((job) => ({
       id: job.id,
       avatarKey: job.avatar_key,
-      provider: job.provider,
-      revocationToken: job.revocation_token,
     }));
   }
 
@@ -78,18 +78,34 @@ export class D1DeletionJobs implements DeletionJobStore {
     );
   }
 
-  async clearRevocationToken(accountId: string) {
-    await this.db
-      .prepare("UPDATE deleted_accounts SET revocation_token=NULL WHERE id=?")
+  async readRevocations(accountId: string): Promise<DeletionRevocation[]> {
+    const { results } = await this.db
+      .prepare(`SELECT provider,token,0 AS legacy FROM deletion_revocations WHERE account_id=?1
+        UNION ALL SELECT provider,revocation_token,1 FROM deleted_accounts
+        WHERE id=?1 AND revocation_token IS NOT NULL`)
       .bind(accountId)
-      .run();
+      .all<{ provider: string | null; token: string; legacy: number }>();
+    return results.map((row) => ({ ...row, legacy: Boolean(row.legacy) }));
+  }
+
+  async clearRevocationToken(accountId: string, revoke: DeletionRevocation) {
+    const statement = revoke.legacy
+      ? this.db.prepare(
+          "UPDATE deleted_accounts SET provider=NULL,revocation_token=NULL WHERE id=? AND provider IS ? AND revocation_token=?",
+        )
+      : this.db.prepare(
+          "DELETE FROM deletion_revocations WHERE account_id=? AND provider=? AND token=?",
+        );
+    await statement.bind(accountId, revoke.provider, revoke.token).run();
   }
 
   async completeJob(accountId: string, now: number) {
     // 画像を削除した後に別の処理が予約を追加した場合は、次回の処理対象に残します。
     await this.db
       .prepare(`UPDATE deleted_accounts SET completed_at_ms=?2,avatar_key=NULL,provider=NULL,revocation_token=NULL
-        WHERE id=?1 AND completed_at_ms IS NULL
+        WHERE id=?1 AND completed_at_ms IS NULL AND revocation_token IS NULL
+          AND NOT EXISTS(SELECT 1 FROM deletion_revocations WHERE account_id=?1)
+          AND NOT EXISTS(SELECT 1 FROM deletion_rooms WHERE account_id=?1)
           AND NOT EXISTS(SELECT 1 FROM deletion_images WHERE account_id=?1)`)
       .bind(accountId, now)
       .run();

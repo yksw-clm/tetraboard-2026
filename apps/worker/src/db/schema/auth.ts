@@ -62,11 +62,15 @@ export const account = sqliteTable(
     password: text("password"),
     createdAt: integer("createdAt").notNull(),
     updatedAt: integer("updatedAt").notNull(),
+    addedLoginProvider: integer("addedLoginProvider").notNull().default(0),
   },
   (t) => [
     primaryKey({ columns: [t.id] }),
     index("account_userId_idx").on(t.userId),
     uniqueIndex("account_provider_identity_idx").on(t.providerId, t.accountId),
+    uniqueIndex("account_user_login_provider_idx")
+      .on(t.userId, t.providerId)
+      .where(sql`"providerId" = 'google' OR "providerId" = 'discord'`),
   ],
 );
 
@@ -83,6 +87,7 @@ export const session = sqliteTable(
     userId: text("userId")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    loginProvider: text("loginProvider"),
   },
   (t) => [
     primaryKey({ columns: [t.id] }),
@@ -121,4 +126,33 @@ export const avatarDeletions = sqliteTable(
     key: text("key").notNull(),
   },
   (t) => [primaryKey({ columns: [t.key] })],
+);
+
+export const loginProviderLinks = sqliteTable(
+  "login_provider_links",
+  {
+    id: text("id").primaryKey().notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => session.id, { onDelete: "cascade" }),
+    sourceId: text("source_id").notNull(),
+    sourceProvider: text("source_provider").notNull(),
+    sourceSubject: text("source_subject").notNull(),
+    targetProvider: text("target_provider").notNull(),
+    stage: text("stage").notNull(),
+    expiresAtMs: integer("expires_at_ms").notNull(),
+    bindingHash: text("binding_hash").notNull(),
+    stateHash: text("state_hash"),
+    codeVerifier: text("code_verifier"),
+    nonce: text("nonce"),
+  },
+  (t) => [
+    uniqueIndex("login_provider_links_state_idx").on(t.stateHash),
+    index("login_provider_links_session_idx").on(t.sessionId),
+    index("login_provider_links_user_idx").on(t.userId),
+    index("login_provider_links_expiry_idx").on(t.expiresAtMs),
+  ],
 );

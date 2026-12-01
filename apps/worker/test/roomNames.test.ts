@@ -7,7 +7,7 @@ import { createRoomContract, type RoomSocketClientMessage } from "@tetraboard/pr
 import worker from "../src/worker";
 import { roomStorageKey } from "../src/adapters/room/games/progressHelpers";
 import type { RoomRuntime } from "../src/durableObjects/gameRoom/runtime";
-import { accountFixture, origin } from "./accountFixtures";
+import { accountFixture, adminAccountFixture, origin } from "./accountFixtures";
 import {
   boundaryJson,
   boundaryRequest,
@@ -322,7 +322,7 @@ function readIndexName(roomId: string) {
 }
 
 test("管理 API は本人と操作元を照合し、対局中の名前を状態と索引から消して旧版で読めるようにする", async () => {
-  const admin = await accountFixture();
+  const admin = await adminAccountFixture();
   const other = await accountFixture();
   const entry = await fixtures.create({
     name: "ホスト",

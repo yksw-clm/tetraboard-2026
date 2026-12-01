@@ -5,6 +5,8 @@ import {
 } from "../../routes/guestSession";
 import { authSecret } from "./authTokens";
 import { isDeleted } from "../privacy/identity";
+import { isLoginProvider } from "@tetraboard/context-account";
+import { createAuthMiddleware } from "better-auth/api";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { D1AccountProfiles } from "./profiles";
 export type { StoredProfile } from "@tetraboard/context-account";
@@ -49,7 +51,7 @@ export async function withAccountSessionCookies(
   }
 }
 
-function socialProviders(env: AuthEnv) {
+export function socialProviders(env: AuthEnv) {
   return {
     discord: {
       clientId: env.DISCORD_CLIENT_ID ?? "",
@@ -78,6 +80,24 @@ function userOptions() {
       favoriteGames: { type: "string", required: false, input: false },
     },
   } satisfies BetterAuthOptions["user"];
+}
+
+function recordLoginProvider(db: D1Database) {
+  return createAuthMiddleware(async (ctx) => {
+    if (ctx.path !== "/callback/:id") return;
+    const provider: unknown = ctx.params?.id;
+    const session = ctx.context.newSession?.session;
+    if (!session || !isLoginProvider(provider)) return;
+    try {
+      await db
+        .prepare("UPDATE session SET loginProvider=? WHERE id=? AND userId=?")
+        .bind(provider, session.id, session.userId)
+        .run();
+    } catch {
+      // 記録できないセッションは一般機能にだけ使用できます。
+      console.error("Login provider could not be recorded");
+    }
+  });
 }
 
 export function createAuth(env: AuthEnv, createdAccounts?: Set<string>) {
@@ -109,6 +129,7 @@ export function createAuth(env: AuthEnv, createdAccounts?: Set<string>) {
       },
     },
     user: userOptions(),
+    hooks: { after: recordLoginProvider(env.APP_DB) },
     databaseHooks: {
       session: {
         create: {
@@ -146,13 +167,18 @@ function hasAccountSessionCookie(request: Request) {
 export function hasIdentityCookie(request: Request) {
   return hasAccountSessionCookie(request) || hasGuestSessionCookie(request);
 }
-export async function accountSessionIdentity(request: Request, env: AuthEnv) {
+export async function accountSessionIdentity(
+  request: Request,
+  env: AuthEnv,
+  { refresh = true }: { refresh?: boolean } = {},
+) {
   if (!hasAccountSessionCookie(request)) return null;
   const { response: session, headers } = await createAuth(env).api.getSession({
     headers: request.headers,
     returnHeaders: true,
+    query: refresh ? undefined : { disableRefresh: true },
   });
-  sessionCookies.get(request)?.push(...headers.getSetCookie());
+  if (refresh) sessionCookies.get(request)?.push(...headers.getSetCookie());
   if (!session) return null;
   // CookieキャッシュやOAuthの再ログインによって古いプロフィールを使わないようにします。
   const user = await new D1AccountProfiles(env.APP_DB).sessionProfile(session.user.id);

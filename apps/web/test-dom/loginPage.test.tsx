@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { profile } from "../test/fixtures/account";
 import { LoginPage } from "../src/features/account/AccountPages";
 import { render, rerender, wrap, press, requests, flush } from "./harness";
 
@@ -46,4 +47,16 @@ test("OAuthエラーを日本語で説明し、管理画面向けにはGoogleだ
   expect(admin.textContent).not.toContain("Discordで続ける");
   expect(admin.textContent).not.toContain("バッジを集めよう");
   expect(admin.querySelectorAll("figure")).toHaveLength(0);
+});
+
+test("Google再認証が必要な登録セッションでも管理ログインのボタンを使える", async () => {
+  const view = render(wrap(profile, "/login?destination=admin&reauth=google")(<LoginPage />));
+  expect(view.textContent).toContain("Googleで続ける");
+  expect(view.textContent).not.toContain("Discordで続ける");
+  press(view, "Googleで続ける");
+  const oauth = requests.find((request) => request.url === "/api/auth/sign-in/social")!;
+  expect(JSON.parse(String(oauth.init.body))).toEqual({ provider: "google", destination: "admin" });
+  oauth.respond({ message: "再試行してください。" }, 503);
+  await flush();
+  expect(view.querySelector('[role="alert"]')!.textContent).toContain("再試行してください");
 });

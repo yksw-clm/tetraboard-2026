@@ -1,0 +1,99 @@
+import { env } from "cloudflare:workers";
+import { afterEach, expect, test, vi } from "vitest";
+import {
+  authRequest,
+  beginLink,
+  beginNormal,
+  createOAuthProfile,
+  expectLinkResult,
+  issuedSession,
+  mockProviderHTTP,
+  ownSessionPath,
+  readNextLink,
+  registeredFixture,
+} from "./loginProviderFixtures";
+
+afterEach(() => vi.restoreAllMocks());
+
+function localAdmin(id: string) {
+  const served: string[] = [];
+  const bindings = {
+    ...env,
+    ADMIN_ACCOUNT_IDS: JSON.stringify([id]),
+    ASSETS: {
+      fetch: async (request: Request) => {
+        served.push(new URL(request.url).pathname);
+        return new Response("Admin content");
+      },
+    } as Fetcher,
+  };
+  const get = (path: string, cookie: string) =>
+    authRequest(path, { headers: { Cookie: cookie } }, bindings);
+  return { served, bindings, get };
+}
+
+test("許可 ID でも Google で発行したセッションだけが管理画面・アセット・API を利用できる", async () => {
+  const oauth = await mockProviderHTTP();
+  const admin = await registeredFixture("discord");
+  const panel = localAdmin(admin.id);
+  const discordLogin = issuedSession(
+    await oauth.callback(await beginNormal("discord"), admin.profile),
+  );
+  expect(discordLogin).not.toBe("");
+  const google = createOAuthProfile("google");
+  const source = await beginLink("google", discordLogin);
+  const next = readNextLink(await oauth.callback(source, admin.profile), source);
+  expectLinkResult(await oauth.callback(next, google), "linked");
+
+  for (const cookie of [admin.cookie, discordLogin]) {
+    const page = await panel.get("/admin/kpi", cookie);
+    expect(page.status).toBe(302);
+    expect(page.headers.get("Location")).toBe(
+      `${env.APP_ORIGIN}/login?destination=admin&reauth=google`,
+    );
+    expect((await panel.get("/admin/assets/example.js", cookie)).status).toBe(403);
+    expect((await panel.get("/api/admin/session", cookie)).status).toBe(403);
+    expect(await (await panel.get(ownSessionPath, cookie)).json()).toMatchObject({
+      user: { username: admin.username },
+    });
+  }
+  expect(panel.served).toEqual([]);
+
+  const googleLogin = await oauth.callback(await beginNormal("google", "admin"), google);
+  expect(new URL(googleLogin.headers.get("Location")!, env.APP_ORIGIN).pathname).toBe("/admin");
+  const googleCookie = issuedSession(googleLogin);
+  expect(googleCookie).not.toBe("");
+  for (const path of ["/admin/kpi", "/admin/assets/example.js", "/api/admin/session"]) {
+    const allowed = await panel.get(path, googleCookie);
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers.get("Cache-Control")).toBe("no-store");
+  }
+  expect(panel.served).toEqual(["/admin/index.html", "/admin/assets/example.js"]);
+
+  const other = await registeredFixture("google");
+  const otherCookie = issuedSession(
+    await oauth.callback(await beginNormal("google"), other.profile),
+  );
+  for (const path of ["/admin", "/admin/assets/example.js", "/api/admin/session"])
+    expect((await panel.get(path, otherCookie)).status).toBe(403);
+});
+
+test("ログイン方法の記録が D1 で失敗すると一般セッションとしてだけ使える", async () => {
+  const oauth = await mockProviderHTTP();
+  const admin = await registeredFixture("google");
+  const panel = localAdmin(admin.id);
+  await env.APP_DB.prepare(`CREATE TRIGGER tb264_admin_abort BEFORE UPDATE OF loginProvider ON session
+    BEGIN SELECT RAISE(ABORT, 'failed to store login provider'); END`).run();
+  try {
+    const signed = await oauth.callback(await beginNormal("google"), admin.profile);
+    const cookie = issuedSession(signed);
+    expect(cookie).not.toBe("");
+    expect((await panel.get("/api/admin/session", cookie)).status).toBe(403);
+    expect((await panel.get("/admin/assets/example.js", cookie)).status).toBe(403);
+    expect(await (await panel.get(ownSessionPath, cookie)).json()).toMatchObject({
+      user: { username: admin.username },
+    });
+  } finally {
+    await env.APP_DB.prepare("DROP TRIGGER tb264_admin_abort").run();
+  }
+});

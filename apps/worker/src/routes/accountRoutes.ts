@@ -18,6 +18,7 @@ import {
 } from "../adapters/account/auth";
 import { D1ProfileWriter } from "../adapters/account/profileWrites";
 import { avatarRoutes, deleteUnusedAvatars } from "./accountAvatars";
+import { loginProviderRoutes } from "./loginProviderRoutes";
 import { accountAuthRoutes } from "./accountAuthRoutes";
 import { readProfileForm, parseProfileForm } from "./accountProfileInput";
 import { prepareProfileAvatar } from "./accountProfileAvatar";
@@ -45,6 +46,7 @@ accountRoutes.get("/account/session", async (c) => {
 });
 accountRoutes.route("/", avatarRoutes);
 accountRoutes.route("/", accountAuthRoutes);
+accountRoutes.route("/", loginProviderRoutes);
 accountRoutes.use("/account/*", async (c, next) => {
   if (c.req.header("Origin") !== c.env.APP_ORIGIN)
     return c.json(error("操作元を確認できません。ページを開き直してください。"), 403);
