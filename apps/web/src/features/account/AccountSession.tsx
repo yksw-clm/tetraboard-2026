@@ -16,9 +16,22 @@ import { RegistrationCompletion } from "./RegistrationCompletion";
 import { BadgeNotificationProvider } from "../badges/BadgeNotificationProvider";
 import { LastLobbyGameTracker } from "../../shared/ui/AppNavigation";
 import { boardPagePathPattern, isGameViewPath } from "../../shared/siteNavigation";
+import { loginProviderReturn, readLinkAttempt, type LinkResult } from "./loginProviders";
 function accountIdentity(user: AccountProfile | null) {
   return user?.profileId ?? user?.username ?? null;
 }
+
+function ForwardLoginProviderReturn({ result }: { result: LinkResult }) {
+  const [attemptId] = useState(() => readLinkAttempt()?.id);
+  return (
+    <Navigate
+      to="/account/settings"
+      state={{ loginProviderResult: result, loginProviderAttemptId: attemptId }}
+      replace
+    />
+  );
+}
+
 export function AccountLayout() {
   const [state, setState] = useState<{
     user: AccountProfile | null;
@@ -53,6 +66,8 @@ export function AccountLayout() {
     if (navigationType === "PUSH" && location.state?.scrollToTop === true) window.scrollTo(0, 0);
   }, [location, navigationType]);
   const guestMergePending = new URLSearchParams(location.search).has("guestMerge");
+  const linkReturn = location.pathname === "/account" && loginProviderReturn(location.search);
+  const accountSettings = location.pathname.replace(/\/$/, "") === "/account/settings";
   const confirm = useCallback((user: AccountProfile | null, preserveSessionLoss: boolean) => {
     const sessionLost = preserveSessionLoss && Boolean(userRef.current && !user);
     userRef.current = user;
@@ -211,24 +226,31 @@ export function AccountLayout() {
                 : "[@media(max-width:767px)]:pb-[calc(64px+env(safe-area-inset-bottom))]"
             }
           >
-            {state.user &&
-            !state.user.profileCompleted &&
-            location.pathname !== "/account/setup" &&
-            location.pathname !== "/" &&
-            !["/privacy", "/terms", "/account/deletion", "/how-to-play", "/how-to-play/"].includes(
-              location.pathname,
-            ) &&
-            location.pathname !== "/feedback" &&
-            location.pathname.replace(/\/$/, "") !== fourShogiRulesPath &&
-            !/^\/tournaments\/[1-9]\d*\/?$/.test(location.pathname) &&
-            !boardPagePathPattern.test(location.pathname) &&
-            !/^\/updates(?:\/[^/]+)?\/?$/.test(location.pathname) &&
-            !/^\/matches\/[^/]+\/?$/.test(location.pathname) &&
-            !publicPlayerPagePathPattern.test(location.pathname) &&
-            !(
-              location.pathname === "/login" &&
-              new URLSearchParams(location.search).get("destination") === "admin"
-            ) ? (
+            {linkReturn ? (
+              <ForwardLoginProviderReturn result={linkReturn} />
+            ) : state.user &&
+              !state.user.profileCompleted &&
+              !accountSettings &&
+              location.pathname !== "/account/setup" &&
+              location.pathname !== "/" &&
+              ![
+                "/privacy",
+                "/terms",
+                "/account/deletion",
+                "/how-to-play",
+                "/how-to-play/",
+              ].includes(location.pathname) &&
+              location.pathname !== "/feedback" &&
+              location.pathname.replace(/\/$/, "") !== fourShogiRulesPath &&
+              !/^\/tournaments\/[1-9]\d*\/?$/.test(location.pathname) &&
+              !boardPagePathPattern.test(location.pathname) &&
+              !/^\/updates(?:\/[^/]+)?\/?$/.test(location.pathname) &&
+              !/^\/matches\/[^/]+\/?$/.test(location.pathname) &&
+              !publicPlayerPagePathPattern.test(location.pathname) &&
+              !(
+                location.pathname === "/login" &&
+                new URLSearchParams(location.search).get("destination") === "admin"
+              ) ? (
               <Navigate
                 to={guestMergePending ? "/account/setup?guestMerge=1" : "/account/setup"}
                 replace

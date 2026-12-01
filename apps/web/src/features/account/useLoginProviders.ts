@@ -1,0 +1,202 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { AccountProfile } from "@tetraboard/protocol";
+import { accountRequestGeneration, isCurrentAccountRequest } from "./accountRequestScope";
+import {
+  forgetLinkAttempt,
+  loginProviderAuthorizationUrl,
+  loginProviderBlocker,
+  loginProvidersPath,
+  readLoginProviders,
+  rememberLinkAttempt,
+  type LinkResult,
+} from "./loginProviders";
+import { useAccount } from "./useAccount";
+import { useAccountDataRequest } from "./useAccountDataRequest";
+import type { SocialProvider } from "./useSocialSignIn";
+
+type ProviderList =
+  | { status: "ready"; providers: SocialProvider[] }
+  | { status: "blocked"; destination: string }
+  | { status: "failed" };
+type LinkNotice = { result: LinkResult; provider: SocialProvider };
+const startError = "連携を開始できませんでした。もう一度お試しください。";
+
+function requestSignal(controller: AbortController) {
+  return AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
+}
+
+export function useLoginProviders(
+  user: AccountProfile,
+  identity: string | null,
+  initialNotice: LinkNotice | null,
+  leaving: boolean,
+) {
+  const { loading, error, refresh, recoverUnauthorized, isConfirmedSession } = useAccount();
+  const { request, generation = accountRequestGeneration() } = useAccountDataRequest();
+  const [revision, setRevision] = useState(0);
+  const [loaded, setLoaded] = useState<{
+    generation: number;
+    revision: number;
+    list: ProviderList;
+  } | null>(null);
+  const [notice, setNotice] = useState(initialNotice);
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, setPending] = useState<SocialProvider | null>(null);
+  const read = useRef<AbortController | null>(null);
+  const post = useRef<AbortController | null>(null);
+  const list =
+    loaded?.generation === generation && loaded.revision === revision ? loaded.list : null;
+  const profileCompleted = user.profileCompleted;
+
+  useLayoutEffect(() => {
+    const stop = () => {
+      read.current?.abort();
+      read.current = null;
+      post.current?.abort();
+      post.current = null;
+    };
+    const restore = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      setPending(null);
+      setNotice(null);
+      setMessage(null);
+      void refresh("settings-restore");
+    };
+    const abortBackgroundStart = () => {
+      if (document.visibilityState === "hidden") post.current?.abort();
+    };
+    window.addEventListener("pagehide", stop);
+    window.addEventListener("pageshow", restore);
+    document.addEventListener("visibilitychange", abortBackgroundStart);
+    return () => {
+      stop();
+      window.removeEventListener("pagehide", stop);
+      window.removeEventListener("pageshow", restore);
+      document.removeEventListener("visibilitychange", abortBackgroundStart);
+    };
+  }, [refresh]);
+  useLayoutEffect(() => {
+    if (leaving) post.current?.abort();
+  }, [leaving]);
+
+  useEffect(() => {
+    if (
+      loading ||
+      error ||
+      leaving ||
+      read.current ||
+      (loaded?.generation === generation && loaded.revision === revision)
+    )
+      return;
+    const controller = new AbortController();
+    read.current = controller;
+    void (async () => {
+      let responseGeneration = generation;
+      let next: ProviderList = { status: "failed" };
+      try {
+        const { response, generation: current } = await request(
+          loginProvidersPath,
+          requestSignal(controller),
+        );
+        responseGeneration = current;
+        if (response.ok) {
+          const providers = readLoginProviders(await response.json());
+          if (providers) next = { status: "ready", providers };
+        } else if (response.status === 409) {
+          const destination = loginProviderBlocker(await response.json(), profileCompleted);
+          if (destination) next = { status: "blocked", destination };
+        }
+        if (!isCurrentAccountRequest(current)) next = { status: "failed" };
+      } catch {
+        // 認証世代が変わった場合は、現行の世代で取得し直します。
+      } finally {
+        if (read.current === controller) {
+          read.current = null;
+          setLoaded({ generation: responseGeneration, revision, list: next });
+        }
+      }
+    })();
+  }, [error, generation, leaving, loaded, loading, profileCompleted, request, revision]);
+
+  async function start(provider: SocialProvider) {
+    if (
+      post.current ||
+      loading ||
+      error ||
+      leaving ||
+      list?.status !== "ready" ||
+      list.providers.includes(provider) ||
+      !isCurrentAccountRequest(generation) ||
+      isConfirmedSession?.(user) === false
+    )
+      return;
+    const controller = new AbortController();
+    post.current = controller;
+    setPending(provider);
+    setNotice(null);
+    setMessage(null);
+    const current = () =>
+      isCurrentAccountRequest(generation, controller.signal) &&
+      isConfirmedSession?.(user) !== false &&
+      document.visibilityState !== "hidden";
+    let redirecting = false;
+    try {
+      const response = await fetch(`${loginProvidersPath}/link`, {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "error",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider }),
+        signal: requestSignal(controller),
+      });
+      if (!current()) return;
+      if (response.status === 401) {
+        const session = await recoverUnauthorized?.(generation);
+        if (
+          !controller.signal.aborted &&
+          (!session ||
+            (session.status === "authenticated" && isCurrentAccountRequest(session.generation)))
+        )
+          setMessage(startError);
+        return;
+      }
+      if (response.status === 409) {
+        const destination = loginProviderBlocker(await response.json(), profileCompleted);
+        if (!current()) return;
+        if (!destination) throw new Error();
+        setLoaded({ generation, revision, list: { status: "blocked", destination } });
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const body: unknown = await response.json();
+      if (!current()) return;
+      if (!body || typeof body !== "object" || !("status" in body)) throw new Error();
+      if (body.status === "already_linked") {
+        setNotice({ result: "already_linked", provider });
+        setRevision((value) => value + 1);
+        return;
+      }
+      const url =
+        body.status === "redirect" && "url" in body && loginProviderAuthorizationUrl(body.url);
+      if (!url) throw new Error();
+      if (identity) rememberLinkAttempt(identity, provider);
+      try {
+        window.location.assign(url);
+        redirecting = true;
+      } catch {
+        forgetLinkAttempt();
+        throw new Error();
+      }
+    } catch {
+      if (current()) setMessage(startError);
+    } finally {
+      if (!redirecting && post.current === controller) {
+        post.current = null;
+        setPending(null);
+      }
+    }
+  }
+
+  return { list, notice, message, pending, start, reload: () => setRevision((value) => value + 1) };
+}
