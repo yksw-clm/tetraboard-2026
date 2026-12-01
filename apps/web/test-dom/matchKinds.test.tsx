@@ -10,7 +10,7 @@ import { SavedMatchReplayView } from "../src/features/room/SavedMatchReplayView"
 import { ReplayCard } from "../src/features/room/ReplayCard";
 import { replayMatch } from "../test/fixtures/matchReplayFixtures";
 import { match } from "../test/fixtures/matchSummary";
-import { clock, flush, press, render, requests } from "./harness";
+import { act, clock, flush, press, render, requests } from "./harness";
 
 function wrap() {
   return (child: ReactNode) => (
@@ -105,13 +105,47 @@ test("ゲーム別の最近3件と詳細カードは取得した種別を共用�
   ).toEqual(["レート戦", "大会戦", "種別不明"]);
   expect(requests).toHaveLength(1);
 });
-test("総合ロビーの棋譜カードにも同じ種別を表示する", async () => {
-  const view = render(wrap()(<RecentMatches game="all" />));
-  clock.advance(0);
-  requests.at(-1)!.respond({ matches: [{ ...match(1), matchKind: "normal" }] });
-  await flush();
-  expect(view.querySelector('article [aria-label^="対局種別:"]')?.textContent).toBe("通常対局");
-  expect(requests).toHaveLength(1);
+test("総合ロビーで24時間を超えた通常対局の情報を順に表示し、公開棋譜を開く", async () => {
+  const startedAt = new Date(2026, 10, 25, 23, 25);
+  const startedAtMs = startedAt.getTime();
+  const summary = {
+    ...match(1),
+    startedAtMs,
+    endedAtMs: startedAtMs + 60_000,
+    matchKind: "normal",
+  };
+  const replayPath = `/matches/${summary.id}`;
+  clock.advance(startedAtMs + 48 * 60 * 60_000 - Date.now());
+  const router = createMemoryRouter([
+    { path: "/", element: <RecentMatches game="all" /> },
+    { path: "/matches/:id", element: <p>公開棋譜</p> },
+  ]);
+  const view = render(<RouterProvider router={router} />);
+  try {
+    clock.advance(0);
+    requests.at(-1)!.respond({ matches: [summary] });
+    await flush();
+
+    const card = view.querySelector("article")!;
+    const time = card.querySelector("time")!;
+    expect(time.dateTime).toBe(startedAt.toISOString());
+    expect(Array.from(time.parentElement!.children, (item) => item.textContent)).toEqual([
+      "2026/11/25 23:25",
+      "四人リバーシ",
+      "シングルス",
+      "通常対局",
+    ]);
+    expect(card.querySelector('[aria-label="対局種別: 通常対局"]')?.textContent).toBe("通常対局");
+    expect(requests).toHaveLength(1);
+    const link = card.querySelector<HTMLAnchorElement>(`a[href="${replayPath}"]`)!;
+    expect(link.textContent).toBe("棋譜を見る");
+    act(() => link.click());
+    await flush();
+    expect(router.state.location.pathname).toBe(replayPath);
+    expect(view.textContent).toBe("公開棋譜");
+  } finally {
+    router.dispose();
+  }
 });
 test("ルーム内の直前局の棋譜でも種別を表示し、局面移動を妨げない", () => {
   const view = render(<ReplayCard replay={replay} matchKind="rated" />);
