@@ -1203,7 +1203,7 @@ Workerテストで両ゲーム・両モードの人間4人、CPU1〜3人の過�
 
 ## 公開プレイヤー情報
 
-`GET /api/players/:profileId/tournament-wins` は、公開プロフィールとマイページから大会優勝の件数を取得します。`view=history` でだけ正式名・開始時刻・公開大会番号を20件ずつ返します。account文脈で公開対象を解決し、Workerがその内部IDの有効な大会エントリーを起点に保存済みの確定順位を読み、応答直前に対象を再照合します。ゲーム・モードは集計条件に含めません。有効なエントリーだけに張る部分索引 `tournament_entries_active_account` は内部アカウントID・大会キーの順です。ゲスト統合や退会の処理に称号の書き込みはありません。既存のプロフィールAPIの応答形状は維持します。新Workerを先に配信し、旧Workerに戻すときはWebも対応する版に戻します。
+`GET /api/players/:profileId/tournament-wins` は、公開プロフィールとマイページから大会優勝の件数を取得します。`view=history` でだけ正式名・開始時刻・公開大会番号を20件ずつ返します。account文脈で公開対象を解決し、Workerがその内部IDの有効な大会エントリーを起点に保存済みの確定順位を読み、応答直前に対象を再照合します。統合済みゲストの公開UUIDから統合先を解決したときは、統合先の公開UUIDを返します。読み取り中に内部IDまたは公開UUIDが変わった場合や、公開対象から外れた場合は404を返します。ゲーム・モードは集計条件に含めません。有効なエントリーだけに張る部分索引 `tournament_entries_active_account` は内部アカウントID・大会キーの順です。ゲスト統合や退会の処理に称号の書き込みはありません。既存のプロフィールAPIの応答形状は維持します。新Workerを先に配信し、旧Workerに戻すときはWebも対応する版に戻します。
 
 公開ページ `/users/@id` と `/players/:profileId` の入口は Web の [PublicPlayerPage.tsx](../apps/web/src/features/players/PublicPlayerPage.tsx) と Worker の [playerProfileRoutes.ts](../apps/worker/src/routes/playerProfileRoutes.ts) です。前者は公開ID、後者は公開参照UUIDで対象を解決し、取得できた公開UUIDで棋譜と4ゲームのレートを読みます。モード切替は取得済みの戦績を使います。プロフィール・棋譜のどちらかが404を返した場合、開いている公開IDまたは公開参照UUID単位で閲覧不可を保持し、表示データと進行中の取得を破棄します。公開ページ内の履歴移動でも閲覧不可を維持します。ページはSPAで配信し、HTTPヘッダーと画面に `noindex` を指定します。
 

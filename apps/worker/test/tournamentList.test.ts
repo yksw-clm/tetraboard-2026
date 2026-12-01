@@ -10,9 +10,9 @@ import {
   playerTournamentWinsHistorySql,
 } from "../src/adapters/tournament/playerTournamentWinsSql";
 import { requestDeletion } from "../src/flows/accountPurge/requestDeletion";
-import { mergeGuestAccounts } from "../src/flows/guestRegistration/guestLink";
 import { deleteAccountData, purgeTournaments } from "../src/flows/accountPurge/deletionCleanup";
 import { accountFixture, origin } from "./accountFixtures";
+import { pendingMerge, withWinRead } from "./tournamentWinFixtures";
 
 const db = (env as typeof env & { TOURNAMENT_PRIVACY_TEST_DB: D1Database })
   .TOURNAMENT_PRIVACY_TEST_DB;
@@ -123,28 +123,6 @@ async function winError(response: Promise<Response>, status: number) {
   expect(await actual.json()).toEqual({ message: expect.any(String) });
 }
 
-function onWinRead(sql: string, afterRead: () => Promise<void>) {
-  async function observe<T>(pending: Promise<T>) {
-    const result = await pending;
-    await afterRead();
-    return result;
-  }
-  return {
-    prepare(query: string) {
-      const statement = db.prepare(query);
-      if (query !== sql) return statement;
-      return {
-        bind: (...values: unknown[]) => {
-          const bound = statement.bind(...values);
-          return {
-            first: (column: string) => observe(bound.first(column)),
-            all: () => observe(bound.all()),
-          };
-        },
-      };
-    },
-  } as D1Database;
-}
 async function list(query = "") {
   const response = await request(query);
   expect(response.status).toBe(200);
@@ -270,7 +248,7 @@ test("確定優勝者のプロフィール変更は反映し、退会受付直�
     avatarUrl: `/api/avatars/${updatedAvatar}`,
   });
   expect(await winData(champion.profileId)).toEqual({ profileId: champion.profileId, count: 1 });
-  const duringDeletion = onWinRead(playerTournamentWinsCountSql, async () => {
+  const duringDeletion = withWinRead(db, playerTournamentWinsCountSql, async () => {
     expect(await requestDeletion({ ...env, APP_DB: db }, champion.id, crypto.randomUUID())).toBe(
       true,
     );
@@ -310,51 +288,29 @@ test("確定優勝者のプロフィール変更は反映し、退会受付直�
   }
 });
 
-async function pendingMerge(guest: Awaited<ReturnType<typeof player>>, targetId: string) {
-  const tokenHash = crypto.randomUUID(),
-    state = crypto.randomUUID();
-  const session = await db
-    .prepare("SELECT id FROM session WHERE userId=?")
-    .bind(targetId)
-    .first<{ id: string }>();
-  await db.batch([
-    db
-      .prepare("INSERT INTO guest_sessions(token_hash,account_id,expires_at_ms) VALUES(?,?,?)")
-      .bind(tokenHash, guest.id, Date.now() + 60000),
-    db
-      .prepare(
-        "INSERT INTO guest_oauth_flows(state,guest_id,guest_token_hash,provider,started_at_ms,expires_at_ms,target_id,target_session_id,is_new_target) VALUES(?,?,?,'google',?,?,?,?,0)",
-      )
-      .bind(state, guest.id, tokenHash, Date.now(), Date.now() + 60000, targetId, session!.id),
-  ]);
-  return () =>
-    mergeGuestAccounts(
-      { ...env, APP_DB: db },
-      {
-        state,
-        guest_id: guest.id,
-        target_id: targetId,
-        target_session_id: session!.id,
-        name: guest.name,
-        is_new_target: 0,
-      },
-    );
-}
-
-test("優勝者のゲスト統合後は同じ確定順位のまま統合先の現在名と画像を返す", async () => {
-  const key = await tournament(1, Date.now() - 10000, true);
+test("統合済みゲストの旧UUIDから統合先の正規UUIDと優勝歴を返す", async () => {
+  const startsAtMs = Date.now() - 10000;
+  const key = await tournament(1, startsAtMs, true);
   const guest = await player("統合前のゲスト", true),
     target = await player("統合先の名前");
   const entry = await score(key, guest.id, 1);
-  const merge = await pendingMerge(guest, target.id);
+  const merge = await pendingMerge({ ...env, APP_DB: db }, guest, target.id);
   expect(await winData(guest.profileId)).toEqual({ profileId: guest.profileId, count: 1 });
   expect(await winData(target.profileId)).toEqual({ profileId: target.profileId, count: 0 });
-  await winError(
-    wins(guest.profileId, "?view=history", onWinRead(playerTournamentWinsHistorySql(false), merge)),
-    404,
-  );
-  await winError(wins(guest.profileId), 404);
-  expect(await winData(target.profileId)).toEqual({ profileId: target.profileId, count: 1 });
+  await merge();
+  const storedGuest = await db
+    .prepare("SELECT publicProfileId FROM user WHERE id=?")
+    .bind(guest.id)
+    .first();
+  expect(storedGuest).toEqual({ publicProfileId: guest.profileId });
+  const count = { profileId: target.profileId, count: 1 };
+  expect(await winData(guest.profileId)).toEqual(count);
+  expect(await winData(target.profileId)).toEqual(count);
+  expect(await winData(guest.profileId, "?view=history")).toEqual({
+    profileId: target.profileId,
+    items: [{ id: 1, name: "大会1", startsAtMs }],
+    nextCursor: null,
+  });
   const result = await list();
   expect(result.tournaments[0]!.winners).toEqual([
     { name: target.name, avatarUrl: `/api/avatars/${target.avatar}` },
@@ -366,7 +322,46 @@ test("優勝者のゲスト統合後は同じ確定順位のまま統合先の�
       .bind(entry)
       .first(),
   ).toEqual({ final_rank: 1 });
+  expect(await requestDeletion({ ...env, APP_DB: db }, target.id, crypto.randomUUID())).toBe(true);
+  await winError(wins(guest.profileId), 404);
+  await winError(wins(guest.profileId, "?view=history"), 404);
 });
+
+test.each(["", "?view=history"])(
+  "照会中の統合で解決先が変わると旧ゲストの優勝歴を返さない %s",
+  async (query) => {
+    const key = await tournament(1, Date.now() - 10000, true);
+    const guest = await player("統合するゲスト", true);
+    const target = await player("統合先");
+    await score(key, guest.id, 1);
+    const merge = await pendingMerge({ ...env, APP_DB: db }, guest, target.id);
+    const sql = query ? playerTournamentWinsHistorySql(false) : playerTournamentWinsCountSql;
+    await winError(wins(guest.profileId, query, withWinRead(db, sql, merge)), 404);
+    expect(await winData(guest.profileId)).toEqual({ profileId: target.profileId, count: 1 });
+  },
+);
+
+test.each([true, false])(
+  "旧UUIDの照会中に解決結果が変わると404を返す（正規UUID変更: %s）",
+  async (changeCanonical) => {
+    const key = await tournament(1, Date.now() - 10000, true);
+    const guest = await player("旧UUIDのゲスト", true);
+    const target = await player("統合後の登録者");
+    await score(key, guest.id, 1);
+    const merge = await pendingMerge({ ...env, APP_DB: db }, guest, target.id);
+    await merge();
+    const newProfileId = crypto.randomUUID();
+    const duringRead = withWinRead(db, playerTournamentWinsCountSql, async () => {
+      await db
+        .prepare("UPDATE user SET publicProfileId=? WHERE id=?")
+        .bind(changeCanonical ? newProfileId : null, changeCanonical ? target.id : guest.id)
+        .run();
+    });
+    await winError(wins(guest.profileId, "", duringRead), 404);
+    const profileId = changeCanonical ? newProfileId : target.profileId;
+    expect(await winData(profileId)).toEqual({ profileId, count: 1 });
+  },
+);
 
 test("同じ大会の統合競合では、それぞれの大会優勝歴を保持する", async () => {
   const key = await tournament(1, Date.now() - 10000, true);
@@ -375,7 +370,7 @@ test("同じ大会の統合競合では、それぞれの大会優勝歴を保�
   await score(key, guest.id, 1);
   await score(key, target.id, 2);
 
-  const merge = await pendingMerge(guest, target.id);
+  const merge = await pendingMerge({ ...env, APP_DB: db }, guest, target.id);
   await expect(merge()).rejects.toThrow();
   expect(await winData(guest.profileId)).toEqual({ profileId: guest.profileId, count: 1 });
   expect(await winData(target.profileId)).toEqual({ profileId: target.profileId, count: 0 });
@@ -447,7 +442,7 @@ test("優勝歴APIは無効な照会・内部ID・非公開プロフィール・
   await winError(wins("bad-profile-id"), 400);
   await winError(wins(id), 404);
   await winError(wins(crypto.randomUUID()), 404);
-  const broken = onWinRead(playerTournamentWinsCountSql, async () => {
+  const broken = withWinRead(db, playerTournamentWinsCountSql, async () => {
     throw new Error("D1 unavailable");
   });
   await winError(wins(profileId, "", broken), 503);

@@ -46,22 +46,22 @@ playerProfileRoutes.get(getPlayerTournamentWinsContract.path, async (c) => {
     return c.json({ message: "大会の優勝歴の取得条件が正しくありません。" }, 400);
   try {
     const ports = playerProfilePorts(c.env);
-    const { profileId } = params.data;
-    const player = await resolvePublicPlayer(ports, profileId);
-    if (player?.profileId !== profileId)
-      return c.json({ message: "プロフィールを表示できません。" }, 404);
+    const { profileId: requestedProfileId } = params.data;
+    const player = await resolvePublicPlayer(ports, requestedProfileId);
+    if (!player) return c.json({ message: "プロフィールを表示できません。" }, 404);
+    const { accountId, profileId } = player;
     const result =
       "view" in query.data
         ? contract.historyResponse.parse({
             profileId,
-            ...(await readPlayerTournamentWins(c.env.APP_DB, player.accountId, query.data.cursor)),
+            ...(await readPlayerTournamentWins(c.env.APP_DB, accountId, query.data.cursor)),
           })
         : contract.countResponse.parse({
             profileId,
-            ...(await countPlayerTournamentWins(c.env.APP_DB, player.accountId)),
+            ...(await countPlayerTournamentWins(c.env.APP_DB, accountId)),
           });
-    const current = await resolvePublicPlayer(ports, profileId);
-    if (current?.accountId !== player.accountId || current.profileId !== profileId)
+    const current = await resolvePublicPlayer(ports, requestedProfileId);
+    if (current?.accountId !== accountId || current.profileId !== profileId)
       return c.json({ message: "プロフィールを表示できません。" }, 404);
     return c.json(result);
   } catch {
