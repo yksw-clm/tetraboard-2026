@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { AccountProfile } from "@tetraboard/protocol";
 import { gameCatalog, gameIds } from "@tetraboard/protocol/games";
 import { createMemoryRouter, RouterProvider } from "react-router";
+import { AccountLayout } from "../src/features/account/AccountSession";
 import { AccountContext } from "../src/features/account/useAccount";
 import { GomokuLobbyPage } from "../src/features/lobby/GomokuLobbyPage";
 import { LobbyView } from "../src/features/lobby/LobbyView";
@@ -25,16 +26,21 @@ function roomNameField(dialog: HTMLElement) {
   )!;
 }
 
-async function submitCreation(dialog: HTMLElement, button: string, user: AccountProfile) {
+async function confirmCreationAccount(dialog: HTMLElement, button: string, user: AccountProfile) {
   const requestCount = requests.length;
   press(dialog, button);
   const session = requests.slice(requestCount).find(({ url }) => url === "/api/account/session");
   if (!session) throw new Error("Missing account session request");
   session.respond({ user });
   await flush();
-  const creation = requests
-    .slice(requestCount)
-    .find(({ url, init }) => url === "/api/rooms?snapshot=1" && init.method === "POST");
+  return requests.slice(requestCount);
+}
+
+async function submitCreation(dialog: HTMLElement, button: string, user: AccountProfile) {
+  const submitted = await confirmCreationAccount(dialog, button, user);
+  const creation = submitted.find(
+    ({ url, init }) => url === "/api/rooms?snapshot=1" && init.method === "POST",
+  );
   if (!creation) throw new Error("Missing room creation request");
   return creation;
 }
@@ -278,6 +284,64 @@ test("アカウント確認後にゲストのプロフィール名を使い、�
   expect(roomNameField(dialog()).value).toBe("");
   const creation = await submitCreation(dialog(), "ルームを作る", user);
   expect(JSON.parse(String(creation.init.body))).not.toHaveProperty("roomName");
+  creation.respond({ error: "internal_error" }, 500);
+  await flush();
+});
+
+async function openCreationWithAccount(user: AccountProfile | null) {
+  const path = gameCatalog.gomoku.lobbyPath;
+  const router = createMemoryRouter(
+    [{ element: <AccountLayout />, children: [{ path, element: <GomokuLobbyPage /> }] }],
+    { initialEntries: [path] },
+  );
+  const view = render(<RouterProvider router={router} />);
+  requests.find(({ url }) => url === "/api/account/session")!.respond({ user });
+  await flush();
+  open(view, "公開ルームを作る");
+  await flush();
+  return document.querySelector<HTMLElement>('[role="dialog"]')!;
+}
+
+const switchedProfile = { ...profile, name: "別の名前", username: "another_user" };
+
+for (const source of ["プロフィール", "ニックネーム", "空欄"] as const) {
+  test(`${source}から作った未編集のルーム名がアカウント再確認後に変わったら、再送信を待つ`, async () => {
+    const dialog = await openCreationWithAccount(source === "プロフィール" ? profile : null);
+    if (source === "ニックネーム")
+      enter(dialog.querySelector<HTMLInputElement>("#nickname")!, "ゲスト");
+    const field = roomNameField(dialog);
+    const displayedName = {
+      プロフィール: `${profile.name}の部屋`,
+      ニックネーム: "ゲストの部屋",
+      空欄: "",
+    };
+    expect(field.value).toBe(displayedName[source]);
+
+    const submitted = await confirmCreationAccount(dialog, "ルームを作る", switchedProfile);
+    expect(
+      submitted.filter(
+        ({ url, init }) =>
+          init.method === "POST" && (url.startsWith("/api/rooms") || url === "/api/account/guest"),
+      ),
+    ).toHaveLength(0);
+    expect(dialog.textContent).not.toContain("別の操作でプロフィールが設定されました。");
+    expect(dialog.querySelector('[aria-label="参加するアカウント"] strong')?.textContent).toBe(
+      switchedProfile.name,
+    );
+    expect(field.value).toBe("別の名前の部屋");
+
+    const creation = await submitCreation(dialog, "ルームを作る", switchedProfile);
+    expect(JSON.parse(String(creation.init.body))).toMatchObject({ roomName: "別の名前の部屋" });
+    creation.respond({ error: "internal_error" }, 500);
+    await flush();
+  });
+}
+
+test("アカウントが切り替わっても編集したルーム名で作成する", async () => {
+  const dialog = await openCreationWithAccount(profile);
+  enter(roomNameField(dialog), "招待用");
+  const creation = await submitCreation(dialog, "ルームを作る", switchedProfile);
+  expect(JSON.parse(String(creation.init.body))).toMatchObject({ roomName: "招待用" });
   creation.respond({ error: "internal_error" }, 500);
   await flush();
 });

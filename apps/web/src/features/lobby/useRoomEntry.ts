@@ -12,6 +12,7 @@ import {
   getRoomContract,
   profileInputSchema,
   roomCodeSchema,
+  type AccountProfile,
   type RoomError,
   type RoomMode,
   type CpuLevel,
@@ -30,6 +31,11 @@ import { readGuestName, saveGuestName } from "../../shared/guestName";
 import { createRoomShareIntent, consumeRoomShareIntent } from "../room/roomShareIntent";
 
 export type RoomEntryIntent = "create" | "quick" | "join";
+
+function defaultRoomName(user: AccountProfile | null, nickname: string): string {
+  const hostName = (getRoomEntryProfile(user)?.name ?? nickname).trim();
+  return hostName ? `${hostName}の部屋` : "";
+}
 
 function entryErrorMessage(error: RoomError, intent: RoomEntryIntent): string {
   switch (error.error) {
@@ -117,6 +123,8 @@ export function useRoomEntry(game: GameId = defaultGameId) {
     setIsSubmitting(intent);
 
     try {
+      // 空文字もダイアログの入力値。ルーム名欄を経由しない作成では undefined を渡す。
+      const checkDefaultRoomName = editedRoomName === null && roomName !== undefined;
       let user = account.user;
       if (friendRoom) {
         user = await readAccount();
@@ -125,6 +133,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
         if (user?.profileId !== friendRoom.profileId) return;
       } else if (
         intent === "join" ||
+        checkDefaultRoomName ||
         user !== null ||
         !profileInputSchema.shape.name.safeParse(name).success
       ) {
@@ -152,12 +161,14 @@ export function useRoomEntry(game: GameId = defaultGameId) {
         return;
       }
 
+      if (checkDefaultRoomName && roomName !== defaultRoomName(user, name)) return;
+
       const friendRoomSettings = friendRoom?.settings;
       const request = contract.request.safeParse(
         createRoomRequests[game]({
           name: user ? undefined : name,
           quickPlay: intent === "quick",
-          ...(roomName === undefined ? {} : { roomName }),
+          ...(roomName ? { roomName } : {}),
           ...(intent === "quick" ? { cpuLevel } : {}),
           mode: friendRoomSettings?.mode ?? mode,
           timeControl: friendRoomSettings?.timeControl ?? timeControl,
@@ -252,13 +263,12 @@ export function useRoomEntry(game: GameId = defaultGameId) {
     },
   );
 
-  const hostName = (getRoomEntryProfile(account.user)?.name ?? name).trim();
   return {
     registrationDraft: restored?.entry,
     name,
     setName,
     roomNameDraft: {
-      value: editedRoomName ?? (hostName ? `${hostName}の部屋` : ""),
+      value: editedRoomName ?? defaultRoomName(account.user, name),
       onChange: setEditedRoomName,
     },
     roomCode,

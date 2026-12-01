@@ -2,6 +2,7 @@ import { publicRecordNotice } from "@tetraboard/protocol/privacy";
 import { LegalNotice } from "../privacy/LegalNotice";
 import { PrivacyLinks } from "../privacy/PrivacyLinks";
 import { RoomIdentityFields } from "../account/RoomIdentityFields";
+import { getRoomEntryProfile } from "../account/roomEntryProfile";
 import { useAccount } from "../account/useAccount";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppDialog } from "../../shared/ui/AppDialog";
@@ -48,11 +49,7 @@ function JoinRoomDialog({
         onSubmit={(event) => {
           event.preventDefault();
           if (busy) return;
-          void invitation.submit(
-            account.user && (!account.user.isGuest || account.user.nameCustomized)
-              ? undefined
-              : avatarPresetId,
-          );
+          void invitation.submit(getRoomEntryProfile(account.user) ? undefined : avatarPresetId);
         }}
       >
         <p className="text-sm text-muted">

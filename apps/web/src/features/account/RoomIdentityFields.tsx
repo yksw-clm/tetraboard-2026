@@ -1,4 +1,4 @@
-import { guestStorageNotice } from "./guestAccount";
+import { guestStorageNotice } from "./guestStorageNotice";
 import { AppAvatar } from "../../shared/ui/AppAvatar";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppTextField } from "../../shared/ui/AppTextField";

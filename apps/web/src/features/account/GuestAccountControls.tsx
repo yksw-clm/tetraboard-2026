@@ -6,7 +6,7 @@ import { useAccount } from "./useAccount";
 import { accountRequest } from "./accountApi";
 import { useSocialSignIn } from "./useSocialSignIn";
 import { SocialSignInButtons } from "./SocialSignInButtons";
-import { guestStorageNotice } from "./guestAccount";
+import { guestStorageNotice } from "./guestStorageNotice";
 import { clearGuestRegistration, readGuestRegistration } from "./guestRegistration";
 import { clearRegistrationReturn } from "./registrationReturn";
 

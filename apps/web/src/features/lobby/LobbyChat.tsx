@@ -6,6 +6,7 @@ import { AppCard } from "../../shared/ui/AppCard";
 import { AppIcon } from "../../shared/ui/AppIcon";
 import { AppTextField } from "../../shared/ui/AppTextField";
 import { useLobbyChat } from "./useLobbyChat";
+import { getRoomEntryProfile } from "../account/roomEntryProfile";
 import { useAccount } from "../account/useAccount";
 import { AppDialog } from "../../shared/ui/AppDialog";
 const hiddenKey = "tetraboard:lobby-chat:hidden";
@@ -40,7 +41,7 @@ export function LobbyChat({ tournament }: { tournament: TournamentChatOptions })
     tournament.id,
   );
   const messages = page.messages;
-  const needsGuest = !account.user || Boolean(account.user.isGuest && !account.user.nameCustomized);
+  const needsGuest = !getRoomEntryProfile(account.user);
   const hasPostingIdentity = Boolean(account.user?.profileCompleted) && !needsGuest && page.entered;
   const [input, setInput] = useState(() => readDraft(draftKey));
   const [reportId, setReportId] = useState<string | null>(null);

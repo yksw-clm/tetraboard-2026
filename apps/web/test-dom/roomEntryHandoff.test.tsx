@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import { createMemoryRouter, RouterProvider, useLoaderData } from "react-router";
 import { useRoomEntry } from "../src/features/lobby/useRoomEntry";
 import FourReversiRoomDetail from "../src/features/room/FourReversiRoomDetail";
+import { RoomNameField } from "../src/features/room/RoomNameField";
 import { roomLoader, type RoomLoaderData } from "../src/features/room/roomLoader";
 import { AccountContext } from "../src/features/account/useAccount";
 import { saveMatchmakingRoom } from "../src/features/matchmaking/matchmakingStorage";
@@ -12,7 +13,7 @@ import { readRoomMembershipToken, saveRoomMembershipToken } from "../src/shared/
 import { profile } from "../test/fixtures/account";
 import { membership, now, token, waitingRoom } from "../test/fixtures/rooms";
 import { completeGuestAccount, guestProfile } from "./guestAccountFixtures";
-import { act, clock, flush, press, render, requests } from "./harness";
+import { act, clock, enter, flush, press, render, requests } from "./harness";
 import { installSocket, Socket } from "./socket";
 
 const room = waitingRoom();
@@ -34,16 +35,27 @@ function mountEntry(
   user: AccountProfile | null,
   intent: "create" | "quick" | "join",
   loader = roomLoader,
-  { roomElement, roomName }: { roomElement?: ReactElement; roomName?: string } = {},
+  { roomElement, withRoomName }: { roomElement?: ReactElement; withRoomName?: boolean } = {},
 ) {
   function Lobby() {
     const entry = useRoomEntry();
     return (
-      <button
-        onClick={() => void entry.submitRoom(intent, room.id, room.instanceId, undefined, roomName)}
-      >
-        進む
-      </button>
+      <>
+        {withRoomName && <RoomNameField {...entry.roomNameDraft} disabled={false} />}
+        <button
+          onClick={() =>
+            void entry.submitRoom(
+              intent,
+              room.id,
+              room.instanceId,
+              undefined,
+              withRoomName ? entry.roomNameDraft.value : undefined,
+            )
+          }
+        >
+          進む
+        </button>
+      </>
     );
   }
   function Room() {
@@ -227,8 +239,9 @@ test.each(["create", "join"] as const)(
     try {
       const { router, view } = mountEntry(profile, intent, roomLoader, {
         roomElement: <LiveRoom />,
-        roomName: intent === "create" ? roomName : undefined,
+        withRoomName: intent === "create",
       });
+      if (intent === "create") enter(view.querySelector("input")!, roomName);
       press(view, "進む");
       requests[0]!.respond({ user: profile });
       await flush();
