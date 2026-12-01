@@ -50,7 +50,7 @@ test("JSTの日時、保存済みの表示用ID、UUIDリンクを表示し、�
   const profile = row!.querySelector("a")!;
   expect(profile.getAttribute("href")).toBe(`/players/${profileId}`);
   expect(profile.getAttribute("target")).toBeNull();
-  expect(button(view, "前へ").disabled).toBe(true);
+  expect(button(view, "前へ").getAttribute("aria-disabled")).toBe("true");
 
   press(view, "次へ");
   expect(view.textContent).not.toContain("表示名");
@@ -68,24 +68,53 @@ test("JSTの日時、保存済みの表示用ID、UUIDリンクを表示し、�
     "公開プロフィールなし",
   ]);
   expect(view.querySelector("tbody a")).toBeNull();
-  expect(button(view, "次へ").disabled).toBe(true);
+  expect(button(view, "次へ").getAttribute("aria-disabled")).toBe("true");
 
   press(view, "前へ");
   expect(userRequests()[2]!.url).toBe("/api/admin/users?status=linked");
   userRequests()[2]!.respond(firstPage);
   await flush();
   expect(view.textContent).toContain("表示名");
-  expect(button(view, "前へ").disabled).toBe(true);
+  expect(button(view, "前へ").getAttribute("aria-disabled")).toBe("true");
+});
 
-  press(view, "次へ");
-  const pending = userRequests()[3]!;
-  press(view, "前へ");
-  expect(pending.init.signal?.aborted).toBe(true);
-  userRequests()[4]!.respond(firstPage);
-  pending.respond(lastPage);
+test("ページ操作中もフォーカスを保ち、読み込み中とページの端では再取得しない", async () => {
+  const view = render(<Users />);
+  userRequests()[0]!.respond(firstPage);
   await flush();
-  expect(view.textContent).toContain("表示名");
-  expect(view.textContent).not.toContain("公開プロフィールなし");
+  const next = button(view, "次へ");
+  const previous = button(view, "前へ");
+  act(() => next.focus());
+  press(view, "次へ");
+  expect(document.activeElement).toBe(next);
+  expect(next.disabled).toBe(false);
+  expect(next.getAttribute("aria-disabled")).toBe("true");
+  expect(previous.getAttribute("aria-disabled")).toBe("true");
+  press(view, "次へ");
+  press(view, "前へ");
+  expect(userRequests()).toHaveLength(2);
+
+  userRequests()[1]!.respond(lastPage);
+  await flush();
+  expect(document.activeElement).toBe(next);
+  expect(next.getAttribute("aria-disabled")).toBe("true");
+  press(view, "次へ");
+  expect(userRequests()).toHaveLength(2);
+
+  act(() => previous.focus());
+  press(view, "前へ");
+  expect(document.activeElement).toBe(previous);
+  expect(previous.disabled).toBe(false);
+  expect(previous.getAttribute("aria-disabled")).toBe("true");
+  press(view, "前へ");
+  expect(userRequests()).toHaveLength(3);
+
+  userRequests()[2]!.respond(firstPage);
+  await flush();
+  expect(document.activeElement).toBe(previous);
+  expect(previous.getAttribute("aria-disabled")).toBe("true");
+  press(view, "前へ");
+  expect(userRequests()).toHaveLength(3);
 });
 
 test("タブは先頭に戻り、旧ページの応答を破棄し、空と取得失敗を区別する", async () => {
@@ -107,8 +136,8 @@ test("タブは先頭に戻り、旧ページの応答を破棄し、空と取�
   await flush();
   expect(view.textContent).toContain("表示するユーザーはいません");
   expect(view.querySelector('[role="alert"]')).toBeNull();
-  expect(button(view, "前へ").disabled).toBe(true);
-  expect(button(view, "次へ").disabled).toBe(true);
+  expect(button(view, "前へ").getAttribute("aria-disabled")).toBe("true");
+  expect(button(view, "次へ").getAttribute("aria-disabled")).toBe("true");
 
   selectTab(view, "連携済み");
   expect(userRequests()[4]!.url).toBe("/api/admin/users?status=linked");

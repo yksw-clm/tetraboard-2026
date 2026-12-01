@@ -1,3 +1,4 @@
+import { accountCreatedAtMsSql } from "@tetraboard/context-account";
 import { sql } from "drizzle-orm";
 import {
   index,
@@ -42,6 +43,10 @@ export const user = sqliteTable(
     unique("user_username_unique").on(t.username),
     uniqueIndex("user_username_normalized_idx").on(sql`LOWER("username")`),
     uniqueIndex("user_public_profile_id_idx").on(t.publicProfileId),
+    index("user_admin_status_created_at_idx").on(
+      sql`COALESCE("isAnonymous", 0)`,
+      sql.raw(accountCreatedAtMsSql("createdAt")),
+    ),
   ],
 );
 

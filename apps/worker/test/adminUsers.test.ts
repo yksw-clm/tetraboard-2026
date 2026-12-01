@@ -6,6 +6,7 @@ import { afterEach, beforeAll, expect, test } from "vitest";
 import { accountFixture, markGoogleSession, origin } from "./accountFixtures";
 import worker from "../src/worker";
 import type { AdminEnv } from "../src/admin/auth";
+import { readAdminUsers } from "../src/admin/users";
 
 const db = (env as typeof env & { ADMIN_USERS_TEST_DB: D1Database }).ADMIN_USERS_TEST_DB;
 const createdAt = "2026-10-02T15:38:11.458Z";
@@ -107,6 +108,73 @@ async function getPage(owner: Awaited<ReturnType<typeof admin>>, params: string)
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   return adminUsersContract.response.parse(await response.json());
 }
+
+function explainPageQueries(plan: string[]) {
+  return {
+    prepare(sql: string) {
+      return {
+        bind(...values: number[]) {
+          return {
+            async all() {
+              const { results } = await db
+                .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+                .bind(...values)
+                .all<{ detail: string }>();
+              plan.push(...results.map(({ detail }) => detail));
+              return db
+                .prepare(sql)
+                .bind(...values)
+                .all();
+            },
+          };
+        },
+      };
+    },
+  } as unknown as D1Database;
+}
+
+test("両タブの先頭と同時刻の続きは実クエリで索引の範囲を検索する", async () => {
+  await db
+    .prepare(`WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<2520)
+    INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt,isAnonymous)
+    SELECT 'u'||i,'u'||i,'u'||i||'@example.test',0,
+      CASE WHEN i%2=0 THEN '2026-10-02T15:38:11.458Z'
+           ELSE '2026-10-03T00:38:11.458+09:00' END,
+      '2026-10-03T00:00:00.000Z', CASE WHEN i<=120 THEN NULL ELSE 1 END FROM ids`)
+    .run();
+  await db
+    .prepare(`INSERT INTO account (id,userId,providerId,accountId,createdAt,updatedAt)
+    SELECT id,id,'google',id,createdAt,updatedAt FROM user WHERE isAnonymous IS NULL`)
+    .run();
+  const index = "user_admin_status_created_at_idx";
+  for (const [status, last, boundary] of [
+    ["linked", 120, 65],
+    ["unlinked", 2520, 1500],
+  ] as const) {
+    const rowId = async (id: number) =>
+      (await db
+        .prepare("SELECT rowid FROM user WHERE id=?")
+        .bind(`u${id}`)
+        .first<number>("rowid"))!;
+    for (const cursor of [null, { createdAtMs, rowId: await rowId(boundary) }]) {
+      const plan: string[] = [];
+      const page = await readAdminUsers(explainPageQueries(plan), { status, cursor });
+      expect(page.users).toHaveLength(50);
+      expect(page.nextCursor).not.toBeNull();
+      expect(page.users[0]).toMatchObject({
+        name: `u${cursor ? boundary - 1 : last}`,
+        createdAtMs,
+      });
+      expect(plan).toContain(
+        `SEARCH u USING INDEX ${index} (${cursor ? "<expr>=? AND <expr><?" : "<expr>=?"})`,
+      );
+      expect(plan.some((detail) => /^SCAN u\b/.test(detail))).toBe(false);
+      if (cursor)
+        expect(plan).toContain(`SEARCH u USING INDEX ${index} (<expr>=? AND <expr>=? AND rowid<?)`);
+      else expect(plan.some((detail) => detail.includes("USE TEMP B-TREE"))).toBe(false);
+    }
+  }
+});
 
 test("一覧は管理者認証を通し、すべての応答をキャッシュさせない", async () => {
   const owner = await admin();

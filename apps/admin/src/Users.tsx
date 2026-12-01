@@ -81,7 +81,9 @@ function UserList({ status }: { status: AdminUserStatus }) {
       <nav aria-label="ユーザー一覧のページ" className="flex items-center gap-3">
         <Button
           variant="outline"
-          disabled={cursors.length === 1}
+          className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+          focusableWhenDisabled
+          disabled={loading || cursors.length === 1}
           onClick={() => setCursors(cursors.slice(0, -1))}
         >
           前へ
@@ -89,6 +91,8 @@ function UserList({ status }: { status: AdminUserStatus }) {
         <span aria-live="polite">{cursors.length} ページ目</span>
         <Button
           variant="outline"
+          className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+          focusableWhenDisabled
           disabled={loading || Boolean(error) || !nextCursor}
           onClick={() => {
             if (nextCursor) setCursors([...cursors, nextCursor]);
