@@ -1,4 +1,5 @@
 import { legalVersion } from "@tetraboard/protocol/privacy";
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, expect, test, vi } from "vitest";
 import { accountIdentity } from "../src/adapters/account/auth";
@@ -8,6 +9,7 @@ import { responseCookies } from "../src/adapters/account/authCookies";
 import { unsealToken } from "../src/adapters/account/authTokens";
 import worker from "../src/worker";
 import { accountFixture, origin } from "./accountFixtures";
+import { deletionState, getQueuedRevocations } from "./loginProviderDeletionFixtures";
 import { request, processFixtureDeletion } from "./privacyFixtures";
 
 afterEach(() => vi.restoreAllMocks());
@@ -21,10 +23,17 @@ for (const provider of ["google", "discord"] as const)
         .getSetCookie()
         .map((v) => v.split(";")[0])
         .join("; ");
-    const mock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const revocations: { url: string; token: string | File | null }[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       if (url.includes("/v1/userinfo")) return Response.json({ sub: providerId });
-      if (url.includes("/revoke")) return new Response(null, { status: 200 });
+      if (url.endsWith("/revoke")) {
+        const form = await new Request(input, init).formData();
+        revocations.push({ url, token: form.get("token") });
+        return new Response(null, {
+          status: provider === "discord" && revocations.length === 1 ? 429 : 200,
+        });
+      }
       if (url.includes("/token")) {
         const jwt = `${btoa(JSON.stringify({ alg: "none" }))}.${btoa(JSON.stringify({ sub: providerId, email, email_verified: true, name: "External private name", picture: "https://private.test/avatar" }))}.fake`;
         return Response.json({
@@ -189,23 +198,49 @@ for (const provider of ["google", "discord"] as const)
     expect(
       (await request("/account/deletion/confirmation", { headers: { Cookie: newCookie } })).status,
     ).toBe(200);
-    const response = await request("/account/deletion/confirm", {
-      method: "POST",
-      headers: { Origin: origin, Cookie: newCookie, "Content-Type": "application/json" },
-      body: JSON.stringify({ confirm: true }),
-    });
+    const context = createExecutionContext();
+    const response = await worker.fetch(
+      new Request(`${origin}/api/account/deletion/confirm`, {
+        method: "POST",
+        headers: { Origin: origin, Cookie: newCookie, "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: true }),
+      }),
+      env,
+      context,
+    );
     expect(response.status).toBe(202);
-    await env.APP_DB.prepare("DELETE FROM deletion_rooms WHERE account_id=?").bind(user.id).run();
-    await processFixtureDeletion(user.id);
+    const { receipt } = await response.json<{ receipt: string }>();
+    // 競合する実行が戻っても、解除の実行権を持つ受付側の完了にはなりません。
+    await waitOnExecutionContext(context);
+    const revocation = {
+      url:
+        provider === "google"
+          ? "https://oauth2.googleapis.com/revoke"
+          : "https://discord.com/api/oauth2/token/revoke",
+      token: "provider-private-token",
+    };
+    expect(revocations).toEqual([revocation]);
+    if (provider === "discord") {
+      expect(await deletionState(receipt)).toEqual({ status: "processing" });
+      expect(await getQueuedRevocations(user.id)).toEqual(["discord"]);
+      await processFixtureDeletion(user.id);
+      expect(revocations).toEqual([revocation, revocation]);
+    }
+    expect(await deletionState(receipt)).toEqual({ status: "complete" });
+    expect(await getQueuedRevocations(user.id)).toEqual([]);
     expect(
       await env.APP_DB.prepare("SELECT 1 FROM account WHERE userId=?").bind(user.id).first(),
     ).toBeNull();
-    await callback(await signIn());
+    const registeredAgain = await callback(await signIn());
+    const freshCookie = responseCookies(new Request(origin), registeredAgain).get("Cookie")!;
     const fresh = await env.APP_DB.prepare("SELECT id FROM user WHERE email=?")
       .bind(email)
       .first<{ id: string }>();
-    expect(fresh!.id).not.toBe(user.id);
-    mock.mockRestore();
+    expect(fresh).toEqual({ id: expect.any(String) });
+    expect(fresh?.id).not.toBe(user.id);
+    expect(
+      await accountIdentity(new Request(origin, { headers: { Cookie: freshCookie } }), env),
+    ).toMatchObject({ id: fresh?.id });
   });
 
 test("本番の__Secure認証Cookieでも同意・再認証を保存し、退会時に失効Cookieを返す", async () => {
