@@ -66,6 +66,7 @@ export function GuestMergeConfirmation() {
             const params = new URLSearchParams(location.search);
             params.delete("guestMerge");
             params.delete("linkResult");
+            params.delete("linkAttempt");
             void navigate(location.pathname + (params.size ? `?${params}` : ""), { replace: true });
           }
         }
@@ -97,6 +98,7 @@ export function GuestMergeConfirmation() {
       const params = new URLSearchParams(location.search);
       params.delete("guestMerge");
       params.delete("linkResult");
+      params.delete("linkAttempt");
       const path = location.pathname + (params.size ? `?${params}` : "");
       const handoff = readGuestRegistration();
       if (!merge && handoff?.linkGuest && handoff.registrationId === pending?.roomRegistrationId) {

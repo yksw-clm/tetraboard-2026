@@ -185,7 +185,7 @@ test("受付の事前確認後に別のプロバイダーが追加されたらD1
   }
   const held = await pendingDeletion;
   expect(held.response.status).toBe(409);
-  expect(await listProviders(confirmed).then((r) => r.json())).toEqual({
+  expect(await listProviders(confirmed).then((r) => r.json())).toMatchObject({
     providers: ["google", "discord"],
   });
   expect(oauth.revoked).toEqual([]);
@@ -284,7 +284,7 @@ test.each([
         .bind(user.id)
         .first(),
     ).toEqual(retainedProfile);
-    expect(await listProviders(cookie).then((r) => r.json())).toEqual({
+    expect(await listProviders(cookie).then((r) => r.json())).toMatchObject({
       providers: ["google", "discord"],
     });
     expect(oauth.revoked).toEqual([]);

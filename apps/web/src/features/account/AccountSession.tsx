@@ -2,7 +2,7 @@ import { fourShogiRulesPath } from "@tetraboard/protocol/games";
 import { NotificationProvider } from "../notifications/NotificationProvider";
 import { GuestMergeConfirmation } from "./GuestAccountControls";
 import { accountPrivacyEvent } from "./accountPrivacy";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, Outlet, useLocation, useNavigationType } from "react-router";
 import { publicPlayerPagePathPattern, type AccountProfile } from "@tetraboard/protocol";
 import {
@@ -16,21 +16,13 @@ import { RegistrationCompletion } from "./RegistrationCompletion";
 import { BadgeNotificationProvider } from "../badges/BadgeNotificationProvider";
 import { LastLobbyGameTracker } from "../../shared/ui/AppNavigation";
 import { boardPagePathPattern, isGameViewPath } from "../../shared/siteNavigation";
-import { loginProviderReturn, readLinkAttempt, type LinkResult } from "./loginProviders";
 function accountIdentity(user: AccountProfile | null) {
   return user?.profileId ?? user?.username ?? null;
 }
 
-function ForwardLoginProviderReturn({ result }: { result: LinkResult }) {
-  const [attemptId] = useState(() => readLinkAttempt()?.id);
-  return (
-    <Navigate
-      to="/account/settings"
-      state={{ loginProviderResult: result, loginProviderAttemptId: attemptId }}
-      replace
-    />
-  );
-}
+const AccountSettingsReturn = lazy(async () => ({
+  default: (await import("./AccountSettingsReturn")).AccountSettingsReturn,
+}));
 
 export function AccountLayout() {
   const [state, setState] = useState<{
@@ -65,8 +57,8 @@ export function AccountLayout() {
   useLayoutEffect(() => {
     if (navigationType === "PUSH" && location.state?.scrollToTop === true) window.scrollTo(0, 0);
   }, [location, navigationType]);
-  const guestMergePending = new URLSearchParams(location.search).has("guestMerge");
-  const linkReturn = location.pathname === "/account" && loginProviderReturn(location.search);
+  const params = new URLSearchParams(location.search);
+  const guestMergePending = params.has("guestMerge");
   const accountSettings = location.pathname.replace(/\/$/, "") === "/account/settings";
   const confirm = useCallback((user: AccountProfile | null, preserveSessionLoss: boolean) => {
     const sessionLost = preserveSessionLoss && Boolean(userRef.current && !user);
@@ -211,6 +203,43 @@ export function AccountLayout() {
       window.removeEventListener("focus", onFocus);
     };
   }, [refresh]);
+  const content =
+    state.user &&
+    !state.user.profileCompleted &&
+    !accountSettings &&
+    location.pathname !== "/account/setup" &&
+    location.pathname !== "/" &&
+    !["/privacy", "/terms", "/account/deletion", "/how-to-play", "/how-to-play/"].includes(
+      location.pathname,
+    ) &&
+    location.pathname !== "/feedback" &&
+    location.pathname.replace(/\/$/, "") !== fourShogiRulesPath &&
+    !/^\/tournaments\/[1-9]\d*\/?$/.test(location.pathname) &&
+    !boardPagePathPattern.test(location.pathname) &&
+    !/^\/updates(?:\/[^/]+)?\/?$/.test(location.pathname) &&
+    !/^\/matches\/[^/]+\/?$/.test(location.pathname) &&
+    !publicPlayerPagePathPattern.test(location.pathname) &&
+    !(
+      location.pathname === "/login" &&
+      new URLSearchParams(location.search).get("destination") === "admin"
+    ) ? (
+      <Navigate to={guestMergePending ? "/account/setup?guestMerge=1" : "/account/setup"} replace />
+    ) : location.pathname === "/account" || location.pathname === "/account/setup" ? (
+      <RegistrationCompletion
+        guestMergePending={guestMergePending}
+        enabled={Boolean(
+          state.user?.profileCompleted &&
+          !state.user.isGuest &&
+          !guestMergePending &&
+          !state.loading &&
+          !state.error,
+        )}
+      >
+        <Outlet />
+      </RegistrationCompletion>
+    ) : (
+      <Outlet />
+    );
   return (
     <AccountContext.Provider
       value={{ ...state, refresh, update, recoverUnauthorized, isConfirmedSession }}
@@ -226,50 +255,12 @@ export function AccountLayout() {
                 : "[@media(max-width:767px)]:pb-[calc(64px+env(safe-area-inset-bottom))]"
             }
           >
-            {linkReturn ? (
-              <ForwardLoginProviderReturn result={linkReturn} />
-            ) : state.user &&
-              !state.user.profileCompleted &&
-              !accountSettings &&
-              location.pathname !== "/account/setup" &&
-              location.pathname !== "/" &&
-              ![
-                "/privacy",
-                "/terms",
-                "/account/deletion",
-                "/how-to-play",
-                "/how-to-play/",
-              ].includes(location.pathname) &&
-              location.pathname !== "/feedback" &&
-              location.pathname.replace(/\/$/, "") !== fourShogiRulesPath &&
-              !/^\/tournaments\/[1-9]\d*\/?$/.test(location.pathname) &&
-              !boardPagePathPattern.test(location.pathname) &&
-              !/^\/updates(?:\/[^/]+)?\/?$/.test(location.pathname) &&
-              !/^\/matches\/[^/]+\/?$/.test(location.pathname) &&
-              !publicPlayerPagePathPattern.test(location.pathname) &&
-              !(
-                location.pathname === "/login" &&
-                new URLSearchParams(location.search).get("destination") === "admin"
-              ) ? (
-              <Navigate
-                to={guestMergePending ? "/account/setup?guestMerge=1" : "/account/setup"}
-                replace
-              />
-            ) : location.pathname === "/account" || location.pathname === "/account/setup" ? (
-              <RegistrationCompletion
-                guestMergePending={guestMergePending}
-                enabled={Boolean(
-                  state.user?.profileCompleted &&
-                  !state.user.isGuest &&
-                  !guestMergePending &&
-                  !state.loading &&
-                  !state.error,
-                )}
-              >
-                <Outlet />
-              </RegistrationCompletion>
+            {location.pathname === "/account" && params.has("linkResult") ? (
+              <Suspense fallback={null}>
+                <AccountSettingsReturn>{content}</AccountSettingsReturn>
+              </Suspense>
             ) : (
-              <Outlet />
+              content
             )}
           </div>
         </BadgeNotificationProvider>

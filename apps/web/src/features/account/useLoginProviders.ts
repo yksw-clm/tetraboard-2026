@@ -2,9 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AccountProfile } from "@tetraboard/protocol";
 import { accountRequestGeneration, isCurrentAccountRequest } from "./accountRequestScope";
 import {
-  forgetLinkAttempt,
+  consumeLinkAttempt,
+  isLinkAttemptId,
   loginProviderAuthorizationUrl,
   loginProviderBlocker,
+  loginProviderProfileHeader,
   loginProvidersPath,
   readLoginProviders,
   rememberLinkAttempt,
@@ -27,8 +29,8 @@ function requestSignal(controller: AbortController) {
 
 export function useLoginProviders(
   user: AccountProfile,
-  identity: string | null,
-  initialNotice: LinkNotice | null,
+  returnedResult: LinkResult | null,
+  attemptId: unknown,
   leaving: boolean,
 ) {
   const { loading, error, refresh, recoverUnauthorized, isConfirmedSession } = useAccount();
@@ -39,7 +41,7 @@ export function useLoginProviders(
     revision: number;
     list: ProviderList;
   } | null>(null);
-  const [notice, setNotice] = useState(initialNotice);
+  const [notice, setNotice] = useState<LinkNotice | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState<SocialProvider | null>(null);
   const read = useRef<AbortController | null>(null);
@@ -47,6 +49,7 @@ export function useLoginProviders(
   const list =
     loaded?.generation === generation && loaded.revision === revision ? loaded.list : null;
   const profileCompleted = user.profileCompleted;
+  const profileId = user.profileId ?? null;
 
   useLayoutEffect(() => {
     const stop = () => {
@@ -97,13 +100,18 @@ export function useLoginProviders(
         const { response, generation: current } = await request(
           loginProvidersPath,
           requestSignal(controller),
+          { [loginProviderProfileHeader]: profileId ?? "none" },
         );
         responseGeneration = current;
         if (response.ok) {
-          const providers = readLoginProviders(await response.json());
+          const providers = readLoginProviders(await response.json(), profileId);
           if (providers) next = { status: "ready", providers };
         } else if (response.status === 409) {
-          const destination = loginProviderBlocker(await response.json(), profileCompleted);
+          const destination = loginProviderBlocker(
+            await response.json(),
+            profileCompleted,
+            profileId,
+          );
           if (destination) next = { status: "blocked", destination };
         }
         if (!isCurrentAccountRequest(current)) next = { status: "failed" };
@@ -116,13 +124,31 @@ export function useLoginProviders(
         }
       }
     })();
-  }, [error, generation, leaving, loaded, loading, profileCompleted, request, revision]);
+  }, [error, generation, leaving, loaded, loading, profileCompleted, profileId, request, revision]);
+
+  useEffect(() => {
+    if (
+      !returnedResult ||
+      !isLinkAttemptId(attemptId) ||
+      !profileId ||
+      list?.status !== "ready" ||
+      loading ||
+      error ||
+      leaving
+    )
+      return;
+    const provider = consumeLinkAttempt(attemptId, profileId);
+    // 本人を確認した一覧と、タブに残る対応する操作を一緒に確定します。
+    // eslint-disable-next-line react/set-state-in-effect
+    if (provider) setNotice({ result: returnedResult, provider });
+  }, [attemptId, error, leaving, list, loading, profileId, returnedResult]);
 
   async function start(provider: SocialProvider) {
     if (
       post.current ||
       loading ||
       error ||
+      !profileId ||
       leaving ||
       list?.status !== "ready" ||
       list.providers.includes(provider) ||
@@ -147,7 +173,7 @@ export function useLoginProviders(
         cache: "no-store",
         redirect: "error",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider }),
+        body: JSON.stringify({ provider, profileId }),
         signal: requestSignal(controller),
       });
       if (!current()) return;
@@ -162,7 +188,11 @@ export function useLoginProviders(
         return;
       }
       if (response.status === 409) {
-        const destination = loginProviderBlocker(await response.json(), profileCompleted);
+        const destination = loginProviderBlocker(
+          await response.json(),
+          profileCompleted,
+          profileId,
+        );
         if (!current()) return;
         if (!destination) throw new Error();
         setLoaded({ generation, revision, list: { status: "blocked", destination } });
@@ -179,13 +209,13 @@ export function useLoginProviders(
       }
       const url =
         body.status === "redirect" && "url" in body && loginProviderAuthorizationUrl(body.url);
-      if (!url) throw new Error();
-      if (identity) rememberLinkAttempt(identity, provider);
+      if (!url || !("attemptId" in body) || !isLinkAttemptId(body.attemptId)) throw new Error();
+      rememberLinkAttempt(body.attemptId, profileId, provider);
       try {
         window.location.assign(url);
         redirecting = true;
       } catch {
-        forgetLinkAttempt();
+        consumeLinkAttempt(body.attemptId, profileId);
         throw new Error();
       }
     } catch {

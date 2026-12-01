@@ -40,8 +40,32 @@ export function authPost(
   );
 }
 
-export const listProviders = (cookie: string, bindings?: AdminEnv) =>
-  authRequest(providerPath, { headers: { Cookie: cookie } }, bindings);
+async function expectedProfileId(cookie: string, bindings?: AdminEnv) {
+  const registered = cookie.split(/;\s*/).find((pair) => pair.includes(".session_token="));
+  if (!registered) return null;
+  const response = await authRequest(ownSessionPath, { headers: { Cookie: registered } }, bindings);
+  const body = await response.json<{ user?: { profileId?: string } | null }>();
+  return body.user?.profileId ?? null;
+}
+
+export async function listProviders(cookie: string, bindings?: AdminEnv) {
+  const profileId = await expectedProfileId(cookie, bindings);
+  return authRequest(
+    providerPath,
+    { headers: { Cookie: cookie, "X-Account-Profile-Id": profileId ?? "none" } },
+    bindings,
+  );
+}
+
+export async function linkPost(
+  input: Record<string, unknown>,
+  cookie: string,
+  bindings?: AdminEnv,
+  origin?: string,
+) {
+  const profileId = await expectedProfileId(cookie, bindings);
+  return authPost(`${providerPath}/link`, { ...input, profileId }, cookie, bindings, origin);
+}
 
 export function createOAuthProfile(
   provider: LoginProvider,
@@ -102,20 +126,22 @@ export function callbackCookie(flow: OAuthFlow) {
 }
 
 export async function beginLink(provider: LoginProvider, session: string, bindings?: AdminEnv) {
-  const response = await authPost(`${providerPath}/link`, { provider }, session, bindings);
+  const response = await linkPost({ provider }, session, bindings);
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   expect(issuedSession(response)).toBe("");
-  const data = await response.json<{ status: string; url: string }>();
+  const data = await response.json<{ status: string; url: string; attemptId: string }>();
   expect(data.status).toBe("redirect");
+  expect(data.attemptId).toMatch(/^[0-9a-f-]{36}$/);
   return {
     url: new URL(data.url),
     session,
     binding: cookiePair(response, ".provider-link."),
+    attemptId: data.attemptId,
   };
 }
 
-export function readNextLink(response: Response, flow: OAuthFlow) {
+export function readNextLink<T extends OAuthFlow>(response: Response, flow: T) {
   expect(response.status).toBe(303);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   expect(issuedSession(response)).toBe("");
@@ -162,9 +188,19 @@ export function issuedSession(response: Response) {
   return cookiePair(response, ".session_token");
 }
 
-export function expectLinkResult(response: Response, result: string) {
+export function expectLinkResult(
+  response: Response,
+  result: string,
+  flow?: { attemptId: string } | null,
+) {
   expect(response.status).toBe(303);
-  expect(response.headers.get("Location")).toEqual(`/account?linkResult=${result}`);
+  const location = new URL(response.headers.get("Location")!, env.APP_ORIGIN);
+  const attempt = location.searchParams.get("linkAttempt");
+  expect(location.pathname).toBe("/account");
+  expect(location.searchParams.getAll("linkResult")).toEqual([result]);
+  expect(location.searchParams.size).toBe(attempt ? 2 : 1);
+  if (flow !== undefined) expect(attempt).toBe(flow?.attemptId ?? null);
+  else if (attempt) expect(attempt).toMatch(/^[0-9a-f-]{36}$/);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   expect(issuedSession(response)).toBe("");
 }

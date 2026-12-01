@@ -10,14 +10,25 @@ import {
   readRegistrationReturn,
   saveRegistrationReturn,
 } from "../src/features/account/registrationReturn";
-import { profile } from "../test/fixtures/account";
+import type { AccountProfile } from "@tetraboard/protocol";
+import { profile as accountFixture } from "../test/fixtures/account";
 import { act, clock, flush, press, render, requests, rerender } from "./harness";
 
 const providersPath = "/api/account/login-providers";
 const lists = () => requests.filter(({ url }) => url === providersPath);
 const starts = () => requests.filter(({ url }) => url === providersPath + "/link");
 const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
-const otherProfile = { ...profile, name: "別の本人", username: "another_player" };
+const profile = { ...accountFixture, profileId: "10000000-0000-4000-8000-000000000001" };
+const otherProfile = {
+  ...profile,
+  profileId: "10000000-0000-4000-8000-000000000002",
+  name: "別の本人",
+  username: "another_player",
+};
+const attemptId = "20000000-0000-4000-8000-000000000001";
+const newerAttemptId = "20000000-0000-4000-8000-000000000002";
+const returnPath = (result: string, id = attemptId) =>
+  `/account?linkResult=${result}&linkAttempt=${id}`;
 const googleUrl = "https://accounts.google.com/o/oauth2/v2/auth?state=google-state";
 const discordUrl = "https://discord.com/api/oauth2/authorize?state=discord-state";
 
@@ -47,13 +58,15 @@ function openSettings(entry = "/account/settings", strict = false, accountLoader
   return { router, view, navigate };
 }
 
-async function confirm(user: typeof profile | null = profile) {
+async function confirm(user: AccountProfile | null = profile) {
   sessions().at(-1)!.respond({ user });
   await flush();
 }
 
 async function respondList(providers: readonly string[]) {
-  lists().at(-1)!.respond({ providers });
+  const request = lists().at(-1)!;
+  const profileId = new Headers(request.init.headers).get("X-Account-Profile-Id");
+  request.respond({ providers, profileId });
   await flush();
 }
 
@@ -96,7 +109,7 @@ test.each([
   async ({ providers }) => {
     const { view } = openSettings();
     await confirm();
-    lists()[0]!.respond({ providers });
+    lists()[0]!.respond({ providers, profileId: profile.profileId });
     await flush();
     expect(view.textContent).toContain("ログイン方法を確認できませんでした");
     expect(view.textContent).not.toContain("未連携");
@@ -141,15 +154,19 @@ test.each([
       expect(starts()[0]!.init).toMatchObject({
         method: "POST",
         credentials: "same-origin",
-        body: JSON.stringify({ provider: target }),
+        body: JSON.stringify({ provider: target, profileId: profile.profileId }),
         headers: { "Content-Type": "application/json" },
       });
       expect(requests.some(({ url }) => url === "/api/auth/sign-in/social")).toBe(false);
-      starts()[0]!.respond({ status: "redirect", url });
+      starts()[0]!.respond({ status: "redirect", url, attemptId });
       await flush();
       expect(assign).toHaveBeenCalledTimes(1);
       expect(assign).toHaveBeenCalledWith(url);
-      expect(readLinkAttempt()).toMatchObject({ identity: profile.username, provider: target });
+      expect(readLinkAttempt()).toMatchObject({
+        id: attemptId,
+        identity: profile.profileId,
+        provider: target,
+      });
     } finally {
       assign.mockRestore();
     }
@@ -233,8 +250,8 @@ test.each([
 ])(
   "認可から戻ると、最新の一覧と開始した本人に紐づく結果を表示する: $result",
   async ({ result, message, providers }) => {
-    rememberLinkAttempt(profile.username!, "discord");
-    const { router, view } = openSettings("/account?linkResult=" + result, true);
+    rememberLinkAttempt(attemptId, profile.profileId, "discord");
+    const { router, view } = openSettings(returnPath(result), true);
     await confirm();
     expect(router.state.location).toMatchObject({ pathname: "/account/settings", search: "" });
     expect(view.textContent).not.toContain(message);
@@ -245,8 +262,8 @@ test.each([
 );
 
 test("復帰した案内は同一本人のfocus再確認や通常のentry keyをまたいで保持し、本人が変われば消える", async () => {
-  rememberLinkAttempt(profile.username!, "discord");
-  const { view, navigate } = openSettings("/account?linkResult=linked", true);
+  rememberLinkAttempt(attemptId, profile.profileId, "discord");
+  const { view, navigate } = openSettings(returnPath("linked"), true);
   await confirm();
   await respondList(["google", "discord"]);
   const message = "ログイン方法を追加しました";
@@ -267,8 +284,8 @@ test("復帰した案内は同一本人のfocus再確認や通常のentry keyを
 });
 
 test("確認に失敗した復帰は成功を表示せず、再読み込み後に確かめてから案内する", async () => {
-  rememberLinkAttempt(profile.username!, "discord");
-  const { view } = openSettings("/account?linkResult=linked");
+  rememberLinkAttempt(attemptId, profile.profileId, "discord");
+  const { view } = openSettings(returnPath("linked"));
   await confirm();
   lists()[0]!.respond({}, 503);
   await flush();
@@ -283,24 +300,29 @@ test("確認に失敗した復帰は成功を表示せず、再読み込み後�
   expect(view.textContent).toContain("ログイン方法を追加しました");
 });
 
-test("一覧の取得に失敗しても、復帰時に確定した取消を案内する", async () => {
-  rememberLinkAttempt(profile.username!, "discord");
-  const { view } = openSettings("/account?linkResult=cancelled");
+test("一覧取得に失敗した復帰の取消は、再試行で本人を照合してから案内する", async () => {
+  rememberLinkAttempt(attemptId, profile.profileId, "discord");
+  const { view } = openSettings(returnPath("cancelled"));
   await confirm();
   lists()[0]!.respond({}, 503);
   await flush();
-  expect(view.textContent).toContain("連携をキャンセルしました");
+  expect(view.textContent).not.toContain("連携をキャンセルしました");
   expect(view.textContent).toContain("ログイン方法を確認できませんでした");
+  expect(readLinkAttempt()?.id).toBe(attemptId);
+  press(view, "再読み込み");
+  await respondList(["google"]);
+  expect(view.textContent).toContain("連携をキャンセルしました");
+  expect(readLinkAttempt()).toBeNull();
 });
 
 test("開始のない成功クエリ、別の本人、期限切れは一覧だけを表示する", async () => {
   for (const initiation of ["missing", "other", "expired"]) {
-    if (initiation === "other") rememberLinkAttempt(otherProfile.username!, "discord");
+    if (initiation === "other") rememberLinkAttempt(attemptId, otherProfile.profileId, "discord");
     if (initiation === "expired") {
-      rememberLinkAttempt(profile.username!, "discord");
+      rememberLinkAttempt(attemptId, profile.profileId, "discord");
       clock.advance(10 * 60_000);
     }
-    const { view } = openSettings("/account?linkResult=linked");
+    const { view } = openSettings(returnPath("linked"));
     await confirm();
     await respondList(["google", "discord"]);
     expect(view.textContent).not.toContain("ログイン方法を追加しました");
@@ -310,9 +332,9 @@ test("開始のない成功クエリ、別の本人、期限切れは一覧だ�
 });
 
 test("一度消費した復帰や過去の履歴では通知せず、新しい開始なら同じ結果を案内できる", async () => {
-  const url = "/account?linkResult=cancelled";
+  const url = returnPath("cancelled");
   const message = "連携をキャンセルしました";
-  rememberLinkAttempt(profile.username!, "discord");
+  rememberLinkAttempt(attemptId, profile.profileId, "discord");
   const { view, router, navigate } = openSettings(url);
   await confirm();
   await respondList(["google"]);
@@ -325,10 +347,32 @@ test("一度消費した復帰や過去の履歴では通知せず、新しい�
   await navigate(url);
   await respondList(["google"]);
   expect(view.textContent).not.toContain(message);
-  rememberLinkAttempt(profile.username!, "discord");
+  rememberLinkAttempt(newerAttemptId, profile.profileId, "discord");
   await navigate(url);
   await respondList(["google"]);
+  expect(view.textContent).not.toContain(message);
+  expect(readLinkAttempt()?.id).toBe(newerAttemptId);
+  await navigate("/account?linkResult=cancelled");
+  await respondList(["google"]);
+  expect(view.textContent).not.toContain(message);
+  expect(readLinkAttempt()?.id).toBe(newerAttemptId);
+  await navigate(returnPath("cancelled", newerAttemptId));
+  await respondList(["google"]);
   expect(view.textContent).toContain(message);
+  expect(readLinkAttempt()).toBeNull();
+});
+
+test("一覧を再試行する前に操作の期限が過ぎると、最新の一覧だけを表示する", async () => {
+  rememberLinkAttempt(attemptId, profile.profileId, "discord");
+  const { view } = openSettings(returnPath("cancelled"));
+  await confirm();
+  lists()[0]!.respond({}, 503);
+  await flush();
+  clock.advance(10 * 60_000);
+  press(view, "再読み込み");
+  await respondList(["google"]);
+  expect(view.textContent).not.toContain("連携をキャンセルしました");
+  expect(view.textContent).toContain("Discord を連携する");
 });
 
 test.each([
@@ -375,10 +419,10 @@ test.each([
   { code: "profile_setup_required", search: "" },
   { code: "guest_merge_pending", search: "?guestMerge=1" },
 ])("初回設定とゲスト引き継ぎを優先する: $code", async ({ code, search }) => {
-  rememberLinkAttempt(profile.username!, "discord");
-  const { router, view } = openSettings("/account?linkResult=linked");
-  await confirm({ ...profile, profileCompleted: false });
-  lists()[0]!.respond({ code }, 409);
+  rememberLinkAttempt(attemptId, profile.profileId, "discord");
+  const { router, view } = openSettings(returnPath("linked"));
+  await confirm({ ...profile, profileId: null, profileCompleted: false });
+  lists()[0]!.respond({ code, profileId: null }, 409);
   await flush();
   expect(router.state.location).toMatchObject({ pathname: "/account/setup", search });
   expect(view.querySelector('main a[href="/account/deletion"]')).toBeNull();
@@ -387,7 +431,7 @@ test.each([
 });
 
 test("ゲスト引き継ぎのクエリが共存する場合は確認を優先し、取消後も連携復帰にしない", async () => {
-  const { router, view } = openSettings("/account?guestMerge=1&linkResult=linked");
+  const { router, view } = openSettings(returnPath("linked") + "&guestMerge=1");
   await confirm();
   const merges = () => requests.filter(({ url }) => url === "/api/account/guest-merge");
   merges()[0]!.respond({ pending: { guestName: "ゲスト" } });
@@ -427,13 +471,79 @@ test("GETの401は本人確認後に一度だけ再取得し、二度目の失�
   expect(view.textContent).toContain("ログイン方法を確認できませんでした");
 });
 
+test.each([
+  { body: { providers: ["discord"] }, status: 200 },
+  { body: { providers: ["discord"], profileId: otherProfile.profileId }, status: 200 },
+  { body: { code: "guest_merge_pending" }, status: 409 },
+])("照合済みの本人を確認できない一覧や409は適用しない: %j", async ({ body, status }) => {
+  const { view, router } = openSettings();
+  await confirm();
+  lists()[0]!.respond(body, status);
+  await flush();
+  expect(view.textContent).toContain("ログイン方法を確認できませんでした");
+  expect(view.textContent).not.toContain("Google を連携する");
+  expect(router.state.location.pathname).toBe("/account/settings");
+});
+
+test("復帰後のGETで別ウィンドウの本人切替を検知し、旧本人の開始記録を残す", async () => {
+  rememberLinkAttempt(attemptId, profile.profileId, "discord");
+  const { view } = openSettings(returnPath("cancelled"));
+  await confirm();
+  expect(new Headers(lists()[0]!.init.headers).get("X-Account-Profile-Id")).toBe(profile.profileId);
+  lists()[0]!.respond({}, 401);
+  await flush();
+  expect(sessions()).toHaveLength(2);
+  expect(readLinkAttempt()?.id).toBe(attemptId);
+  await confirm(otherProfile);
+  expect(new Headers(lists()[1]!.init.headers).get("X-Account-Profile-Id")).toBe(
+    otherProfile.profileId,
+  );
+  await respondList(["discord"]);
+  expect(readLinkAttempt()?.id).toBe(attemptId);
+  expect(view.textContent).not.toContain("連携をキャンセルしました");
+  expect(view.textContent).toContain("Google を連携する");
+});
+
+test("別ウィンドウの本人切替を開始APIから検知し、focusなしで一覧を更新してPOSTを再送しない", async () => {
+  const { view } = openSettings();
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  try {
+    await confirm();
+    await respondList(["google"]);
+    press(view, "Discord を連携する");
+    expect(JSON.parse(String(starts()[0]!.init.body))).toEqual({
+      provider: "discord",
+      profileId: profile.profileId,
+    });
+    starts()[0]!.respond({}, 401);
+    await flush();
+    await confirm(otherProfile);
+    await respondList(["discord"]);
+    expect(starts()).toHaveLength(1);
+    expect(assign).not.toHaveBeenCalled();
+    expect(view.textContent).toContain("Google を連携する");
+  } finally {
+    assign.mockRestore();
+  }
+});
+
+test("公開IDがない登録者は照合不能の一覧から開始できない", async () => {
+  const { view } = openSettings();
+  await confirm({ ...profile, profileId: null });
+  expect(new Headers(lists()[0]!.init.headers).get("X-Account-Profile-Id")).toBe("none");
+  lists()[0]!.respond({ providers: ["discord"], profileId: null });
+  await flush();
+  expect(view.textContent).toContain("ログイン方法を確認できませんでした");
+  expect(view.textContent).not.toContain("Google を連携する");
+});
+
 test("同じ本人のfocus再確認後に古い一覧が到着しても現行の世代で読み込み直す", async () => {
   const { router, view } = openSettings();
   await confirm();
   const previous = lists()[0]!;
   focusWindow();
   await confirm();
-  previous.respond({ code: "guest_merge_pending" }, 409);
+  previous.respond({ code: "guest_merge_pending", profileId: profile.profileId }, 409);
   await flush();
   expect(router.state.location.pathname).toBe("/account/settings");
   expect(lists()).toHaveLength(2);
@@ -452,7 +562,7 @@ test.each([
     await respondList(["google"]);
     press(view, "Discord を連携する");
     focusWindow();
-    starts()[0]!.respond({ status: "redirect", url: googleUrl });
+    starts()[0]!.respond({ status: "redirect", url: googleUrl, attemptId });
     await flush();
     expect(assign).not.toHaveBeenCalled();
     await confirm(user);
@@ -468,14 +578,14 @@ test.each([
 });
 
 test("本人切替後に届いた旧GETの成功は、新しい本人の一覧と通知を上書きしない", async () => {
-  rememberLinkAttempt(profile.username!, "discord");
-  const { view } = openSettings("/account?linkResult=linked");
+  rememberLinkAttempt(attemptId, profile.profileId, "discord");
+  const { view } = openSettings(returnPath("linked"));
   await confirm();
   const previous = lists()[0]!;
   focusWindow();
   await confirm(otherProfile);
   await respondList(["discord"]);
-  previous.respond({ providers: ["google", "discord"] });
+  previous.respond({ providers: ["google", "discord"], profileId: profile.profileId });
   await flush();
   expect(previous.init.signal?.aborted).toBe(true);
   expect(view.textContent).toContain("Google を連携する");
@@ -498,7 +608,7 @@ test("別タブへ移った開始操作は、元のタブが再表示された�
     visibility = "hidden";
     act(() => document.dispatchEvent(new Event("visibilitychange")));
     visibility = "visible";
-    starts()[0]!.respond({ status: "redirect", url: googleUrl });
+    starts()[0]!.respond({ status: "redirect", url: googleUrl, attemptId });
     await flush();
     expect(starts()[0]!.init.signal?.aborted).toBe(true);
     expect(assign).not.toHaveBeenCalled();
@@ -541,7 +651,7 @@ test.each([
     await confirm();
     await respondList(["google"]);
     press(view, "Discord を連携する");
-    starts()[0]!.respond({ code }, 409);
+    starts()[0]!.respond({ code, profileId: profile.profileId }, 409);
     await flush();
     expect(router.state.location).toMatchObject({ pathname: path, search });
     if (code === "profile_setup_required") {
@@ -567,7 +677,7 @@ test("マイページへの画面遷移がローダーを待っている間も�
     press(view, "Discord を連携する");
     await navigate("/account");
     expect(router.state.navigation.location?.pathname).toBe("/account");
-    starts()[0]!.respond({ status: "redirect", url: googleUrl });
+    starts()[0]!.respond({ status: "redirect", url: googleUrl, attemptId });
     await flush();
     expect(assign).not.toHaveBeenCalled();
     loader.resolve(null);
@@ -586,7 +696,7 @@ test("ブラウザーで前の設定画面を復元したときは、認証と�
     await confirm();
     await respondList(["google"]);
     press(view, "Discord を連携する");
-    starts()[0]!.respond({ status: "redirect", url: googleUrl });
+    starts()[0]!.respond({ status: "redirect", url: googleUrl, attemptId });
     await flush();
     act(() => window.dispatchEvent(new Event("pagehide")));
     act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));

@@ -1,16 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Navigate, useLocation, useNavigate, useNavigation } from "react-router";
 import type { AccountProfile } from "@tetraboard/protocol";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AccountPageShell, AccountStatus } from "./AccountPages";
 import {
-  forgetLinkAttempt,
   linkResult,
   linkResultMessages,
   loginProviderNames,
   loginProviders,
-  readLinkAttempt,
   type LinkResult,
 } from "./loginProviders";
 import { useAccount } from "./useAccount";
@@ -22,25 +20,13 @@ export function AccountSettingsPage() {
   const navigation = useNavigation();
   const returning = linkResult(location.state?.loginProviderResult);
   const attemptId: unknown = location.state?.loginProviderAttemptId;
-  const identity = user?.profileId ?? user?.username ?? null;
+  const profileId = user?.profileId ?? null;
   const mergeRequested = new URLSearchParams(location.search).get("guestMerge") === "1";
   const leaving = Boolean(
     navigation.location &&
     (navigation.location.pathname !== location.pathname ||
       navigation.location.search !== location.search),
   );
-
-  useEffect(() => {
-    if (
-      returning &&
-      typeof attemptId === "string" &&
-      !loading &&
-      !error &&
-      !leaving &&
-      readLinkAttempt()?.id === attemptId
-    )
-      forgetLinkAttempt();
-  }, [attemptId, error, leaving, loading, returning]);
 
   if (!user || user.isGuest || mergeRequested) {
     if (loading || error)
@@ -61,9 +47,8 @@ export function AccountSettingsPage() {
   }
   return (
     <RegisteredAccountSettings
-      key={identityGeneration ?? identity ?? undefined}
+      key={identityGeneration ?? profileId ?? user.username ?? undefined}
       user={user}
-      identity={identity}
       returning={returning}
       attemptId={attemptId}
       leaving={leaving}
@@ -73,28 +58,20 @@ export function AccountSettingsPage() {
 
 function RegisteredAccountSettings({
   user,
-  identity,
   returning,
   attemptId,
   leaving,
 }: {
   user: AccountProfile;
-  identity: string | null;
   returning: LinkResult | null;
   attemptId: unknown;
   leaving: boolean;
 }) {
   const { loading, error } = useAccount();
-  const [initialNotice] = useState(() => {
-    const attempt = returning && typeof attemptId === "string" ? readLinkAttempt() : null;
-    return returning && attempt && attempt.id === attemptId && attempt.identity === identity
-      ? { result: returning, provider: attempt.provider }
-      : null;
-  });
   const { list, notice, message, pending, start, reload } = useLoginProviders(
     user,
-    identity,
-    initialNotice,
+    returning,
+    attemptId,
     leaving,
   );
   if (!loading && !error && !leaving) {
@@ -106,10 +83,9 @@ function RegisteredAccountSettings({
     if (list && !user.profileCompleted) return <Navigate to="/account/setup" replace />;
   }
   let result: LinkResult | null = null;
-  if (notice && list && list.status !== "blocked") {
+  if (notice && list?.status === "ready") {
     if (notice.result !== "linked" && notice.result !== "already_linked") result = notice.result;
-    else if (list.status === "ready")
-      result = list.providers.includes(notice.provider) ? notice.result : "unavailable";
+    else result = list.providers.includes(notice.provider) ? notice.result : "unavailable";
   }
 
   return (
