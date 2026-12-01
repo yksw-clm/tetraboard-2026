@@ -11,11 +11,12 @@ import {
   operatorEvidence,
   readBoundary,
   sealArchive,
+  sealSource,
   stageRestore,
   unsealArchive,
   type Query,
 } from "./oauthBoundaryRecovery";
-import { freezeBoundarySql } from "./oauthBoundarySql";
+import { drainBoundarySql, sourceBlockersSql } from "./oauthBoundarySql";
 
 function remoteDatabase(id: string): Query {
   const account = process.env.CLOUDFLARE_ACCOUNT_ID;
@@ -74,7 +75,7 @@ async function writeProtected(path: string, contents: string) {
 
 async function main() {
   // inspect <env> <output> [target-id]
-  // freeze|open <env> <evidence>
+  // drain|seal|open <env> <evidence>
   // capture|stage|reopen <env> <evidence> <target-id> <archive>
   const [command, env, evidencePath, targetId, archivePath, extra] = process.argv.slice(2);
   const environment = deploymentEnvironment(env);
@@ -93,21 +94,24 @@ async function main() {
 
   if (command === "inspect" && !archivePath) {
     const state = await readBoundary(target);
+    const [blockers] = await target(sourceBlockersSql);
     await writeProtected(
       evidencePath,
-      JSON.stringify({ ...state, environment, databaseId: targetId ?? sourceId }),
+      JSON.stringify({ ...state, environment, databaseId: targetId ?? sourceId, blockers }),
     );
     return;
   }
 
   const evidence = await readProtected(evidencePath);
   if (command === "open" && !targetId) return openPrepared(source, environment, sourceId, evidence);
-  if (command === "freeze" && !targetId) {
+  if (command === "seal" && !targetId) return sealSource(source, environment, sourceId, evidence);
+  if (command === "drain" && !targetId) {
     const state = await readBoundary(source);
-    operatorEvidence(evidence, environment, sourceId, state, "freeze");
+    operatorEvidence(evidence, environment, sourceId, state, "drain");
+    if (state.phase === "draining" && state.databaseId === sourceId) return;
     assertChanged(
       await source(
-        freezeBoundarySql,
+        drainBoundarySql,
         crypto.randomUUID().replaceAll("-", ""),
         state.challenge,
         sourceId,

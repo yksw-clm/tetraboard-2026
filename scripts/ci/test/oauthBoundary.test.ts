@@ -8,11 +8,12 @@ import {
   openRestored,
   readBoundary,
   sealArchive,
+  sealSource,
   stageRestore,
   unsealArchive,
   type Query,
 } from "../oauthBoundaryRecovery";
-import { backupReleasesSql, freezeBoundarySql } from "../oauthBoundarySql";
+import { backupReleasesSql, drainBoundarySql } from "../oauthBoundarySql";
 import { deletionDeploymentCounts } from "../deletionDeployment";
 import { configuredDatabase } from "../oauthBoundaryConfig";
 
@@ -37,10 +38,12 @@ function fixture() {
     .filter((name) => name.endsWith(".sql"))
     .sort();
   db.exec("PRAGMA foreign_keys=ON");
-  for (const file of files.slice(0, -1)) db.exec(readFileSync(new URL(file, directory), "utf8"));
+  const cutover = files.indexOf("0069_oauth_write_boundary.sql");
+  for (const file of files.slice(0, cutover))
+    db.exec(readFileSync(new URL(file, directory), "utf8"));
   db.exec(`INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES('owner','','owner@example.test',1,1,1);
     INSERT INTO account(id,userId,providerId,accountId,createdAt,updatedAt) VALUES('existing','owner','google','subject',1,1)`);
-  db.exec(readFileSync(new URL(files.at(-1)!, directory), "utf8"));
+  for (const file of files.slice(cutover)) db.exec(readFileSync(new URL(file, directory), "utf8"));
   const query: Query = async (sql, ...params) =>
     db
       .query<Record<string, unknown>, (string | number | null)[]>(sql)
@@ -154,14 +157,10 @@ test("復元は同じ環境・鍵の退避に従い、新しい確定値を維�
   source.db.exec(
     `UPDATE oauth_write_boundary SET phase='open',database_id='${sourceId}',opened_at_ms=${now}`,
   );
-  const state = await readBoundary(source.query);
-  await source.query(freezeBoundarySql, "a".repeat(32), state.challenge, sourceId);
   for (const { db } of [source, target]) {
-    db.exec(`INSERT INTO deleted_accounts(id,requested_at_ms,receipt_hash) VALUES('old',1,'old'),('legacy',1,'legacy');
-      UPDATE deleted_accounts SET provider='google',revocation_token='legacy-sealed' WHERE id='legacy';
-      INSERT INTO deletion_provider_holds VALUES('legacy','google','legacy-hold'),('old','google','hash');
-      INSERT INTO deletion_revocations(account_id,provider,token,require_success) VALUES('old','google','sealed',1);
-      INSERT INTO deletion_revocation_attempts VALUES('uncertain','old','google');`);
+    db.exec(`INSERT INTO deleted_accounts(id,requested_at_ms,receipt_hash) VALUES('old',1,'old');
+      INSERT INTO deletion_provider_holds VALUES('old','google','hash');
+      INSERT INTO deletion_revocations(account_id,provider,token,require_success) VALUES('old','google','sealed',1);`);
   }
   source.db.exec(`INSERT INTO deletion_provider_releases VALUES
     ('google','${hash}',${now}-500),('discord','${laterHash}',${now}-601000),
@@ -172,6 +171,11 @@ test("復元は同じ環境・鍵の退避に従い、新しい確定値を維�
     `INSERT INTO deletion_provider_releases VALUES('discord',?,${now}-500)`,
   );
   for (let i = 1; i <= 51; i++) addRelease.run(String(i).padStart(64, "0"));
+  const state = await readBoundary(source.query);
+  await source.query(drainBoundarySql, "a".repeat(32), state.challenge, sourceId);
+  const sealProof = await evidence(source.query);
+  await sealSource(source.query, "production", sourceId, sealProof);
+  await sealSource(source.query, "production", sourceId, sealProof);
   const first = String(1).padStart(64, "0");
   let pruned = false;
   const pruneBetweenPages: Query = async (sql, ...params) => {
@@ -179,7 +183,9 @@ test("復元は同じ環境・鍵の退避に従い、新しい確定値を維�
     if (sql === backupReleasesSql && !pruned) {
       expect(rows).toHaveLength(50);
       expect(rows[0]?.subject_hash).toBe(first);
-      source.db.prepare("DELETE FROM deletion_provider_releases WHERE subject_hash=?").run(first);
+      expect(() =>
+        source.db.prepare("DELETE FROM deletion_provider_releases WHERE subject_hash=?").run(first),
+      ).toThrow(/source is sealed/);
       pruned = true;
     }
     return rows;
@@ -240,11 +246,11 @@ test("復元は同じ環境・鍵の退避に従い、新しい確定値を維�
     openRestored(source.query, target.query, archive, await evidence(target.query, targetId)),
   ).rejects.toThrow();
   await stageRestore(source.query, target.query, archive, await evidence(target.query, targetId));
-  target.db.exec("DELETE FROM deletion_revocation_attempts");
+  target.db.exec("DELETE FROM deletion_provider_holds");
   await expect(
     openRestored(source.query, target.query, archive, await evidence(target.query, targetId)),
   ).rejects.toThrow();
-  target.db.exec("INSERT INTO deletion_revocation_attempts VALUES('uncertain','old','google')");
+  target.db.exec("INSERT INTO deletion_provider_holds VALUES('old','google','hash')");
   await openRestored(source.query, target.query, archive, await evidence(target.query, targetId));
   expect(await readBoundary(target.query)).toMatchObject({ phase: "open", databaseId: targetId });
   expect(target.db.query("SELECT COUNT(*) AS count FROM deletion_provider_releases").get()).toEqual(
@@ -252,7 +258,7 @@ test("復元は同じ環境・鍵の退避に従い、新しい確定値を維�
   );
   expect(
     target.db.query("SELECT COUNT(*) AS count FROM deletion_revocation_attempts").get(),
-  ).toEqual({ count: 1 });
+  ).toEqual({ count: 0 });
   await expect(
     stageRestore(source.query, target.query, archive, await evidence(target.query, targetId)),
   ).rejects.toThrow();

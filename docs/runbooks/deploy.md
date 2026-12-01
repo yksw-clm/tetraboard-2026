@@ -166,7 +166,7 @@ Google Cloud の OAuth クライアントの「承認済みのリダイレクト
 
 ローカルで実認証を確認するときは同じパスを `http://localhost:5173` に登録します。環境の `APP_ORIGIN`、既存クライアントの ID・secret の組、登録 URI の一致を確認します。開発で両方向の追加、取消、使用中、ログアウト後の双方のログイン、退会時の両社解除を確認します。追加側の資格が失効したテスト用アカウントでは、その側でも認可を求め、取消後もログイン・記録が維持されることと、同じ資格を再認可してから退会が完了することを確かめてから本番に進みます。
 
-D1 migration `0065_login_provider_links.sql`、`0066_deletion_provider_authorization.sql`、`0067_deletion_revocation_claims.sql`、`0068_oauth_revocation_order.sql`、`0069_oauth_write_boundary.sql` を番号順に、Worker より先に適用します。適用前に次の読み取りで同一利用者・同一プロバイダーの重複グループ数を確認します。結果が 0 以外の場合は適用を止め、既存資格を個別に調査します。
+D1 migration `0065_login_provider_links.sql`、`0066_deletion_provider_authorization.sql`、`0067_deletion_revocation_claims.sql`、`0068_oauth_revocation_order.sql`、`0069_oauth_write_boundary.sql`、`0070_deletion_source_seal.sql` を番号順に、Worker より先に適用します。適用前に次の読み取りで同一利用者・同一プロバイダーの重複グループ数を確認します。結果が 0 以外の場合は適用を止め、既存資格を個別に調査します。
 
 ```sql
 SELECT COUNT(*) AS duplicate_groups

@@ -63,6 +63,8 @@ export function workerTestConfig(extraBindings: Record<string, string> = {}) {
           d1Databases: {
             APP_DB: "app-tests",
             OAUTH_CUTOVER_TEST_DB: "oauth-cutover-tests",
+            OAUTH_SEAL_SOURCE_DB: "oauth-seal-source-tests",
+            OAUTH_SEAL_TARGET_DB: "oauth-seal-target-tests",
             ANALYTICS_REGISTRATION_TEST_DB: "analytics-registration-tests",
             LOBBY_TEST_DB: "lobby-tests",
             MATCH_COMPATIBILITY_TEST_DB: "match-compatibility-tests",

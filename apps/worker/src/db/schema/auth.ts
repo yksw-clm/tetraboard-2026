@@ -168,4 +168,5 @@ export const oauthWriteBoundary = sqliteTable("oauth_write_boundary", {
   openedAtMs: integer("opened_at_ms"),
   databaseId: text("database_id"),
   legacyChangedAtMs: integer("legacy_changed_at_ms"),
+  sealedAtMs: integer("sealed_at_ms"),
 });

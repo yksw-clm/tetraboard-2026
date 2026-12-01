@@ -225,3 +225,8 @@ export const deletionProviderReleases = sqliteTable(
     index("deletion_provider_releases_time_idx").on(t.releasedAtMs),
   ],
 );
+
+// 互換経路の処理は既存どおりに進め、結果不明の送信だけを復元時の固定条件に使います。
+export const deletionCompatibilityAttempts = sqliteTable("deletion_compatibility_attempts", {
+  claimId: text("claim_id").primaryKey().notNull(),
+});

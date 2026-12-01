@@ -35,7 +35,8 @@ let ownerCookie: string;
 
 beforeAll(async () => {
   const migrations = testEnv.OAUTH_CUTOVER_MIGRATIONS;
-  await applyD1Migrations(db, migrations.slice(0, -1));
+  const cutover = migrations.findIndex(({ name }) => name === "0069_oauth_write_boundary.sql");
+  await applyD1Migrations(db, migrations.slice(0, cutover));
   for (const [id, profile] of [
     [googleId, google],
     [discordId, discord],
@@ -55,17 +56,17 @@ beforeAll(async () => {
       .run();
     if (id === googleId) ownerCookie = user.cookie;
   }
-  await applyD1Migrations(db, migrations.slice(-1));
+  await applyD1Migrations(db, migrations.slice(cutover));
 });
 
 afterEach(() => vi.restoreAllMocks());
 
-async function openForTest() {
+async function openForTest(databaseId = env.OAUTH_WRITE_DB_ID) {
   const epoch = (await db
     .prepare(`UPDATE oauth_write_boundary
     SET phase='open',database_id=?,opened_at_ms=${oauthDatabaseNow}
     RETURNING opened_at_ms`)
-    .bind(env.OAUTH_WRITE_DB_ID)
+    .bind(databaseId)
     .first<number>("opened_at_ms"))!;
   // 同ミリ秒の認可は本番でも拒否するため、試験用に開始できる時刻を確認します。
   while ((await db.prepare(`SELECT ${oauthDatabaseNow} AS now`).first<number>("now"))! <= epoch) {}
@@ -131,15 +132,21 @@ test("復元の前から飛行中の通常・追加callbackは復元後のDBで�
     "",
   );
 
-  await db.prepare("UPDATE oauth_write_boundary SET phase='restoring', opened_at_ms=NULL").run();
-  expect(await requestDeletion(bindings, googleId, crypto.randomUUID())).toBe(false);
-  await openForTest();
-  expect(issuedSession(await oauth.callback(existing, google, { bindings }))).toBe("");
-  expect(issuedSession(await oauth.callback(normal, normalProfile, { bindings }))).toBe("");
-  expectLinkResult(await oauth.callback(target, linked, { bindings }), "restart");
-  const fresh = await beginLink("discord", ownerCookie, bindings);
-  const freshTarget = readNextLink(await oauth.callback(fresh, google, { bindings }), fresh);
-  expectLinkResult(await oauth.callback(freshTarget, linked, { bindings }), "linked");
+  await db
+    .prepare("UPDATE oauth_write_boundary SET phase='restoring', opened_at_ms=NULL,database_id=?")
+    .bind(copied.OAUTH_WRITE_DB_ID)
+    .run();
+  expect(await requestDeletion(copied, googleId, crypto.randomUUID())).toBe(false);
+  await openForTest(copied.OAUTH_WRITE_DB_ID);
+  expect(issuedSession(await oauth.callback(existing, google, { bindings: copied }))).toBe("");
+  expect(issuedSession(await oauth.callback(normal, normalProfile, { bindings: copied }))).toBe("");
+  expectLinkResult(await oauth.callback(target, linked, { bindings: copied }), "restart");
+  const fresh = await beginLink("discord", ownerCookie, copied);
+  const freshTarget = readNextLink(
+    await oauth.callback(fresh, google, { bindings: copied }),
+    fresh,
+  );
+  expectLinkResult(await oauth.callback(freshTarget, linked, { bindings: copied }), "linked");
   expect(
     await db
       .prepare("SELECT userId,oauth_write_started_at_ms FROM account WHERE accountId=?")

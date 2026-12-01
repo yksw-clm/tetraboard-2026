@@ -7,11 +7,17 @@ import type {
   DeletionRevocationResult,
 } from "@tetraboard/context-privacy";
 import { deletionGuard } from "../../db/deletionGuard";
+import {
+  markCompatibilitySending,
+  recordCompatibilityResult,
+} from "./deletionCompatibilityAttempts";
 import { releaseProviderHoldStatements } from "./deletionProviderHolds";
 import { roomDeletionQuery } from "./roomDeletionQuery";
-import { minimumRevocationClaimToSendMs, revocationClaimLifetimeMs } from "./revocationTiming";
-
-const revocationDatabaseNow = "MAX(?5,CAST(unixepoch('now','subsec')*1000 AS INTEGER))";
+import {
+  minimumRevocationClaimToSendMs,
+  revocationClaimLifetimeMs,
+  revocationDatabaseNow,
+} from "./revocationTiming";
 
 export async function readRoomDeletionAccounts(db: D1Database, roomId: string) {
   const pending = await db.prepare(roomDeletionQuery).bind(roomId).all<{ account_id: string }>();
@@ -135,9 +141,7 @@ export class D1DeletionJobs implements DeletionJobStore {
     now: number,
   ) {
     if (!revoke.requireSuccess)
-      return Boolean(
-        await this.db.prepare(`SELECT 1 WHERE ${deletionWritesAvailable(this.databaseId)}`).first(),
-      );
+      return markCompatibilitySending(this.db, this.databaseId, accountId, revoke, claim, now);
     const result = await this.db
       .prepare(`INSERT INTO deletion_revocation_attempts(claim_id,account_id,provider)
       SELECT ?4,account_id,provider FROM deletion_revocations
@@ -158,17 +162,8 @@ export class D1DeletionJobs implements DeletionJobStore {
     now: number,
   ) {
     if (result === "uncertain") return false;
-    if (!revoke.requireSuccess) {
-      if (result === "success") return this.clearCompatibilityToken(accountId, revoke, claim, now);
-      const table = revoke.legacy ? "deleted_accounts" : "deletion_revocations";
-      const idColumn = revoke.legacy ? "id" : "account_id";
-      await this.db
-        .prepare(`UPDATE ${table} SET revocation_claim_id=NULL,revocation_claim_until_ms=NULL
-        WHERE ${idColumn}=? AND provider IS ? AND revocation_claim_id=?`)
-        .bind(accountId, revoke.provider, claim.id)
-        .run();
-      return false;
-    }
+    if (!revoke.requireSuccess)
+      return recordCompatibilityResult(this.db, accountId, revoke, claim, result, now);
 
     // 遅れて返った応答は自身の送信記録にだけ対応付けます。
     const statements = [
@@ -214,28 +209,6 @@ export class D1DeletionJobs implements DeletionJobStore {
         .bind(accountId, revoke.provider, now),
       ...releaseProviderHoldStatements(this.db, accountId, revoke.provider),
     ];
-  }
-
-  private async clearCompatibilityToken(
-    accountId: string,
-    revoke: DeletionRevocation,
-    claim: DeletionRevocationClaim,
-    now: number,
-  ) {
-    const owned = `provider IS ?2 AND revocation_claim_id=?4
-      AND revocation_claim_until_ms>${revocationDatabaseNow}`;
-    const statement = revoke.legacy
-      ? this.db.prepare(`UPDATE deleted_accounts SET provider=NULL,revocation_token=NULL,
-          revocation_claim_id=NULL,revocation_claim_until_ms=NULL
-        WHERE id=?1 AND revocation_token=?3 AND ${owned} RETURNING 1 AS changed`)
-      : this.db.prepare(
-          `DELETE FROM deletion_revocations WHERE account_id=?1 AND token=?3 AND ${owned} RETURNING 1 AS changed`,
-        );
-    const [result] = await this.db.batch([
-      statement.bind(accountId, revoke.provider, revoke.token, claim.id, now),
-      ...releaseProviderHoldStatements(this.db, accountId, revoke.provider),
-    ]);
-    return result.results.length === 1;
   }
 
   async clearAvatarKey(accountId: string, avatarKey: string) {

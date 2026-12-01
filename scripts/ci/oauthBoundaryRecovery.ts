@@ -7,17 +7,18 @@ import {
   mergeReleasesSql,
   openBoundarySql,
   safeBackupSql,
+  sealBoundarySql,
   stageBoundarySql,
   verifyReleasesSql,
 } from "./oauthBoundarySql";
 
 export type Row = Record<string, unknown>;
 export type Query = (sql: string, ...params: (string | number | null)[]) => Promise<Row[]>;
-type Phase = "preparing" | "restoring" | "open";
+type Phase = "preparing" | "draining" | "sealed" | "restoring" | "open";
 export type Environment = "production" | "development";
 type Release = [provider: "google" | "discord", hash: string, time: number];
 type Archive = {
-  format: 1;
+  format: 2;
   environment: Environment;
   source: string;
   target: string;
@@ -45,7 +46,7 @@ export async function readBoundary(query: Query) {
   if (
     !row ||
     extra ||
-    !["preparing", "restoring", "open"].includes(String(row.phase)) ||
+    !["preparing", "draining", "sealed", "restoring", "open"].includes(String(row.phase)) ||
     typeof row.challenge !== "string" ||
     !challengePattern.test(row.challenge) ||
     !integer(row.closed_at_ms) ||
@@ -53,6 +54,12 @@ export async function readBoundary(query: Query) {
     row.closed_at_ms > row.now_ms ||
     (row.database_id !== null &&
       (typeof row.database_id !== "string" || !databaseIdPattern.test(row.database_id))) ||
+    (row.phase === "sealed"
+      ? !integer(row.sealed_at_ms) ||
+        row.sealed_at_ms < row.closed_at_ms ||
+        row.sealed_at_ms > row.now_ms
+      : row.sealed_at_ms !== null) ||
+    (row.phase !== "preparing" && row.database_id === null) ||
     (row.phase === "open"
       ? !integer(row.opened_at_ms) ||
         row.opened_at_ms < row.closed_at_ms ||
@@ -66,6 +73,7 @@ export async function readBoundary(query: Query) {
     challenge: row.challenge,
     databaseId: row.database_id,
     closedAt: row.closed_at_ms,
+    sealedAt: row.sealed_at_ms as number | null,
     now: row.now_ms,
   };
 }
@@ -79,7 +87,7 @@ export function operatorEvidence(
   environment: Environment,
   id: string,
   state: Awaited<ReturnType<typeof readBoundary>>,
-  purpose: "freeze" | "cutover" | "capture" | "restore",
+  purpose: "drain" | "seal" | "cutover" | "capture" | "restore",
 ) {
   const proof = object(value);
   if (
@@ -96,7 +104,7 @@ export function operatorEvidence(
   )
     throw new Error("Missing operator evidence");
   if (
-    purpose !== "freeze" &&
+    purpose !== "drain" &&
     (proof.priorIntakeStopped !== true ||
       proof.priorRevocationStartsStopped !== true ||
       proof.externalRequestsAccountedFor !== true)
@@ -177,6 +185,18 @@ async function capturedReleases(source: Query, capturedAt: number) {
   }
 }
 
+export async function sealSource(
+  source: Query,
+  environment: Environment,
+  sourceId: string,
+  evidence: unknown,
+) {
+  const state = await readBoundary(source);
+  const checkedAt = operatorEvidence(evidence, environment, sourceId, state, "seal");
+  if (state.phase === "sealed" && state.databaseId === sourceId) return;
+  assertChanged(await source(sealBoundarySql, state.challenge, sourceId, checkedAt));
+}
+
 export async function captureArchive(
   source: Query,
   environment: Environment,
@@ -187,17 +207,18 @@ export async function captureArchive(
   if (sourceId === target || !databaseIdPattern.test(target))
     throw new Error("Restore target must be separate");
   const state = await readBoundary(source);
-  const checkedAt = operatorEvidence(evidence, environment, sourceId, state, "capture");
-  const [checkpoint] = await source(safeBackupSql, state.challenge, sourceId, checkedAt);
+  operatorEvidence(evidence, environment, sourceId, state, "capture");
+  const [checkpoint] = await source(safeBackupSql, state.challenge, sourceId);
   const capturedAt = checkpoint?.captured_at_ms;
-  if (!integer(capturedAt)) throw new Error("Source is not frozen or drained");
+  if (!integer(capturedAt) || state.phase !== "sealed" || capturedAt !== state.sealedAt)
+    throw new Error("Source is not sealed");
   const digest = await protectedDigest(source);
   const releases = await capturedReleases(source, capturedAt);
-  const [protectedState] = await source(safeBackupSql, state.challenge, sourceId, checkedAt);
+  const [protectedState] = await source(safeBackupSql, state.challenge, sourceId);
   if (!protectedState || digest !== (await protectedDigest(source)))
     throw new Error("Source changed during backup");
   return {
-    format: 1,
+    format: 2,
     environment,
     source: sourceId,
     target,
@@ -212,7 +233,7 @@ export async function captureArchive(
 function sign(payload: string, secret: string) {
   if (secret.length < 32) throw new Error("Backup key is unavailable");
   return createHmac("sha256", secret)
-    .update("tb264:oauth-restore:1\n")
+    .update("tb264:oauth-restore:2\n")
     .update(payload)
     .digest("hex");
 }
@@ -239,7 +260,7 @@ export function unsealArchive(
     throw new Error("Invalid archive signature");
   const data = object(JSON.parse(payload));
   if (
-    data.format !== 1 ||
+    data.format !== 2 ||
     data.environment !== environment ||
     data.source !== source ||
     data.target !== target ||
@@ -258,7 +279,7 @@ export function unsealArchive(
   const capturedAt = data.capturedAt;
   const releases = data.releases.map((row) => release(row, capturedAt));
   return {
-    format: 1,
+    format: 2,
     environment,
     source,
     target,
@@ -273,12 +294,12 @@ export function unsealArchive(
 async function verifySource(source: Query, archive: Archive) {
   const state = await readBoundary(source);
   if (
-    state.phase !== "restoring" ||
+    state.phase !== "sealed" ||
     state.challenge !== archive.sourceChallenge ||
     state.databaseId !== archive.source ||
-    archive.capturedAt < state.closedAt ||
-    archive.capturedAt > state.now ||
-    !(await source(safeBackupSql, state.challenge, archive.source, archive.capturedAt)).length ||
+    archive.capturedAt !== state.sealedAt ||
+    (await source(safeBackupSql, state.challenge, archive.source))[0]?.captured_at_ms !==
+      archive.capturedAt ||
     (await protectedDigest(source)) !== archive.protectedDigest
   )
     throw new Error("Source snapshot is unverified");
@@ -301,7 +322,9 @@ export async function stageRestore(
   operatorEvidence(evidence, archive.environment, archive.target, state, "restore");
   if (archive.capturedAt > state.now) throw new Error("Future archive");
   if (state.challenge !== archive.challenge)
-    assertChanged(await target(stageBoundarySql, archive.challenge, archive.target));
+    assertChanged(
+      await target(stageBoundarySql, archive.challenge, archive.target, archive.source),
+    );
   else if (state.phase !== "restoring" || state.databaseId !== archive.target)
     throw new Error("Archive has already been consumed");
   for (const data of chunks(archive.releases))
@@ -317,7 +340,7 @@ export async function openPrepared(
   const state = await readBoundary(target);
   const checkedAt = operatorEvidence(evidence, environment, databaseId, state, "cutover");
   assertChanged(
-    await target(openBoundarySql, "preparing", state.challenge, checkedAt, databaseId, 0),
+    await target(openBoundarySql, "preparing", state.challenge, checkedAt, databaseId, ""),
   );
 }
 
@@ -347,6 +370,13 @@ export async function openRestored(
     if (row?.missing !== 0) throw new Error("Restore is missing live releases");
   }
   assertChanged(
-    await target(openBoundarySql, "restoring", archive.challenge, checkedAt, archive.target, 1),
+    await target(
+      openBoundarySql,
+      "restoring",
+      archive.challenge,
+      checkedAt,
+      archive.target,
+      archive.source,
+    ),
   );
 }

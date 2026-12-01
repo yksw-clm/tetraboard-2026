@@ -1,3 +1,4 @@
+import { oauthDatabaseNow } from "../account/providerAuthorizationClock";
 import { providerHTTPTimeoutMs } from "../account/providerAccessIdentity";
 
 const revocationSafetyMarginMs = 5_000;
@@ -11,3 +12,5 @@ export const minimumRevocationLifetimeMs =
 export const revocationClaimLifetimeMs = 3 * revocationRequestTimeoutMs;
 
 export const minimumRevocationClaimToSendMs = revocationRequestTimeoutMs + revocationSafetyMarginMs;
+
+export const revocationDatabaseNow = `MAX(?5,${oauthDatabaseNow})`;
