@@ -10,6 +10,7 @@ import worker from "../src/worker";
 import { origin } from "./accountFixtures";
 
 export const boardPath = "/games/reversi/posts";
+export const allPostsPath = "/posts";
 export const postPath = (id: string | number) => `/posts/${id}`;
 export const repliesPath = (id: string) => `${postPath(id)}/replies`;
 export const likePath = (id: string) => `${postPath(id)}/like`;
@@ -58,10 +59,12 @@ export function sendBoardPost(
   return boardRequest(path, { method: "POST", headers, body: JSON.stringify({ requestId, text }) });
 }
 
-export async function timeline(suffix = "", cookie?: string) {
-  const response = await boardRequest(boardPath + suffix, {
-    headers: cookie ? { Cookie: cookie } : {},
-  });
+export function timeline(suffix = "", cookie?: string) {
+  return readTimeline(boardPath + suffix, cookie ? { Cookie: cookie } : undefined);
+}
+
+export async function readTimeline(path: string, headers?: HeadersInit) {
+  const response = await boardRequest(path, { headers });
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   return boardTimelineSchema.parse(await response.json());

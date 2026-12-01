@@ -6,9 +6,11 @@ import {
   boardLikeResultSchema,
   boardRepliesSchema,
 } from "@tetraboard/protocol/board";
+import { gameIds } from "@tetraboard/protocol/games";
 import { afterEach, expect, test } from "vitest";
 import { accountFixture, origin } from "./accountFixtures";
 import {
+  allPostsPath,
   boardPath,
   boardPostFixture,
   boardRequest,
@@ -17,6 +19,7 @@ import {
   openBoard,
   postNumber,
   postPath,
+  readTimeline,
   repliesPath,
   resetBoard,
   sendBoardPost,
@@ -48,6 +51,9 @@ test("指定時だけ投稿と返信に現在の公開IDを追加し、非公開
   expect(page.replies[0]).toMatchObject({ author: { username: replyAuthor.username } });
   expect(JSON.stringify(page)).not.toContain(author.id);
   expect(JSON.stringify(page)).not.toContain(replyAuthor.id);
+  expect((await readTimeline(allPostsPath, headers)).posts).toMatchObject([
+    { id: post.id, author: { username: "new_author" } },
+  ]);
 
   await env.APP_DB.prepare("UPDATE user SET profileCompleted=0 WHERE id=?").bind(author.id).run();
   const current = boardDetailSchema.parse(
@@ -55,6 +61,9 @@ test("指定時だけ投稿と返信に現在の公開IDを追加し、非公開
   );
   expect(current.post).toMatchObject({ author: { profileTarget: null } });
   if (current.post.status === "published") expect(current.post.author.username).toBeUndefined();
+  const allPosts = await readTimeline(allPostsPath, headers);
+  expect(allPosts.posts).toEqual([current.post]);
+  expect(allPosts.posts[0]).not.toHaveProperty("author.username");
 });
 
 test("タイムラインはゲームごとに投稿日時とIDの降順で、返信によって順番を変えない", async () => {
@@ -86,6 +95,75 @@ test("タイムラインはゲームごとに投稿日時とIDの降順で、返
   expect((await timeline("?limit=3")).posts.map(({ id }) => id)).toEqual(
     sorted.slice(0, 3).map(({ id }) => id),
   );
+});
+
+test("全ゲームのタイムラインは新着の追加・境界の削除・古い親への返信後も同じカーソルから読み進められる", async () => {
+  const author = await accountFixture();
+  const now = Date.now();
+  expect(await readTimeline(allPostsPath)).toEqual({
+    posts: [],
+    nextCursor: null,
+    acceptingPosts: false,
+    postingStopped: false,
+    availableAtMs: 0,
+    serverTimeMs: expect.any(Number),
+  });
+
+  const posts = Array.from({ length: 23 }, (_, index) => {
+    const gameId = gameIds[index % gameIds.length]!;
+    return {
+      gameId,
+      ...boardPostFixture({
+        accountId: author.id,
+        gameId,
+        id: `00000000-0000-4000-8000-${String(23 - index).padStart(12, "0")}`,
+        postedAtMs: index < 21 ? now - Math.floor(index / 7) : Date.UTC(2001, 0, 1) - index,
+      }),
+    };
+  });
+  const firstTwenty = posts.slice(0, 20);
+  const remaining = posts.slice(20);
+  await env.APP_DB.batch(firstTwenty.toReversed().map(({ statement }) => statement));
+  const exactlyFull = await readTimeline(allPostsPath);
+  expect(exactlyFull.posts.map(({ id, gameId }) => ({ id, gameId }))).toEqual(
+    firstTwenty.map(({ id, gameId }) => ({ id, gameId })),
+  );
+  expect(exactlyFull.nextCursor).toBeNull();
+
+  await env.APP_DB.batch(remaining.map(({ statement }) => statement));
+  const first = await readTimeline(allPostsPath);
+  expect(first.posts).toEqual(exactlyFull.posts);
+  expect((await readTimeline(`${allPostsPath}?limit=3`)).posts).toEqual(first.posts.slice(0, 3));
+  const anchor = firstTwenty.at(-1)!;
+  expect(first.nextCursor).toBe(`${anchor.postedAtMs}:${anchor.id}`);
+  const nextPath = `${allPostsPath}?before=${first.nextCursor}`;
+  const oldest = remaining.at(-1)!;
+  const newest = boardPostFixture({
+    accountId: author.id,
+    gameId: "shogi",
+    postedAtMs: now + 1,
+  });
+  const reply = boardPostFixture({
+    accountId: author.id,
+    gameId: oldest.gameId,
+    parentId: oldest.id,
+    postedAtMs: now + 2,
+    text: "タイムラインに出さない返信本文",
+  });
+  await env.APP_DB.batch([newest.statement, reply.statement]);
+  expect(
+    (await boardRequest(postPath(anchor.id), { method: "DELETE", headers: author.headers })).status,
+  ).toBe(204);
+
+  const next = await readTimeline(nextPath);
+  expect([...first.posts, ...next.posts].map(({ id }) => id)).toEqual(posts.map(({ id }) => id));
+  expect(next.posts.at(-1)).toMatchObject({ id: oldest.id, replyCount: 1, text: oldest.text });
+  expect(JSON.stringify(next)).not.toContain(reply.text);
+  expect(next.nextCursor).toBeNull();
+  expect((await readTimeline(allPostsPath)).posts.map(({ id }) => id)).toEqual([
+    newest.id,
+    ...firstTwenty.slice(0, -1).map(({ id }) => id),
+  ]);
 });
 
 test("詳細は削除済みの返信を除き、返信を日時とIDの昇順で50件ずつ返す", async () => {
@@ -131,11 +209,14 @@ test("タイムラインと返信一覧では未知の取得条件を無視し�
   await post.statement.run();
   for (const [path, query] of [
     [boardPath, "limit=1&includeAttachments=1"],
+    [allPostsPath, "limit=1&includeAttachments=1"],
     [repliesPath(post.id), "includeAttachments=1"],
   ]) {
     const response = await boardRequest(`${path}?${query}&source=board`);
     expect(response.status).toBe(200);
-    expect((await boardRequest(`${path}?${query}&source=1&source=2`)).status).toBe(400);
+    const duplicate = await boardRequest(`${path}?${query}&source=1&source=2`);
+    expect(duplicate.status).toBe(400);
+    expect(duplicate.headers.get("Cache-Control")).toBe("no-store");
   }
   for (const path of [
     boardPath + "?limit=0&source=board",
@@ -174,16 +255,25 @@ test("投稿詳細は取得条件を理由に拒否せず、指定された追�
 
 test("取得条件の不正は 400、読み取り失敗は no-store の 503", async () => {
   const id = crypto.randomUUID();
+  const invalidTimelineQueries = [
+    "limit=0",
+    "limit=21",
+    "limit=3.5",
+    "limit=1&limit=2",
+    "before=invalid",
+    `before=9007199254740992:${id}`,
+    "includeAttachments=2",
+  ];
   for (const path of [
-    boardPath + "?limit=0",
-    boardPath + "?limit=21",
-    boardPath + "?limit=3.5",
-    boardPath + "?limit=1&limit=2",
-    boardPath + "?before=invalid",
-    boardPath + `?before=9007199254740992:${id}`,
+    ...[boardPath, allPostsPath].flatMap((path) =>
+      invalidTimelineQueries.map((query) => `${path}?${query}`),
+    ),
     repliesPath(id) + "?after=invalid",
-  ])
-    expect((await boardRequest(path)).status, path).toBe(400);
+  ]) {
+    const response = await boardRequest(path);
+    expect(response.status, path).toBe(400);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+  }
   const db = new Proxy(env.APP_DB, {
     get(target, key) {
       if (key === "batch") return () => Promise.reject(new Error("D1 unavailable"));
@@ -191,12 +281,22 @@ test("取得条件の不正は 400、読み取り失敗は no-store の 503", as
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  const response = await boardRequest(postPath(id), undefined, { ...env, APP_DB: db });
-  expect(response.status).toBe(503);
-  expect(response.headers.get("Cache-Control")).toBe("no-store");
-  expect(await response.json()).toEqual({
-    message: "掲示板を処理できませんでした。もう一度お試しください。",
-  });
+  const { cookie } = await accountFixture();
+  for (const response of [
+    await boardRequest(postPath(id), undefined, { ...env, APP_DB: db }),
+    await boardRequest(allPostsPath, undefined, { ...env, APP_DB: db }),
+    await boardRequest(
+      allPostsPath,
+      { headers: { Cookie: cookie } },
+      { ...env, BETTER_AUTH_SECRET: "" },
+    ),
+  ]) {
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      message: "掲示板を処理できませんでした。もう一度お試しください。",
+    });
+  }
 });
 
 test("本人削除は冪等で、SQLのタイムラインと詳細は返信数に応じた公開判定に従う", async () => {
@@ -248,6 +348,11 @@ test("本人削除は冪等で、SQLのタイムラインと詳細は返信数�
     replyCount: 1,
   };
   expect((await timeline()).posts).toEqual([placeholder]);
+  const allGames = await readTimeline(allPostsPath + "?includeAttachments=1", {
+    Cookie: author.cookie,
+    [boardAuthorUsernameHeader]: "1",
+  });
+  expect(allGames.posts).toEqual([placeholder]);
   expect((await detail(parent.id)).post).toEqual(placeholder);
   expect((await detail(parent.id)).replies.map(({ id }) => id)).toEqual([reply.id]);
   expect((await boardRequest(repliesPath(parent.id))).status).toBe(200);
@@ -262,6 +367,7 @@ test("本人削除は冪等で、SQLのタイムラインと詳細は返信数�
 
   expect((await remove(reply.id, reader.headers)).status).toBe(204);
   expect((await timeline()).posts).toEqual([]);
+  expect((await readTimeline(allPostsPath)).posts).toEqual([]);
   await expectMissingThread(parent.id);
 });
 
@@ -288,16 +394,15 @@ test("いいねを本人にも返信にも付けられ、重複せず、閲覧�
   expect(await like(parent.id, "PUT", author.headers)).toEqual({ liked: true, likeCount: 1 });
   expect(await like(parent.id, "PUT", author.headers)).toEqual({ liked: true, likeCount: 1 });
   expect(await like(reply.id, "PUT", other.headers)).toEqual({ liked: true, likeCount: 1 });
-  expect((await timeline("", author.cookie)).posts[0]).toMatchObject({
-    own: true,
-    liked: true,
-    likeCount: 1,
-  });
-  expect((await timeline("", other.cookie)).posts[0]).toMatchObject({
-    own: false,
-    liked: false,
-    likeCount: 1,
-  });
+  for (const viewer of [author, other, null]) {
+    const game = await timeline("", viewer?.cookie);
+    const allGames = await readTimeline(allPostsPath, viewer?.headers);
+    const isAuthor = viewer === author;
+    expect(allGames.posts).toEqual(game.posts);
+    expect(allGames.posts).toMatchObject([
+      { id: parent.id, own: isAuthor, liked: isAuthor, likeCount: 1 },
+    ]);
+  }
 
   const page = await detail(parent.id, other.cookie);
   const profile = await env.APP_DB.prepare("SELECT publicProfileId FROM user WHERE id=?")

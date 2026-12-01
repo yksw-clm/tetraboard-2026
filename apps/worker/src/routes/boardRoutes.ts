@@ -18,7 +18,7 @@ import {
   type BoardPost,
   type BoardReply,
 } from "@tetraboard/protocol/board";
-import { gameIds } from "@tetraboard/protocol/games";
+import { gameIds, type GameId } from "@tetraboard/protocol/games";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { accountIdentity, type StoredProfile } from "../adapters/account/auth";
@@ -75,14 +75,12 @@ function boardEntryResponse(c: Context<BoardEnv>, entry: BoardPost | BoardReply 
   };
 }
 
-boardRoutes.get(gamePath, async (c) => {
-  const game = gameSchema.safeParse(c.req.param("gameId"));
-  if (!game.success) return c.notFound();
+async function readTimeline(c: Context<BoardEnv>, gameId: GameId | null) {
   const query = boardTimelineQuery.safeParse(c.req.query());
   if (!query.success || hasRepeatedQuery(c)) return invalidQuery(c);
   const { limit, before } = query.data;
   const page = await new D1BoardReader(c.env.APP_DB).timeline(
-    game.data,
+    gameId,
     c.get("user")?.id ?? null,
     limit,
     before,
@@ -93,7 +91,14 @@ boardRoutes.get(gamePath, async (c) => {
       posts: page.posts.map((post) => boardEntryResponse(c, post)),
     }),
   );
+}
+
+boardRoutes.get(gamePath, (c) => {
+  const game = gameSchema.safeParse(c.req.param("gameId"));
+  return game.success ? readTimeline(c, game.data) : c.notFound();
 });
+
+boardRoutes.get("/posts", (c) => readTimeline(c, null));
 
 boardRoutes.get("/posts/:id", async (c) => {
   const param = c.req.param("id");

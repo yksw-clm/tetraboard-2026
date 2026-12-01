@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { postToBoard, type BoardDestination } from "@tetraboard/context-community";
-import { boardPostResultSchema } from "@tetraboard/protocol/board";
+import { boardAuthorUsernameHeader, boardPostResultSchema } from "@tetraboard/protocol/board";
 import { afterEach, expect, test } from "vitest";
 import { setBoardLike } from "../src/adapters/community/boardActions";
 import { D1BoardWriter } from "../src/adapters/community/boardPosting";
@@ -8,6 +8,7 @@ import { digest } from "../src/crypto";
 import { requestDeletion } from "../src/flows/accountPurge/requestDeletion";
 import { accountFixture } from "./accountFixtures";
 import {
+  allPostsPath,
   boardPath,
   boardPostFixture,
   boardRequest,
@@ -16,6 +17,7 @@ import {
   openBoard,
   postNumber,
   postPath,
+  readTimeline,
   repliesPath,
   resetBoard,
   sendBoardPost,
@@ -219,36 +221,75 @@ test("退会台帳だけが復元された場合も読み取りで隠し、毎�
   const post = boardPostFixture({ accountId: departing.id, text: "復元された投稿" });
   const hidden = boardPostFixture({ accountId: departing.id, text: "復元された単独投稿" });
   const reply = boardPostFixture({ accountId: remaining.id, parentId: post.id });
+  const published = boardPostFixture({ accountId: remaining.id, gameId: "shogi" });
   const withdrawnReply = boardPostFixture({
     accountId: departing.id,
     parentId: post.id,
     text: "復元された返信",
   });
-  await db.batch([post.statement, hidden.statement, reply.statement, withdrawnReply.statement]);
+  const matchId = crypto.randomUUID();
+  await db.batch([
+    post.statement,
+    hidden.statement,
+    reply.statement,
+    withdrawnReply.statement,
+    published.statement,
+    db.prepare("UPDATE board_posts SET match_id=?, position=0 WHERE id=?").bind(matchId, post.id),
+  ]);
   await putLike(reply.id, departing.headers);
+  await putLike(published.id, departing.headers);
+  await putLike(published.id, remaining.headers);
   await db
     .prepare("INSERT INTO deleted_accounts (id,requested_at_ms,receipt_hash) VALUES(?,?,?)")
     .bind(departing.id, Date.now(), crypto.randomUUID())
     .run();
 
   expect(
-    await db.prepare("SELECT body,deleted_at_ms FROM board_posts WHERE id=?").bind(post.id).first(),
-  ).toEqual({ body: post.text, deleted_at_ms: null });
-  expect((await timeline()).posts).toEqual([
-    {
-      status: "deleted",
-      id: post.id,
-      publicNumber: await postNumber(post.id),
-      gameId: "reversi",
-      replyCount: 1,
-      postedAtMs: post.postedAtMs,
-    },
+    await db
+      .prepare("SELECT body,match_id,deleted_at_ms FROM board_posts WHERE id=?")
+      .bind(post.id)
+      .first(),
+  ).toEqual({ body: post.text, match_id: matchId, deleted_at_ms: null });
+  const placeholder = {
+    status: "deleted",
+    id: post.id,
+    publicNumber: await postNumber(post.id),
+    gameId: "reversi",
+    replyCount: 1,
+    postedAtMs: post.postedAtMs,
+  };
+  expect((await timeline()).posts).toEqual([placeholder]);
+  const readAll = () =>
+    readTimeline(allPostsPath + "?includeAttachments=1", {
+      ...remaining.headers,
+      [boardAuthorUsernameHeader]: "1",
+    });
+  const allGames = await readAll();
+  expect(allGames.posts.filter(({ status }) => status === "deleted")).toEqual([placeholder]);
+  expect(allGames.posts.filter(({ status }) => status === "published")).toMatchObject([
+    { id: published.id, likeCount: 1, liked: true, own: true },
   ]);
+  const publicBody = JSON.stringify(allGames);
+  for (const value of [
+    post.text,
+    hidden.text,
+    withdrawnReply.text,
+    matchId,
+    departing.id,
+    remaining.id,
+  ])
+    expect(publicBody).not.toContain(value);
   const page = await detail(post.id);
   expect(page.replies.map(({ id, likeCount }) => ({ id, likeCount }))).toEqual([
     { id: reply.id, likeCount: 0 },
   ]);
   expect((await boardRequest(postPath(hidden.id))).status).toBe(404);
+
+  expect(
+    (await boardRequest(postPath(reply.id), { method: "DELETE", headers: remaining.headers }))
+      .status,
+  ).toBe(204);
+  expect((await readAll()).posts.map(({ id }) => id)).toEqual([published.id]);
 
   await finishDeletion(departing.id);
   const withdrawnIds = [post.id, hidden.id, withdrawnReply.id].sort();
