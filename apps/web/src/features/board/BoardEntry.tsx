@@ -1,6 +1,6 @@
 import type { BoardPost, BoardPublishedPost, BoardReply } from "@tetraboard/protocol/board";
 import { boardPostPath } from "@tetraboard/protocol/board-presentation";
-import type { GameId } from "@tetraboard/protocol/games";
+import { gameCatalog, type GameId } from "@tetraboard/protocol/games";
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Link, type LinkProps } from "react-router";
 import { AppButton } from "../../shared/ui/AppButton";
@@ -151,6 +151,7 @@ export function BoardEntry({
   item,
   game,
   timeline = false,
+  showGame = false,
   detailLink,
   serverTimeMs,
   ...actions
@@ -158,6 +159,7 @@ export function BoardEntry({
   item: BoardPost | BoardReply;
   game: GameId;
   timeline?: boolean;
+  showGame?: boolean;
   detailLink?: BoardDetailLink;
   serverTimeMs: number;
 }) {
@@ -200,7 +202,12 @@ export function BoardEntry({
           <>
             <header className="flex flex-wrap items-center justify-between gap-2">
               <BoardAuthor author={item.author} game={game} />
-              {timestamp}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {showGame && (
+                  <span className="text-xs font-semibold text-muted">{gameCatalog[game].name}</span>
+                )}
+                {timestamp}
+              </div>
             </header>
             <BoardBody text={item.text} detailPath={detailPath} detailLink={detailLink} />
             {item.attachment && <BoardAttachment {...item.attachment} />}

@@ -1787,7 +1787,7 @@ test("大会ロゴの修飾クリックは通常リンクの新規タブ動作�
   expect(view.querySelector("[data-path]")?.textContent).toBe("/tournaments/1");
 });
 
-test.each(["/", "/how-to-play", "/games/gomoku", "/account"])(
+test.each(["/", "/posts", "/games/gomoku", "/account"])(
   "大会の新ナビ%sは待機取消を確認してから指定先と履歴stateへ移動する",
   async (destination) => {
     lastLobbyGame.visit("/games/gomoku");
@@ -1842,9 +1842,7 @@ test("大会の新ナビは待機取消に失敗すると移動せず、エラ�
   });
   act(() =>
     view
-      .querySelector<HTMLAnchorElement>(
-        'nav[aria-label="下部ナビゲーション"] a[href="/how-to-play"]',
-      )!
+      .querySelector<HTMLAnchorElement>('nav[aria-label="下部ナビゲーション"] a[href="/posts"]')!
       .click(),
   );
   await flush();

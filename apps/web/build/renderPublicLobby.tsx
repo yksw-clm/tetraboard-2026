@@ -19,6 +19,7 @@ import { InitialNavigation } from "../src/seo/InitialNavigation";
 import { FourShogiRulesPage } from "../src/features/lobby/FourShogiRulesPage";
 import { StaticRouter } from "react-router";
 import { LobbyBoardPreview } from "../src/features/lobby/LobbyBoardPreview";
+import { LobbyGameListHeading } from "../src/features/lobby/LobbyGameListHeading";
 import type { LobbyBoardSources } from "./lobbyBoardAssets";
 import {
   generalLobbyMetadata,
@@ -137,7 +138,7 @@ export function renderHowToPlay(
   const body = renderToStaticMarkup(
     <StaticRouter location={howToPlayPath}>
       <HowToPlayPage
-        header={<InitialNavigation current="how-to-play" boardSrc={boardSources[defaultGameId]} />}
+        header={<InitialNavigation boardSrc={boardSources[defaultGameId]} />}
         screenshots={screenshots}
       />
     </StaticRouter>,
@@ -186,13 +187,18 @@ export function renderGeneralLobby(template: string, boardSources: LobbyBoardSou
       <main className="max-w-[1148px] mx-auto px-5 py-6 flex flex-col gap-5">
         <h1>総合ロビー</h1>
         <p>{generalLobbyMetadata.description}</p>
-        <nav aria-label="ゲーム一覧">
-          {gameIds.map((game) => (
-            <p key={game}>
-              <a href={gameCatalog[game].lobbyPath}>{gameCatalog[game].name}</a>
-            </p>
-          ))}
-        </nav>
+        <section aria-labelledby="game-list-title">
+          <StaticRouter location="/">
+            <LobbyGameListHeading />
+          </StaticRouter>
+          <ul>
+            {gameIds.map((game) => (
+              <li key={game}>
+                <a href={gameCatalog[game].lobbyPath}>{gameCatalog[game].name}</a>
+              </li>
+            ))}
+          </ul>
+        </section>
         <p role="status" data-startup-status>
           ロビーを読み込んでいます…
         </p>

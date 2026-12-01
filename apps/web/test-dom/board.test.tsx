@@ -15,7 +15,7 @@ import {
   boardPostMetadata,
   renderDiscussionForumPostingJsonLd,
 } from "@tetraboard/protocol/board-pages";
-import { gameIds } from "@tetraboard/protocol/games";
+import { defaultGameId, gameCatalog, gameIds, type GameId } from "@tetraboard/protocol/games";
 import {
   createMemoryRouter,
   MemoryRouter,
@@ -45,6 +45,7 @@ import { ActiveTournamentsContext } from "../src/features/tournaments/useActiveT
 import { BoardLikeButton } from "../src/features/board/BoardReactions";
 import { formatMatchDate } from "../src/features/matches/matchDatePresentation";
 import { startPageMetadata } from "../src/seo/pageMetadata";
+import { lastLobbyGame, lastLobbyGameKey } from "../src/shared/lastLobbyGame";
 import { appThemeClasses } from "../src/shared/ui/appTheme";
 // 遅延読み込みされるモジュールを先に評価し、act 内で描画を待てるようにします。
 import "../src/features/board/boardAttachmentFrames";
@@ -71,6 +72,8 @@ const postPath = "/posts/1001";
 const timelinePath = "/games/four-shogi/posts";
 const includeAttachments = "?includeAttachments=1";
 const timelineUrl = "/api" + timelinePath + includeAttachments;
+const allBoardPath = "/posts";
+const allBoardUrl = "/api" + allBoardPath + includeAttachments;
 const postUrl = `/api/posts/${uuid(1)}`;
 const detailQuery = includeAttachments + "&includeIndexable=1";
 const detailUrl = "/api" + postPath + detailQuery;
@@ -192,6 +195,7 @@ function show(entry = timelinePath, viewer: AccountProfile | null = user) {
     )(
       <Routes>
         <Route path="/games/:gameId/posts" element={<BoardTimelinePage />} />
+        <Route path={allBoardPath} element={<BoardTimelinePage />} />
         <Route path="/posts/:id" element={<BoardDetailPage />} />
         <Route path="/matches/:id" element={<Destination />} />
         <Route path="/players/:profileId" element={<Destination />} />
@@ -203,6 +207,14 @@ function show(entry = timelinePath, viewer: AccountProfile | null = user) {
 const latest = () => requests.at(-1)!;
 const articles = (view: HTMLElement) => [...view.querySelectorAll("article")];
 const input = (view: HTMLElement) => view.querySelector("textarea")!;
+const postingGame = (view: HTMLElement) => view.querySelector<HTMLSelectElement>("form select")!;
+function selectPostingGame(view: HTMLElement, game: GameId) {
+  const select = postingGame(view);
+  act(() => {
+    select.value = game;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
 const like = (element: HTMLElement) =>
   element.querySelector<HTMLButtonElement>('button[aria-label="いいね"]')!;
 const postMenuTrigger = (entry: HTMLElement) =>
@@ -962,17 +974,19 @@ test("同じ掲示板で添付URLが変わったら連携を閉じ、新しい�
 });
 
 test.each([
-  { path: postPath, label: "返信する", setup: false, canceled: false },
+  { path: postPath, label: "返信する", setup: false, canceled: false, allGames: false },
   {
     path: `/games/four-reversi/posts?match=${reversiMatch.id}&position=36`,
     label: "投稿する",
     setup: true,
     canceled: false,
+    allGames: false,
   },
-  { path: postPath, label: "返信する", setup: false, canceled: true },
+  { path: allBoardPath, label: "投稿する", setup: true, canceled: false, allGames: true },
+  { path: postPath, label: "返信する", setup: false, canceled: true, allGames: false },
 ] as const)(
   "OAuthから戻ると元の入力欄に一度だけ復元する %j",
-  async ({ path, label, setup, canceled }) => {
+  async ({ path, label, setup, canceled, allGames }) => {
     const isReply = path === postPath;
     const response = isReply ? thread(post(1, "投稿")) : timeline([]);
     const destination = canceled
@@ -981,9 +995,10 @@ test.each([
         ? "/account/setup"
         : "/account";
     const draft = "  入力中の本文👨‍👩‍👧‍👦\n";
-    const initialPath = setup ? reversiBoardPath : path;
+    const initialPath = setup && !allGames ? reversiBoardPath : path;
     const initial = show(initialPath, setup ? guest : null);
     await respond(response);
+    if (allGames) selectPostingGame(initial, "four-reversi");
     enter(input(initial), draft);
     if (setup) {
       press(initial, "棋譜を添付");
@@ -994,12 +1009,25 @@ test.each([
       press(dialog(), "この局面を添付");
       await flush();
       expect(initial.querySelector("form")?.textContent).toContain("36: 青H5");
+      if (allGames) {
+        expect(postingGame(initial).disabled).toBe(true);
+        expect(initial.textContent).toContain("投稿先を変更するには、添付を外してください。");
+      }
     }
     press(initial, label);
     const assign = spyOn(window.location, "assign").mockImplementation(() => {
       expect(readRegistrationReturn()).toMatchObject({
         path,
-        boardDraft: { kind: isReply ? "reply" : "post", text: draft },
+        boardDraft: {
+          kind: isReply ? "reply" : "post",
+          text: draft,
+          ...(allGames
+            ? {
+                game: "four-reversi",
+                attachment: { matchId: reversiMatch.id, position: 36 },
+              }
+            : {}),
+        },
         oauthStarted: true,
       });
     });
@@ -1024,6 +1052,7 @@ test.each([
             { path: "/account/setup", element: <ProfilePage setup /> },
             { path: "/login", element: <LoginPage /> },
             { path: "/posts/:id", element: <BoardDetailPage /> },
+            { path: allBoardPath, element: <BoardTimelinePage /> },
             { path: "/games/:gameId/posts", element: <BoardTimelinePage /> },
           ],
         },
@@ -1068,12 +1097,14 @@ test.each([
     expect(readRegistrationReturn()).toBeNull();
     expect(boardWrites()).toEqual([]);
     if (setup) {
+      if (allGames) expect(postingGame(view).value).toBe("four-reversi");
       expect(view.textContent).toContain("添付を外す");
       const replay = requests.findLast(({ url }) => url === `/api/matches/${reversiMatch.id}`)!;
       replay.respond({ match: reversiMatch });
       await flush();
       expect(view.querySelector("form")?.textContent).toContain("36: 青H5");
       press(view, label);
+      expect(boardWrites()[0]?.url).toBe("/api" + reversiBoardPath + includeAttachments);
       expect(requestInput(boardWrites()[0]!)).toMatchObject({
         text: draft,
         attachment: { matchId: reversiMatch.id, position: 36 },
@@ -1489,6 +1520,126 @@ test("タイムラインは更新ボタンを表示せず、追加取得で重�
   expect(view.querySelector("section[aria-labelledby] .border-l-2")).toBeNull();
 });
 
+test("横断一覧は全6ゲームを新着順に読み、投稿先を選んでも続きと表示を保つ", async () => {
+  lastLobbyGame.sync("shogi");
+  const view = show("/posts/");
+  expect(view.querySelector("h1")?.textContent).toBe("全ゲームの掲示板");
+  expect(view.querySelector('nav[aria-label="ゲームロビー"]')).toBeNull();
+  expect(latest().url).toBe(allBoardUrl);
+  const posts = Array.from({ length: 21 }, (_, index) =>
+    post(21 - index, `横断投稿 ${index + 1}`, { gameId: gameIds[index % gameIds.length]! }),
+  );
+  const before = cursor(posts[19]!);
+  await respond(timeline(posts.slice(0, 20), before));
+  expect(postingGame(view).value).toBe("shogi");
+  expect([...postingGame(view).options].map(({ text }) => text)).toEqual(
+    gameIds.map((game) => gameCatalog[game].name),
+  );
+  enter(input(view), "投稿先を変える前の本文");
+  selectPostingGame(view, "four-gomoku");
+  act(() => {
+    window.dispatchEvent(
+      new window.StorageEvent("storage", {
+        key: lastLobbyGameKey,
+        newValue: "reversi",
+      }),
+    );
+  });
+  expect(postingGame(view).value).toBe("four-gomoku");
+  expect(input(view).placeholder).toBe("四人五目並べについて投稿する");
+  expect(input(view).value).toBe("投稿先を変える前の本文");
+  expect(requests).toHaveLength(1);
+  expect(articles(view)).toHaveLength(20);
+
+  press(view, "もっと見る");
+  await respond(timeline([posts[19]!, posts[20]!]));
+  expect(requests.map(({ url }) => url)).toEqual([
+    allBoardUrl,
+    `${allBoardUrl}&before=${encodeURIComponent(before)}`,
+  ]);
+  for (const { init } of requests)
+    expect(new Headers(init.headers).get("X-Tetraboard-Board-Author-Username")).toBe("1");
+  expect(articles(view).map((article) => article.querySelector("p")?.textContent)).toEqual(
+    posts.map(({ text }) => text),
+  );
+  for (const [index, article] of articles(view).entries())
+    expect(article.querySelector("header")?.textContent).toContain(
+      gameCatalog[posts[index]!.gameId].name,
+    );
+});
+
+test("横断一覧は空と初回・追加取得の失敗を区別し、削除枠に公開返信数だけを残す", async () => {
+  const view = show(allBoardPath);
+  expect(view.textContent).toContain("掲示板を読み込んでいます");
+  await respond(null, 503);
+  expect(view.textContent).not.toContain("まだ投稿はありません。");
+  expect(view.textContent).toContain("投稿を取得できませんでした。");
+  press(view, "再試行");
+  await respond(timeline([]));
+  expect(view.textContent).toContain("まだ投稿はありません。");
+
+  const page = show(allBoardPath);
+  const parent = post(1, "削除された本文", { gameId: "gomoku", replyCount: 2 });
+  await respond(timeline([deleted(parent)], cursor(parent)));
+  const placeholder = articles(page)[0]!;
+  expect(placeholder.textContent).toContain("削除された投稿");
+  expect(placeholder.textContent).not.toContain(gameCatalog[parent.gameId].name);
+  expect(placeholder.querySelector("button")).toBeNull();
+  expectReplyLink(placeholder, postPath, 2);
+  press(page, "もっと見る");
+  const moreUrl = latest().url;
+  await respond(null, 503);
+  expect(articles(page)).toEqual([placeholder]);
+  press(page, "再試行");
+  expect(latest().url).toBe(moreUrl);
+  await respond(timeline([]));
+  expect(articles(page)).toEqual([placeholder]);
+  expect(page.textContent).not.toContain("投稿を取得できませんでした。");
+});
+
+test("横断の投稿は選択したゲームだけへ送信し、同じ宛先の再送でだけ同じIDを使う", async () => {
+  lastLobbyGame.sync("unknown");
+  const view = show(allBoardPath);
+  await respond(timeline([post(1, "既存の投稿")]));
+  expect(postingGame(view).value).toBe(defaultGameId);
+  expect(localStorage.getItem(lastLobbyGameKey)).toBeNull();
+  selectPostingGame(view, "shogi");
+  enter(input(view), "送信する本文");
+  press(view, "投稿する");
+  expect(postingGame(view).disabled).toBe(true);
+  const first = requestInput(latest());
+  expect(latest().url).toBe("/api/games/shogi/posts" + includeAttachments);
+  latest().reject();
+  await flush();
+  press(view, "投稿する");
+  expect(requestInput(latest())).toEqual(first);
+  await respond(null, 503);
+
+  selectPostingGame(view, "reversi");
+  expect(input(view).value).toBe(first.text);
+  expect(localStorage.getItem(lastLobbyGameKey)).toBeNull();
+  press(view, "投稿する");
+  expect(latest().url).toBe("/api/games/reversi/posts" + includeAttachments);
+  expect(requestInput(latest()).requestId).not.toBe(first.requestId);
+  await respond({ message: "30秒に1件まで投稿できます。少し待ってから再試行してください。" }, 429);
+  expect(view.textContent).toContain("30秒に1件まで投稿できます。");
+  expect(input(view).value).toBe(first.text);
+  press(view, "投稿する");
+  const created = post(2, first.text, { gameId: "reversi" });
+  await respond({ post: created, availableAtMs: 0 });
+  expect(input(view).value).toBe("");
+  expect(postingGame(view).value).toBe("reversi");
+  expect(articles(view)).toHaveLength(2);
+  expect(articles(view)[0]?.textContent).toContain(first.text);
+  expect(requests.filter(({ url }) => url === allBoardUrl)).toHaveLength(1);
+  await act(async () => expectDetailLink(articles(view)[0]!, "/posts/1002").click());
+  expect(latest().url).toBe("/api/posts/1002" + detailQuery);
+  await respond(thread(created));
+  expect(view.querySelector('[aria-label="リバーシの掲示板へ"]')?.getAttribute("href")).toBe(
+    "/games/reversi/posts",
+  );
+});
+
 function mobileBoard(
   entry: string,
   viewer = user,
@@ -1513,6 +1664,7 @@ function mobileBoard(
         ),
       },
       { path: "/games/:gameId/posts", Component: BoardTimelinePage },
+      { path: allBoardPath, Component: BoardTimelinePage },
       { path: "/posts/:id", Component: BoardDetailPage },
       { path: "/tournaments/:id", element: <h1>大会詳細</h1> },
     ],
@@ -1550,6 +1702,129 @@ function mobileBoard(
     },
   };
 }
+
+test("スマホの横断一覧は詳細でのいいね・返信・削除と、追加分・下書き・位置を戻る操作で復元する", async () => {
+  const { view, router, dispose } = mobileBoard(allBoardPath);
+  const scroll = spyOn(window, "scrollTo");
+  const originalScrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+  const first = post(3, "最初のページ");
+  const parent = post(1, "あとで削除する追加の投稿", { gameId: "reversi", own: true });
+  try {
+    await respond(timeline([first], cursor(first)));
+    selectPostingGame(view, "four-reversi");
+    enter(input(view), "詳細を往復する下書き");
+    press(view, "棋譜を添付");
+    press(dialog(), "URLを貼る");
+    loadAttachmentUrl(`${window.location.origin}${reversiMatchPath}?position=0`);
+    await flush();
+    await respond({ match: reversiMatch });
+    press(dialog(), "この局面を添付");
+    await flush();
+    expect(router.state.location.search).toBe("");
+    press(view, "もっと見る");
+    await respond(timeline([parent], cursor(parent)));
+    Object.defineProperty(window, "scrollY", { configurable: true, value: 812 });
+    await act(async () => expectDetailLink(articles(view)[1]!, postPath).click());
+    await respond(thread(parent));
+
+    act(() => like(articles(view)[0]!).click());
+    await respond({ liked: true, likeCount: 3 });
+    enter(input(view), "詳細からの返信");
+    press(view, "返信する");
+    expect(latest().url).toBe(repliesUrl);
+    const child = reply(2, "詳細からの返信");
+    await respond({ reply: child, availableAtMs: 0 });
+    const updated = { ...parent, liked: true, likeCount: 3, replyCount: 1 };
+    await respond(thread(updated, [child]));
+    await act(async () => router.navigate(-1));
+
+    expect(router.state.location.pathname).toBe(allBoardPath);
+    expect(input(view).value).toBe("詳細を往復する下書き");
+    expect(postingGame(view).value).toBe("four-reversi");
+    expect(postingGame(view).disabled).toBe(true);
+    expect(latest().url).toBe("/api" + reversiMatchPath);
+    await respond({ match: reversiMatch });
+    expect(view.querySelector('form a[href$="?position=0"]')).not.toBeNull();
+    expect(articles(view)).toHaveLength(2);
+    expectReplyLink(articles(view)[1]!, postPath, 1);
+    expect(like(articles(view)[1]!).getAttribute("aria-pressed")).toBe("true");
+    expect(scroll).toHaveBeenCalledWith(0, 812);
+
+    await act(async () => expectDetailLink(articles(view)[1]!, postPath).click());
+    await respond(thread(updated, [child]));
+    choosePostMenu(articles(view)[0]!, "削除");
+    press(dialog(), "削除する");
+    await respond(null, 204);
+    const readAfterRemoval = latest();
+    // 利用者が詳細の再取得より先にブラウザーで戻っても、削除済みの本文は出さない。
+    await act(async () => router.navigate(-1));
+    readAfterRemoval.respond(thread(deleted(updated), [child]));
+    await flush();
+    expect(articles(view)[1]?.textContent).toContain("削除された投稿");
+    expect(articles(view)[1]?.textContent).not.toContain(parent.text);
+    expectReplyLink(articles(view)[1]!, postPath, 1);
+    press(view, "添付を外す");
+    expect(input(view).value).toBe("詳細を往復する下書き");
+    expect(postingGame(view).disabled).toBe(false);
+    selectPostingGame(view, "gomoku");
+    press(view, "もっと見る");
+    expect(latest().url).toBe(`${allBoardUrl}&before=${encodeURIComponent(cursor(parent))}`);
+    expect(requests.filter(({ url }) => url === allBoardUrl)).toHaveLength(1);
+    await respond(timeline([]));
+    press(view, "投稿する");
+    await respond({
+      post: post(4, "詳細を往復する下書き", { gameId: "gomoku" }),
+      availableAtMs: 0,
+    });
+    await act(async () => router.navigate(1));
+    await respond(thread(deleted(updated), [child]));
+    await act(async () => router.navigate(-1));
+    expect(input(view).value).toBe("");
+    expect(postingGame(view).value).toBe("gomoku");
+    expect(postingGame(view).disabled).toBe(false);
+    expect(articles(view)[0]?.textContent).toContain("詳細を往復する下書き");
+  } finally {
+    if (originalScrollY) Object.defineProperty(window, "scrollY", originalScrollY);
+    else Reflect.deleteProperty(window, "scrollY");
+    scroll.mockRestore();
+    dispose();
+  }
+});
+
+test("横断一覧はアカウント切替で本人用の投稿操作と下書きを引き継がず、古い応答を破棄する", async () => {
+  const { view, router, setViewer, dispose } = mobileBoard(allBoardPath);
+  const older = post(1, "旧アカウントの続き", { own: true });
+  const parent = post(2, "閲覧できる投稿", { own: true });
+  try {
+    await respond(timeline([parent], cursor(parent)));
+    selectPostingGame(view, "four-gomoku");
+    enter(input(view), "本人専用の下書き");
+    press(view, "もっと見る");
+    const oldPage = latest();
+    await act(async () => expectDetailLink(articles(view)[0]!, "/posts/1002").click());
+    await respond(thread(parent));
+    setViewer({ ...user, username: "different-viewer" });
+    const oldDetail = latest();
+    await act(async () => router.navigate(-1));
+    const newPage = latest();
+    expect(newPage.url).toBe(allBoardUrl);
+    expect(oldPage.init.signal?.aborted).toBe(true);
+    expect(oldDetail.init.signal?.aborted).toBe(true);
+    oldPage.respond(timeline([older]));
+    oldDetail.respond(thread(parent));
+    newPage.respond(timeline([{ ...parent, own: false }]));
+    await flush();
+    expect(input(view).value).toBe("");
+    expect(postingGame(view).value).not.toBe("four-gomoku");
+    expect(articles(view)).toHaveLength(1);
+    expect(articles(view)[0]?.textContent).toContain("通報");
+    expect(view.textContent).not.toContain(older.text);
+    act(() => postMenuTrigger(articles(view)[0]!).click());
+    expect(menuItems().map(({ textContent }) => textContent?.trim())).not.toContain("削除");
+  } finally {
+    dispose();
+  }
+});
 
 test.each([false, true])(
   "直リンクの投稿から大会詳細を経由して下書きを復元する（棋譜添付: %s）",
@@ -2363,12 +2638,16 @@ test("連携済みでもプロフィール未設定なら設定を案内する",
   expect(boardWrites()).toEqual([]);
 });
 
-test("プロフィール設定前でもAccountLayoutから掲示板を閲覧できる", async () => {
+test.each([
+  [timelinePath, timelineUrl],
+  ["/posts/", allBoardUrl],
+])("プロフィール設定前でもAccountLayoutから%sを閲覧できる", async (path, apiUrl) => {
   const view = render(
-    <MemoryRouter initialEntries={[timelinePath]}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route element={<AccountLayout />}>
           <Route path="/games/:gameId/posts" element={<BoardTimelinePage />} />
+          <Route path={allBoardPath} element={<BoardTimelinePage />} />
           <Route path="/account/setup" element={<p>初回設定画面</p>} />
         </Route>
       </Routes>
@@ -2381,7 +2660,7 @@ test("プロフィール設定前でもAccountLayoutから掲示板を閲覧で�
     });
   await flush();
   requests
-    .filter(({ url }) => url === timelineUrl)
+    .filter(({ url }) => url === apiUrl)
     .at(-1)!
     .respond(timeline([post(1, "閲覧する投稿")]));
   await flush();
@@ -2529,9 +2808,12 @@ test.each([
 ] as const)(
   "受付設定と投稿停止を投稿欄に表示する",
   async (acceptingPosts, postingStopped, message) => {
-    const view = show(timelinePath, guest);
-    await respond(timeline([], null, { acceptingPosts, postingStopped }));
+    const view = show(allBoardPath, guest);
+    await respond(
+      timeline([post(1, "停止中も公開される投稿")], null, { acceptingPosts, postingStopped }),
+    );
     expect(view.textContent).toContain(message);
+    expect(view.textContent).toContain("停止中も公開される投稿");
     expect(input(view)).toBeNull();
   },
 );

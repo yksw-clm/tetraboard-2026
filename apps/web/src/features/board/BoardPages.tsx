@@ -6,7 +6,7 @@ import {
   type BoardReply,
 } from "@tetraboard/protocol/board";
 import { boardPostPath } from "@tetraboard/protocol/board-presentation";
-import { gameCatalog, isGameId, type GameId } from "@tetraboard/protocol/games";
+import { defaultGameId, gameCatalog, isGameId, type GameId } from "@tetraboard/protocol/games";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   Link,
@@ -17,7 +17,8 @@ import {
   useParams,
 } from "react-router";
 import { updatePageMetadata } from "../../seo/pageMetadata";
-import { matchedBoardPostNumber } from "../../shared/siteNavigation";
+import { lastLobbyGame } from "../../shared/lastLobbyGame";
+import { allBoardPath, isAllBoardPath, matchedBoardPostNumber } from "../../shared/siteNavigation";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppHeader } from "../../shared/ui/AppHeader";
 import { AppPageLoading, AppPageState } from "../../shared/ui/AppPageState";
@@ -41,6 +42,7 @@ import {
   rememberTimelineVisit,
   syncTimelineVisit,
   timelineVisitState,
+  updateTimelineVisitData,
 } from "./boardTimelineVisit";
 import { BoardMediaContext, createBoardMedia, refreshBoardMedia } from "./boardMedia";
 import {
@@ -64,11 +66,11 @@ function BoardLayout({
   media,
   children,
 }: {
-  game: GameId;
+  game: GameId | null;
   media: ReturnType<typeof createBoardMedia>;
   children: ReactNode;
 }) {
-  const theme = gameThemes[game];
+  const theme = game ? gameThemes[game] : "default";
   return (
     <div className="app-theme flex min-h-dvh flex-col text-ink">
       <AppHeader homeTo="/" homeLabel="総合ロビーへ" theme={theme} />
@@ -135,24 +137,49 @@ function likePost(post: BoardPost, id: string, like: Pick<BoardReply, "liked" | 
   return post.id === id && post.status === "published" ? { ...post, ...like } : post;
 }
 
+function deletedPost({ id, publicNumber, gameId, postedAtMs, replyCount }: BoardPost): BoardPost {
+  return { id, publicNumber, gameId, postedAtMs, replyCount, status: "deleted" };
+}
+
 export function BoardTimelinePage() {
   const { gameId } = useParams();
   const { loading, user } = useAccount();
   const viewer = useViewerKey();
   const mobile = useMobileLobby();
-  const { state } = useLocation();
-  if (!isGameId(gameId)) return <Missing message="掲示板が見つかりません。" />;
-  if (loading && !user && (mobile || state?.registrationReturn || state?.boardDraftAttachment)) {
-    return <AppPageLoading message="掲示板を読み込んでいます…" theme={gameThemes[gameId]} />;
+  const { pathname, state } = useLocation();
+  const [accountChecked, setAccountChecked] = useState(!loading);
+  if (!accountChecked && !loading) setAccountChecked(true);
+  const game = isGameId(gameId) ? gameId : null;
+  if (!game && !isAllBoardPath(pathname)) return <Missing message="掲示板が見つかりません。" />;
+  if (
+    !accountChecked &&
+    loading &&
+    !user &&
+    (!game || mobile || state?.registrationReturn || state?.boardDraftAttachment)
+  ) {
+    return (
+      <AppPageLoading
+        message="掲示板を読み込んでいます…"
+        theme={game ? gameThemes[game] : undefined}
+      />
+    );
   }
-  const scope = `${gameId}:${viewer}`;
-  return <BoardTimeline key={scope} game={gameId} scope={scope} mobile={mobile} />;
+  const scope = `${game ?? "all"}:${viewer}`;
+  return <BoardTimeline key={scope} game={game} scope={scope} mobile={mobile} />;
 }
 
-function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; mobile: boolean }) {
-  const catalog = gameCatalog[game];
-  const mobileTournaments = useMobileLobbyTournaments(game, mobile);
-  const path = boardTimelinePath(game);
+function BoardTimeline({
+  game,
+  scope,
+  mobile,
+}: {
+  game: GameId | null;
+  scope: string;
+  mobile: boolean;
+}) {
+  const catalog = game ? gameCatalog[game] : null;
+  const mobileTournaments = useMobileLobbyTournaments(game ?? defaultGameId, !!game && mobile);
+  const path = game ? boardTimelinePath(game) : allBoardPath;
   const location = useLocation();
   const navigationType = useNavigationType();
   const navigate = useNavigate();
@@ -160,43 +187,50 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
   const [media, setMedia] = useState(createBoardMedia);
   const [rulesOpen, setRulesOpen] = useState(false);
   const restored = useRegistrationRestore();
+  const restoredDraft = restored?.boardDraft?.kind === "post" ? restored.boardDraft : undefined;
   const [visit] = useState(() =>
-    mobile
+    (mobile || !game) && !restoredDraft
       ? ((navigationType === "POP" ? readTimelineVisit(scope, location.key) : undefined) ??
         readTimelineVisit(scope, location.state?.restoreBoardTimeline))
       : undefined,
   );
-  const [draft] = useState(() =>
-    openTimelineDraft(
-      scope,
-      location.key,
-      mobile && (location.state?.lobbyTabNavigation === true || Boolean(visit)),
-      restored?.path === location.pathname + location.search
-        ? restored.boardDraft?.text
-        : undefined,
-    ),
+  const [draft] = useState(
+    () =>
+      visit?.draft ??
+      openTimelineDraft(
+        scope,
+        location.key,
+        game ?? restoredDraft?.game ?? lastLobbyGame.getSnapshot(),
+        mobile && (location.state?.lobbyTabNavigation === true || Boolean(visit)),
+        restoredDraft?.text,
+        restoredDraft?.attachment,
+      ),
   );
+  const [postingGame, setPostingGame] = useState(draft.game);
+  const [allBoardAttachment, setAllBoardAttachment] = useState(draft.attachment);
 
   const search = new URLSearchParams(location.search);
-  const attachmentOwner = location.state?.boardDraftAttachment;
+  const attachmentOwner = game ? location.state?.boardDraftAttachment : undefined;
   const staleAttachment = isStaleTimelineAttachment(attachmentOwner, scope);
   const explicitAttachment = search.has("match") || search.has("position");
-  const urlAttachment = staleAttachment ? null : readBoardAttachmentSearch(search);
+  const urlAttachment = game && !staleAttachment ? readBoardAttachmentSearch(search) : null;
   const [initialEntry] = useState(() => ({
     key: location.key,
-    attachment: mobile && !explicitAttachment && !restored ? draft.attachment : null,
+    attachment: game && mobile && !explicitAttachment && !restored ? draft.attachment : null,
   }));
   const resumeAttachment = initialEntry.key === location.key ? initialEntry.attachment : null;
-  const attachment = urlAttachment ?? resumeAttachment;
-  const returnTo = boardTimelineReturnPath(path, attachment);
+  const attachment = game ? (urlAttachment ?? resumeAttachment) : allBoardAttachment;
+  const returnTo = game ? boardTimelineReturnPath(path, attachment) : path;
   const readFirst = useCallback((signal: AbortSignal) => readTimeline(game, signal), [game]);
-  const board = useBoardData(readFirst, visit?.data);
+  const [initialData] = useState(() => visit?.data);
+  const board = useBoardData(readFirst, initialData);
   const { data, pending, failure } = board;
   const busy = pending !== null;
+  const posts = data?.posts.filter((post) => post.status === "published" || post.replyCount > 0);
 
   useLayoutEffect(() => {
     latestLocation.current = location;
-    if (!staleAttachment && !resumeAttachment) return;
+    if (!game || (!staleAttachment && !resumeAttachment)) return;
     const query = new URLSearchParams(location.search);
     let state = location.state;
     if (resumeAttachment && !explicitAttachment) {
@@ -213,11 +247,15 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
       { pathname: location.pathname, search: query.toString(), hash: location.hash },
       { replace: true, state, preventScrollReset: true },
     );
-  }, [draft, explicitAttachment, location, navigate, resumeAttachment, staleAttachment]);
+  }, [draft, explicitAttachment, game, location, navigate, resumeAttachment, staleAttachment]);
 
   useLayoutEffect(() => {
     if (visit) window.scrollTo(0, visit.scrollY);
   }, [visit]);
+
+  useLayoutEffect(() => {
+    if (!game && data) updateTimelineVisitData(scope, location.key, data);
+  }, [data, game, location.key, scope]);
 
   function refresh() {
     void board.refresh(true, () => setMedia(refreshBoardMedia(media)));
@@ -228,12 +266,18 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
   }
 
   function saveVisit() {
-    saveDraft();
-    if (data) rememberTimelineVisit(scope, location, data, attachmentOwner);
+    if (game) saveDraft();
+    if (data)
+      rememberTimelineVisit(scope, location, data, attachmentOwner, game ? undefined : draft);
   }
 
   function changeAttachment(value: BoardAttachment | null) {
     const current = latestLocation.current;
+    if (!game) {
+      draft.updateAttachment(value, current.key);
+      setAllBoardAttachment(value);
+      return;
+    }
     const search = new URLSearchParams(current.search);
     const { boardDraftAttachment: _previous, ...state } = current.state ?? {};
     if (value) {
@@ -258,7 +302,7 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
   }
 
   const detailLink: BoardDetailLink | undefined =
-    mobile && data
+    (mobile || !game) && data
       ? {
           state: { boardTimelineEntry: location.key, boardTimelineGame: game, scrollToTop: true },
           onClick(event) {
@@ -286,9 +330,20 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
   };
 
   async function syncRemovedPost(id: string, signal: AbortSignal) {
+    const removed = data?.posts.find((post) => post.id === id);
+    if (removed) {
+      const deleted = deletedPost(removed);
+      syncTimelineVisit(undefined, removed.publicNumber, deleted);
+      if (!game)
+        board.change((current) => ({
+          ...current,
+          posts: current.posts.map((post) => (post.id === id ? deleted : post)),
+        }));
+    }
     try {
       const next = await readDetailOrMissing(id, signal);
       signal.throwIfAborted();
+      if (removed) syncTimelineVisit(undefined, removed.publicNumber, next?.post ?? null);
       board.change((current) => ({
         ...current,
         posts: current.posts.flatMap((post) =>
@@ -300,13 +355,13 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
     }
   }
 
-  if (!mobile && !data && pending === "initial") {
+  if (game && !mobile && !data && pending === "initial") {
     return <AppPageLoading message="掲示板を読み込んでいます…" theme={gameThemes[game]} />;
   }
 
   return (
     <BoardLayout game={game} media={media}>
-      {mobile ? (
+      {game && mobile ? (
         <>
           <MobileLobbyHeader
             game={game}
@@ -319,14 +374,17 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
           {rulesOpen && <HowToPlayDialog game={game} onClose={() => setRulesOpen(false)} />}
           {pending === "initial" && <p role="status">掲示板を読み込んでいます…</p>}
         </>
-      ) : (
+      ) : catalog ? (
         <div className="grid gap-2">
           <Link to={catalog.lobbyPath} className={boardLinkClasses}>
             {catalog.name}のロビーへ
           </Link>
           <h1 className="text-2xl font-bold">{catalog.name}の掲示板</h1>
         </div>
+      ) : (
+        <h1 className="text-2xl font-bold [@media(max-width:767px)]:text-xl">全ゲームの掲示板</h1>
       )}
+      {!game && pending === "initial" && <p role="status">掲示板を読み込んでいます…</p>}
       {data && (
         <>
           <BoardComposer
@@ -336,15 +394,25 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
             submission={draft}
             onTextChange={(text) => {
               draft.changeText(text);
-              if (mobile && text) saveDraft();
+              if (game && mobile && text) saveDraft();
             }}
-            attachmentEditor={{ game, value: attachment, onChange: changeAttachment }}
-            placeholder={`${catalog.name}について投稿する`}
+            attachmentEditor={{
+              game: postingGame,
+              value: attachment,
+              onChange: changeAttachment,
+              onGameChange: game
+                ? undefined
+                : (next) => {
+                    draft.changeGame(next);
+                    setPostingGame(next);
+                  },
+            }}
+            placeholder={`${gameCatalog[postingGame].name}について投稿する`}
             busy={busy}
             write={board.write}
             onSubmit={async (input, signal) => {
               const response = await boardEntriesRequest(
-                path,
+                boardTimelinePath(postingGame),
                 {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
@@ -353,7 +421,7 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
                 },
                 "投稿を送信できませんでした。",
               );
-              const { post } = boardPostResultSchema.parse(await response.json());
+              const { post, availableAtMs } = boardPostResultSchema.parse(await response.json());
               draft.finish(input.requestId);
               signal.throwIfAborted();
               const exists = post && data.posts.some(({ id }) => id === post.id);
@@ -364,20 +432,25 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
               }
               board.change((current) => ({
                 ...current,
+                availableAtMs,
                 serverTimeMs: Math.max(current.serverTimeMs, post.postedAtMs),
                 posts: exists
                   ? current.posts.map((item) => (item.id === post.id ? post : item))
-                  : [post, ...current.posts],
+                  : [post, ...current.posts].sort(
+                      (a, b) =>
+                        b.postedAtMs - a.postedAtMs || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+                    ),
               }));
             }}
           />
-          {data.posts.length === 0 && <p className="text-muted">まだ投稿はありません。</p>}
+          {posts?.length === 0 && <p className="text-muted">まだ投稿はありません。</p>}
           <div className="grid gap-3 [@media(max-width:767px)]:gap-2">
-            {data.posts.map((post) => (
+            {posts?.map((post) => (
               <BoardEntry
                 key={post.id}
                 item={post}
-                game={game}
+                game={post.gameId}
+                showGame={!game}
                 timeline
                 detailLink={detailLink}
                 serverTimeMs={data.serverTimeMs}
@@ -437,15 +510,20 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
   const restored = useRegistrationRestore();
   const sourceGame: unknown = state?.boardTimelineGame;
   const sourceEntry: unknown = state?.boardTimelineEntry;
-  const timelineVisit = isGameId(sourceGame)
-    ? readTimelineVisit(`${sourceGame}:${viewer}`, sourceEntry)
-    : undefined;
+  const timelineVisit =
+    sourceGame === null || isGameId(sourceGame)
+      ? readTimelineVisit(`${sourceGame ?? "all"}:${viewer}`, sourceEntry)
+      : undefined;
   const readFirst = useCallback(
     async (signal: AbortSignal) => {
       try {
         const firstPage = await readDetail(number, signal);
         signal.throwIfAborted();
-        if (firstPage.post.status === "deleted" && firstPage.post.gameId === sourceGame)
+        if (
+          firstPage.post.status === "deleted" ||
+          sourceGame === null ||
+          firstPage.post.gameId === sourceGame
+        )
           syncTimelineVisit(timelineVisit, number, firstPage.post);
         return { ...firstPage, firstPage };
       } catch (error) {
@@ -477,12 +555,18 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
     if (!data?.nextCursor) return;
     const { nextCursor, post } = data;
     void board.more(async (signal) => {
-      const next = await readReplies(post.id, signal, nextCursor);
-      return (current) => ({
-        ...current,
-        nextCursor: next.nextCursor,
-        replies: mergeReplies(current.replies, next.replies),
-      });
+      try {
+        const next = await readReplies(post.id, signal, nextCursor);
+        return (current) => ({
+          ...current,
+          nextCursor: next.nextCursor,
+          replies: mergeReplies(current.replies, next.replies),
+        });
+      } catch (error) {
+        if (!signal.aborted && error instanceof BoardRequestError && error.status === 404)
+          syncTimelineVisit(timelineVisit, number, null);
+        throw error;
+      }
     }, retry);
   };
 
@@ -493,6 +577,8 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
     if (!data) return;
     const { removedId, reply } = change;
     if (removedId && removedId !== data.post.id) removedReplies.current.add(removedId);
+    if (removedId === data.post.id)
+      syncTimelineVisit(timelineVisit, number, deletedPost(data.post));
     try {
       const next = await readDetailOrMissing(number, signal);
       signal.throwIfAborted();
@@ -500,14 +586,15 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
         updatePageMetadata(pathname, undefined, undefined, undefined, undefined, null);
         const timeline = boardTimelinePath(data.post.gameId);
         const visit = data.post.gameId === sourceGame ? timelineVisit : undefined;
-        syncTimelineVisit(visit, number, null);
+        syncTimelineVisit(timelineVisit, number, null);
         void navigate(visit?.to ?? timeline, {
           replace: true,
           state: visit ? timelineVisitState(visit) : undefined,
         });
         return;
       }
-      if (next.post.gameId === sourceGame) syncTimelineVisit(timelineVisit, number, next.post);
+      if (next.post.status === "deleted" || sourceGame === null || next.post.gameId === sourceGame)
+        syncTimelineVisit(timelineVisit, number, next.post);
       const removed = removedReplies.current;
       removedReplies.current = new Set();
       board.change((current) => ({
@@ -559,7 +646,8 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
   const visit = game === sourceGame ? timelineVisit : undefined;
 
   function updateLike(likedId: string, like: Pick<BoardReply, "liked" | "likeCount">) {
-    if (post.id === likedId) syncTimelineVisit(visit, number, likePost(post, likedId, like));
+    if (post.id === likedId)
+      syncTimelineVisit(timelineVisit, number, likePost(post, likedId, like));
     board.change((current) => ({
       ...current,
       post: likePost(current.post, likedId, like),
