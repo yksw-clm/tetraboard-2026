@@ -3,8 +3,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { gameCatalog, gameIds } from "@tetraboard/protocol/games";
 import { lobbyRoomCardsSchema } from "@tetraboard/protocol/general-lobby";
-import type { RoomSocketClientMessage } from "@tetraboard/protocol";
+import { createRoomContract, type RoomSocketClientMessage } from "@tetraboard/protocol";
 import worker from "../src/worker";
+import { roomStorageKey } from "../src/adapters/room/games/progressHelpers";
 import type { RoomRuntime } from "../src/durableObjects/gameRoom/runtime";
 import { accountFixture, origin } from "./accountFixtures";
 import {
@@ -30,8 +31,10 @@ test.each(gameIds)("%s の通常作成とCPU付き作成でルーム名を受け
       quickPlay,
       roomName: "  誰でもどうぞ  ",
     });
-    expect(entry.room.roomName).toBe("誰でもどうぞ");
-    expect(entry.room.settings).not.toHaveProperty("roomName");
+    expect(entry.room).not.toHaveProperty("roomName");
+    const { room } = await fixtures.snapshot(entry.room.id);
+    expect(room.roomName).toBe("誰でもどうぞ");
+    expect(room.settings).not.toHaveProperty("roomName");
   }
 });
 
@@ -312,7 +315,13 @@ test("名前付きルームの本人対局履歴にルーム名を返さない",
   expect(body).not.toContain(roomName);
 });
 
-test("管理 API は本人と操作元を照合し、対局中の名前を状態と索引から消す", async () => {
+function readIndexName(roomId: string) {
+  return env.APP_DB.prepare("SELECT closed, room_name FROM room_index WHERE room_id=?")
+    .bind(roomId)
+    .first<{ closed: number; room_name: string | null }>();
+}
+
+test("管理 API は本人と操作元を照合し、対局中の名前を状態と索引から消して旧版で読めるようにする", async () => {
   const admin = await accountFixture();
   const other = await accountFixture();
   const entry = await fixtures.create({
@@ -344,6 +353,13 @@ test("管理 API は本人と操作元を照合し、対局中の名前を状態
   expect(missing.status).toBe(404);
   expect(missing.headers.get("Cache-Control")).toBe("no-store");
   expect((await fixtures.snapshot(id)).room.roomName).toBe("管理対象");
+  const stub = env.GAME_ROOM.getByName(id);
+  const readStoredRoom = () =>
+    runInDurableObject(stub, (_instance, state) => state.storage.kv.get(roomStorageKey));
+  const oldRoomSchema = createRoomContract.responseWithSnapshot.shape.snapshot.unwrap().shape.room;
+  const before = await readStoredRoom();
+  expect(before).toHaveProperty("roomName", "管理対象");
+  expect(oldRoomSchema.safeParse(before).success).toBe(false);
 
   const response = await clear(id, admin.cookie);
   expect(response.status).toBe(200);
@@ -353,6 +369,26 @@ test("管理 API は本人と操作元を照合し、対局中の名前を状態
     ({ room }) => room.status === "playing" && room.roomName === undefined,
   );
   expect(room).not.toHaveProperty("roomName");
+  const stored = await readStoredRoom();
+  expect(Object.hasOwn(stored as object, "roomName")).toBe(false);
+  expect(oldRoomSchema.parse(stored)).toEqual(room);
   await expectListed(id, undefined, "playing");
+  expect(await readIndexName(id)).toEqual({ closed: 0, room_name: null });
   expect((await clear(id, admin.cookie)).status).toBe(200);
+});
+
+test("名前付きルームを閉鎖すると索引の room_name を NULL にする", async () => {
+  const { room, membership } = await fixtures.create({
+    game: "gomoku",
+    name: "ホスト",
+    quickPlay: false,
+    roomName: "閉鎖するルーム",
+  });
+  await vi.waitFor(async () => {
+    expect(await readIndexName(room.id)).toEqual({ closed: 0, room_name: "閉鎖するルーム" });
+  });
+  await fixtures.leave({ room, membership });
+  await vi.waitFor(async () => {
+    expect(await readIndexName(room.id)).toEqual({ closed: 1, room_name: null });
+  });
 });

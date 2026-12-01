@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { chatTextSchema, roomNameInputSchema, roomNameSchema } from "../src";
+import {
+  chatTextSchema,
+  roomNameInputSchema,
+  roomNameSchema,
+  roomSchema,
+  roomTimeControl,
+  storedRoomNameSchema,
+} from "../src";
 
 test("ルーム名は前後の空白を除き、見た目で20文字まで受け付ける", () => {
   const name = "👨‍👩‍👧‍👦".repeat(20);
@@ -37,6 +44,33 @@ test("空欄はルーム名の値として拒否し、入力欄ではnullに変�
   for (const blank of ["", "　\t "]) {
     expect(roomNameSchema.safeParse(blank).success).toBe(false);
     expect(roomNameInputSchema.parse(blank)).toBeNull();
+  }
+});
+
+test("保存済みのルーム名は現在の入力規則を適用せず、元の文字列を読み取る", () => {
+  const waiting = {
+    id: "12345",
+    instanceId: "00000000-0000-4000-8000-000000000001",
+    status: "waiting",
+    settings: { game: "reversi", timeControl: roomTimeControl },
+    publicUpdatedAtMs: 1000,
+    lastActivityAtMs: 1000,
+    players: [],
+    eliminations: [],
+    game: null,
+    clock: null,
+    lastRound: null,
+    roundId: null,
+    positionRevision: 0,
+  };
+  for (const roomName of ["https://example.com", "あ".repeat(21), " 前\n後 "]) {
+    expect(roomSchema.parse({ ...waiting, roomName }).roomName).toBe(roomName);
+    expect(roomNameSchema.safeParse(roomName).success).toBe(false);
+    expect(roomNameInputSchema.safeParse(roomName).success).toBe(false);
+  }
+  for (const roomName of ["", "あ".repeat(257)]) {
+    expect(storedRoomNameSchema.safeParse(roomName).success).toBe(false);
+    expect(roomSchema.safeParse({ ...waiting, roomName }).success).toBe(false);
   }
 });
 

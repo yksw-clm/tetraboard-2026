@@ -134,7 +134,14 @@ async function withEntrySnapshot(
   if (tokenHash === null) return entry;
   try {
     const initial = await env.GAME_ROOM.getByName(entry.room.id).getRoomEntrySnapshot(tokenHash);
-    if (initial) return createRoomContract.responseWithSnapshot.parse({ ...entry, ...initial });
+    if (initial) {
+      const { roomName: _roomName, ...room } = initial.snapshot.room;
+      return createRoomContract.responseWithSnapshot.parse({
+        ...entry,
+        currentMembership: initial.currentMembership,
+        snapshot: { ...initial.snapshot, room },
+      });
+    }
   } catch {
     // 入室は確定済みなので、読み取りに失敗しても発行した資格を返します。
   }

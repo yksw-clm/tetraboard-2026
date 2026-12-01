@@ -88,6 +88,7 @@ export {
   countCharacters,
   roomNameSchema,
   roomNameInputSchema,
+  storedRoomNameSchema,
   systemChatMessageSchema,
   roomPresenceSchema,
   type ChatEntry,

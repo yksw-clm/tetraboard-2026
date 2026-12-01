@@ -4,7 +4,7 @@ import {
   chatTextSchema,
   playerAppearanceSchema,
   roomModeSchema,
-  roomNameSchema,
+  storedRoomNameSchema,
   roomPublicMetadataSchema,
 } from "./rooms";
 import { gameIdSchema } from "./gameSchemas";
@@ -78,7 +78,7 @@ export const lobbyRoomCardSchema = lobbyRoomSchema
     participants: z.array(lobbyRoomParticipantSchema).max(4),
     matchKind: matchKindSchema.optional(),
     matchSequence: z.int().positive().optional(),
-    roomName: roomNameSchema.optional(),
+    roomName: storedRoomNameSchema.optional(),
     profileTarget: playerProfileTargetSchema.nullable().optional(),
   })
   .refine(
