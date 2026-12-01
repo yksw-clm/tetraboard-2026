@@ -20,6 +20,11 @@ import {
   type RegistrationFlow,
 } from "../flows/guestRegistration/account";
 import { Hono, type Context } from "hono";
+import { APIError } from "better-auth/api";
+import {
+  canUpdateOAuthAccount,
+  useAtomicOAuthRegistration,
+} from "../adapters/account/oauthRegistration";
 import { leaveQueuesForSignOut } from "../flows/accountSignOut";
 import {
   accountIdentity,
@@ -42,7 +47,16 @@ const error = (message: string) => ({ message });
 
 async function handleOAuthCallback(c: Context<AuthRouteEnv>, path: string) {
   const createdAccounts = new Set<string>();
-  const response = await createAuth(c.env, createdAccounts).handler(
+  const auth = createAuth(c.env, createdAccounts);
+  const context = await auth.$context;
+  useAtomicOAuthRegistration(context.adapter, c.env, context.generateId);
+  const updateAccount = context.internalAdapter.updateAccount.bind(context.internalAdapter);
+  context.internalAdapter.updateAccount = async (id, account) => {
+    if (!(await canUpdateOAuthAccount(c.env, id)))
+      throw new APIError("CONFLICT", { code: "unable_to_update_account" });
+    return updateAccount(id, account);
+  };
+  const response = await auth.handler(
     new Request(`${c.env.APP_ORIGIN}/api${path}${new URL(c.req.url).search}`, c.req.raw),
   );
   await completeGuestLink(c.req.raw, response, c.env);

@@ -7,7 +7,7 @@ import * as queries from "../src/kpi/query";
 import { readKpi } from "../src/kpi/report";
 import { savePreviousMonthKpi } from "../src/kpi/monthly";
 import { readBusinessKpi } from "../src/kpi/business";
-import { accountFixture, origin } from "./accountFixtures";
+import { accountFixture, markGoogleSession, origin } from "./accountFixtures";
 import { eventRow, fixedUsageQuery, visit } from "./kpiFixtures";
 import { kpiPeriod } from "../src/kpi/period";
 import type { UsageEvent } from "../src/usageEvents/events";
@@ -162,6 +162,7 @@ test("/apiあり・なしの管理APIは管理者だけが読め、実D1と偽�
   const other = await account();
   await completed(at("1981-01-02"), [other.id]);
   const factory = vi.spyOn(queries, "createUsageEventQuery").mockReturnValue(fakeEvents());
+  await markGoogleSession(owner.token, db);
   const configured = { ...env, ADMIN_ACCOUNT_IDS: JSON.stringify([owner.id]) };
   const fetchApi = (path: string, cookie?: string) =>
     worker.fetch(
@@ -403,6 +404,7 @@ test("イベントの問い合わせ失敗でもD1の値を返し、エラー本
       throw new Error("secret-account-id");
     },
   });
+  await markGoogleSession(owner.token, db);
   const configured = { ...env, ADMIN_ACCOUNT_IDS: JSON.stringify([owner.id]) };
   const response = await worker.fetch(
     new Request(`${origin}/api/admin/kpi?from=${period.from}&to=${period.to}`, {

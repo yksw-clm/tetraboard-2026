@@ -59,3 +59,13 @@ export async function accountFixture(
     headers: { Cookie: cookie, Origin: origin, "Content-Type": "application/json" },
   };
 }
+
+export async function markGoogleSession(token: string, db = env.APP_DB) {
+  await db.prepare("UPDATE session SET loginProvider='google' WHERE token=?").bind(token).run();
+}
+
+export async function adminAccountFixture() {
+  const account = await accountFixture();
+  await markGoogleSession(account.token);
+  return account;
+}

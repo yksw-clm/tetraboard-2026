@@ -1,14 +1,14 @@
 import { env } from "cloudflare:workers";
 import { expect, test } from "vitest";
 import worker from "../src/worker";
-import { accountFixture, origin } from "./accountFixtures";
+import { accountFixture, adminAccountFixture, origin } from "./accountFixtures";
 import { visitMetaTag } from "./publicAssetFixtures";
 import type { AdminEnv } from "../src/admin/auth";
 const context = { waitUntil() {} } as unknown as ExecutionContext;
 const fetchWith = (bindings: AdminEnv, path: string, init?: RequestInit) =>
   worker.fetch(new Request(origin + path, init), bindings, context);
 test("管理API・HTMLは本人限定で、通報用トークンを流用せず、障害と未認証を区別する", async () => {
-  const owner = await accountFixture();
+  const owner = await adminAccountFixture();
   const other = await accountFixture();
   const bindings = { ...env, ADMIN_ACCOUNT_IDS: JSON.stringify([owner.id]) };
   for (const path of ["/api/admin/session"]) {
@@ -83,7 +83,7 @@ test("管理API・HTMLは本人限定で、通報用トークンを流用せず�
 });
 
 test("指定した2つの本人アカウントだけを許可し、管理者配列の欠落や不正を拒否する", async () => {
-  const owners = [await accountFixture(), await accountFixture()];
+  const owners = [await adminAccountFixture(), await adminAccountFixture()];
   const other = await accountFixture();
   const bindings = {
     ...env,

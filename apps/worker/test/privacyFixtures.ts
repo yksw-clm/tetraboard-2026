@@ -8,27 +8,11 @@ export const request = (path: string, init?: RequestInit) =>
   exports.default.fetch(new Request(`${origin}/api${path}`, { redirect: "manual", ...init }));
 
 // 削除待ちの他テストのアカウントを処理せず、本人の失敗・再試行だけを検証します。
-export async function processFixtureDeletion(
+export function processFixtureDeletion(
   accountId: string,
   bindings: Parameters<typeof processDeletions>[0] = env,
 ) {
-  const database = new Proxy(bindings.APP_DB, {
-    get(target, key) {
-      if (key === "prepare")
-        return (sql: string) => {
-          if (
-            sql.startsWith("SELECT id,avatar_key,provider,revocation_token FROM deleted_accounts")
-          )
-            return target
-              .prepare(sql.replace("completed_at_ms IS NULL", "completed_at_ms IS NULL AND id=?"))
-              .bind(accountId);
-          return target.prepare(sql);
-        };
-      const value = Reflect.get(target, key, target);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-  await processDeletions({ ...bindings, APP_DB: database });
+  return processDeletions(bindings, accountId);
 }
 
 export async function tombstone(id: string) {

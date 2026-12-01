@@ -8,14 +8,16 @@ const method = (game: string) => (game.startsWith("four-") ? "skill" : "elo");
 function ratingFixture() {
   const db = new Database(":memory:");
   db.exec("PRAGMA foreign_keys=ON");
-  for (const file of readdirSync(migrations)
+  const files = readdirSync(migrations)
     .filter((file) => file.endsWith(".sql"))
-    .sort())
-    db.exec(readFileSync(new URL(file, migrations), "utf8"));
+    .sort();
+  const apply = (file: string) => db.exec(readFileSync(new URL(file, migrations), "utf8"));
+  for (const file of files.filter((file) => file < "0069")) apply(file);
   for (const id of ["one", "two"])
     db.query(
       "INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,? ,?,1,1,1)",
     ).run(id, id, id + "@example.test");
+  for (const file of files.filter((file) => file >= "0069")) apply(file);
   for (const game of games) {
     const rating = method(game);
     for (const account of ["one", "two"]) {

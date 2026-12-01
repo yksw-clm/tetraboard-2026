@@ -284,6 +284,7 @@ test("復帰の資格確認直後に退会した人だけを復帰から外し�
           env.APP_DB,
           { accountId, batchReceipt: crypto.randomUUID() },
           Date.now(),
+          env.OAUTH_WRITE_DB_ID,
         ).run();
       return profile;
     });

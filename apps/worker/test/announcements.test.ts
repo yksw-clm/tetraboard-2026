@@ -11,7 +11,7 @@ import {
   announcementFirstLine,
 } from "@tetraboard/protocol";
 import worker from "../src/worker";
-import { accountFixture, origin } from "./accountFixtures";
+import { accountFixture, adminAccountFixture, origin } from "./accountFixtures";
 import type { AdminEnv } from "../src/admin/auth";
 const context = { waitUntil: () => {} } as unknown as ExecutionContext;
 const input = (overrides = {}) => ({
@@ -26,7 +26,7 @@ const input = (overrides = {}) => ({
 const fetchWith = (path: string, init?: RequestInit, bindings: AdminEnv = env) =>
   worker.fetch(new Request(origin + path, init), bindings as Env, context);
 async function admin() {
-  const user = await accountFixture();
+  const user = await adminAccountFixture();
   return { user, bindings: { ...env, ADMIN_ACCOUNT_IDS: JSON.stringify([user.id]) } };
 }
 async function create(a: Awaited<ReturnType<typeof admin>>, data = input()) {

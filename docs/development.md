@@ -1066,11 +1066,21 @@ Workerの最終HTTP応答を `withAccountSessionCookies` で包み、元の `Req
 
 WorkerのAPI、Cookie、保存形式、protocol契約は変更しません。DOM/hookとloaderの検証は[認証喪失後の画面復帰の確認](testing.md#認証喪失後の画面復帰issue-143)を参照します。本番QAで認証を失った直接原因は未確定です。
 
+### 登録者のログイン方法を追加するAPI
+
+本人用の `GET /api/account/login-providers` は `{"providers":["google","discord"]}` のうち連携済みの値だけをこの順序で返します。`POST /api/account/login-providers/link` は同一 Origin から `{"provider":"google"}` または `{"provider":"discord"}` を受け取ります。両方ともキャッシュを禁止し、ゲストや無効なセッションは401、ゲスト引き継ぎ確認中は409・`guest_merge_pending`、初回設定中は409・`profile_setup_required` を返します。409の本文は `{"code":"…"}` です。
+
+開始済みの認可に遷移するときは `200 {"status":"redirect","url":"…"}`、すでに連携済みなら `200 {"status":"already_linked"}` です。最初の認可先は元の登録方法の絶対 HTTPS URL で、Google は `https://accounts.google.com/o/oauth2/v2/auth`、Discord は `https://discord.com/api/oauth2/authorize` に認可パラメーターが付きます。Worker は元の本人確認を終えてから追加先に進めます。Discord の認可・トークン交換の URL と PKCE S256 対応は [Discord の OAuth メタデータ](https://discord.com/.well-known/oauth-authorization-server)で確認できます。
+
+通常の新規登録と追加連携では、同じプロバイダー・同じ外部本人について、以前の退会の解除確定より後に開始した認可だけを保存します。初回切替・障害復元では、環境の新規書き込みを再開した時刻より後に開始したことも必要です。準備中は既に登録されている本人の通常ログインを継続します。サーバーが記録した認可の開始と、鍵付きハッシュで照合する解除の確定を、資格を保存する D1 の処理で比較します。確定直前にアクセストークンを使ってプロバイダーの本人情報を取得します。一致・利用可否を確かめられた時点以降の、プロバイダー内での伝播時刻は未確認です。
+
+追加連携の callback は `/api/account/login-providers/callback/{google|discord}` です。ブラウザーの最終復帰先は常に `/account?linkResult=<結果>`（303）で、結果は `linked`、`already_linked`、`in_use`、`cancelled`、`restart`、`unavailable` のいずれかです。結果は案内だけに使い、GET で現在の本人の連携状態を確認します。通常ログイン、退会時の元の登録方法による本人確認、ゲストや対局後の登録は従来の callback を使います。退会時に追加側の再認可が必要な場合は追加連携と同じプロバイダー別の URI を使い、退会手続き専用の state で識別して `/account/deletion` に戻します。この再認可では連携先を追加しません。追加連携だけを停止した環境では、開始は503、追加用の callback は `unavailable` を返し、同じ URI の退会用 callback は利用できます。環境ごとの登録と切り戻しは[デプロイ手順](runbooks/deploy.md#ログイン方法の追加連携)を参照してください。
+
 ### Google・Discordの設定
 
 Discordは既存Better Authのproviderを使用します。権限は `identify email`、コールバックはローカル `http://localhost:5173/api/auth/callback/discord`、本番 `https://tetraboard.net/api/auth/callback/discord` です。Discord Developer Portalにそれぞれ登録し、`DISCORD_CLIENT_ID`・`DISCORD_CLIENT_SECRET` をGoogleと同じ方法で設定します。秘密値を会話・ログ・Gitへ出しません。選択したproviderの設定不足だけを503にし、もう一方は利用できます。
 
-認証開始APIのproviderは `google`・`discord` のみを許可し、省略はGoogle、未知値は400です。戻り先は従来のサーバー固定値を維持し、管理画面はGoogle限定です。Discordのメール欠落はBetter Authの `email_not_found` でユーザー作成前に拒否し、日本語でGoogleの選択肢を示します。アカウント連携は無効を維持し、`account_not_linked` は初回の登録方法を使う案内にします。DB migrationと認証依存更新は不要です。Google・Discordの識別子で再ログインし、プロバイダーの名前・画像を公開プロフィールに自動設定しません。
+認証開始APIのproviderは `google`・`discord` のみを許可し、省略はGoogle、未知値は400です。戻り先は従来のサーバー固定値を維持し、管理画面はGoogle限定です。Discordのメール欠落はBetter Authの `email_not_found` でユーザー作成前に拒否し、日本語でGoogleの選択肢を示します。通常ログイン時のメール一致による自動連携は無効で、`account_not_linked` は初回の登録方法を使う案内にします。Google・Discordの識別子で再ログインし、プロバイダーの名前・画像を公開プロフィールに自動設定しません。
 
 OAuthのエラー戻り先には事前の `error` パラメータを付けず、Better Authが実際のエラーコードを1件だけ追加します。一般の戻り先は `/login`、管理画面向けは `/login?destination=admin` です。`discordAuth.test.ts` はメール欠落・別方式での登録・Google認証の取消で `error` が1件だけになることと、管理画面の戻り先を保持することを確認します。
 

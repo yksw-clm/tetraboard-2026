@@ -8,6 +8,20 @@ import type {
 
 import { prepareRegistrationUpdateAbort, registrationAccountAllowed } from "./registrationFence";
 
+export function activeGuestMergeSql(
+  userId: string,
+  sessionId: string,
+  now: string,
+  guestNow = now,
+) {
+  return `FROM guest_oauth_flows f
+    JOIN guest_sessions g ON g.token_hash=f.guest_token_hash AND g.account_id=f.guest_id
+    JOIN user guest ON guest.id=f.guest_id AND guest.isAnonymous=1
+    WHERE f.target_id=${userId} AND f.target_session_id=${sessionId}
+      AND f.expires_at_ms>${now} AND g.expires_at_ms>${guestNow}
+      AND NOT EXISTS(SELECT 1 FROM guest_account_merges WHERE guest_id=f.guest_id)`;
+}
+
 export class D1GuestLinks implements GuestLinkClaimStore<
   D1PreparedStatement,
   D1PreparedStatement[]
@@ -127,11 +141,8 @@ export class D1GuestLinks implements GuestLinkClaimStore<
 
   mergeFlow(hash: string, identity: RegistrationIdentity, now: () => number) {
     return this.db
-      .prepare(`SELECT f.*,u.name FROM guest_oauth_flows f JOIN user u ON u.id=f.guest_id
-    JOIN guest_sessions s ON s.token_hash=f.guest_token_hash AND s.account_id=f.guest_id
-    WHERE f.guest_token_hash=? AND f.target_id=? AND f.target_session_id=? AND f.expires_at_ms>? AND s.expires_at_ms>?
-    AND u.isAnonymous=1 AND NOT EXISTS(SELECT 1 FROM guest_account_merges WHERE guest_id=f.guest_id)
-    ORDER BY f.started_at_ms DESC LIMIT 1`)
+      .prepare(`SELECT f.*,guest.name ${activeGuestMergeSql("?2", "?3", "?4", "?5")}
+        AND f.guest_token_hash=?1 ORDER BY f.started_at_ms DESC LIMIT 1`)
       .bind(hash, identity.user.id, identity.sessionId, now(), now())
       .first<GuestMergeFlow>();
   }

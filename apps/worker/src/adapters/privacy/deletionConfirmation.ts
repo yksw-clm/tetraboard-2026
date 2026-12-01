@@ -31,13 +31,13 @@ export class D1DeletionConfirmation
   }
 
   async readProvider(accountId: string) {
-    const account = await this.db
+    const { results } = await this.db
       .prepare(
-        "SELECT providerId FROM account WHERE userId=? AND providerId IN ('google','discord')",
+        "SELECT providerId FROM account WHERE userId=? AND providerId IN ('google','discord') AND addedLoginProvider=0 LIMIT 2",
       )
       .bind(accountId)
-      .first<{ providerId: DeletionProvider }>();
-    return account?.providerId ?? null;
+      .all<{ providerId: DeletionProvider }>();
+    return results.length === 1 ? results[0].providerId : null;
   }
 
   async createChallenge(
@@ -106,16 +106,6 @@ export class D1DeletionConfirmation
     const row = await this.db
       .prepare(
         "SELECT id FROM deletion_challenges WHERE id=? AND account_id=? AND verified_session_id=? AND verified_at_ms IS NOT NULL AND expires_at_ms>?",
-      )
-      .bind(id, accountId, sessionId, now)
-      .first();
-    return Boolean(row);
-  }
-
-  async consumeChallenge(id: string, accountId: string, sessionId: string, now: number) {
-    const row = await this.db
-      .prepare(
-        "UPDATE deletion_challenges SET verified_at_ms=NULL,verified_session_id=NULL,oauth_state=NULL WHERE id=? AND account_id=? AND verified_session_id=? AND verified_at_ms IS NOT NULL AND expires_at_ms>? RETURNING id",
       )
       .bind(id, accountId, sessionId, now)
       .first();

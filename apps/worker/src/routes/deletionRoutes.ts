@@ -7,10 +7,12 @@ import {
 import { Hono } from "hono";
 import { accountIdentity, createAuth, type AuthEnv } from "../adapters/account/auth";
 import { startDeletionAuthentication } from "../adapters/privacy/deletionAuthentication";
+import { checkDeletionCredentials } from "../adapters/privacy/deletionCredentials";
 import { D1DeletionConfirmation } from "../adapters/privacy/deletionConfirmation";
 import { challengeCookie, cookieValue, flowCookie } from "../adapters/privacy/deletionCookies";
 import { processDeletions } from "../flows/accountPurge/processDeletions";
-import { requestDeletion } from "../flows/accountPurge/requestDeletion";
+import { confirmAccountDeletion } from "../flows/accountPurge/confirmDeletion";
+import { startDeletionProviderAuthorization } from "./deletionProviderAuthorization";
 import { privacyInput } from "./privacyInput";
 
 export const deletionRoutes = new Hono<{ Bindings: AuthEnv }>();
@@ -64,19 +66,34 @@ deletionRoutes.post("/account/deletion/reauth", async (c) => {
   return new Response(response.body, { status: response.status, headers });
 });
 
+deletionRoutes.post("/account/deletion/reauth-provider", startDeletionProviderAuthorization);
+
 deletionRoutes.get("/account/deletion/confirmation", async (c) => {
   const user = await accountIdentity(c.req.raw, c.env);
   if (!user) return c.body(null, 401);
-  return c.json(
-    await readDeletionConfirmation(
-      new D1DeletionConfirmation(c.env.APP_DB),
-      user.id,
-      cookieValue(c.req.raw, flowCookie) ?? "",
-      cookieValue(c.req.raw, challengeCookie) ?? "",
-      () => currentSessionId(c.req.raw, c.env),
-      Date.now,
-    ),
+  const flowId = cookieValue(c.req.raw, flowCookie) ?? "";
+  const challengeId = cookieValue(c.req.raw, challengeCookie) ?? "";
+  const sessionId = await currentSessionId(c.req.raw, c.env);
+  const state = await readDeletionConfirmation(
+    new D1DeletionConfirmation(c.env.APP_DB),
+    user.id,
+    flowId,
+    challengeId,
+    async () => sessionId,
+    Date.now,
   );
+  if (!state.verified || state.seated) return c.json(state);
+  const { invalidOriginal, additional } = await checkDeletionCredentials(c.env, {
+    accountId: user.id,
+    flowId,
+    challengeId,
+    sessionId,
+  });
+  return c.json({
+    ...state,
+    verified: !invalidOriginal,
+    ...(!invalidOriginal && additional ? { additionalProvider: additional.provider } : {}),
+  });
 });
 
 deletionRoutes.post("/account/deletion/confirm", async (c) => {
@@ -87,9 +104,7 @@ deletionRoutes.post("/account/deletion/confirm", async (c) => {
   const result = await confirmDeletion(
     {
       readFlowAccount: (id, now) => db.readFlowAccount(id, now),
-      consumeChallenge: (id, accountId, sessionId, now) =>
-        db.consumeChallenge(id, accountId, sessionId, now),
-      requestDeletion: (id, receipt) => requestDeletion(c.env, id, receipt),
+      requestDeletion: (proof, receipt) => confirmAccountDeletion(c.env, proof, receipt),
     },
     {
       accountId: user.id,
@@ -107,7 +122,18 @@ deletionRoutes.post("/account/deletion/confirm", async (c) => {
   if (result.status === "unverified") return c.json({ message: "再認証してください。" }, 403);
   if (result.status === "rejected")
     return c.json({ message: "退室してから再認証してください。" }, 409);
-  c.executionCtx.waitUntil(processDeletions(c.env));
+  if (result.status === "additional_reauth_required")
+    return c.json(
+      {
+        code: result.status,
+        provider: result.provider,
+        message: "追加したログイン方法で再認可してください。",
+      },
+      409,
+    );
+  if (result.status === "credentials_changed")
+    return c.json({ message: "認証状態が変わりました。削除画面で再確認してください。" }, 409);
+  c.executionCtx.waitUntil(processDeletions(c.env, user.id));
   const secure = new URL(c.env.APP_ORIGIN).protocol === "https:";
   for (const name of [
     flowCookie,

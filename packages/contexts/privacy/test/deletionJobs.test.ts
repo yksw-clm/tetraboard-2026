@@ -9,8 +9,6 @@ test("退会ジョブを順に進め、アップロード中、部屋の残件�
   const jobs = ["uploading", "more-rooms", "purge-failure", "ready"].map((id) => ({
     id,
     avatarKey: null,
-    provider: "google",
-    revocationToken: "sealed",
   }));
   const events: string[] = [];
   const now = () => 1_000_000;
@@ -36,14 +34,37 @@ test("退会ジョブを順に進め、アップロード中、部屋の残件�
     async hasPendingRooms(id) {
       return id === "more-rooms";
     },
-    async clearRevocationToken(id) {
-      events.push(`clear-token:${id}`);
+    async readRevocations() {
+      return [
+        {
+          provider: "google",
+          token: "sealed",
+          legacy: true,
+          requireSuccess: false,
+          confirmed: false,
+        },
+      ];
     },
+    async claimRevocation() {
+      return { id: "claim", expiresAtMs: 1_030_000 };
+    },
+    async markRevocationSending() {
+      return true;
+    },
+    async releaseConfirmedRevocation() {
+      return true;
+    },
+    async recordRevocationResult(id) {
+      events.push(`clear-token:${id}`);
+      return true;
+    },
+    async clearAvatarKey() {},
     async completeJob(id, completedAt) {
       events.push(`complete:${id}:${completedAt}`);
     },
   };
   const effects: DeletionJobEffects = {
+    async restoreProviderHolds() {},
     async reapplyDeletion(id) {
       events.push(`reapply:${id}`);
     },
@@ -63,8 +84,9 @@ test("退会ジョブを順に進め、アップロード中、部屋の残件�
     async deleteImages(job) {
       events.push(`delete-images:${job.id}`);
     },
-    async revokeProviderToken(provider, token) {
+    async revokeProviderToken({ provider, token }) {
       events.push(`revoke:${provider}:${token}`);
+      return "success";
     },
     async deleteAccountData(id) {
       events.push(`delete-account:${id}`);

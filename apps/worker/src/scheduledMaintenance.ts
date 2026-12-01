@@ -1,3 +1,7 @@
+import {
+  oauthDatabaseNow,
+  providerAuthorizationLifetimeMs,
+} from "./adapters/account/providerAuthorizationClock";
 import { cleanupLobbyChat } from "./adapters/community/chatCleanup";
 import { cleanupBoardReports } from "./adapters/community/boardCleanup";
 import { processDeletions } from "./flows/accountPurge/processDeletions";
@@ -76,10 +80,16 @@ async function deleteExpiredCredentials(env: Env): Promise<void> {
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   await env.APP_DB.batch([
+    env.APP_DB.prepare("DELETE FROM login_provider_links WHERE expires_at_ms<=?").bind(now),
+    env.APP_DB.prepare(`DELETE FROM deletion_provider_releases
+      WHERE released_at_ms<=${oauthDatabaseNow}-${providerAuthorizationLifetimeMs}`),
     env.APP_DB.prepare("DELETE FROM guest_sessions WHERE expires_at_ms<=?").bind(now),
     env.APP_DB.prepare("DELETE FROM guest_oauth_flows WHERE expires_at_ms<=?").bind(now),
     env.APP_DB.prepare("DELETE FROM session WHERE expiresAt < ?").bind(nowIso),
     env.APP_DB.prepare("DELETE FROM verification WHERE expiresAt < ?").bind(nowIso),
+    env.APP_DB.prepare("DELETE FROM deletion_provider_authorizations WHERE expires_at_ms<=?").bind(
+      now,
+    ),
     env.APP_DB.prepare("DELETE FROM deletion_flows WHERE expires_at_ms < ?").bind(now),
     env.APP_DB.prepare("DELETE FROM oauth_legal_consents WHERE expires_at_ms < ?").bind(now),
     env.APP_DB.prepare("DELETE FROM registration_oauth_states WHERE expires_at_ms <= ?").bind(now),

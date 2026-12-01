@@ -3,14 +3,16 @@ import { matchmakingQueueKeys } from "@tetraboard/protocol";
 import type { AuthEnv } from "../../adapters/account/auth";
 import { avatarKeyPattern } from "../../adapters/account/profilePolicy";
 import { D1DeletionJobs, deletePrivacyImages } from "../../adapters/privacy/deletionJobs";
+import { restoreProviderHolds } from "../../adapters/privacy/deletionProviderHolds";
 import { revokeProviderToken } from "../../adapters/privacy/revokeProviderToken";
 import { reapplyDeletionCascade } from "./deletionCascade";
 import { deleteAccountData, deleteFeedback, purgeTournaments } from "./deletionCleanup";
 
-export function processDeletions(env: AuthEnv) {
+export function processDeletions(env: AuthEnv, accountId?: string) {
   return runDeletionJobs(
-    new D1DeletionJobs(env.APP_DB),
+    new D1DeletionJobs(env.APP_DB, accountId, env.OAUTH_WRITE_DB_ID),
     {
+      restoreProviderHolds: (id) => restoreProviderHolds(env, id),
       reapplyDeletion: (accountId) => reapplyDeletionCascade(env, accountId),
       async purgeRoom(accountId, roomId) {
         await env.GAME_ROOM.getByName(roomId).purgeAccount(accountId);
@@ -26,7 +28,8 @@ export function processDeletions(env: AuthEnv) {
           await env.OBJECT_STORAGE.delete(job.avatarKey);
         await deletePrivacyImages(env.APP_DB, env.OBJECT_STORAGE, job.id);
       },
-      revokeProviderToken: (provider, token) => revokeProviderToken(env, provider, token),
+      revokeProviderToken: (revocation, claim, permitSend) =>
+        revokeProviderToken(env, revocation, claim, permitSend),
       deleteAccountData: (accountId) => deleteAccountData(env, accountId),
       reportRetry: () => console.error("Account deletion will be retried"),
     },

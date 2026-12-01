@@ -4,6 +4,10 @@ import { applyD1Migrations } from "cloudflare:test";
 import worker from "../src/worker";
 import { runMaintenanceTasks } from "../src/scheduledMaintenance";
 import * as monthlyKpi from "../src/kpi/monthly";
+import {
+  oauthDatabaseNow,
+  providerAuthorizationLifetimeMs,
+} from "../src/adapters/account/providerAuthorizationClock";
 import { createAuth } from "../src/adapters/account/auth";
 import { accountFixture } from "./accountFixtures";
 
@@ -207,4 +211,56 @@ test("毎時処理が期限切れの掲示板通報を削除し、期限内の�
       moderator_deleted_at_ms: now,
     },
   ]);
+});
+
+test("後処理が残した追加連携の行を、定期処理が期限到達時に回収する", async () => {
+  vi.spyOn(monthlyKpi, "savePreviousMonthKpi").mockResolvedValue();
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  const user = await accountFixture(true, crypto.randomUUID(), env.APP_DB);
+  const now = Date.now();
+  vi.spyOn(Date, "now").mockReturnValue(now);
+  const session = (await env.APP_DB.prepare("SELECT id FROM session WHERE token=?")
+    .bind(user.token)
+    .first<string>("id"))!;
+  const expired = crypto.randomUUID();
+  const active = crypto.randomUUID();
+  const insert = env.APP_DB.prepare(`INSERT INTO login_provider_links(
+    id,user_id,session_id,source_id,source_provider,source_subject,target_provider,
+    stage,expires_at_ms,binding_hash,state_hash,code_verifier)
+    VALUES(?,?,?,'source','google','subject','discord',?,?,'binding',?,?)`);
+  await env.APP_DB.batch([
+    insert.bind(expired, user.id, session, "proving", now, null, null),
+    insert.bind(active, user.id, session, "target", now + 1000, "unused", "verifier"),
+  ]);
+
+  await worker.scheduled({} as ScheduledController, env);
+
+  const remaining = await env.APP_DB.prepare("SELECT id FROM login_provider_links WHERE user_id=?")
+    .bind(user.id)
+    .all();
+  expect(remaining.results).toEqual([{ id: active }]);
+});
+
+test("毎時の期限処理は保存から10分経過した解除履歴だけを物理削除する", async () => {
+  vi.spyOn(monthlyKpi, "savePreviousMonthKpi").mockResolvedValue();
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  const expired = crypto.randomUUID();
+  const active = crypto.randomUUID();
+  await env.APP_DB.batch([
+    env.APP_DB.prepare(
+      `INSERT INTO deletion_provider_releases VALUES ('google',?,${oauthDatabaseNow}-${providerAuthorizationLifetimeMs})`,
+    ).bind(expired),
+    env.APP_DB.prepare(
+      `INSERT INTO deletion_provider_releases VALUES ('google',?,${oauthDatabaseNow})`,
+    ).bind(active),
+  ]);
+
+  await worker.scheduled({} as ScheduledController, env);
+
+  const { results } = await env.APP_DB.prepare(
+    "SELECT subject_hash FROM deletion_provider_releases WHERE subject_hash IN (?,?)",
+  )
+    .bind(expired, active)
+    .all();
+  expect(results).toEqual([{ subject_hash: active }]);
 });

@@ -154,3 +154,61 @@ TB-254（ルーム名）より前の Worker へ戻す場合も、`0063_room_name
 公開直後30分、翌日、1週間後にゲーム別の応答時間、タイムアウト・代替手、枠解放、保存待ち、コンテナ稼働時間と費用を確認します。4台を用意しても常時起動しません。メモリ・ディスクはアイドル中も割当分が課金され、月枠は開発環境と共有します。費用の過去条件はAIの測定記録を参照し、本番の実使用量は別途確認します。
 
 レート結果の不整合・保存不能、または同じゲームで正常対局が連続して成立・進行できない場合は、そのゲームの受付停止PRをdevelop経由で作成します。共通障害は4ゲームを停止します。`MATCHMAKING_ENABLED`（四人リバーシ）、`FOUR_SHOGI_MATCHMAKING_ENABLED`、`SHOGI_MATCHMAKING_ENABLED`、`REVERSI_MATCHMAKING_ENABLED` の対象だけをfalseにします。AI接続・有効化設定・token・コンテナは残し、新規joinを拒否します。受付済み待機は既存の成立・取消・失効処理、成立済み局は終局・保存まで継続します。停止にもCI・承認・再デプロイが必要で、即時停止ではありません。復旧は互換性確認済みの修正・revert PRとし、DBの自動巻き戻しや未確認の旧版復元は行いません。
+
+## ログイン方法の追加連携
+
+Google Cloud の OAuth クライアントの「承認済みのリダイレクト URI」と Discord Developer Portal の OAuth2 の Redirects に、使用する環境の次の URI を追加します。通常ログイン・ゲスト登録・退会再認証で使う既存の `/api/auth/callback/…` も登録したままにします。
+
+| 環境 | Google | Discord |
+| --- | --- | --- |
+| 開発 | `https://tetraboard-dev.chaossi-lab.workers.dev/api/account/login-providers/callback/google` | `https://tetraboard-dev.chaossi-lab.workers.dev/api/account/login-providers/callback/discord` |
+| 本番 | `https://tetraboard.net/api/account/login-providers/callback/google` | `https://tetraboard.net/api/account/login-providers/callback/discord` |
+
+ローカルで実認証を確認するときは同じパスを `http://localhost:5173` に登録します。環境の `APP_ORIGIN`、既存クライアントの ID・secret の組、登録 URI の一致を確認します。開発で両方向の追加、取消、使用中、ログアウト後の双方のログイン、退会時の両社解除を確認します。追加側の資格が失効したテスト用アカウントでは、その側でも認可を求め、取消後もログイン・記録が維持されることと、同じ資格を再認可してから退会が完了することを確かめてから本番に進みます。
+
+D1 migration `0065_login_provider_links.sql`、`0066_deletion_provider_authorization.sql`、`0067_deletion_revocation_claims.sql`、`0068_oauth_revocation_order.sql`、`0069_oauth_write_boundary.sql`、`0070_deletion_source_seal.sql` を番号順に、Worker より先に適用します。適用前に次の読み取りで同一利用者・同一プロバイダーの重複グループ数を確認します。結果が 0 以外の場合は適用を止め、既存資格を個別に調査します。
+
+```sql
+SELECT COUNT(*) AS duplicate_groups
+FROM (
+  SELECT 1 FROM account
+  WHERE providerId IN ('google', 'discord')
+  GROUP BY userId, providerId HAVING COUNT(*) > 1
+);
+```
+
+開発と本番の自動配信は、対象環境の未完了の解除ジョブのうち、元のプロバイダー資格と鍵付き照合値のどちらからも本人を照合できない件数を検査します。本番AIの更新前、D1 migrationの適用直前、Workerの配信直前に対象環境を再照会します。該当件数が0と確認できるまで新しい Worker の配信を保留し、照会に失敗した場合もその段階で停止します。該当があれば既存 Worker を動かしたまま元の退会経路で処理・調査し、古い認可手続きの最大寿命が過ぎてから同じ環境で0件を確認します。稼働中の全バージョンが順序照合に対応するまでは、どの退会が該当したかを完了後には識別できないため、解除資格が台帳に残っていない未完了ジョブと、直近10分に完了した退会も待機対象に含めます。この合計と本人を識別できない件数がともに0になってから配信を再実行します。migrationだけが済んで旧Workerが稼働している状態もこの条件に含みます。稼働中の全バージョンが `tb264-oauth-revocation-order-v2` を持つことを確認できた後も、本人を照合できない未完了ジョブは常に検査します。検査ログに残すのは集計件数だけです。
+
+### 初回の配信と有効化
+
+初回は新規書き込みを閉じて対応版を配信します。`0069` を適用した共有D1が、旧版からの通常新規登録と追加連携の確定も止めます。準備中に既存の Google／Discord アカウントへログインしたり、既存セッションで記録を読んだりすることはできます。配信後に新たな認可を始められる条件は環境ごとに確認します。100%への配信が表示された後もしばらくは、地点によって旧版が動くことがあります。[Cloudflare の配信仕様](https://developers.cloudflare.com/workers/versions-and-deployments/#default-behavior)
+
+旧版の処理が最後に外部解除を送信し得た時点を特定し、その後に旧版・旧定期処理が動かず、送信中・結果不明の要求が新しい認可に影響しないことを確認します。配信タグ、1地点の疎通、10分の経過だけでは外部処理の終了を確認できません。確認手段がない場合は、書き込みを閉じた状態で調査を続けます。開放後は対象D1が記録した再開時刻より後に始まった認可を使用します。準備中に取得していたコードは新規登録・追加連携に使えません。
+
+配信担当者は次の順序で初回の開放を行います。
+
+1. 対象環境の自動配信で準備版が全トラフィックへ配信されたことを確認します。D1の段階は `preparing` です。この間も新Workerは既存の退会ジョブを処理します。旧Workerによる退会の新規受付はD1が拒否します。
+2. 対象環境の `CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN` を保護された端末で用意します。以下の `<環境>` には `development` または `production` を指定します。リポジトリのルートで `mise exec -- bun scripts/ci/oauthBoundary.ts inspect <環境> <確認ファイル>` を実行し、権限0600の新しいファイルに環境、対象DB、今回の切替を識別する `challenge` とD1の `now` を取得します。
+3. 配信先、旧退会受付、旧解除の開始停止、送信済み要求の結果を運用記録と突き合わせます。条件がそろった後に取り直した確認ファイルで、`checkedAtMs` にその `now`、`record` に記録の参照先を設定します。`approved`、`preparationFullyDeployed`、`priorIntakeStopped`、`priorRevocationStartsStopped`、`externalRequestsAccountedFor` は確認できた項目のみ `true` とします。ファイルに資格や個人情報を書き込みません。
+4. 確認時点とD1が観測した最後の旧解除の更新から、それぞれ10分以上経過した後、`mise exec -- bun scripts/ci/oauthBoundary.ts open <環境> <確認ファイル>` を実行します。D1は開放と同じ文で旧解除資格、実行中の占有、送信記録等を再検査します。照合に失敗した場合は閉じたまま原因を確認し、旧処理の再稼働などで証跡が失効した場合は確認をやり直します。開放後に新しく開始した通常登録と両方向の連携を確認します。
+
+未使用のローカルD1で認証を試すときは、`mise exec -- bun run --cwd apps/worker db:migrate:local` の後、次のローカル専用コマンドで空のDBを開放できます。開発者の端末で実OAuthを試したことのあるDBや、古いWorkerを接続しているDBには使用しません。
+
+```sh
+mise exec -- bun run --cwd apps/worker wrangler d1 execute tetraboard-lobby-local --local --command "
+  UPDATE oauth_write_boundary
+  SET phase='open', opened_at_ms=CAST(unixepoch('now','subsec')*1000 AS INTEGER),
+      database_id='00000000-0000-4000-8000-000000000001'
+  WHERE id=1 AND phase='preparing' AND database_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM user)
+    AND NOT EXISTS (SELECT 1 FROM deleted_accounts)
+    AND NOT EXISTS (SELECT 1 FROM verification)
+    AND NOT EXISTS (SELECT 1 FROM deletion_provider_releases)
+  RETURNING 1 AS opened"
+```
+
+`opened=1` を確認してからローカルで認可を開始します。既存データを持つローカルDBは保持したまま、新しいローカル検証用ディレクトリを `--persist-to` で指定できます。その場合はmigration、開放、`wrangler dev` のすべてで同じディレクトリを使います。
+
+### 追加連携を停止する場合
+
+追加連携を止める場合は、対象環境の Worker 変数 `LOGIN_PROVIDER_LINKING_ENABLED` を文字列 `"false"` に設定した版を配信します。既定は有効です。停止時は追加の開始に503を返し、進行中の追加は同じ callback から `/account?linkResult=unavailable` へ戻します。Google／Discordの登録URIは残します。両方の通常ログインと一覧取得、同じ callback で受ける退会用の再認可、受付済みの退会ジョブの継続を開発環境で確認します。連携済みの資格、両社解除に対応する退会ジョブ、Google 認証を確認する管理認可を保つ版で修正・再配信します。複数連携が一度でも成立した環境では、単一資格を前提にした旧 Worker が管理権限と退会を正しく扱えません。まだ複数連携がない場合も、新版が受け付けた退会は単一プロバイダー分を含めて新しい解除台帳に記録されます。旧 Worker はその台帳を読めず、未解除のまま完了扱いにするため、新版で退会受付を始めた後は旧 Worker へ戻しません。D1 を巻き戻してアカウントや記録を失う操作は行いません。

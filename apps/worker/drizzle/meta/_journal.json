@@ -50,6 +50,48 @@
       "when": 1796131802946,
       "tag": "0006_tournament_win_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796144485173,
+      "tag": "0007_login_provider_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796146496872,
+      "tag": "0008_deletion_provider_authorization",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796147675476,
+      "tag": "0009_deletion_revocation_claims",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796149701649,
+      "tag": "0010_oauth_revocation_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796152401971,
+      "tag": "0011_oauth_write_boundary",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796153218933,
+      "tag": "0012_deletion_source_seal",
+      "breakpoints": true
     }
   ]
 }
