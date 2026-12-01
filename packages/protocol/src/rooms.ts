@@ -30,10 +30,15 @@ function containsUrl(text: string): boolean {
   return /(?:https?:\/\/|www\.|\b[a-z0-9-]+\.[a-z]{2,}\b)/i.test(text);
 }
 
+const roomNameMaxCodeUnits = 256;
 const roomNameTextSchema = z
   .string()
   .refine((name) => !/[\r\n\u2028\u2029]/u.test(name), "ルーム名に改行は使えません。")
   .trim()
+  .refine((name) => name.length <= roomNameMaxCodeUnits, {
+    message: "ルーム名が長すぎます。",
+    abort: true,
+  })
   .refine((name) => countCharacters(name) <= 20, "ルーム名は20文字以内で入力してください。")
   .refine((name) => !containsUrl(name), "ルーム名にURLは使えません。");
 export const roomNameSchema = roomNameTextSchema.min(1, "ルーム名を入力してください。");
@@ -1173,11 +1178,16 @@ export const roomSocketContract = {
   clientMessage: z.discriminatedUnion("type", [
     z.strictObject({ type: z.literal("room.auth"), token: membershipTokenSchema }),
     z.strictObject({ type: z.literal("room.ready.set"), ready: z.boolean() }),
-    z.strictObject({ type: z.literal("room.name.set"), roomName: roomNameSchema.nullable() }),
+    z.strictObject({
+      type: z.literal("room.name.set"),
+      expectedPublicUpdatedAtMs: serverNowMsSchema,
+      roomName: roomNameSchema.nullable(),
+    }),
     z.strictObject({ type: z.literal("room.mode.set"), mode: roomModeSchema }),
     z.strictObject({
       type: z.literal("room.settings.apply"),
       expectedPublicUpdatedAtMs: serverNowMsSchema,
+      roomName: roomNameSchema.nullable().optional(),
       mode: roomModeSchema.optional(),
       timeControl: roomTimeControlSchema,
       threePlayerAttackProhibited: z.boolean().optional(),

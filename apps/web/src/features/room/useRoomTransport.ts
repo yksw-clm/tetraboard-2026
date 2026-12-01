@@ -236,7 +236,6 @@ export function useRoomTransport<T extends Room>({
   const settingsConfirmationRef = useRef<{
     command: CommonSettingsCommand | GameSettingsCommandFor<T["settings"]["game"]>;
     playerIds: Set<string>;
-    nextRoomName?: string | null;
   } | null>(null);
   const pendingGameActionRef = useRef<PendingOperation<
     PendingActionFor<T["settings"]["game"]>
@@ -802,27 +801,8 @@ export function useRoomTransport<T extends Room>({
           if (
             confirmation !== null &&
             settingsComplete(snapshot, confirmation.command, confirmation.playerIds)
-          ) {
-            const { nextRoomName, playerIds } = confirmation;
-            if (
-              nextRoomName === undefined ||
-              snapshot.status !== "waiting" ||
-              currentMembership?.role !== "host"
-            ) {
-              clearPendingSettings();
-            } else {
-              const command = { type: "room.name.set", roomName: nextRoomName } as const;
-              settingsConfirmationRef.current = { command, playerIds };
-              setPendingSettingsCommand(command);
-              try {
-                currentSocket.send(JSON.stringify(command));
-                startWait("settings");
-              } catch {
-                clearPendingSettings();
-                setSocketError("ルーム名を送信できませんでした。");
-              }
-            }
-          }
+          )
+            clearPendingSettings();
           receivedSnapshot = true;
           finishConnection();
           if (
@@ -1131,7 +1111,6 @@ export function useRoomTransport<T extends Room>({
 
   function sendSettingsMessage(
     message: CommonSettingsCommand | GameSettingsCommandFor<T["settings"]["game"]>,
-    nextRoomName?: string | null,
   ): void {
     const currentSocket = socketRef.current;
     if (
@@ -1144,7 +1123,6 @@ export function useRoomTransport<T extends Room>({
     settingsConfirmationRef.current = {
       command: message,
       playerIds: new Set(room.players.map((p) => p.id)),
-      nextRoomName,
     };
     setPendingSettings(true);
     setPendingSettingsCommand(message);
@@ -1338,12 +1316,10 @@ export function useRoomTransport<T extends Room>({
     playOwnMove,
     handleStartClick,
     handleReadyClick,
-    applySettings: (
-      command: Extract<RoomSocketClientMessage, { type: "room.settings.apply" }>,
-      roomName?: string | null,
-    ) => sendSettingsMessage(command, roomName),
-    setRoomName: (roomName: string | null) =>
-      sendSettingsMessage({ type: "room.name.set", roomName }),
+    applySettings: (command: Extract<RoomSocketClientMessage, { type: "room.settings.apply" }>) =>
+      sendSettingsMessage(command),
+    setRoomName: (roomName: string | null, expectedPublicUpdatedAtMs: number) =>
+      sendSettingsMessage({ type: "room.name.set", roomName, expectedPublicUpdatedAtMs }),
     changeMode,
     changeTimeControl: (timeControl: RoomTimeControl) =>
       sendSettingsMessage({ type: "room.time-control.set", timeControl }),

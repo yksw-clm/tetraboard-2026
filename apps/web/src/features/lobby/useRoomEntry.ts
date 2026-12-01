@@ -67,6 +67,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
   const account = useAccount();
   const restored = useRegistrationRestore();
   const [name, setName] = useState(() => restored?.entry?.name ?? readGuestName());
+  const [roomName, setRoomName] = useState("");
   const [roomCode, setRoomCode] = useState(restored?.entry?.roomCode ?? "");
   const [timeControl, setTimeControl] = useState<RoomTimeControl>(
     restored?.entry?.timeControl ?? roomTimeControl,
@@ -254,6 +255,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
     registrationDraft: restored?.entry,
     name,
     setName,
+    roomNameDraft: { value: roomName, onChange: setRoomName },
     roomCode,
     setRoomCode,
     mode,

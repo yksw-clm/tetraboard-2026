@@ -3,6 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { gameCatalog, gameIds } from "@tetraboard/protocol/games";
 import { lobbyRoomCardsSchema } from "@tetraboard/protocol/general-lobby";
+import type { RoomSocketClientMessage } from "@tetraboard/protocol";
 import worker from "../src/worker";
 import type { RoomRuntime } from "../src/durableObjects/gameRoom/runtime";
 import { accountFixture, origin } from "./accountFixtures";
@@ -34,7 +35,13 @@ test.each(gameIds)("%s の通常作成とCPU付き作成でルーム名を受け
   }
 });
 
-const invalidNames = ["あ".repeat(21), "\n名前", "二\n行", "example.com"];
+const invalidNames = [
+  "あ".repeat(21),
+  "\n名前",
+  "二\n行",
+  "example.com",
+  `a${"\u0301".repeat(256)}`,
+];
 test("作成は入力条件に違反する名前を拒否し、未指定は省略する", async () => {
   for (const roomName of [...invalidNames, "   "]) {
     const response = await boundaryRequest(
@@ -108,7 +115,7 @@ async function readyPlayers(host: BoundarySocket, guest: BoundarySocket) {
   host.send({ type: "room.ready.set", ready: true });
   await host.waitFor("room.snapshot", ({ room }) => room.players[0]?.ready === true);
   guest.send({ type: "room.ready.set", ready: true });
-  await host.waitFor("room.snapshot", ({ room }) => room.players.every((player) => player.ready));
+  return host.waitFor("room.snapshot", ({ room }) => room.players.every((player) => player.ready));
 }
 
 test("待機中はホストの名前変更と削除を準備完了のまま配信・索引に反映する", async () => {
@@ -122,25 +129,98 @@ test("待機中はホストの名前変更と削除を準備完了のまま配�
   await expectListed(id, "募集します");
   const host = await fixtures.connect(entry);
   const guest = await fixtures.connect(await fixtures.join(id, "相手"));
-  await readyPlayers(host, guest);
+  const { room: waiting } = await readyPlayers(host, guest);
+  const command = {
+    type: "room.name.set",
+    expectedPublicUpdatedAtMs: waiting.publicUpdatedAtMs,
+  } as const;
 
-  guest.send({ type: "room.name.set", roomName: null });
+  guest.send({ ...command, roomName: null });
   expect((await guest.waitFor("room.error")).error).toBe("forbidden");
   for (const roomName of invalidNames) {
-    host.send({ type: "room.name.set", roomName });
+    host.send({ ...command, roomName });
     expect((await host.waitFor("room.error")).error).toBe("invalid_request");
   }
 
   const roomName = "👨‍👩‍👧‍👦".repeat(20);
-  host.send({ type: "room.name.set", roomName: `  ${roomName} ` });
+  host.send({ ...command, roomName: `  ${roomName} ` });
   const renamed = await guest.waitFor("room.snapshot", ({ room }) => room.roomName === roomName);
   expect(renamed.room.players.map((player) => player.ready)).toEqual([true, true]);
   await expectListed(id, roomName);
 
-  host.send({ type: "room.name.set", roomName: null });
+  host.send({
+    ...command,
+    roomName: null,
+    expectedPublicUpdatedAtMs: renamed.room.publicUpdatedAtMs,
+  });
   const cleared = await guest.waitFor("room.snapshot", ({ room }) => room.roomName === undefined);
   expect(cleared.room.players.map((player) => player.ready)).toEqual([true, true]);
   await expectListed(id, undefined);
+});
+
+test("設定と名前は1通で適用し、設定が無効なら名前も反映しない", async () => {
+  const entry = await fixtures.create({
+    game: "gomoku",
+    name: "ホスト",
+    quickPlay: false,
+    roomName: "元の名前",
+  });
+  const host = await fixtures.connect(entry);
+  host.send({ type: "room.ready.set", ready: true });
+  const { room: before } = await host.waitFor(
+    "room.snapshot",
+    ({ room }) => room.players[0]?.ready === true,
+  );
+  const command = {
+    type: "room.settings.apply",
+    expectedPublicUpdatedAtMs: before.publicUpdatedAtMs,
+    timeControl: { mainTimeMs: 60_000, byoyomiMs: 0 },
+    forbiddenRules: false,
+    cpus: [],
+    roomName: "新しい名前",
+  } satisfies RoomSocketClientMessage;
+
+  host.send({ ...command, mode: "doubles" });
+  expect((await host.waitFor("room.error")).error).toBe("invalid_request");
+  expect((await fixtures.snapshot(before.id)).room).toEqual(before);
+
+  host.send(command);
+  const { room: after } = await host.waitFor(
+    "room.snapshot",
+    ({ room }) => room.publicUpdatedAtMs > before.publicUpdatedAtMs,
+  );
+  expect(after.roomName).toBe(command.roomName);
+  expect(after.settings).toMatchObject({
+    timeControl: command.timeControl,
+    forbiddenRules: command.forbiddenRules,
+  });
+  expect(after.players[0]?.ready).toBe(false);
+  expect((await fixtures.snapshot(before.id)).room).toEqual(after);
+});
+
+test("古い編集時刻の名前変更は room_changed で拒否し、最新の名前を返す", async () => {
+  const entry = await fixtures.create({
+    game: "gomoku",
+    name: "ホスト",
+    quickPlay: false,
+    roomName: "元の名前",
+  });
+  const host = await fixtures.connect(entry);
+  const { room: before } = await fixtures.snapshot(entry.room.id);
+  const command = {
+    type: "room.name.set",
+    expectedPublicUpdatedAtMs: before.publicUpdatedAtMs,
+  } as const;
+  host.send({ ...command, roomName: "新しい名前" });
+  const { room: renamed } = await host.waitFor(
+    "room.snapshot",
+    ({ room }) => room.roomName === "新しい名前",
+  );
+
+  host.send({ ...command, roomName: null });
+  expect((await host.waitFor("room.error")).error).toBe("room_changed");
+  expect((await host.waitFor("room.snapshot")).room).toEqual(renamed);
+  expect((await fixtures.snapshot(entry.room.id)).room).toEqual(renamed);
 });
 
 async function startNamedCpuRoom(roomName: string, cookie?: string) {
@@ -158,7 +238,7 @@ async function startNamedCpuRoom(roomName: string, cookie?: string) {
   const { room } = await host.waitFor("room.snapshot", ({ room }) => room.status === "playing");
   if (room.status !== "playing") throw new Error("Expected playing room");
   expect(room.roomName).toBe(roomName);
-  return { entry, host, roundId: room.roundId };
+  return { entry, host, roundId: room.roundId, publicUpdatedAtMs: room.publicUpdatedAtMs };
 }
 
 async function saveNamedCpuMatch(roomName: string, cookie?: string) {
@@ -172,8 +252,12 @@ async function saveNamedCpuMatch(roomName: string, cookie?: string) {
 }
 
 test("対局中のルーム名変更を already_started で拒否する", async () => {
-  const { host } = await startNamedCpuRoom("対局しています");
-  host.send({ type: "room.name.set", roomName: "対局中の変更" });
+  const { host, publicUpdatedAtMs } = await startNamedCpuRoom("対局しています");
+  host.send({
+    type: "room.name.set",
+    roomName: "対局中の変更",
+    expectedPublicUpdatedAtMs: publicUpdatedAtMs,
+  });
   expect((await host.waitFor("room.error")).error).toBe("already_started");
 });
 

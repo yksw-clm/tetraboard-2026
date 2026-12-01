@@ -20,6 +20,7 @@ export function FourReversiLobbyPage() {
         game="four-reversi"
         registrationDraft={entry.registrationDraft}
         name={entry.name}
+        roomNameDraft={entry.roomNameDraft}
         roomCode={entry.roomCode}
         mode={entry.mode}
         cpuLevel={entry.cpuLevel}

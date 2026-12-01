@@ -205,6 +205,31 @@ test.each([
   });
 });
 
+test.each(["変更後の名前", null, undefined])(
+  "対局設定とルーム名を1回で保存・配信する: %s",
+  (roomName) => {
+    const m = new MemoryPorts();
+    const before = { ...waiting(), roomName: "元の名前" };
+    m.room = before;
+    const settings = { ...before.settings, timeControl: command.timeControl };
+    m.settingsResult = {
+      status: "updated",
+      room: { ...before, settings, publicUpdatedAtMs: now },
+    };
+
+    const outcome = m.run((op) => applySettings(op, "host-token", { ...command, roomName }));
+
+    expect(m.room?.settings).toEqual(settings);
+    if (roomName === null) expect(m.room).not.toHaveProperty("roomName");
+    else expect(m.room?.roomName).toBe(roomName ?? before.roomName);
+    expect(m.calls.filter((call) => call === "saveRoom")).toEqual(["saveRoom"]);
+    expect(outcome).toEqual({
+      value: { status: "updated", room: m.room },
+      effects: [{ type: "broadcastRoom", room: m.room }],
+    });
+  },
+);
+
 test("全設定は権限を先に確認し、CPU削除と追加ログを順に保存する", () => {
   const m = new MemoryPorts();
   expect(m.run((op) => applySettings(op, "other", command)).value).toEqual({ status: "forbidden" });

@@ -21,6 +21,7 @@ export function FourShogiLobbyPage() {
         showRatedMatchmaking={available}
         registrationDraft={entry.registrationDraft}
         name={entry.name}
+        roomNameDraft={entry.roomNameDraft}
         roomCode={entry.roomCode}
         mode={entry.mode}
         cpuLevel={entry.cpuLevel}

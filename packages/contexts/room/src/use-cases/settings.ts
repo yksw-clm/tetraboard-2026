@@ -1,6 +1,8 @@
 import type { Room, RoomSocketClientMessage, RoomTimeControl } from "@tetraboard/protocol";
 import { recordDeparture } from "./participants";
 import { publishRoom, appendSystem, nextPublicUpdateAt, type RoomOperation } from "./ports";
+import { updateRoomName, withRoomName } from "./roomName";
+import { roomSettingsRejection } from "./settingsAccess";
 
 type UpdateResult =
   | { status: "updated"; room: Room }
@@ -38,8 +40,11 @@ export function applySettings(
 ) {
   const room = op.state.readRoom();
   if (!room) return { status: "not_found" as const };
-  if (op.state.membership(hash)?.role !== "host") return { status: "forbidden" as const };
+  const rejection = roomSettingsRejection(op, room, hash, command.expectedPublicUpdatedAtMs);
+  if (rejection !== null) return { status: rejection };
   const result = op.game(room).prepareSettings(room, command, op.now);
+  if (result.status === "unchanged" && command.roomName !== undefined)
+    return updateRoomName(op, room, command.roomName);
   if (result.status !== "updated") return result;
   if (command.mode !== undefined && command.mode !== room.settings.mode)
     appendSystem(
@@ -53,9 +58,9 @@ export function applySettings(
   for (const player of result.room.players)
     if (player.kind === "cpu" && !room.players.some((previous) => previous.id === player.id))
       appendSystem(op, "joined", `CPU Lv${player.level}が入室しました`);
-  op.state.saveRoom(result.room);
-  publishRoom(op, result.room);
-  return result;
+  const updated = op.state.saveRoom(withRoomName(result.room, command.roomName));
+  publishRoom(op, updated);
+  return { status: "updated" as const, room: updated };
 }
 
 export function setTimeControl(

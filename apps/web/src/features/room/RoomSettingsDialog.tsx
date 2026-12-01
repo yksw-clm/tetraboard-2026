@@ -75,9 +75,8 @@ export function RoomSettingsDialog({
   const submit = () => {
     if (blocked || stale || accountUnavailable || !parsedRoomName.success) return;
     setSubmitted(true);
-    if (settingsChanged)
-      session.applySettings(command, nameChanged ? parsedRoomName.data : undefined);
-    else if (nameChanged) session.setRoomName(parsedRoomName.data);
+    if (settingsChanged) session.applySettings({ ...command, roomName: parsedRoomName.data });
+    else if (nameChanged) session.setRoomName(parsedRoomName.data, draft.expectedPublicUpdatedAtMs);
   };
   const addition = useCpuAddition({
     room,

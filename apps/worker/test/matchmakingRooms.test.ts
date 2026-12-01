@@ -62,7 +62,13 @@ test.each([
         if (message.type === "room.error") resolve(message.error);
       });
     });
-    host.send(JSON.stringify({ type: "room.name.set", roomName: "レート戦の名前" }));
+    host.send(
+      JSON.stringify({
+        type: "room.name.set",
+        roomName: "レート戦の名前",
+        expectedPublicUpdatedAtMs: schema.parse(await roomStub.getRoom()).publicUpdatedAtMs,
+      }),
+    );
     expect(await rejectedName).toBe("forbidden");
     expect(await roomStub.getRoom()).not.toHaveProperty("roomName");
     for (const state of states) {

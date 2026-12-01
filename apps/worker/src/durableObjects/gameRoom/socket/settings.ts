@@ -33,7 +33,11 @@ export function handleRoomName(
   command: SocketCommand<"room.name.set">,
   tokenHash: string,
 ): void {
-  sendUpdate(runtime, socket, setRoomName(runtime, tokenHash, command.roomName));
+  sendUpdate(
+    runtime,
+    socket,
+    setRoomName(runtime, tokenHash, command.roomName, command.expectedPublicUpdatedAtMs),
+  );
 }
 
 export function handleSettings(

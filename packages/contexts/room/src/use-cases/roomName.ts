@@ -1,16 +1,17 @@
 import type { Room } from "@tetraboard/protocol";
 import { nextPublicUpdateAt, publishRoom, type RoomOperation } from "./ports";
+import { roomSettingsRejection } from "./settingsAccess";
 
-export function setRoomName(op: RoomOperation, hash: string, roomName: string | null) {
+export function setRoomName(
+  op: RoomOperation,
+  hash: string,
+  roomName: string | null,
+  expectedPublicUpdatedAtMs: number,
+) {
   const room = op.state.readRoom();
   if (!room) return { status: "not_found" as const };
-  if (
-    op.state.membership(hash)?.role !== "host" ||
-    ("matchmaking" in room && room.matchmaking) ||
-    ("tournamentId" in room && room.tournamentId !== undefined)
-  )
-    return { status: "forbidden" as const };
-  if (room.status !== "waiting") return { status: "already_started" as const };
+  const rejection = roomSettingsRejection(op, room, hash, expectedPublicUpdatedAtMs);
+  if (rejection !== null) return { status: rejection };
   return updateRoomName(op, room, roomName);
 }
 
@@ -20,12 +21,18 @@ export function clearRoomName(op: RoomOperation) {
   return updateRoomName(op, room, null);
 }
 
-function updateRoomName(op: RoomOperation, room: Room, roomName: string | null) {
-  if ((room.roomName ?? null) === roomName) return { status: "unchanged" as const };
+export function withRoomName(room: Room, roomName: string | null | undefined): Room {
+  if (roomName === undefined || (room.roomName ?? null) === roomName) return room;
+  if (roomName !== null) return { ...room, roomName };
   const { roomName: _oldName, ...rest } = room;
+  return rest;
+}
+
+export function updateRoomName(op: RoomOperation, room: Room, roomName: string | null) {
+  const namedRoom = withRoomName(room, roomName);
+  if (namedRoom === room) return { status: "unchanged" as const };
   const updated = op.state.saveRoom({
-    ...rest,
-    ...(roomName === null ? {} : { roomName }),
+    ...namedRoom,
     lastActivityAtMs: op.now,
     publicUpdatedAtMs: nextPublicUpdateAt(room, op.now),
   });

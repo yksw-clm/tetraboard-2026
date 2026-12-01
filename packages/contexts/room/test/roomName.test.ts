@@ -9,7 +9,7 @@ test("ルーム名を変えると時刻と配信を更新し、準備完了を�
   for (const player of before.players) player.ready = true;
   memory.room = before;
 
-  const outcome = memory.run((op) => setRoomName(op, "host-token", "誰でもどうぞ"));
+  const outcome = memory.run((op) => setRoomName(op, "host-token", "誰でもどうぞ", now));
 
   expect(memory.room).toEqual({
     ...before,
@@ -21,21 +21,35 @@ test("ルーム名を変えると時刻と配信を更新し、準備完了を�
     value: { status: "updated", room: memory.room },
     effects: [{ type: "broadcastRoom", room: memory.room }],
   });
-  expect(memory.run((op) => setRoomName(op, "host-token", "誰でもどうぞ"))).toEqual({
+  expect(memory.run((op) => setRoomName(op, "host-token", "誰でもどうぞ", now + 1))).toEqual({
     value: { status: "unchanged" },
     effects: [],
   });
 });
 
+test("古い編集時刻のルーム名変更を保存・配信せずに拒否する", () => {
+  const memory = new MemoryPorts();
+  const before = { ...memory.room!, publicUpdatedAtMs: now, roomName: "最新の名前" };
+  memory.room = before;
+
+  expect(memory.run((op) => setRoomName(op, "host-token", null, now - 1))).toEqual({
+    value: { status: "room_changed" },
+    effects: [],
+  });
+  expect(memory.room).toEqual(before);
+  expect(memory.calls).not.toContain("saveRoom");
+});
+
 test("参加者からの変更と対局中のホストからの変更を拒否する", () => {
   const memory = new MemoryPorts();
   memory.addGuest();
-  expect(memory.run((op) => setRoomName(op, "guest-token", "参加者の入力"))).toEqual({
+  const revision = memory.room!.publicUpdatedAtMs;
+  expect(memory.run((op) => setRoomName(op, "guest-token", "参加者の入力", revision))).toEqual({
     value: { status: "forbidden" },
     effects: [],
   });
   memory.room = playing();
-  expect(memory.run((op) => setRoomName(op, "host-token", "対局中の入力"))).toEqual({
+  expect(memory.run((op) => setRoomName(op, "host-token", "対局中の入力", revision))).toEqual({
     value: { status: "already_started" },
     effects: [],
   });

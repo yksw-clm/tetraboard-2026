@@ -86,7 +86,7 @@ test("設定はダイアログ内の下書きに保持し、キャンセル・�
 });
 
 test("適用は一度だけ送信し、応答待ちをロックして確定後に閉じる", async () => {
-  const room = waitingRoom();
+  const room = { ...waitingRoom(), roomName: "元の名前" };
   const { socket, session } = await setup(room);
   selectMode("doubles");
   press(dialog(), "適用");
@@ -94,6 +94,7 @@ test("適用は一度だけ送信し、応答待ちをロックして確定後�
   expect(commands(socket)).toHaveLength(1);
   expect(commands(socket)[0]).toMatchObject({
     mode: "doubles",
+    roomName: room.roomName,
     timeControl: room.settings.timeControl,
     cpus: [],
   });
@@ -249,7 +250,13 @@ test("ルーム名だけを変更すると専用コマンドを送り、確定�
   enter(field, "  誰でもどうぞ  ");
   await flush();
   press(dialog(), "適用");
-  expect(nameCommands()).toEqual([{ type: "room.name.set", roomName: "誰でもどうぞ" }]);
+  expect(nameCommands()).toEqual([
+    {
+      type: "room.name.set",
+      roomName: "誰でもどうぞ",
+      expectedPublicUpdatedAtMs: room.publicUpdatedAtMs,
+    },
+  ]);
   expect(commands(socket)).toHaveLength(0);
   socket.snapshot({ ...room, roomName: "誰でもどうぞ", publicUpdatedAtMs: now + 1 });
   await flush();
@@ -258,7 +265,7 @@ test("ルーム名だけを変更すると専用コマンドを送り、確定�
   expect(view.textContent).not.toContain("最初の名前");
 });
 
-test("名前と対局設定を一緒に適用すると、対局設定の確定後に名前も更新する", async () => {
+test("名前と対局設定を一緒に適用すると1通で送り、両方の反映を待って閉じる", async () => {
   const room = { ...waitingRoom(), roomName: "消す名前" };
   const { socket, view } = await setup(room);
   const field = [...dialog().querySelectorAll("input")].find(
@@ -267,9 +274,11 @@ test("名前と対局設定を一緒に適用すると、対局設定の確定�
   enter(field, "");
   selectMode("doubles");
   await flush();
+  const sentBefore = socket.sent.length;
   press(dialog(), "適用");
-  expect(commands(socket)).toHaveLength(1);
-  expect(socket.sent.some((message) => message.type === "room.name.set")).toBe(false);
+  expect(socket.sent.slice(sentBefore)).toEqual([
+    expect.objectContaining({ type: "room.settings.apply", mode: "doubles", roomName: null }),
+  ]);
 
   const updated = {
     ...room,
@@ -278,10 +287,36 @@ test("名前と対局設定を一緒に適用すると、対局設定の確定�
   };
   socket.snapshot(updated);
   await flush();
-  expect(socket.sent.at(-1)).toEqual({ type: "room.name.set", roomName: null });
   expect(dialog()).not.toBeNull();
   socket.snapshot({ ...updated, roomName: undefined, publicUpdatedAtMs: now + 2 });
   await flush();
   expect(dialog()).toBeNull();
+  expect(socket.sent).toHaveLength(sentBefore + 1);
   expect(view.textContent).not.toContain("消す名前");
+});
+
+test("古いルーム名の編集を拒否されたら、下書きを保持して設定の読み直しを案内する", async () => {
+  const room = { ...waitingRoom(), roomName: "元の名前" };
+  const { socket } = await setup(room);
+  const field = [...dialog().querySelectorAll("input")].find(
+    (input) => input.labels?.[0]?.textContent === "ルーム名",
+  )!;
+  enter(field, "編集中の名前");
+  press(dialog(), "適用");
+  socket.receive({ type: "room.error", error: "room_changed" });
+  const updated = { ...room, roomName: "最新の名前", publicUpdatedAtMs: now + 1 };
+  socket.snapshot(updated);
+  await flush();
+  expect(field.value).toBe("編集中の名前");
+  expect(dialog().textContent).toContain("設定を読み直してください");
+
+  press(dialog(), "設定を読み直す");
+  expect(field.value).toBe("最新の名前");
+  enter(field, "読み直した後の名前");
+  press(dialog(), "適用");
+  expect(socket.sent.at(-1)).toEqual({
+    type: "room.name.set",
+    roomName: "読み直した後の名前",
+    expectedPublicUpdatedAtMs: updated.publicUpdatedAtMs,
+  });
 });

@@ -20,6 +20,19 @@ test("ルーム名は前後や途中にある改行とURLを拒否する", () =>
   }
 });
 
+test("長い絵文字20個を許可し、結合文字でUTF-16の上限を超える名前を拒否する", () => {
+  for (const schema of [roomNameSchema, roomNameInputSchema]) {
+    for (const emoji of ["👩‍👩‍👧‍👦", "🧑🏽‍🤝‍🧑🏿"]) {
+      const name = emoji.repeat(20);
+      expect(schema.parse(name)).toBe(name);
+    }
+    const oversized = schema.safeParse(`a${"\u0301".repeat(256)}`);
+    expect(oversized.error?.issues.map((issue) => issue.message)).toEqual([
+      "ルーム名が長すぎます。",
+    ]);
+  }
+});
+
 test("空欄はルーム名の値として拒否し、入力欄ではnullに変換する", () => {
   for (const blank of ["", "　\t "]) {
     expect(roomNameSchema.safeParse(blank).success).toBe(false);

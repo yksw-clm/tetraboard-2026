@@ -25,11 +25,14 @@ import { randomGuestAvatar } from "../account/guestAvatar";
 import { RoomModeSetting } from "./RoomModeSetting";
 import { ThreePlayerAttackSetting } from "./ThreePlayerAttackSetting";
 
+export type RoomNameDraft = { value: string; onChange: (value: string) => void };
+
 export function RoomEntryDialog({
   game = defaultGameId,
   intent,
   selectedRoomId,
   name,
+  roomNameDraft,
   roomCode,
   mode,
   cpuLevel,
@@ -54,6 +57,7 @@ export function RoomEntryDialog({
   intent: RoomEntryIntent;
   selectedRoomId?: string;
   name: string;
+  roomNameDraft?: RoomNameDraft;
   roomCode: string;
   mode: RoomMode;
   cpuLevel: CpuLevel;
@@ -76,8 +80,9 @@ export function RoomEntryDialog({
 }) {
   const account = useAccount();
   const [avatarPresetId, setAvatarPresetId] = useState(randomGuestAvatar);
-  const [roomName, setRoomName] = useState("");
-  const parsedRoomName = roomNameInputSchema.safeParse(intent === "join" ? "" : roomName);
+  const parsedRoomName = roomNameInputSchema.safeParse(
+    intent === "join" ? "" : (roomNameDraft?.value ?? ""),
+  );
   const blocked = unavailable || busy || account.loading || Boolean(account.error);
   const title =
     intent === "quick"
@@ -167,12 +172,13 @@ export function RoomEntryDialog({
           )
         ) : (
           <>
-            <RoomNameField
-              value={roomName}
-              onChange={setRoomName}
-              disabled={busy}
-              error={parsedRoomName.error?.issues[0]?.message}
-            />
+            {roomNameDraft && (
+              <RoomNameField
+                {...roomNameDraft}
+                disabled={busy}
+                error={parsedRoomName.error?.issues[0]?.message}
+              />
+            )}
             {intent === "quick" && (
               <RadioGroup
                 className="min-w-0 m-0 p-0 border-0 flex-col! gap-[10px]! [&>.label]:text-[13px] [&>.label]:font-[650] [&>.label]:mb-0 [&>.label]:p-0"

@@ -19,6 +19,7 @@ export function ShogiLobbyPage() {
         game="shogi"
         registrationDraft={entry.registrationDraft}
         name={entry.name}
+        roomNameDraft={entry.roomNameDraft}
         roomCode={entry.roomCode}
         mode={entry.mode}
         cpuLevel={entry.cpuLevel}
