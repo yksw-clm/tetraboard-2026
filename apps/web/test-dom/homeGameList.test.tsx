@@ -69,5 +69,7 @@ test("ホームは全登録ゲームのロビーへ移動でき、既存の表�
       gameCatalog[game].name,
     );
   }
+  expect(links[1].textContent).toBe("四人リバーシ（オセロ）");
+  expect(links[4].textContent).toBe("リバーシ（オセロ）");
   expect(view.querySelector("button")).toBeNull();
 });
