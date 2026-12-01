@@ -44,6 +44,7 @@ async function setup(room = waitingRoom(), user: typeof profile | null = null) {
     return (
       <>
         <RoomInfo
+          desktop
           session={currentSession}
           onLeave={() => {}}
           onShare={() => {}}
