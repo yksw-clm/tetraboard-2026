@@ -12,6 +12,13 @@ import { formatClock } from "./roomCommonPresentation";
 import type { SharedRoomSession } from "./useRoomTransport";
 import { BrowserSettingsButton } from "../../shared/ui/BrowserSettings";
 
+const joinNoticeLabels = {
+  default: "参加を通知する",
+  granted: "参加を通知中",
+  denied: "通知はブラウザで許可されていません",
+  unavailable: "このブラウザでは通知を使えません",
+};
+
 export function RoomInfo({
   session,
   onLeave,
@@ -37,7 +44,7 @@ export function RoomInfo({
   onFeedback: () => void;
   feedbackButtonRef: RefObject<HTMLButtonElement | null>;
 }) {
-  const { room, membership } = session;
+  const { room, membership, joinNotice } = session;
   const managedPath = managedRoomPath(room);
   return (
     <RoomInfoCard
@@ -72,6 +79,17 @@ export function RoomInfo({
         <AppIcon name="copy" />
         ルームを共有
       </AppButton>
+      {joinNotice && (
+        <AppButton
+          appearance="secondary"
+          size="compact"
+          className="w-full whitespace-normal"
+          isDisabled={joinNotice.permission !== "default"}
+          onPress={joinNotice.requestPermission}
+        >
+          {joinNoticeLabels[joinNotice.permission]}
+        </AppButton>
+      )}
       {membership === null && <p className="text-muted text-xs">観戦中です</p>}
       {managedPath === null && room.status === "waiting" && membership?.role === "host" && (
         <AppButton

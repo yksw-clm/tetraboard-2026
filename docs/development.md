@@ -386,6 +386,8 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 部分検証は `bun test --cwd apps/web ./test/roomSoundEvents.test.ts ./test/roomInvitation.test.ts` と `bun test --cwd apps/web --preload ../../test-support/dom.ts ./test-dom/roomSounds.test.tsx ./test-dom/soundPlayer.test.ts` を使います。音声API・時刻・取得を制御し、実デコード・ネイティブ操作・他アプリとの同時再生は自動テストに含めません。マージ前にiPhone Safari／Android ChromeでYouTubeとの同時再生、初回有効化、消音モード、スピーカー・イヤホン、アプリ切替からの復帰を実機確認し、端末・OS・ブラウザの版と結果を記載します。
 
+[参加の通知](specs/room.md#参加の通知)（TB-255）は、共有transportが非表示の間も受けたスナップショットを `roomJoinNotice.ts` で比べ（`join` 音と同じ `addedRoomPlayers`）、`useRoomJoinNotice.ts` がタブ名とブラウザ通知を出します。タブ名は `seo/pageMetadata.ts` の `setRoomJoinNoticeTitle` を通し、メタ情報の再設定で人数の表示が消えないようにしています。テストは `test-dom/roomJoinNotice.test.tsx` です。
+
 ### 時間切れ5秒前の通知（#131）
 
 仕様の正本は[時間切れ5秒前の通知](specs/room.md#時間切れ5秒前の通知)です。時計音と強調は実際の期限まで5秒以下を共通の境界とします。

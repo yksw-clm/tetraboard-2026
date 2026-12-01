@@ -11,6 +11,11 @@ export type RoomSoundEvent =
   | { type: "join"; instanceId: string; playerId: string }
   | { type: "sounds"; sounds: SoundEffect[] };
 
+export function addedRoomPlayers(previous: Room, room: Room): Room["players"][number][] {
+  const ids = new Set(previous.players.map((player) => player.id));
+  return room.players.filter((player) => !ids.has(player.id));
+}
+
 /** 接続ごとの履歴を保持し、Reactの描画・棋譜の表示には依存しません。 */
 export class RoomSoundTracker<T extends Room> {
   private previous: T | null = null;
@@ -55,8 +60,7 @@ export class RoomSoundTracker<T extends Room> {
       return [];
     }
     const events: RoomSoundEvent[] = [];
-    const ids = new Set(previous.players.map((player) => player.id));
-    const added = room.players.filter((player) => !ids.has(player.id));
+    const added = addedRoomPlayers(previous, room);
     for (const player of added) {
       if (player.kind === "human")
         events.push({ type: "join", instanceId: room.instanceId, playerId: player.id });
