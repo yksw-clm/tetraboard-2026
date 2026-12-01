@@ -1,5 +1,6 @@
 import type { LoginProvider } from "@tetraboard/context-account";
 import { env } from "cloudflare:workers";
+import { revocationClaimLifetimeMs } from "../src/adapters/privacy/revocationTiming";
 import { afterEach, expect, test, vi } from "vitest";
 import { sealToken, unsealToken } from "../src/adapters/account/authTokens";
 import { processFixtureDeletion } from "./privacyFixtures";
@@ -48,7 +49,7 @@ test.each(["google", "discord"] as const)(
     expect(addedSession).not.toBe("");
     const confirmed = await authenticateDeletion(oauth, user.profile, addedSession);
     expect(await deletionConfirmation(confirmed)).toEqual({ verified: true, seated: false });
-    oauth.failedRevocations.add("discord");
+    oauth.rateLimitedRevocations.add("discord");
     const { receipt, cleanup } = await confirmDeletion(confirmed);
     await cleanup;
 
@@ -63,7 +64,7 @@ test.each(["google", "discord"] as const)(
     for (const { provider, token } of oauth.revoked)
       expect(token).toContain(expectedToken(provider));
 
-    oauth.failedRevocations.clear();
+    oauth.rateLimitedRevocations.clear();
     // 受付後は元の有効期限を過ぎても、プロバイダーが解除に成功できるなら完了します。
     const now = Date.now() + 2 * 60 * 60_000;
     const time = vi.spyOn(Date, "now").mockReturnValue(now);
@@ -118,7 +119,8 @@ test("退会受付が先行すると、同時に交換中の追加資格は D1 �
   expect(oauth.revoked.map(({ provider }) => provider)).toEqual(["discord"]);
 });
 
-test("旧形式の処理中退会ジョブの資格も解除・消去する", async () => {
+test("追加連携を停止しても旧形式の処理中退会ジョブの資格を再試行して消去する", async () => {
+  const bindings = { ...env, LOGIN_PROVIDER_LINKING_ENABLED: "false" };
   const oauth = await mockProviderHTTP();
   const id = crypto.randomUUID();
   const token = `legacy-${crypto.randomUUID()}`;
@@ -128,7 +130,7 @@ test("旧形式の処理中退会ジョブの資格も解除・消去する", as
     .bind(id, Date.now(), crypto.randomUUID(), sealed)
     .run();
   oauth.failedRevocations.add("google");
-  await processFixtureDeletion(id);
+  await processFixtureDeletion(id, bindings);
   const job = () =>
     env.APP_DB.prepare(
       "SELECT provider,revocation_token,completed_at_ms FROM deleted_accounts WHERE id=?",
@@ -142,7 +144,8 @@ test("旧形式の処理中退会ジョブの資格も解除・消去する", as
   });
   oauth.failedRevocations.clear();
   oauth.invalidRevocations.add("google");
-  await processFixtureDeletion(id);
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + revocationClaimLifetimeMs + 1);
+  await processFixtureDeletion(id, bindings);
   expect(await job()).toEqual({
     provider: null,
     revocation_token: null,
@@ -376,9 +379,12 @@ test("受付時に失効・セッション終了が起きた場合はD1で保留
   expect(oauth.revoked.map(({ provider }) => provider).sort()).toEqual(["discord", "google"]);
   expect(await getQueuedRevocations(user.id)).toEqual([added.provider]);
   await env.APP_DB.prepare("DELETE FROM privacy_avatar_uploads WHERE key=?").bind(avatar).run();
+  const time = vi.spyOn(Date, "now");
+  time.mockReturnValue(Date.now() + revocationClaimLifetimeMs + 1);
   await processFixtureDeletion(user.id);
   expect(await deletionState(receipt)).toEqual({ status: "processing" });
   oauth.invalidRevocations.clear();
+  time.mockReturnValue(Date.now() + revocationClaimLifetimeMs + 1);
   await processFixtureDeletion(user.id);
   expect(await deletionState(receipt)).toEqual({ status: "complete" });
 });

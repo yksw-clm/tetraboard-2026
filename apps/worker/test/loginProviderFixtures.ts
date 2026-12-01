@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vitest";
 import worker from "../src/worker";
 import type { AdminEnv } from "../src/admin/auth";
-import { accountFixture, origin } from "./accountFixtures";
+import { accountFixture } from "./accountFixtures";
 
 export const providerPath = "/api/account/login-providers";
 export const ownSessionPath = "/api/account/session";
@@ -199,6 +199,12 @@ export async function mockProviderHTTP() {
   >();
   const revoked: { provider: LoginProvider; token: string }[] = [];
   const failedRevocations = new Set<LoginProvider>();
+  const rateLimitedRevocations = new Set<LoginProvider>();
+  const beforeRevocations = new Map<
+    LoginProvider,
+    (signal: AbortSignal | undefined) => Promise<void>
+  >();
+  const beforeProviderChecks = new Map<LoginProvider, () => void>();
   const lostRevocationResponses = new Set<LoginProvider>();
   const invalidRevocations = new Set<LoginProvider>();
   const invalidAccessTokens = new Set<string>();
@@ -271,10 +277,12 @@ export async function mockProviderHTTP() {
             .then((form) => [...form].map(([key, value]) => [key, String(value)])),
         ).get("token")!,
       });
+      await beforeRevocations.get(provider)?.(init?.signal ?? undefined);
       if (lostRevocationResponses.has(provider))
         throw new Error("Simulated loss of revoke response");
       if (invalidRevocations.has(provider))
         return Response.json({ error: "invalid_token" }, { status: 400 });
+      if (rateLimitedRevocations.has(provider)) return new Response(null, { status: 429 });
       return new Response(null, { status: failedRevocations.has(provider) ? 503 : 200 });
     }
     if (url.pathname.endsWith("/token")) return tokenResponse(request, provider);
@@ -283,6 +291,7 @@ export async function mockProviderHTTP() {
       decodeURIComponent(url.pathname).endsWith("/users/@me") ||
       url.hostname === "openidconnect.googleapis.com"
     ) {
+      beforeProviderChecks.get(provider)?.();
       const code = request.headers.get("authorization")?.split(" ")[1] ?? "";
       const profile = invalidAccessTokens.has(code) ? null : pending.get(code)?.profile;
       if (!profile) return Response.json({ error: "invalid_token" }, { status: 401 });
@@ -301,8 +310,11 @@ export async function mockProviderHTTP() {
   return {
     revoked,
     failedRevocations,
+    rateLimitedRevocations,
     invalidRevocations,
     lostRevocationResponses,
+    beforeRevocations,
+    beforeProviderChecks,
     invalidAccessTokens,
     callback(
       flow: OAuthFlow,
@@ -324,7 +336,13 @@ export async function credentialOwner(profile: OAuthProfile) {
 }
 
 export async function rowCount(
-  table: "user" | "session" | "account" | "legal_consents" | "guest_oauth_flows",
+  table:
+    | "user"
+    | "session"
+    | "account"
+    | "legal_consents"
+    | "guest_oauth_flows"
+    | "login_provider_links",
 ) {
   return env.APP_DB.prepare(`SELECT COUNT(*) AS count FROM ${table}`).first<number>("count");
 }

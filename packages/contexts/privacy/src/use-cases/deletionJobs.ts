@@ -14,7 +14,15 @@ export interface DeletionRevocation {
   token: string;
   legacy: boolean;
   requireSuccess: boolean;
+  confirmed: boolean;
 }
+
+export interface DeletionRevocationClaim {
+  id: string;
+  expiresAtMs: number;
+}
+
+export type DeletionRevocationResult = "success" | "rejected" | "uncertain";
 
 export interface DeletionJobStore {
   readJobs(limit: number): Promise<DeletionJob[]>;
@@ -24,7 +32,29 @@ export interface DeletionJobStore {
   finishRoom(accountId: string, roomId: string): Promise<void>;
   hasPendingRooms(accountId: string): Promise<boolean>;
   readRevocations(accountId: string): Promise<DeletionRevocation[]>;
-  clearRevocationToken(accountId: string, revoke: DeletionRevocation): Promise<void>;
+  claimRevocation(
+    accountId: string,
+    revoke: DeletionRevocation,
+    now: number,
+  ): Promise<DeletionRevocationClaim | null>;
+  markRevocationSending(
+    accountId: string,
+    revoke: DeletionRevocation,
+    claim: DeletionRevocationClaim,
+    now: number,
+  ): Promise<boolean>;
+  recordRevocationResult(
+    accountId: string,
+    revoke: DeletionRevocation,
+    claim: DeletionRevocationClaim,
+    result: DeletionRevocationResult,
+    now: number,
+  ): Promise<boolean>;
+  releaseConfirmedRevocation(
+    accountId: string,
+    revoke: DeletionRevocation,
+    now: number,
+  ): Promise<boolean>;
   clearAvatarKey(accountId: string, avatarKey: string): Promise<void>;
   completeJob(accountId: string, now: number): Promise<void>;
 }
@@ -36,7 +66,11 @@ export interface DeletionJobEffects {
   purgeTournaments(accountId: string): Promise<void>;
   deleteFeedback(accountId: string): Promise<void>;
   deleteImages(job: DeletionJob): Promise<void>;
-  revokeProviderToken(revocation: DeletionRevocation): Promise<void>;
+  revokeProviderToken(
+    revocation: DeletionRevocation,
+    claim: DeletionRevocationClaim,
+    permitSend: () => Promise<boolean>,
+  ): Promise<DeletionRevocationResult>;
   deleteAccountData(accountId: string): Promise<void>;
   reportRetry(): void;
 }
@@ -52,8 +86,7 @@ export async function runDeletionJobs(
       await store.recordAttempt(job.id, now());
       const revocations = await store.readRevocations(job.id);
       const requireEarlyRevocation = revocations.some(({ requireSuccess }) => requireSuccess);
-      const earlyRevoked =
-        !requireEarlyRevocation || (await revokeProviders(store, effects, job.id, revocations));
+      if (requireEarlyRevocation) await revokeProviders(store, effects, job.id, revocations, now);
       await effects.reapplyDeletion(job.id);
       if (await store.hasRecentAvatarUpload(job.id, now() - deletionAvatarUploadWindowMs)) continue;
       for (const roomId of await store.readRooms(job.id, deletionRoomLimit)) {
@@ -67,10 +100,13 @@ export async function runDeletionJobs(
       await effects.deleteFeedback(job.id);
       await effects.deleteImages(job);
       if (job.avatarKey) await store.clearAvatarKey(job.id, job.avatarKey);
-      if (!requireEarlyRevocation && !(await revokeProviders(store, effects, job.id, revocations)))
+      if (
+        !requireEarlyRevocation &&
+        !(await revokeProviders(store, effects, job.id, revocations, now))
+      )
         continue;
       await effects.deleteAccountData(job.id);
-      if (earlyRevoked) await store.completeJob(job.id, now());
+      await store.completeJob(job.id, now());
     } catch {
       effects.reportRetry();
     }
@@ -82,12 +118,24 @@ async function revokeProviders(
   effects: DeletionJobEffects,
   id: string,
   revocations: DeletionRevocation[],
+  now: () => number,
 ) {
   let failed = false;
   for (const revoke of revocations) {
     try {
-      await effects.revokeProviderToken(revoke);
-      await store.clearRevocationToken(id, revoke);
+      if (revoke.confirmed) {
+        if (!(await store.releaseConfirmedRevocation(id, revoke, now()))) failed = true;
+        continue;
+      }
+      const claim = await store.claimRevocation(id, revoke, now());
+      if (!claim) {
+        failed = true;
+        continue;
+      }
+      const result = await effects.revokeProviderToken(revoke, claim, () =>
+        store.markRevocationSending(id, revoke, claim, now()),
+      );
+      if (!(await store.recordRevocationResult(id, revoke, claim, result, now()))) failed = true;
     } catch {
       failed = true;
     }

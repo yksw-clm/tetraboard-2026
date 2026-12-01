@@ -35,10 +35,28 @@ test("退会ジョブを順に進め、アップロード中、部屋の残件�
       return id === "more-rooms";
     },
     async readRevocations() {
-      return [{ provider: "google", token: "sealed", legacy: true, requireSuccess: false }];
+      return [
+        {
+          provider: "google",
+          token: "sealed",
+          legacy: true,
+          requireSuccess: false,
+          confirmed: false,
+        },
+      ];
     },
-    async clearRevocationToken(id) {
+    async claimRevocation() {
+      return { id: "claim", expiresAtMs: 1_030_000 };
+    },
+    async markRevocationSending() {
+      return true;
+    },
+    async releaseConfirmedRevocation() {
+      return true;
+    },
+    async recordRevocationResult(id) {
       events.push(`clear-token:${id}`);
+      return true;
     },
     async clearAvatarKey() {},
     async completeJob(id, completedAt) {
@@ -67,6 +85,7 @@ test("退会ジョブを順に進め、アップロード中、部屋の残件�
     },
     async revokeProviderToken({ provider, token }) {
       events.push(`revoke:${provider}:${token}`);
+      return "success";
     },
     async deleteAccountData(id) {
       events.push(`delete-account:${id}`);

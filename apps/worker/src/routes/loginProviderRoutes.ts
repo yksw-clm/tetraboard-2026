@@ -100,6 +100,9 @@ loginProviderRoutes.post(`${path}/link`, async (c) => {
   const provider = readProvider(await c.req.json().catch(() => null));
   if (!provider) return c.json({ message: "認証方法の指定が正しくありません。" }, 400);
 
+  if (c.env.LOGIN_PROVIDER_LINKING_ENABLED === "false")
+    return c.json({ message: "ログイン方法を追加できません。" }, 503);
+
   const { providers, source } = await store.readProviders(identity.userId);
   if (providers.includes(provider)) return c.json({ status: "already_linked" });
   if (
@@ -143,6 +146,7 @@ loginProviderRoutes.get(`${path}/callback/:provider`, async (c) => {
   const params = new URL(c.req.url).searchParams;
   if (isDeletionProviderState(params.get("state")))
     return handleDeletionProviderCallback(c, c.req.param("provider"), params);
+  if (c.env.LOGIN_PROVIDER_LINKING_ENABLED === "false") return returnResult(c, "unavailable");
   try {
     return await handleLinkCallback(c, c.req.param("provider"));
   } catch {

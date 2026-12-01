@@ -23,6 +23,7 @@ export type AuthEnv = Env & {
   GOOGLE_CLIENT_SECRET?: string;
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
+  LOGIN_PROVIDER_LINKING_ENABLED?: string;
 };
 
 // 認証する経路だけでCookieを集め、最終HTTP応答にまとめて引き継ぎます。

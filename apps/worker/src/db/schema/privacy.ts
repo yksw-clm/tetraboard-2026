@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  foreignKey,
   index,
   integer,
   primaryKey,
@@ -23,6 +24,8 @@ export const deletedAccounts = sqliteTable(
     lastAttemptedAtMs: integer("last_attempted_at_ms")
       .notNull()
       .default(sql`0`),
+    revocationClaimId: text("revocation_claim_id"),
+    revocationClaimUntilMs: integer("revocation_claim_until_ms"),
   },
   (t) => [
     primaryKey({ columns: [t.id] }),
@@ -145,6 +148,9 @@ export const deletionRevocations = sqliteTable(
     provider: text("provider").notNull(),
     token: text("token").notNull(),
     requireSuccess: integer("require_success").notNull().default(0),
+    revocationConfirmed: integer("revocation_confirmed").notNull().default(0),
+    revocationClaimId: text("revocation_claim_id"),
+    revocationClaimUntilMs: integer("revocation_claim_until_ms"),
   },
   (t) => [primaryKey({ columns: [t.accountId, t.provider] })],
 );
@@ -188,5 +194,21 @@ export const deletionProviderHolds = sqliteTable(
   (t) => [
     primaryKey({ columns: [t.provider, t.subjectHash] }),
     index("deletion_provider_holds_account").on(t.accountId),
+  ],
+);
+
+export const deletionRevocationAttempts = sqliteTable(
+  "deletion_revocation_attempts",
+  {
+    claimId: text("claim_id").primaryKey().notNull(),
+    accountId: text("account_id").notNull(),
+    provider: text("provider").notNull(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.accountId, t.provider],
+      foreignColumns: [deletionRevocations.accountId, deletionRevocations.provider],
+    }),
+    index("deletion_revocation_attempts_credential").on(t.accountId, t.provider),
   ],
 );

@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { expect } from "vitest";
 import { responseCookies } from "../src/adapters/account/authCookies";
 import worker from "../src/worker";
+import type { AdminEnv } from "../src/admin/auth";
 import {
   authPost,
   authRequest,
@@ -45,7 +46,7 @@ export async function authenticateDeletion(
   ).get("Cookie")!;
 }
 
-export async function submitDeletion(cookie: string, db = env.APP_DB) {
+export async function submitDeletion(cookie: string, db = env.APP_DB, bindings: AdminEnv = env) {
   const pending: Promise<unknown>[] = [];
   const response = await worker.fetch(
     new Request(`${env.APP_ORIGIN}/api/account/deletion/confirm`, {
@@ -53,7 +54,7 @@ export async function submitDeletion(cookie: string, db = env.APP_DB) {
       headers: { Cookie: cookie, Origin: env.APP_ORIGIN, "Content-Type": "application/json" },
       body: JSON.stringify({ confirm: true }),
     }),
-    { ...env, APP_DB: db },
+    { ...bindings, APP_DB: db },
     {
       waitUntil: (promise: Promise<unknown>) => {
         pending.push(promise);
@@ -94,8 +95,12 @@ export const deletionConfirmation = async (cookie: string) => {
   return response.json();
 };
 
-export async function beginDeletionProviderReauth(cookie: string, provider: LoginProvider) {
-  const response = await authPost(`${deletionApi}/reauth-provider`, {}, cookie);
+export async function beginDeletionProviderReauth(
+  cookie: string,
+  provider: LoginProvider,
+  bindings?: AdminEnv,
+) {
+  const response = await authPost(`${deletionApi}/reauth-provider`, {}, cookie, bindings);
   expect(response.status).toBe(200);
   const { url } = await response.json<{ url: string }>();
   const authorization = new URL(url);

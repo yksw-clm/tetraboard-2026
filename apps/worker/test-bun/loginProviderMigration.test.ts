@@ -90,3 +90,45 @@ test("追加の再認可 migration は処理中ジョブを従来の解除条件
     require_success: 0,
   });
 });
+
+test("解除占有 migration は旧・新の処理中資格を維持し、外部送信の証跡を資格に結び付ける", () => {
+  using db = oldDatabase();
+  db.exec(sql(filename));
+  db.exec(sql("0066_deletion_provider_authorization.sql"));
+  db.exec(
+    "INSERT INTO deletion_revocations(account_id,provider,token) VALUES('deleting','google','queued-sealed')",
+  );
+  db.exec(sql("0067_deletion_revocation_claims.sql"));
+  expect(
+    db
+      .query(
+        "SELECT revocation_token,revocation_claim_id,revocation_claim_until_ms FROM deleted_accounts",
+      )
+      .get(),
+  ).toEqual({
+    revocation_token: "legacy-sealed",
+    revocation_claim_id: null,
+    revocation_claim_until_ms: null,
+  });
+  expect(
+    db
+      .query(
+        "SELECT token,require_success,revocation_confirmed,revocation_claim_id,revocation_claim_until_ms FROM deletion_revocations",
+      )
+      .get(),
+  ).toEqual({
+    token: "queued-sealed",
+    require_success: 0,
+    revocation_confirmed: 0,
+    revocation_claim_id: null,
+    revocation_claim_until_ms: null,
+  });
+  db.exec("PRAGMA foreign_keys=ON");
+  db.exec("INSERT INTO deletion_revocation_attempts VALUES('sent','deleting','google')");
+  expect(() =>
+    db.exec(
+      "INSERT INTO deletion_revocation_attempts VALUES('wrong-provider','deleting','discord')",
+    ),
+  ).toThrow(/FOREIGN KEY constraint/);
+  expect(() => db.exec("DELETE FROM deletion_revocations")).toThrow(/FOREIGN KEY constraint/);
+});

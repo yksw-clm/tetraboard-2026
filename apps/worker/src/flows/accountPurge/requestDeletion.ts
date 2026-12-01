@@ -7,6 +7,7 @@ import {
   holdDeletingProvider,
   insertDeletionStatement,
   queueDeletionStatements,
+  retireLinkedCredentials,
   saveDeletionReceiptStatement,
 } from "../../adapters/privacy/deletionRequest";
 import { digest } from "../../crypto";
@@ -43,6 +44,7 @@ export async function requestDeletion(
     ...holds,
     ...(checked ? [consumeSeatedChallenge(db, checked.proof, now)] : []),
     ...deletionCascadeStatements(db, deletion, reporterHash),
+    ...(checked?.strict ? retireLinkedCredentials(db, deletion) : []),
     ...queueDeletionStatements(db, deletion),
     ...[
       "tournament_wait_reservations",

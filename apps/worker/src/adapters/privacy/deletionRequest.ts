@@ -1,3 +1,4 @@
+import { minimumRevocationLifetimeMs } from "./revocationTiming";
 import { sessionExpiryMsSql } from "../account/sessionExpiry";
 import type { DeletionCredential } from "./deletionCredentials";
 import {
@@ -35,7 +36,7 @@ const currentCredentialsMatch = `
           AND (?9=0 OR (
             a.accessToken IS json_extract(checked.value,'$.token')
             AND a.accessTokenExpiresAt IS json_extract(checked.value,'$.expires')
-            AND ${sessionExpiryMsSql("a.accessTokenExpiresAt")}>${deletionDatabaseNow}
+            AND ${sessionExpiryMsSql("a.accessTokenExpiresAt")}>=${deletionDatabaseNow} + ${minimumRevocationLifetimeMs}
           ))
       ))`;
 
@@ -99,6 +100,22 @@ export function holdDeletingProvider(
     .prepare(`INSERT INTO deletion_provider_holds(account_id,provider,subject_hash)
     SELECT ?1,?2,?3 WHERE ${acceptedDeletionSql}`)
     .bind(accountId, provider, subjectHash, batchReceipt);
+}
+
+// 解除自体はプロバイダー別に確定するため、旧アカウントのメールと外部IDを先に取り除きます。
+export function retireLinkedCredentials(
+  db: D1Database,
+  { accountId, batchReceipt }: DeletionBatch,
+) {
+  return [
+    db
+      .prepare(`DELETE FROM account WHERE userId=?1 AND ${acceptedDeletionSql}`)
+      .bind(accountId, batchReceipt),
+    db
+      .prepare(`UPDATE user SET email='deleted-'||lower(hex(randomblob(16)))||'@tetraboard.invalid',
+      emailVerified=0 WHERE id=?1 AND ${acceptedDeletionSql}`)
+      .bind(accountId, batchReceipt),
+  ];
 }
 
 export function queueDeletionStatements(

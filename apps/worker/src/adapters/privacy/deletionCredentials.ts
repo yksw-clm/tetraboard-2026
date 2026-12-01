@@ -4,6 +4,7 @@ import { unsealToken } from "../account/authTokens";
 import { sessionExpiryMsSql } from "../account/sessionExpiry";
 import { D1DeletionProviderAuthorization } from "./deletionProviderAuthorization";
 import type { DeletionVerification } from "./deletionVerification";
+import { minimumRevocationLifetimeMs, revocationRequestTimeoutMs } from "./revocationTiming";
 
 export type DeletionCredential = {
   id: string;
@@ -35,17 +36,17 @@ export async function checkDeletionCredentials(env: AuthEnv, proof: DeletionVeri
     original ? providerTokenIsValid(env, original) : false,
     pending ? false : providerTokenIsValid(env, added),
   ]);
+  const checkedAt = Date.now();
   return {
     credentials,
     strict: true,
-    invalidOriginal: !originalValid,
-    additional: addedValid ? null : added,
+    invalidOriginal: !originalValid || !hasRevocationLifetime(original?.expiresMs, checkedAt),
+    additional: addedValid && hasRevocationLifetime(added.expiresMs, checkedAt) ? null : added,
   };
 }
 
 async function providerTokenIsValid(env: AuthEnv, credential: DeletionCredential) {
-  if (!credential.token || credential.expiresMs === null || credential.expiresMs <= Date.now())
-    return false;
+  if (!credential.token || !hasRevocationLifetime(credential.expiresMs)) return false;
   const url =
     credential.provider === "google"
       ? "https://openidconnect.googleapis.com/v1/userinfo"
@@ -54,7 +55,7 @@ async function providerTokenIsValid(env: AuthEnv, credential: DeletionCredential
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },
     redirect: "manual",
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(revocationRequestTimeoutMs),
   });
   if (response.status === 401 || response.status === 403) return false;
   if (response.status === 400) {
@@ -65,5 +66,9 @@ async function providerTokenIsValid(env: AuthEnv, credential: DeletionCredential
   const profile = (await response.json()) as { sub?: unknown; id?: unknown } | null;
   const subject = credential.provider === "google" ? profile?.sub : profile?.id;
   if (typeof subject !== "string") throw new Error("Provider credential subject missing");
-  return subject === credential.subject && credential.expiresMs > Date.now();
+  return subject === credential.subject;
+}
+
+function hasRevocationLifetime(expiresAt: number | null | undefined, now = Date.now()) {
+  return expiresAt != null && expiresAt >= now + minimumRevocationLifetimeMs;
 }

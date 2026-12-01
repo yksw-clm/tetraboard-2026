@@ -26,8 +26,8 @@ export function processDeletions(env: AuthEnv, accountId?: string) {
           await env.OBJECT_STORAGE.delete(job.avatarKey);
         await deletePrivacyImages(env.APP_DB, env.OBJECT_STORAGE, job.id);
       },
-      revokeProviderToken: ({ provider, token, requireSuccess }) =>
-        revokeProviderToken(env, provider, token, requireSuccess),
+      revokeProviderToken: (revocation, claim, permitSend) =>
+        revokeProviderToken(env, revocation, claim, permitSend),
       deleteAccountData: (accountId) => deleteAccountData(env, accountId),
       reportRetry: () => console.error("Account deletion will be retried"),
     },
