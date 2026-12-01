@@ -7,15 +7,14 @@ import { requestDeletion } from "../src/flows/accountPurge/requestDeletion";
 import { processDeletions } from "../src/flows/accountPurge/processDeletions";
 import { accountFixture } from "./accountFixtures";
 import {
-  authPost,
   beginLink,
   beginNormal,
   createOAuthProfile,
   expectLinkResult,
   issuedSession,
+  linkPost,
   listProviders,
   mockProviderHTTP,
-  providerPath,
   readNextLink,
 } from "./loginProviderFixtures";
 
@@ -82,12 +81,7 @@ test("実0069の準備中も両社の既存ログイン・セッション・退�
     expect(issuedSession(await oauth.callback(normal, profile, { bindings }))).not.toBe("");
   }
   expect((await listProviders(ownerCookie, bindings)).status).toBe(200);
-  const stop = await authPost(
-    `${providerPath}/link`,
-    { provider: "discord" },
-    ownerCookie,
-    bindings,
-  );
+  const stop = await linkPost({ provider: "discord" }, ownerCookie, bindings);
   expect(stop.status).toBe(503);
 
   const created = createOAuthProfile("google");

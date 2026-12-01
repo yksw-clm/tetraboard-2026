@@ -10,11 +10,16 @@ export function useAccountDataRequest() {
   const account = useContext(AccountContext);
   const recover = account?.recoverUnauthorized;
   const request = useCallback(
-    async (path: string, signal: AbortSignal) => {
+    async (path: string, signal: AbortSignal, headers?: HeadersInit) => {
       let generation = accountRequestGeneration();
       const fetchCurrent = async () => {
         try {
-          return await fetch(path, { credentials: "same-origin", cache: "no-store", signal });
+          return await fetch(path, {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal,
+            headers,
+          });
         } catch (error) {
           if (!isCurrentAccountRequest(generation, signal)) throw new StaleAccountRequestError();
           throw error;
