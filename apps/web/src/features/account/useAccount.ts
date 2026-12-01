@@ -7,6 +7,8 @@ export const AccountContext = createContext<{
   error: string | null;
   pendingSource?: string | null;
   generation?: number;
+  identityGeneration?: number;
+  isConfirmedSession?: (user: AccountProfile | null) => boolean;
   sessionLost?: boolean;
   recoverUnauthorized?: (generation: number) => Promise<AccountRecoveryResult>;
   refresh: (source?: string) => Promise<void>;

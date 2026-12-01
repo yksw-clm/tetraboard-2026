@@ -1,5 +1,6 @@
 import { defaultGameId, gameCatalog, type GameId } from "@tetraboard/protocol/games";
 import { LobbyBoardPreview } from "../features/lobby/LobbyBoardPreview";
+import { allBoardPath } from "../shared/siteNavigation";
 import { AppIcon } from "../shared/ui/AppIcon";
 
 export function InitialNavigation({
@@ -8,7 +9,7 @@ export function InitialNavigation({
   boardSrc,
 }: {
   game?: GameId;
-  current?: "home" | "lobby" | "how-to-play";
+  current?: "home" | "lobby";
   boardSrc?: string;
 }) {
   return (
@@ -34,12 +35,11 @@ export function InitialNavigation({
             ホーム
           </a>
           <a
-            href="/how-to-play"
-            aria-current={current === "how-to-play" ? "page" : undefined}
-            className={`inline-flex min-h-11 items-center gap-2 ${current === "how-to-play" ? "text-brand" : "text-muted"} no-underline`}
+            href={allBoardPath}
+            className="inline-flex min-h-11 items-center gap-2 text-muted no-underline"
           >
-            <AppIcon name="book" />
-            遊び方
+            <AppIcon name="chat" />
+            掲示板
           </a>
           <a
             href={gameCatalog[game].lobbyPath}

@@ -1,30 +1,19 @@
 import { z } from "zod";
 import { usernameSchema } from "./accounts";
 import { boardPostIdSchema, boardPostNumberSchema } from "./boardIds";
+import { boardAttachmentSchema, boardTextSchema } from "./boardDraft";
 import { gameIdSchema } from "./gameSchemas";
-import { getPublicMatchContract } from "./matches";
 import { playerProfileReferenceSchema } from "./playerProfiles";
-import { countCharacters } from "./rooms";
 
+export {
+  boardAttachmentSchema,
+  boardTextLength,
+  boardTextLimit,
+  boardTextSchema,
+  type BoardAttachment,
+} from "./boardDraft";
 export { scanBoardLinks, type BoardLink, type BoardLinkOccurrence } from "./boardLinks";
 export { boardPostIdSchema, parseBoardPostNumber } from "./boardIds";
-
-export const boardTextLimit = 1000;
-
-export function boardTextLength(text: string): number {
-  return countCharacters(text.trim());
-}
-
-export const boardTextSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .refine((text) => boardTextLength(text) <= boardTextLimit);
-
-export const boardAttachmentSchema = z.strictObject({
-  matchId: getPublicMatchContract.params.shape.matchId,
-  position: z.int().nonnegative(),
-});
 
 export const boardPostInputSchema = z.strictObject({
   requestId: z.uuid(),
@@ -179,7 +168,6 @@ export const boardModerationSchema = z.union([
 export type BoardAdminReport = z.infer<typeof boardAdminReportSchema>;
 export type BoardModeration = z.infer<typeof boardModerationSchema>;
 export type BoardAuthor = z.infer<typeof boardAuthorSchema>;
-export type BoardAttachment = z.infer<typeof boardAttachmentSchema>;
 export type BoardPostInput = z.infer<typeof boardPostInputSchema>;
 export type BoardPost = z.infer<typeof boardPostSchema>;
 export type BoardPublishedPost = z.infer<typeof boardPublishedPostSchema>;

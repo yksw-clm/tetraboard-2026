@@ -101,6 +101,11 @@ test("ホームの通常選択とルーム作成のゲーム選択は同じロ�
   const gameList = view.querySelector('section[aria-labelledby="game-list-title"]')!;
   expect(gameList.querySelectorAll('a[href^="/games/"]')).toHaveLength(gameIds.length);
   expect(view.querySelector("h1")!.textContent).toBe("TetraBoard");
+  const heading = gameList.querySelector("h2")!;
+  const guide = heading.parentElement!.querySelector<HTMLAnchorElement>('a[href="/how-to-play"]')!;
+  expect(guide.textContent).toBe("遊び方ガイド");
+  act(() => guide.click());
+  expect(JSON.parse(view.querySelector("output")!.textContent!).path).toBe("/how-to-play");
   act(() => gameList.querySelector<HTMLAnchorElement>('a[href="/games/shogi"]')!.click());
   expect(JSON.parse(view.querySelector("output")!.textContent!)).toEqual({
     path: "/games/shogi",

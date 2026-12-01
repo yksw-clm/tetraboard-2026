@@ -1,6 +1,8 @@
 import { AppIcon } from "../../shared/ui/AppIcon";
 import { AccountLinkDialog } from "../account/AccountLinkDialog";
 import type { RegistrationDestination } from "../account/registrationReturn";
+import { useAccount } from "../account/useAccount";
+import { canStartBoardWrite } from "./boardViewer";
 
 export function BoardLinkDialog({
   destination,
@@ -9,6 +11,7 @@ export function BoardLinkDialog({
   destination: RegistrationDestination;
   onClose: () => void;
 }) {
+  const account = useAccount();
   return (
     <AccountLinkDialog
       title="掲示板のアカウント連携"
@@ -38,6 +41,7 @@ export function BoardLinkDialog({
       beforeSignInNotice={
         destination.boardDraft ? "連携後も、入力した内容から続けられます。" : undefined
       }
+      canSignIn={() => canStartBoardWrite(account)}
       destination={destination}
       cancelLabel="キャンセル"
       onClose={onClose}

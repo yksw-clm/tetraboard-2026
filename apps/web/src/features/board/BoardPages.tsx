@@ -6,8 +6,8 @@ import {
   type BoardReply,
 } from "@tetraboard/protocol/board";
 import { boardPostPath } from "@tetraboard/protocol/board-presentation";
-import { gameCatalog, isGameId, type GameId } from "@tetraboard/protocol/games";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { defaultGameId, gameCatalog, isGameId, type GameId } from "@tetraboard/protocol/games";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   Link,
   Navigate,
@@ -17,12 +17,14 @@ import {
   useParams,
 } from "react-router";
 import { updatePageMetadata } from "../../seo/pageMetadata";
-import { matchedBoardPostNumber } from "../../shared/siteNavigation";
+import { lastLobbyGame } from "../../shared/lastLobbyGame";
+import { allBoardPath, isAllBoardPath, matchedBoardPostNumber } from "../../shared/siteNavigation";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppHeader } from "../../shared/ui/AppHeader";
 import { AppPageLoading, AppPageState } from "../../shared/ui/AppPageState";
 import { appThemeClasses, gameThemes } from "../../shared/ui/appTheme";
 import { appPageWidthClasses } from "../../shared/ui/pageLayout";
+import { accountRequestGeneration, isCurrentAccountRequest } from "../account/accountRequestScope";
 import { useAccount } from "../account/useAccount";
 import { HowToPlayDialog } from "../lobby/HowToPlayDialog";
 import { MobileLobbyHeader } from "../lobby/MobileLobbyHeader";
@@ -34,6 +36,7 @@ import { boardLinkClasses } from "./BoardBody";
 import { BoardComposer } from "./BoardComposer";
 import { BoardEntry, type BoardDetailLink } from "./BoardEntry";
 import {
+  applyTimelineDeletions,
   isStaleTimelineAttachment,
   openTimelineDraft,
   readTimelineVisit,
@@ -41,6 +44,10 @@ import {
   rememberTimelineVisit,
   syncTimelineVisit,
   timelineVisitState,
+  trackTimelineRemoval,
+  updateTimelineVisitData,
+  useTimelineDeletions,
+  type BoardPostRemoval,
 } from "./boardTimelineVisit";
 import { BoardMediaContext, createBoardMedia, refreshBoardMedia } from "./boardMedia";
 import {
@@ -56,7 +63,7 @@ import {
   readTimeline,
 } from "./boardApi";
 import { boardPageMetadata } from "./boardPageMetadata";
-import { useViewerKey } from "./boardViewer";
+import { canStartBoardWrite, useViewerKey } from "./boardViewer";
 import { useBoardData } from "./useBoardData";
 
 function BoardLayout({
@@ -64,11 +71,11 @@ function BoardLayout({
   media,
   children,
 }: {
-  game: GameId;
+  game: GameId | null;
   media: ReturnType<typeof createBoardMedia>;
   children: ReactNode;
 }) {
-  const theme = gameThemes[game];
+  const theme = game ? gameThemes[game] : "default";
   return (
     <div className="app-theme flex min-h-dvh flex-col text-ink">
       <AppHeader homeTo="/" homeLabel="総合ロビーへ" theme={theme} />
@@ -89,15 +96,23 @@ function Retry({
   action,
   pending,
   disabled,
+  postNumber,
 }: {
   action: () => void;
   pending: boolean;
   disabled: boolean;
+  postNumber?: number;
 }) {
   return (
     <div className="flex flex-wrap items-center justify-center gap-3">
       <p role="alert">{boardLoadError}</p>
-      <AppButton appearance="secondary" isPending={pending} isDisabled={disabled} onPress={action}>
+      <AppButton
+        appearance="secondary"
+        isPending={pending}
+        isDisabled={disabled}
+        onPress={action}
+        aria-label={postNumber === undefined ? undefined : `投稿 ${postNumber} の取得を再試行`}
+      >
         再試行
       </AppButton>
     </div>
@@ -135,24 +150,56 @@ function likePost(post: BoardPost, id: string, like: Pick<BoardReply, "liked" | 
   return post.id === id && post.status === "published" ? { ...post, ...like } : post;
 }
 
+async function readTimelinePage(game: GameId | null, signal: AbortSignal, before?: string) {
+  const page = await readTimeline(game, signal, before);
+  signal.throwIfAborted();
+  for (const post of page.posts) {
+    if (post.status === "deleted") syncTimelineVisit(undefined, post.publicNumber, post);
+  }
+  return page;
+}
+
 export function BoardTimelinePage() {
   const { gameId } = useParams();
   const { loading, user } = useAccount();
   const viewer = useViewerKey();
   const mobile = useMobileLobby();
-  const { state } = useLocation();
-  if (!isGameId(gameId)) return <Missing message="掲示板が見つかりません。" />;
-  if (loading && !user && (mobile || state?.registrationReturn || state?.boardDraftAttachment)) {
-    return <AppPageLoading message="掲示板を読み込んでいます…" theme={gameThemes[gameId]} />;
+  const { pathname, state } = useLocation();
+  const [accountChecked, setAccountChecked] = useState(!loading);
+  if (!accountChecked && !loading) setAccountChecked(true);
+  const game = isGameId(gameId) ? gameId : null;
+  if (!game && !isAllBoardPath(pathname)) return <Missing message="掲示板が見つかりません。" />;
+  if (
+    !accountChecked &&
+    loading &&
+    !user &&
+    (!game || mobile || state?.registrationReturn || state?.boardDraftAttachment)
+  ) {
+    return (
+      <AppPageLoading
+        message="掲示板を読み込んでいます…"
+        theme={game ? gameThemes[game] : undefined}
+      />
+    );
   }
-  const scope = `${gameId}:${viewer}`;
-  return <BoardTimeline key={scope} game={gameId} scope={scope} mobile={mobile} />;
+  const scope = `${game ?? "all"}:${viewer}`;
+  return <BoardTimeline key={scope} game={game} scope={scope} mobile={mobile} />;
 }
 
-function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; mobile: boolean }) {
-  const catalog = gameCatalog[game];
-  const mobileTournaments = useMobileLobbyTournaments(game, mobile);
-  const path = boardTimelinePath(game);
+function BoardTimeline({
+  game,
+  scope,
+  mobile,
+}: {
+  game: GameId | null;
+  scope: string;
+  mobile: boolean;
+}) {
+  const { loading: checkingSession, error: sessionError } = useAccount();
+  const restoreDraft = !checkingSession && !sessionError;
+  const catalog = game ? gameCatalog[game] : null;
+  const mobileTournaments = useMobileLobbyTournaments(game ?? defaultGameId, !!game && mobile);
+  const path = game ? boardTimelinePath(game) : allBoardPath;
   const location = useLocation();
   const navigationType = useNavigationType();
   const navigate = useNavigate();
@@ -160,46 +207,55 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
   const [media, setMedia] = useState(createBoardMedia);
   const [rulesOpen, setRulesOpen] = useState(false);
   const restored = useRegistrationRestore();
+  const restoredDraft = restored?.boardDraft?.kind === "post" ? restored.boardDraft : undefined;
   const [visit] = useState(() =>
-    mobile
+    (mobile || !game) && !restoredDraft
       ? ((navigationType === "POP" ? readTimelineVisit(scope, location.key) : undefined) ??
         readTimelineVisit(scope, location.state?.restoreBoardTimeline))
       : undefined,
   );
-  const [draft] = useState(() =>
-    openTimelineDraft(
-      scope,
-      location.key,
-      mobile && (location.state?.lobbyTabNavigation === true || Boolean(visit)),
-      restored?.path === location.pathname + location.search
-        ? restored.boardDraft?.text
-        : undefined,
-    ),
+  const [draft] = useState(
+    () =>
+      visit?.draft ??
+      openTimelineDraft(
+        scope,
+        location.key,
+        game ?? restoredDraft?.game ?? lastLobbyGame.getSnapshot(),
+        mobile && (location.state?.lobbyTabNavigation === true || Boolean(visit)),
+        restoredDraft?.text,
+        restoredDraft?.attachment,
+      ),
   );
+  const [removalVisit, setRemovalVisit] = useState(visit);
+  const deletions = useTimelineDeletions(removalVisit);
+  const [postingGame, setPostingGame] = useState(draft.game);
+  const [allBoardAttachment, setAllBoardAttachment] = useState(draft.attachment);
 
   const search = new URLSearchParams(location.search);
-  const attachmentOwner = location.state?.boardDraftAttachment;
+  const attachmentOwner = game ? location.state?.boardDraftAttachment : undefined;
   const staleAttachment = isStaleTimelineAttachment(attachmentOwner, scope);
   const explicitAttachment = search.has("match") || search.has("position");
-  const urlAttachment = staleAttachment ? null : readBoardAttachmentSearch(search);
+  const urlAttachment = game && !staleAttachment ? readBoardAttachmentSearch(search) : null;
   const [initialEntry] = useState(() => ({
     key: location.key,
-    attachment: mobile && !explicitAttachment && !restored ? draft.attachment : null,
+    attachment: game && mobile && !explicitAttachment && !restored ? draft.attachment : null,
   }));
   const resumeAttachment = initialEntry.key === location.key ? initialEntry.attachment : null;
-  const attachment = urlAttachment ?? resumeAttachment;
-  const returnTo = boardTimelineReturnPath(path, attachment);
-  const readFirst = useCallback((signal: AbortSignal) => readTimeline(game, signal), [game]);
-  const board = useBoardData(readFirst, visit?.data);
+  const attachment = game ? (urlAttachment ?? resumeAttachment) : allBoardAttachment;
+  const returnTo = game ? boardTimelineReturnPath(path, attachment) : path;
+  const readFirst = useCallback((signal: AbortSignal) => readTimelinePage(game, signal), [game]);
+  const [initialData] = useState(() => visit?.data);
+  const board = useBoardData(readFirst, initialData);
   const { data, pending, failure } = board;
   const busy = pending !== null;
+  const posts = data && applyTimelineDeletions(data.posts, deletions);
 
   useLayoutEffect(() => {
     latestLocation.current = location;
-    if (!staleAttachment && !resumeAttachment) return;
+    if (!game || (!staleAttachment && !resumeAttachment)) return;
     const query = new URLSearchParams(location.search);
     let state = location.state;
-    if (resumeAttachment && !explicitAttachment) {
+    if (restoreDraft && resumeAttachment && !explicitAttachment) {
       query.set("match", resumeAttachment.matchId);
       query.set("position", String(resumeAttachment.position));
       state = { ...state, boardDraftAttachment: draft.owner() };
@@ -208,16 +264,33 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
       query.delete("position");
       const { boardDraftAttachment: _previous, ...remainingState } = state;
       state = remainingState;
-    }
+    } else return;
     void navigate(
       { pathname: location.pathname, search: query.toString(), hash: location.hash },
       { replace: true, state, preventScrollReset: true },
     );
-  }, [draft, explicitAttachment, location, navigate, resumeAttachment, staleAttachment]);
+  }, [
+    draft,
+    explicitAttachment,
+    game,
+    location,
+    navigate,
+    restoreDraft,
+    resumeAttachment,
+    staleAttachment,
+  ]);
+
+  const restoredScroll = useRef(false);
+  useLayoutEffect(() => {
+    if (visit && restoreDraft && !restoredScroll.current) {
+      restoredScroll.current = true;
+      window.scrollTo(0, visit.scrollY);
+    }
+  }, [restoreDraft, visit]);
 
   useLayoutEffect(() => {
-    if (visit) window.scrollTo(0, visit.scrollY);
-  }, [visit]);
+    if (!game && data && removalVisit) updateTimelineVisitData(scope, removalVisit.entryKey, data);
+  }, [data, game, removalVisit, scope]);
 
   function refresh() {
     void board.refresh(true, () => setMedia(refreshBoardMedia(media)));
@@ -228,12 +301,25 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
   }
 
   function saveVisit() {
-    saveDraft();
-    if (data) rememberTimelineVisit(scope, location, data, attachmentOwner);
+    if (game) saveDraft();
+    if (data)
+      return rememberTimelineVisit(
+        scope,
+        location,
+        data,
+        attachmentOwner,
+        game ? undefined : draft,
+        removalVisit,
+      );
   }
 
   function changeAttachment(value: BoardAttachment | null) {
     const current = latestLocation.current;
+    if (!game) {
+      draft.updateAttachment(value, current.key);
+      setAllBoardAttachment(value);
+      return;
+    }
     const search = new URLSearchParams(current.search);
     const { boardDraftAttachment: _previous, ...state } = current.state ?? {};
     if (value) {
@@ -258,7 +344,7 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
   }
 
   const detailLink: BoardDetailLink | undefined =
-    mobile && data
+    (mobile || !game) && data
       ? {
           state: { boardTimelineEntry: location.key, boardTimelineGame: game, scrollToTop: true },
           onClick(event) {
@@ -280,33 +366,26 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
     const before = data?.nextCursor;
     if (!before) return;
     void board.more(async (signal) => {
-      const next = await readTimeline(game, signal, before);
+      const next = await readTimelinePage(game, signal, before);
       return (current) => ({ ...next, posts: appendDistinct(current.posts, next.posts) });
     }, retry);
   };
 
-  async function syncRemovedPost(id: string, signal: AbortSignal) {
-    try {
-      const next = await readDetailOrMissing(id, signal);
-      signal.throwIfAborted();
-      board.change((current) => ({
-        ...current,
-        posts: current.posts.flatMap((post) =>
-          post.id === id ? (next ? [next.post] : []) : [post],
-        ),
-      }));
-    } catch {
-      if (signal.reason?.name !== "AbortError") board.syncFailed();
-    }
+  function syncRemovedPost(_id: string, _signal: AbortSignal, removal?: BoardPostRemoval) {
+    if (!removal) return;
+    const current = saveVisit();
+    if (!current) return;
+    trackTimelineRemoval(removal, current);
+    setRemovalVisit(current);
   }
 
-  if (!mobile && !data && pending === "initial") {
+  if (game && !mobile && !data && pending === "initial") {
     return <AppPageLoading message="掲示板を読み込んでいます…" theme={gameThemes[game]} />;
   }
 
   return (
     <BoardLayout game={game} media={media}>
-      {mobile ? (
+      {game && mobile ? (
         <>
           <MobileLobbyHeader
             game={game}
@@ -319,14 +398,17 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
           {rulesOpen && <HowToPlayDialog game={game} onClose={() => setRulesOpen(false)} />}
           {pending === "initial" && <p role="status">掲示板を読み込んでいます…</p>}
         </>
-      ) : (
+      ) : catalog ? (
         <div className="grid gap-2">
           <Link to={catalog.lobbyPath} className={boardLinkClasses}>
             {catalog.name}のロビーへ
           </Link>
           <h1 className="text-2xl font-bold">{catalog.name}の掲示板</h1>
         </div>
+      ) : (
+        <h1 className="text-2xl font-bold [@media(max-width:767px)]:text-xl">全ゲームの掲示板</h1>
       )}
+      {!game && pending === "initial" && <p role="status">掲示板を読み込んでいます…</p>}
       {data && (
         <>
           <BoardComposer
@@ -336,15 +418,25 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
             submission={draft}
             onTextChange={(text) => {
               draft.changeText(text);
-              if (mobile && text) saveDraft();
+              if (game && mobile && text) saveDraft();
             }}
-            attachmentEditor={{ game, value: attachment, onChange: changeAttachment }}
-            placeholder={`${catalog.name}について投稿する`}
+            attachmentEditor={{
+              game: postingGame,
+              value: attachment,
+              onChange: changeAttachment,
+              onGameChange: game
+                ? undefined
+                : (next) => {
+                    draft.changeGame(next);
+                    setPostingGame(next);
+                  },
+            }}
+            placeholder={`${gameCatalog[postingGame].name}について投稿する`}
             busy={busy}
             write={board.write}
             onSubmit={async (input, signal) => {
               const response = await boardEntriesRequest(
-                path,
+                boardTimelinePath(postingGame),
                 {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
@@ -353,7 +445,7 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
                 },
                 "投稿を送信できませんでした。",
               );
-              const { post } = boardPostResultSchema.parse(await response.json());
+              const { post, availableAtMs } = boardPostResultSchema.parse(await response.json());
               draft.finish(input.requestId);
               signal.throwIfAborted();
               const exists = post && data.posts.some(({ id }) => id === post.id);
@@ -364,34 +456,56 @@ function BoardTimeline({ game, scope, mobile }: { game: GameId; scope: string; m
               }
               board.change((current) => ({
                 ...current,
+                availableAtMs,
                 serverTimeMs: Math.max(current.serverTimeMs, post.postedAtMs),
                 posts: exists
                   ? current.posts.map((item) => (item.id === post.id ? post : item))
-                  : [post, ...current.posts],
+                  : [post, ...current.posts].sort(
+                      (a, b) =>
+                        b.postedAtMs - a.postedAtMs || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+                    ),
               }));
             }}
           />
-          {data.posts.length === 0 && <p className="text-muted">まだ投稿はありません。</p>}
+          {!posts?.some(
+            (post) =>
+              post.status === "published" || post.replyCount > 0 || deletions.get(post.id)?.check,
+          ) && <p className="text-muted">まだ投稿はありません。</p>}
           <div className="grid gap-3 [@media(max-width:767px)]:gap-2">
-            {data.posts.map((post) => (
-              <BoardEntry
-                key={post.id}
-                item={post}
-                game={game}
-                timeline
-                detailLink={detailLink}
-                serverTimeMs={data.serverTimeMs}
-                busy={busy}
-                write={board.write}
-                onLike={(id, like) =>
-                  board.change((current) => ({
-                    ...current,
-                    posts: current.posts.map((post) => likePost(post, id, like)),
-                  }))
-                }
-                onRemove={syncRemovedPost}
-              />
-            ))}
+            {posts?.map((post) => {
+              const check = deletions.get(post.id)?.check;
+              if (check?.failed)
+                return (
+                  <Retry
+                    key={post.id}
+                    action={() => void check.removal.read()}
+                    pending={false}
+                    disabled={busy}
+                    postNumber={post.publicNumber}
+                  />
+                );
+              if (post.status === "deleted" && post.replyCount === 0) return null;
+              return (
+                <BoardEntry
+                  key={post.id}
+                  item={post}
+                  game={post.gameId}
+                  showGame={!game}
+                  timeline
+                  detailLink={detailLink}
+                  serverTimeMs={data.serverTimeMs}
+                  busy={busy || checkingSession}
+                  write={board.write}
+                  onLike={(id, like) =>
+                    board.change((current) => ({
+                      ...current,
+                      posts: current.posts.map((post) => likePost(post, id, like)),
+                    }))
+                  }
+                  onRemove={syncRemovedPost}
+                />
+              );
+            })}
           </div>
           {data.nextCursor && (
             <AppButton
@@ -429,23 +543,39 @@ export function BoardDetailPage() {
   return <BoardDetail key={`${number}:${viewer}`} number={number} viewer={viewer} />;
 }
 
+type DetailPage = Awaited<ReturnType<typeof readDetail>>;
+type DetailData = DetailPage & { firstPage: DetailPage; removal?: BoardPostRemoval };
+
 function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
+  const account = useAccount();
+  const checkingSession = account.loading;
   const navigate = useNavigate();
+  const removalView = useRef<AbortSignal | undefined>(undefined);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    removalView.current = controller.signal;
+    return () => controller.abort();
+  }, []);
   const [media] = useState(createBoardMedia);
   const { pathname, state } = useLocation();
   const path = boardPostPath(number);
   const restored = useRegistrationRestore();
   const sourceGame: unknown = state?.boardTimelineGame;
   const sourceEntry: unknown = state?.boardTimelineEntry;
-  const timelineVisit = isGameId(sourceGame)
-    ? readTimelineVisit(`${sourceGame}:${viewer}`, sourceEntry)
-    : undefined;
+  const timelineVisit =
+    sourceGame === null || isGameId(sourceGame)
+      ? readTimelineVisit(`${sourceGame ?? "all"}:${viewer}`, sourceEntry)
+      : undefined;
   const readFirst = useCallback(
-    async (signal: AbortSignal) => {
+    async (signal: AbortSignal): Promise<DetailData> => {
       try {
         const firstPage = await readDetail(number, signal);
         signal.throwIfAborted();
-        if (firstPage.post.status === "deleted" && firstPage.post.gameId === sourceGame)
+        if (
+          firstPage.post.status === "deleted" ||
+          sourceGame === null ||
+          firstPage.post.gameId === sourceGame
+        )
           syncTimelineVisit(timelineVisit, number, firstPage.post);
         return { ...firstPage, firstPage };
       } catch (error) {
@@ -459,13 +589,15 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
   const board = useBoardData(readFirst);
   const { data, pending, failure } = board;
   const busy = pending !== null;
+  const confirmedRemoval = data?.removal;
   // head には詳細 API が返した最初のページを使います。
-  const metadata = failure?.notFound
-    ? null
-    : !failure || failure.source === "more"
-      ? data?.firstPage
-      : undefined;
-  useEffect(() => {
+  const metadata =
+    confirmedRemoval || failure?.notFound
+      ? null
+      : !failure || failure.source === "more"
+        ? data?.firstPage
+        : undefined;
+  useLayoutEffect(() => {
     if (pathname.replace(/\/$/, "") !== path) return;
     const page = metadata ? boardPageMetadata(metadata) : metadata;
     updatePageMetadata(pathname, undefined, undefined, undefined, undefined, page);
@@ -477,51 +609,97 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
     if (!data?.nextCursor) return;
     const { nextCursor, post } = data;
     void board.more(async (signal) => {
-      const next = await readReplies(post.id, signal, nextCursor);
-      return (current) => ({
-        ...current,
-        nextCursor: next.nextCursor,
-        replies: mergeReplies(current.replies, next.replies),
-      });
+      try {
+        const next = await readReplies(post.id, signal, nextCursor);
+        return (current) => ({
+          ...current,
+          nextCursor: next.nextCursor,
+          replies: mergeReplies(current.replies, next.replies),
+        });
+      } catch (error) {
+        if (!signal.aborted && error instanceof BoardRequestError && error.status === 404)
+          syncTimelineVisit(timelineVisit, number, null);
+        throw error;
+      }
     }, retry);
   };
 
   async function syncDetail(
     signal: AbortSignal,
-    change: { removedId?: string; reply?: BoardReply | null } = {},
+    change: { removedId?: string; reply?: BoardReply | null; removal?: BoardPostRemoval } = {},
   ) {
     if (!data) return;
-    const { removedId, reply } = change;
+    const { removedId, reply, removal } = change;
+    const viewSignal = removalView.current;
+    const generation = accountRequestGeneration();
     if (removedId && removedId !== data.post.id) removedReplies.current.add(removedId);
+    if (removal) {
+      if (viewSignal?.aborted) return;
+      const hidden: DetailPage = {
+        ...data.firstPage,
+        post: removal.hidden,
+        indexable: false,
+        replies: [],
+        nextCursor: null,
+      };
+      board.change(() => ({ ...hidden, firstPage: hidden, removal }));
+      if (!canStartBoardWrite(account)) {
+        board.syncFailed();
+        return;
+      }
+    }
     try {
-      const next = await readDetailOrMissing(number, signal);
+      const next = removal ? await removal.read() : await readDetailOrMissing(number, signal);
+      if (viewSignal?.aborted) return;
       signal.throwIfAborted();
+      const reconcileDeleted =
+        removal || data.post.status === "deleted" || next?.post.status === "deleted";
+      if (
+        next === undefined ||
+        (reconcileDeleted &&
+          (!isCurrentAccountRequest(generation) ||
+            !canStartBoardWrite(account) ||
+            (next &&
+              (next.post.status !== "deleted" ||
+                next.post.id !== data.post.id ||
+                next.post.publicNumber !== number))))
+      ) {
+        board.syncFailed();
+        return;
+      }
       if (!next) {
         updatePageMetadata(pathname, undefined, undefined, undefined, undefined, null);
         const timeline = boardTimelinePath(data.post.gameId);
         const visit = data.post.gameId === sourceGame ? timelineVisit : undefined;
-        syncTimelineVisit(visit, number, null);
+        if (!removal) syncTimelineVisit(timelineVisit, number, null);
         void navigate(visit?.to ?? timeline, {
           replace: true,
           state: visit ? timelineVisitState(visit) : undefined,
         });
         return;
       }
-      if (next.post.gameId === sourceGame) syncTimelineVisit(timelineVisit, number, next.post);
+      if (
+        !removal &&
+        (next.post.status === "deleted" || sourceGame === null || next.post.gameId === sourceGame)
+      )
+        syncTimelineVisit(timelineVisit, number, next.post);
       const removed = removedReplies.current;
       removedReplies.current = new Set();
-      board.change((current) => ({
-        ...next,
-        firstPage: next,
-        nextCursor: current.nextCursor,
-        replies: mergeReplies(
-          next.replies,
-          reply ? [...current.replies, reply] : current.replies,
-        ).filter(({ id }) => !removed.has(id)),
-      }));
+      // 親の削除後は、今回の公開返信とカーソルで詳細全体を置き換えます。
+      if (next.post.status === "deleted") board.change(() => ({ ...next, firstPage: next }));
+      else
+        board.change((current) => ({
+          ...next,
+          firstPage: next,
+          nextCursor: current.nextCursor,
+          replies: mergeReplies(
+            next.replies,
+            reply ? [...current.replies, reply] : current.replies,
+          ).filter(({ id }) => !removed.has(id)),
+        }));
       board.clearSyncFailure();
     } catch {
-      if (signal.reason?.name === "AbortError") return;
+      if (signal.reason?.name === "AbortError" || (removal && viewSignal?.aborted)) return;
       if (reply) {
         board.change((current) => ({
           ...current,
@@ -533,12 +711,23 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
   }
 
   function retryRead() {
-    if (failure?.source === "sync") void board.retrySync(syncDetail);
+    if (confirmedRemoval && account.error) {
+      void account.refresh("board-retry");
+      return;
+    }
+    if (failure?.source === "sync")
+      void board.retrySync((signal) => syncDetail(signal, { removal: confirmedRemoval }));
     else if (failure?.source === "more") more(true);
     else void board.refresh(true);
   }
 
-  const retry = <Retry action={retryRead} pending={pending === "retry"} disabled={busy} />;
+  const retry = (
+    <Retry
+      action={retryRead}
+      pending={pending === "retry"}
+      disabled={busy || (!!confirmedRemoval && checkingSession)}
+    />
+  );
 
   if (failure?.notFound) return <Missing />;
   if (!data) {
@@ -559,7 +748,8 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
   const visit = game === sourceGame ? timelineVisit : undefined;
 
   function updateLike(likedId: string, like: Pick<BoardReply, "liked" | "likeCount">) {
-    if (post.id === likedId) syncTimelineVisit(visit, number, likePost(post, likedId, like));
+    if (post.id === likedId)
+      syncTimelineVisit(timelineVisit, number, likePost(post, likedId, like));
     board.change((current) => ({
       ...current,
       post: likePost(current.post, likedId, like),
@@ -570,10 +760,12 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
   }
 
   const actions = {
-    busy,
+    busy: busy || checkingSession,
     write: board.write,
     onLike: updateLike,
-    onRemove: (removedId: string, signal: AbortSignal) => syncDetail(signal, { removedId }),
+    removalDetail: "number" as const,
+    onRemove: (removedId: string, signal: AbortSignal, removal?: BoardPostRemoval) =>
+      syncDetail(signal, { removedId, removal }),
   };
   return (
     <BoardLayout game={game} media={media}>
@@ -606,74 +798,84 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
         </AppButtonLink>
         <h1 className="text-2xl font-bold [@media(max-width:767px)]:text-xl">投稿の詳細</h1>
       </div>
-      <div className="grid min-w-0 gap-3 [@media(max-width:767px)]:gap-2">
-        <BoardEntry item={post} game={game} serverTimeMs={data.serverTimeMs} {...actions} />
-        {(hasReplies || replies.length > 0) && (
-          <section
-            aria-labelledby={hasReplies ? "board-replies-heading" : undefined}
-            aria-label={hasReplies ? undefined : "返信"}
-            className="grid min-w-0 gap-2"
-          >
-            {hasReplies && (
-              <h2 id="board-replies-heading" className="text-sm font-bold">
-                返信 {post.replyCount} 件
-              </h2>
-            )}
-            <div
-              className={`grid min-w-0 gap-2 ${hasReplies ? "ml-3 border-l-2 border-solid border-line pl-3" : ""}`}
-            >
-              {replies.map((reply) => (
-                <BoardEntry
-                  item={reply}
-                  game={game}
-                  key={reply.id}
-                  serverTimeMs={data.serverTimeMs}
-                  {...actions}
-                />
-              ))}
-            </div>
-          </section>
-        )}
-      </div>
-      {data.nextCursor && (
-        <AppButton
-          appearance="secondary"
-          className="justify-self-center"
-          isPending={pending === "more"}
-          isDisabled={busy}
-          onPress={() => more()}
-        >
-          もっと見る
-        </AppButton>
-      )}
-      {failure && retry}
-      {post.status === "deleted" ? (
-        <p className="text-sm text-muted">削除された投稿には返信できません。</p>
+      {confirmedRemoval ? (
+        failure ? (
+          retry
+        ) : (
+          <p role="status">投稿を読み込んでいます…</p>
+        )
       ) : (
-        <BoardComposer
-          posting={data}
-          returnTo={path}
-          initialText={restored?.path === path ? restored.boardDraft?.text : undefined}
-          placeholder="返信を書く"
-          reply
-          busy={busy}
-          write={board.write}
-          onSubmit={async (input, signal) => {
-            const response = await boardEntriesRequest(
-              `${boardPostApiPath(post.id)}/replies`,
-              {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(input),
-                signal,
-              },
-              "返信を送信できませんでした。",
-            );
-            const { reply } = boardReplyResultSchema.parse(await response.json());
-            signal.throwIfAborted();
-            await syncDetail(signal, { reply });
-          }}
-        />
+        <>
+          <div className="grid min-w-0 gap-3 [@media(max-width:767px)]:gap-2">
+            <BoardEntry item={post} game={game} serverTimeMs={data.serverTimeMs} {...actions} />
+            {(hasReplies || replies.length > 0) && (
+              <section
+                aria-labelledby={hasReplies ? "board-replies-heading" : undefined}
+                aria-label={hasReplies ? undefined : "返信"}
+                className="grid min-w-0 gap-2"
+              >
+                {hasReplies && (
+                  <h2 id="board-replies-heading" className="text-sm font-bold">
+                    返信 {post.replyCount} 件
+                  </h2>
+                )}
+                <div
+                  className={`grid min-w-0 gap-2 ${hasReplies ? "ml-3 border-l-2 border-solid border-line pl-3" : ""}`}
+                >
+                  {replies.map((reply) => (
+                    <BoardEntry
+                      item={reply}
+                      game={game}
+                      key={reply.id}
+                      serverTimeMs={data.serverTimeMs}
+                      {...actions}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+          {data.nextCursor && (
+            <AppButton
+              appearance="secondary"
+              className="justify-self-center"
+              isPending={pending === "more"}
+              isDisabled={busy}
+              onPress={() => more()}
+            >
+              もっと見る
+            </AppButton>
+          )}
+          {failure && retry}
+          {post.status === "deleted" ? (
+            <p className="text-sm text-muted">削除された投稿には返信できません。</p>
+          ) : (
+            <BoardComposer
+              posting={data}
+              returnTo={path}
+              initialText={restored?.path === path ? restored.boardDraft?.text : undefined}
+              placeholder="返信を書く"
+              reply
+              busy={busy}
+              write={board.write}
+              onSubmit={async (input, signal) => {
+                const response = await boardEntriesRequest(
+                  `${boardPostApiPath(post.id)}/replies`,
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(input),
+                    signal,
+                  },
+                  "返信を送信できませんでした。",
+                );
+                const { reply } = boardReplyResultSchema.parse(await response.json());
+                signal.throwIfAborted();
+                await syncDetail(signal, { reply });
+              }}
+            />
+          )}
+        </>
       )}
     </BoardLayout>
   );

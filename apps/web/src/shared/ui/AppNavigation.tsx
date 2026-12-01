@@ -12,7 +12,7 @@ import {
 } from "../../features/account/registrationReturn";
 import { LobbyBoardPreview } from "../../features/lobby/LobbyBoardPreview";
 import { lastLobbyGame, rulesGameForNavigation } from "../lastLobbyGame";
-import { isGameViewPath } from "../siteNavigation";
+import { allBoardPath, isGameViewPath } from "../siteNavigation";
 import { AppAvatar } from "./AppAvatar";
 import { AppIcon } from "./AppIcon";
 
@@ -70,10 +70,11 @@ export function AppNavigation({
   const links = [
     { to: "/", label: "ホーム", icon: <AppIcon name="home" />, active: pathname === "/" },
     {
-      to: "/how-to-play",
-      label: "遊び方",
-      icon: <AppIcon name="book" />,
-      active: path === "/how-to-play",
+      to: allBoardPath,
+      label: "掲示板",
+      icon: <AppIcon name="chat" />,
+      active: path === allBoardPath,
+      state: { scrollToTop: true },
     },
     {
       to: gameCatalog[game].lobbyPath,
@@ -100,7 +101,8 @@ export function AppNavigation({
         <Link
           key={link.to}
           to={link.to}
-          onClick={(event) => navigateFromLink(event, link.to)}
+          state={link.state}
+          onClick={(event) => navigateFromLink(event, link.to, link.state)}
           aria-current={link.active ? "page" : undefined}
           className={cn(
             "flex shrink-0 items-center justify-center gap-2 text-sm font-bold no-underline",

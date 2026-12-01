@@ -16,6 +16,7 @@ export function AccountLinkDialog({
   destination,
   beforeSignIn,
   beforeSignInNotice,
+  canSignIn,
   cancelLabel = "あとで",
   onClose,
   onBusyChange,
@@ -28,6 +29,7 @@ export function AccountLinkDialog({
   destination?: RegistrationDestination;
   beforeSignIn?: () => Promise<void>;
   beforeSignInNotice?: string;
+  canSignIn?: () => boolean;
   cancelLabel?: string;
   onClose: () => void;
   onBusyChange?: (busy: boolean) => void;
@@ -50,7 +52,7 @@ export function AccountLinkDialog({
     return () => onBusyChange?.(false);
   }, [busy, onBusyChange]);
   async function start(nextProvider: SocialProvider) {
-    if (busy || submitting.current) return;
+    if (busy || submitting.current || canSignIn?.() === false) return;
     submitting.current = true;
     signIn.trackEntry();
     const version = ++requestVersion.current;
@@ -60,7 +62,7 @@ export function AccountLinkDialog({
     try {
       await beforeSignIn?.();
       if (version !== requestVersion.current) return;
-      await signIn.start(nextProvider, destination);
+      await signIn.start(nextProvider, destination, undefined, canSignIn);
     } catch (error) {
       if (version === requestVersion.current)
         setMessage(error instanceof Error ? error.message : "連携の準備ができませんでした。");

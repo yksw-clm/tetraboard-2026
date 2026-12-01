@@ -10,6 +10,8 @@ import { BoardLikeButton, BoardReplyCount, type BoardLike } from "../board/Board
 import { boardLoadError } from "../board/boardApi";
 import type { BoardDeleteActions } from "../board/BoardDeleteDialog";
 import type { BoardWrite } from "../board/useBoardData";
+import { useAccount } from "../account/useAccount";
+import { canStartBoardWrite } from "../board/boardViewer";
 import { formatMatchDate } from "../matches/matchDatePresentation";
 
 function PostPreview({
@@ -76,6 +78,7 @@ export function LobbyPostPreviewContent({
   change: (update: (current: PreviewData) => PreviewData) => void;
   refresh: (signal: AbortSignal) => Promise<string | null>;
 }) {
+  const account = useAccount();
   const [pending, setPending] = useState<"write" | "retry" | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const active = useRef<AbortController | null>(null);
@@ -94,7 +97,9 @@ export function LobbyPostPreviewContent({
     }
   }
 
-  const write: BoardWrite = (operation) => run("write", operation);
+  const write: BoardWrite = async (operation) => {
+    if (canStartBoardWrite(account)) await run("write", operation);
+  };
 
   function updateLike(id: string, like: BoardLike) {
     change((current) => ({
@@ -125,7 +130,8 @@ export function LobbyPostPreviewContent({
               <PostPreview
                 post={post}
                 nowMs={nowMs}
-                busy={pending !== null}
+                busy={pending !== null || account.loading}
+                removalDetail="if-visited"
                 write={write}
                 onLike={updateLike}
                 onRemove={removePost}

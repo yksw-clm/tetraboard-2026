@@ -220,6 +220,13 @@ test("全ゲームの一覧はゲーム別投稿と同じ次回投稿可能時�
       { id: reversi.post?.id, own: true },
     ],
   });
+  expect((await readTimeline(boardPath)).posts.map(({ id }) => id)).toEqual([reversi.post!.id]);
+  expect((await readTimeline(shogiPath)).posts.map(({ id }) => id)).toEqual([shogi.post!.id]);
+  expect((await detail(shogi.post!.publicNumber)).post).toMatchObject({
+    id: shogi.post!.id,
+    gameId: "shogi",
+    text: "将棋の投稿",
+  });
   expect(await readTimeline(allPostsPath)).toMatchObject({
     availableAtMs: 0,
     postingStopped: false,

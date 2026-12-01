@@ -4,7 +4,7 @@ import {
   type BoardAttachment as Attachment,
   type BoardPostInput,
 } from "@tetraboard/protocol/board";
-import type { GameId } from "@tetraboard/protocol/games";
+import { gameCatalog, gameIds, isGameId, type GameId } from "@tetraboard/protocol/games";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { createUuid } from "../../shared/createUuid";
 import { AppAvatar } from "../../shared/ui/AppAvatar";
@@ -13,12 +13,13 @@ import { AppCard } from "../../shared/ui/AppCard";
 import type { RegistrationDestination } from "../account/registrationReturn";
 import { useAccount } from "../account/useAccount";
 import { mutationError } from "./boardApi";
+import { canStartBoardWrite } from "./boardViewer";
 import { BoardAttachment } from "./BoardAttachment";
 import { BoardAttachmentPicker } from "./BoardAttachmentPicker";
 import { BoardLinkDialog } from "./BoardLinkDialog";
 import type { BoardWrite } from "./useBoardData";
 
-export type BoardSubmission = { id: string; attachmentKey: string };
+export type BoardSubmission = { id: string; contentKey: string };
 
 type Props = {
   posting: { acceptingPosts: boolean; postingStopped: boolean };
@@ -37,6 +38,7 @@ type Props = {
     game: GameId;
     value: Attachment | null;
     onChange: (value: Attachment | null) => void;
+    onGameChange?: (game: GameId) => void;
   };
   onSubmit: (input: BoardPostInput, signal: AbortSignal) => Promise<void>;
 };
@@ -56,8 +58,6 @@ export function BoardComposer({
 }: Props) {
   const account = useAccount();
   const description = useId();
-  const [accountChecked, setAccountChecked] = useState(!account.loading);
-  if (!accountChecked && !account.loading) setAccountChecked(true);
   const [text, setText] = useState(initialText);
   const [linkDestination, setLinkDestination] = useState<RegistrationDestination | null>(null);
   const [pending, setPending] = useState(false);
@@ -75,16 +75,22 @@ export function BoardComposer({
   const canSubmit = count > 0 && count <= boardTextLimit;
   const submitLabel = reply ? "返信する" : "投稿する";
   const unlinked = !account.user || account.user.isGuest;
-  const checkingAccount = !accountChecked && account.loading && !account.user;
+  const checkingAccount = account.loading;
   const requiresSetup = !unlinked && !account.user?.profileCompleted;
   const canCompose =
-    posting.acceptingPosts &&
-    !posting.postingStopped &&
-    !account.error &&
-    !checkingAccount &&
-    !requiresSetup;
+    posting.acceptingPosts && !posting.postingStopped && !account.error && !requiresSetup;
   const attachment = attachmentEditor?.value ?? null;
   const attachmentKey = JSON.stringify(attachment);
+  const game = attachmentEditor?.game;
+  const changeGame = attachmentEditor?.onGameChange;
+  const contentKey = JSON.stringify([text, game, attachment]);
+  const draft: NonNullable<RegistrationDestination["boardDraft"]> = reply
+    ? { kind: "reply", text }
+    : {
+        kind: "post",
+        text,
+        ...(changeGame ? { game, ...(attachment ? { attachment } : {}) } : {}),
+      };
   const pickerOpen = canCompose && !busy && !pending && pickerAttachmentKey === attachmentKey;
   if (pickerAttachmentKey !== null && !pickerOpen) setPickerAttachmentKey(null);
   const activeLink =
@@ -92,7 +98,7 @@ export function BoardComposer({
     unlinked &&
     canSubmit &&
     linkDestination?.path === returnTo &&
-    linkDestination.boardDraft?.text === text
+    JSON.stringify(linkDestination.boardDraft) === JSON.stringify(draft)
       ? linkDestination
       : null;
   if (linkDestination && !activeLink) setLinkDestination(null);
@@ -101,6 +107,7 @@ export function BoardComposer({
     event?.preventDefault();
     if (
       !canCompose ||
+      !canStartBoardWrite(account) ||
       busy ||
       pending ||
       activeLink ||
@@ -110,7 +117,7 @@ export function BoardComposer({
     )
       return;
     if (unlinked) {
-      setLinkDestination({ path: returnTo, boardDraft: { kind: reply ? "reply" : "post", text } });
+      setLinkDestination({ path: returnTo, boardDraft: draft });
       return;
     }
     void write(async (signal) => {
@@ -118,8 +125,8 @@ export function BoardComposer({
       setError(null);
       try {
         let request = getSubmission();
-        if (request?.attachmentKey !== attachmentKey) {
-          request = { attachmentKey, id: createUuid() };
+        if (request?.contentKey !== contentKey) {
+          request = { contentKey, id: createUuid() };
           setSubmission(request);
         }
         await onSubmit(
@@ -170,6 +177,35 @@ export function BoardComposer({
   } else {
     controls = (
       <form className="grid gap-3" onSubmit={submit}>
+        {changeGame && (
+          <div className="grid justify-items-start gap-1.5">
+            <label htmlFor={`${description}-game`} className="font-semibold">
+              投稿先のゲーム
+            </label>
+            <select
+              id={`${description}-game`}
+              className="min-h-11 max-w-full rounded-control border border-solid border-line bg-white px-3 text-base text-ink focus-visible:outline-[3px] focus-visible:outline-focus disabled:bg-surface-muted"
+              value={game}
+              disabled={!!attachment || pending}
+              aria-describedby={attachment ? `${description}-game-locked` : undefined}
+              onChange={(event) => {
+                const next = event.currentTarget.value;
+                if (isGameId(next)) changeGame(next);
+              }}
+            >
+              {gameIds.map((id) => (
+                <option key={id} value={id}>
+                  {gameCatalog[id].name}
+                </option>
+              ))}
+            </select>
+            {attachment && (
+              <p id={`${description}-game-locked`} className="text-muted">
+                投稿先を変更するには、添付を外してください。
+              </p>
+            )}
+          </div>
+        )}
         <div className="flex min-w-0 items-start gap-2">
           {account.user && <AppAvatar src={account.user.avatarUrl} />}
           <textarea
@@ -240,7 +276,11 @@ export function BoardComposer({
           <span id={description} className={count > boardTextLimit ? "text-danger" : "text-muted"}>
             {count}/{boardTextLimit}
           </span>
-          <AppButton type="submit" isPending={pending} isDisabled={busy || !canSubmit}>
+          <AppButton
+            type="submit"
+            isPending={pending}
+            isDisabled={busy || account.loading || !canSubmit}
+          >
             {submitLabel}
           </AppButton>
         </div>
@@ -251,7 +291,7 @@ export function BoardComposer({
   return (
     <AppCard className="min-w-0 gap-3 text-sm">
       {controls}
-      {attachmentEditor && pickerOpen && (
+      {!checkingAccount && attachmentEditor && pickerOpen && (
         <BoardAttachmentPicker
           game={attachmentEditor.game}
           attachment={attachment}
@@ -265,7 +305,7 @@ export function BoardComposer({
           }}
         />
       )}
-      {activeLink && (
+      {!checkingAccount && activeLink && (
         <BoardLinkDialog destination={activeLink} onClose={() => setLinkDestination(null)} />
       )}
     </AppCard>

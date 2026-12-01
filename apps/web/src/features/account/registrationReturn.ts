@@ -1,5 +1,10 @@
-import { gameCatalog, gameIds, isGameId } from "@tetraboard/protocol/games";
-import { boardTextSchema, parseBoardPostNumber } from "@tetraboard/protocol/board";
+import { gameCatalog, gameIds, isGameId, type GameId } from "@tetraboard/protocol/games";
+import {
+  boardAttachmentSchema,
+  boardTextSchema,
+  parseBoardPostNumber,
+  type BoardAttachment,
+} from "@tetraboard/protocol/board-draft";
 import {
   roomSocketContract,
   ratedMatchmakingGameIds,
@@ -8,7 +13,7 @@ import {
   type RoomMode,
   type CpuLevel,
 } from "@tetraboard/protocol";
-import { boardPagePathPattern } from "../../shared/siteNavigation";
+import { boardPagePathPattern, isAllBoardPath } from "../../shared/siteNavigation";
 import { readBoardAttachmentSearch } from "../board/boardAttachmentSearch";
 
 export const registrationReturnKey = "tetraboard:registration-return";
@@ -31,7 +36,9 @@ export type RegistrationDestination = {
   entry?: RegistrationEntryDraft;
   joinName?: string;
   tournamentEntry?: number;
-  boardDraft?: { kind: "post" | "reply"; text: string };
+  boardDraft?:
+    | { kind: "post"; text: string; game?: GameId; attachment?: BoardAttachment }
+    | { kind: "reply"; text: string };
 };
 export type RegistrationReturn = RegistrationDestination & {
   createdAt: number;
@@ -41,7 +48,7 @@ export type RegistrationReturn = RegistrationDestination & {
 // OAuthの遷移先はサーバーで固定したまま、復帰先だけをアプリ内に限定する。
 export function registrationPath(path: unknown): string | null {
   if (typeof path !== "string") return null;
-  if (path === "/") return path;
+  if (path === "/" || isAllBoardPath(path)) return path;
   const board = boardPagePathPattern.exec(path);
   if (board) {
     const [, gameId, postNumber] = board;
@@ -149,7 +156,8 @@ export function parseRegistrationReturn(
     const board = boardPagePathPattern.exec(path);
     if (!board || !record.boardDraft || typeof record.boardDraft !== "object") return null;
     const draft = record.boardDraft as Record<string, unknown>;
-    const kind = board[1] ? "post" : "reply";
+    const allGames = isAllBoardPath(path);
+    const kind = allGames || board[1] ? "post" : "reply";
     const query = path.split("?")[1];
     if (
       draft.kind !== kind ||
@@ -158,7 +166,20 @@ export function parseRegistrationReturn(
       (query && !readBoardAttachmentSearch(new URLSearchParams(query)))
     )
       return null;
-    result.boardDraft = { kind, text: draft.text };
+    if (allGames) {
+      if (!isGameId(draft.game)) return null;
+      const attachment = boardAttachmentSchema.optional().safeParse(draft.attachment);
+      if (!attachment.success) return null;
+      result.boardDraft = {
+        kind: "post",
+        text: draft.text,
+        game: draft.game,
+        ...(attachment.data ? { attachment: attachment.data } : {}),
+      };
+    } else {
+      if (draft.game !== undefined || draft.attachment !== undefined) return null;
+      result.boardDraft = { kind, text: draft.text };
+    }
   }
   return result;
 }
