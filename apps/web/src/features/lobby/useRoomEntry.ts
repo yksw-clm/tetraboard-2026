@@ -3,6 +3,7 @@ import { legalVersion } from "@tetraboard/protocol/privacy";
 import { createRoomRequests } from "./createRoomRequests";
 import { defaultGameId, type GameId } from "@tetraboard/protocol/games";
 import { useAccount } from "../account/useAccount";
+import { getRoomEntryProfile } from "../account/roomEntryProfile";
 import { readAccount } from "../account/accountApi";
 import {
   createRoomContract,
@@ -67,7 +68,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
   const account = useAccount();
   const restored = useRegistrationRestore();
   const [name, setName] = useState(() => restored?.entry?.name ?? readGuestName());
-  const [roomName, setRoomName] = useState("");
+  const [editedRoomName, setEditedRoomName] = useState<string | null>(null);
   const [roomCode, setRoomCode] = useState(restored?.entry?.roomCode ?? "");
   const [timeControl, setTimeControl] = useState<RoomTimeControl>(
     restored?.entry?.timeControl ?? roomTimeControl,
@@ -251,11 +252,15 @@ export function useRoomEntry(game: GameId = defaultGameId) {
     },
   );
 
+  const hostName = (getRoomEntryProfile(account.user)?.name ?? name).trim();
   return {
     registrationDraft: restored?.entry,
     name,
     setName,
-    roomNameDraft: { value: roomName, onChange: setRoomName },
+    roomNameDraft: {
+      value: editedRoomName ?? (hostName ? `${hostName}の部屋` : ""),
+      onChange: setEditedRoomName,
+    },
     roomCode,
     setRoomCode,
     mode,
