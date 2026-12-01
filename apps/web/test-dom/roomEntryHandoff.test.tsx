@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { roomForEntryResponse, type AccountProfile } from "@tetraboard/protocol";
+import type { ReactElement } from "react";
 import { createMemoryRouter, RouterProvider, useLoaderData } from "react-router";
 import { useRoomEntry } from "../src/features/lobby/useRoomEntry";
+import FourReversiRoomDetail from "../src/features/room/FourReversiRoomDetail";
 import { roomLoader, type RoomLoaderData } from "../src/features/room/roomLoader";
 import { AccountContext } from "../src/features/account/useAccount";
 import { saveMatchmakingRoom } from "../src/features/matchmaking/matchmakingStorage";
@@ -11,6 +13,7 @@ import { profile } from "../test/fixtures/account";
 import { membership, now, token, waitingRoom } from "../test/fixtures/rooms";
 import { completeGuestAccount, guestProfile } from "./guestAccountFixtures";
 import { act, clock, flush, press, render, requests } from "./harness";
+import { installSocket, Socket } from "./socket";
 
 const room = waitingRoom();
 const snapshot = {
@@ -31,11 +34,16 @@ function mountEntry(
   user: AccountProfile | null,
   intent: "create" | "quick" | "join",
   loader = roomLoader,
+  { roomElement, roomName }: { roomElement?: ReactElement; roomName?: string } = {},
 ) {
   function Lobby() {
     const entry = useRoomEntry();
     return (
-      <button onClick={() => void entry.submitRoom(intent, room.id, room.instanceId)}>進む</button>
+      <button
+        onClick={() => void entry.submitRoom(intent, room.id, room.instanceId, undefined, roomName)}
+      >
+        進む
+      </button>
     );
   }
   function Room() {
@@ -44,7 +52,7 @@ function mountEntry(
   }
   const router = createMemoryRouter([
     { path: "/", element: <Lobby /> },
-    { id: "room", path: "/rooms/:id", loader, element: <Room /> },
+    { id: "room", path: "/rooms/:id", loader, element: roomElement ?? <Room /> },
   ]);
   localStorage.setItem("tetraboard:guest-name", "参加者");
   const view = render(
@@ -194,6 +202,64 @@ test("招待参加は投稿前に世代を確認し、遷移後の GET は省く
   ]);
   expect(view.querySelector("output")?.textContent).toBe(playerId);
 });
+
+test.each(["create", "join"] as const)(
+  "%s の直後、旧形式の応答で資格を保存し、初回の WebSocket でルーム情報に名前を表示する",
+  async (intent) => {
+    const restoreSocket = installSocket();
+    const roomName = "対戦しませんか";
+    const namedRoom = { ...room, roomName };
+    const issued =
+      intent === "create" ? membership : { playerId: room.players[1]!.id, role: "player" as const };
+    function LiveRoom() {
+      const data = useLoaderData<RoomLoaderData>();
+      if (data.game !== "four-reversi") throw new Error("Expected four-reversi");
+      return (
+        <FourReversiRoomDetail
+          initialRoom={data.room}
+          initialMembership={data.membership}
+          initialServerNowMs={data.serverNowMs}
+          initialPresence={data.presence}
+          invited={data.invited}
+        />
+      );
+    }
+    try {
+      const { router, view } = mountEntry(profile, intent, roomLoader, {
+        roomElement: <LiveRoom />,
+        roomName: intent === "create" ? roomName : undefined,
+      });
+      press(view, "進む");
+      requests[0]!.respond({ user: profile });
+      await flush();
+      if (intent === "join") {
+        requests[1]!.respond({ ...snapshot, room: namedRoom });
+        await flush();
+      }
+      const post = requests.at(-1)!;
+      expect(post.init.method).toBe("POST");
+      if (intent === "create") expect(JSON.parse(String(post.init.body)).roomName).toBe(roomName);
+      post.respond(
+        { ...entry, membership: { ...issued, token }, currentMembership: issued },
+        intent === "create" ? 201 : 200,
+      );
+      await flush();
+      expect(router.state.location.pathname).toBe(`/rooms/${room.id}`);
+      expect(readRoomMembershipToken(room.id)).toBe(token);
+      const info = [...view.querySelectorAll("h1")].find((h1) => h1.textContent === "ルーム情報")
+        ?.parentElement?.parentElement;
+      expect(info?.textContent).not.toContain(roomName);
+      const socket = Socket.instances.at(-1)!;
+      socket.open();
+      socket.snapshot(namedRoom);
+      socket.receive({ type: "room.authenticated", membership: issued });
+      await flush();
+      expect(info?.textContent).toContain(roomName);
+    } finally {
+      restoreSocket();
+    }
+  },
+);
 
 test.each([
   { intent: "create", status: 201, invalid: { snapshot: { ...snapshot, serverNowMs: "invalid" } } },

@@ -2,6 +2,7 @@ import { type Room } from "@tetraboard/protocol";
 import { DurableObject } from "cloudflare:workers";
 import { type AccountAdmission } from "../../flows/accountSeats/types";
 import { purgeLegacyAnalytics } from "../../adapters/room/state";
+import { clearRoomName } from "../../adapters/room/commands";
 import { checkRoomIndexRetention } from "../../adapters/room/indexJob";
 import { purgeAccount } from "../../flows/accountPurge/purge";
 import {
@@ -177,6 +178,11 @@ export class GameRoom extends DurableObject<Env> {
     analytics?: AnalyticsIdentity,
   ) {
     return admissions.createRoom(this.runtime, room, tokenHash, admission, analytics);
+  }
+
+  async clearRoomName() {
+    await this.runtime.reconcileDeadlines();
+    return clearRoomName(this.runtime).status;
   }
 
   async getRoom() {

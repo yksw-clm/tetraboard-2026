@@ -81,6 +81,17 @@ for (const game of ["four-reversi", "four-gomoku", "four-shogi"] as const) {
       throw new Error("Missing tournament waiting room");
     expect(room.settings).toEqual(settings);
     expect(room.tournamentId).toBe(prepared.input.context.tournamentId);
+    clients[0]!.send({
+      type: "room.name.set",
+      roomName: "大会名の変更",
+      expectedPublicUpdatedAtMs: room.publicUpdatedAtMs,
+    });
+    expect(await clients[0]!.until((message) => message.type === "room.error")).toEqual({
+      type: "room.error",
+      error: "forbidden",
+    });
+    const afterRename = roomSchema.parse(await prepared.stub.getRoom());
+    expect(afterRename).not.toHaveProperty("roomName");
     const startsAtMs = room.tournamentStartsAtMs!;
     await alarmAt(prepared, startsAtMs - 1);
     expect(

@@ -26,7 +26,7 @@ import { gameCatalog, type GameId } from "@tetraboard/protocol/games";
 import { appThemeClasses, gameThemes } from "../../shared/ui/appTheme";
 import { HowToPlayDialog } from "./HowToPlayDialog";
 import { AppIcon } from "../../shared/ui/AppIcon";
-import { RoomEntryDialog } from "./RoomEntryDialog";
+import { RoomEntryDialog, type RoomNameDraft } from "./RoomEntryDialog";
 import { RoomEntryMessage } from "./RoomEntryMessage";
 import { type RoomEntryIntent } from "./useRoomEntry";
 import type { RegistrationEntryDraft } from "../account/registrationReturn";
@@ -40,6 +40,7 @@ type Props = {
   registrationDraft?: RegistrationEntryDraft;
   game: GameId;
   name: string;
+  roomNameDraft?: RoomNameDraft;
   roomCode: string;
   mode: RoomMode;
   cpuLevel: CpuLevel;
@@ -65,6 +66,7 @@ type Props = {
     roomId?: string,
     instanceId?: string,
     avatarPresetId?: AvatarPresetId,
+    roomName?: string,
   ) => void;
 };
 
@@ -270,6 +272,7 @@ export function LobbyView(props: Props) {
           threePlayerAttackProhibited={props.threePlayerAttackProhibited}
           selectedRoomId={dialog.roomId}
           name={props.name}
+          roomNameDraft={props.roomNameDraft}
           roomCode={props.roomCode}
           mode={props.mode}
           cpuLevel={props.cpuLevel}
@@ -282,8 +285,14 @@ export function LobbyView(props: Props) {
           onRoomCodeChange={props.onRoomCodeChange}
           onModeChange={props.onModeChange}
           onThreePlayerAttackChange={props.onThreePlayerAttackChange}
-          onSubmit={(avatarPresetId) =>
-            props.onSubmitRoom?.(dialog.intent, dialog.roomId, dialog.instanceId, avatarPresetId)
+          onSubmit={(avatarPresetId, roomName) =>
+            props.onSubmitRoom?.(
+              dialog.intent,
+              dialog.roomId,
+              dialog.instanceId,
+              avatarPresetId,
+              roomName,
+            )
           }
           onClose={closeDialog}
         />

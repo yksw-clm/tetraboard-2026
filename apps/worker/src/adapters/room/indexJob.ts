@@ -3,7 +3,7 @@ import type { RoomRuntime } from "../../durableObjects/gameRoom/runtime";
 import { roomStorageKey } from "./games/progressHelpers";
 import { writeRoomIndex, type PendingRoomIndex } from "./roomIndexWrite";
 import { RoomJob } from "./roomJobs";
-import { publicMetadata } from "./metadata";
+import { indexedRoomMetadata } from "./metadata";
 import type { RoomJobs } from "./jobs";
 import { readRoom } from "./state";
 export const indexRevisionKey = "room-index-revision";
@@ -109,7 +109,7 @@ function queueLobbyIndex(
   kv.put(pendingIndexKey, {
     revision,
     closed: false,
-    metadata: publicMetadata(runtime, room),
+    metadata: indexedRoomMetadata(runtime, room),
     retryAtMs,
   } satisfies PendingRoomIndex);
 }

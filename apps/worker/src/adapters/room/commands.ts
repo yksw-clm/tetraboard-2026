@@ -14,6 +14,19 @@ export function applySettings(
 ) {
   return invokeRoomTransaction(runtime, (op) => room.applySettings(op, hash, command));
 }
+export function setRoomName(
+  runtime: RoomRuntime,
+  hash: string,
+  roomName: string | null,
+  expectedPublicUpdatedAtMs: number,
+) {
+  return invokeRoomTransaction(runtime, (op) =>
+    room.setRoomName(op, hash, roomName, expectedPublicUpdatedAtMs),
+  );
+}
+export function clearRoomName(runtime: RoomRuntime) {
+  return invokeRoomTransaction(runtime, room.clearRoomName);
+}
 export function setTimeControl(runtime: RoomRuntime, hash: string, control: RoomTimeControl) {
   return invokeRoomTransaction(runtime, (op) => room.setTimeControl(op, hash, control));
 }

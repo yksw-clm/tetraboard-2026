@@ -60,6 +60,7 @@ type CommonSettingsCommand = Extract<
       | "room.mode.set"
       | "room.time-control.set"
       | "room.settings.apply"
+      | "room.name.set"
       | "room.cpu.add"
       | "room.cpu.level.set"
       | "room.cpu.remove";
@@ -1317,6 +1318,8 @@ export function useRoomTransport<T extends Room>({
     handleReadyClick,
     applySettings: (command: Extract<RoomSocketClientMessage, { type: "room.settings.apply" }>) =>
       sendSettingsMessage(command),
+    setRoomName: (roomName: string | null, expectedPublicUpdatedAtMs: number) =>
+      sendSettingsMessage({ type: "room.name.set", roomName, expectedPublicUpdatedAtMs }),
     changeMode,
     changeTimeControl: (timeControl: RoomTimeControl) =>
       sendSettingsMessage({ type: "room.time-control.set", timeControl }),

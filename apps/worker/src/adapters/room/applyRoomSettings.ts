@@ -7,18 +7,7 @@ export function prepareRoomSettings(
   now = Date.now(),
 ):
   | { status: "updated"; room: Room }
-  | {
-      status:
-        | "unchanged"
-        | "already_started"
-        | "room_changed"
-        | "invalid_request"
-        | "cpu_not_found"
-        | "room_full";
-    } {
-  if (room.status !== "waiting") return { status: "already_started" };
-  if (room.publicUpdatedAtMs !== command.expectedPublicUpdatedAtMs)
-    return { status: "room_changed" };
+  | { status: "unchanged" | "invalid_request" | "cpu_not_found" | "room_full" } {
   if (
     gameCatalog[room.settings.game].hasModes !== (command.mode !== undefined) ||
     (room.settings.game === "four-shogi") !== (command.threePlayerAttackProhibited !== undefined) ||

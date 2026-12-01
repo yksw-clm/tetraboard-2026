@@ -1,11 +1,16 @@
 import { matchKindSchema } from "./matchKinds";
 import { z } from "zod";
-import { playerAppearanceSchema, roomPublicMetadataSchema, roomModeSchema } from "./rooms";
+import {
+  chatTextSchema,
+  playerAppearanceSchema,
+  roomModeSchema,
+  storedRoomNameSchema,
+  roomPublicMetadataSchema,
+} from "./rooms";
 import { gameIdSchema } from "./gameSchemas";
 import { gameCatalog } from "./games";
 import { playerProfileTargetSchema } from "./playerProfiles";
 import { matchSummarySchema } from "./matches";
-import { chatTextSchema } from "./rooms";
 import { gameRatingSummarySchema, ratedMatchmakingGameIds } from "./matchmaking";
 
 export const lobbyGameRatingsSchema = z.strictObject({
@@ -28,6 +33,7 @@ export const lobbyRoomsQuerySchema = z
     view: z.literal("cards").optional(),
     includeMatchKind: z.literal("1").optional(),
     includeMatchSequence: z.literal("1").optional(),
+    includeRoomName: z.literal("1").optional(),
     game: gameIdSchema.optional(),
     capacity: z.enum(["2", "4"]).optional(),
     mode: roomModeSchema.optional(),
@@ -46,6 +52,9 @@ export const lobbyRoomsQuerySchema = z
   )
   .refine((query) => query.includeMatchSequence === undefined || query.view === "cards", {
     message: "Match sequences require the card view",
+  })
+  .refine((query) => query.includeRoomName === undefined || query.view === "cards", {
+    message: "Room names require the card view",
   })
   .refine((query) => !query.mode || !query.game || gameCatalog[query.game].hasModes, {
     message: "This game does not have room modes",
@@ -69,6 +78,7 @@ export const lobbyRoomCardSchema = lobbyRoomSchema
     participants: z.array(lobbyRoomParticipantSchema).max(4),
     matchKind: matchKindSchema.optional(),
     matchSequence: z.int().positive().optional(),
+    roomName: storedRoomNameSchema.optional(),
     profileTarget: playerProfileTargetSchema.nullable().optional(),
   })
   .refine(

@@ -17,6 +17,7 @@ type IndexRow = {
   byoyomi_ms: number;
   status: string;
   host_name: string | null;
+  room_name: string | null;
   host_avatar_url: string | null;
   human_count: number;
   cpu_count: number;
@@ -121,6 +122,7 @@ function lobbyRoomCard(row: IndexRow, query: LobbyRoomsQuery) {
     (row.match_kind === "rated" || row.match_kind === "tournament")
       ? { matchSequence: row.match_sequence }
       : {}),
+    ...(query.includeRoomName === "1" && row.room_name !== null ? { roomName: row.room_name } : {}),
     instanceId: row.instance_id,
     participants: indexedParticipantsSchema
       .parse(JSON.parse(row.participants_json!))

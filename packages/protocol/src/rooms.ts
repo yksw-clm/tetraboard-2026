@@ -26,6 +26,26 @@ import {
 const segmenter = new Intl.Segmenter("ja", { granularity: "grapheme" });
 export const countCharacters = (text: string): number => Array.from(segmenter.segment(text)).length;
 
+function containsUrl(text: string): boolean {
+  return /(?:https?:\/\/|www\.|\b[a-z0-9-]+\.[a-z]{2,}\b)/i.test(text);
+}
+
+const roomNameMaxCodeUnits = 256;
+export const storedRoomNameSchema = z.string().min(1).max(roomNameMaxCodeUnits);
+const roomNameField = { roomName: storedRoomNameSchema.optional() };
+const roomNameTextSchema = z
+  .string()
+  .refine((name) => !/[\r\n\u2028\u2029]/u.test(name), "ルーム名に改行は使えません。")
+  .trim()
+  .refine((name) => name.length <= roomNameMaxCodeUnits, {
+    message: "ルーム名が長すぎます。",
+    abort: true,
+  })
+  .refine((name) => countCharacters(name) <= 20, "ルーム名は20文字以内で入力してください。")
+  .refine((name) => !containsUrl(name), "ルーム名にURLは使えません。");
+export const roomNameSchema = roomNameTextSchema.min(1, "ルーム名を入力してください。");
+export const roomNameInputSchema = roomNameTextSchema.transform((name) => name || null);
+
 const nicknameSchema = z
   .string()
   .trim()
@@ -276,10 +296,18 @@ function checkFourReversiRoomMode(
   }
 }
 
+const fourReversiWaitingRoomSchema = waitingRoomSchema.extend({
+  roundId: z.null(),
+  positionRevision: z.literal(0),
+});
+const fourReversiPlayingRoomSchema = playingRoomSchema.safeExtend({
+  roundId: z.uuid(),
+  positionRevision: z.int().nonnegative(),
+});
 export const fourReversiRoomSchema = z
   .discriminatedUnion("status", [
-    waitingRoomSchema.extend({ roundId: z.null(), positionRevision: z.literal(0) }),
-    playingRoomSchema.safeExtend({ roundId: z.uuid(), positionRevision: z.int().nonnegative() }),
+    fourReversiWaitingRoomSchema.extend(roomNameField),
+    fourReversiPlayingRoomSchema.safeExtend(roomNameField),
   ])
   .superRefine(checkFourReversiRoomMode);
 
@@ -382,8 +410,8 @@ const reversiPlayingRoomSchema = z
   })
   .refine((room) => new Set(room.players.map((p) => p.color)).size === 2);
 export const reversiRoomSchema = z.discriminatedUnion("status", [
-  reversiWaitingSchema,
-  reversiPlayingRoomSchema,
+  reversiWaitingSchema.extend(roomNameField),
+  reversiPlayingRoomSchema.safeExtend(roomNameField),
 ]);
 export type ReversiRoom = z.infer<typeof reversiRoomSchema>;
 export type ReversiLastRound = z.infer<typeof reversiLastRoundSchema>;
@@ -501,8 +529,8 @@ const gomokuPlayingRoomSchema = z
   })
   .refine((room) => new Set(room.players.map((p) => p.color)).size === 2);
 export const gomokuRoomSchema = z.discriminatedUnion("status", [
-  gomokuWaitingSchema,
-  gomokuPlayingRoomSchema,
+  gomokuWaitingSchema.extend(roomNameField),
+  gomokuPlayingRoomSchema.safeExtend(roomNameField),
 ]);
 export type GomokuRoom = z.infer<typeof gomokuRoomSchema>;
 export type GomokuLastRound = z.infer<typeof gomokuLastRoundSchema>;
@@ -640,8 +668,8 @@ const fourGomokuPlayingRoomSchema = z
   })
   .refine((room) => new Set(room.players.map((p) => p.color)).size === 4);
 export const fourGomokuRoomSchema = z.discriminatedUnion("status", [
-  fourGomokuWaitingSchema,
-  fourGomokuPlayingRoomSchema,
+  fourGomokuWaitingSchema.extend(roomNameField),
+  fourGomokuPlayingRoomSchema.safeExtend(roomNameField),
 ]);
 export type FourGomokuRoom = z.infer<typeof fourGomokuRoomSchema>;
 export type FourGomokuLastRound = z.infer<typeof fourGomokuLastRoundSchema>;
@@ -761,8 +789,8 @@ const shogiPlayingSchema = z
       room.players.every((p) => room.game.players[p.side] === p.id),
   );
 export const fourShogiRoomSchema = z.discriminatedUnion("status", [
-  shogiWaitingSchema,
-  shogiPlayingSchema,
+  shogiWaitingSchema.safeExtend(roomNameField),
+  shogiPlayingSchema.safeExtend(roomNameField),
 ]);
 export const standardShogiClockSchema = playingShogiClockSchema.extend({
   remainingMainMs: z.strictObject({ south: z.int().nonnegative(), north: z.int().nonnegative() }),
@@ -841,8 +869,8 @@ const standardShogiPlayingSchema = z
       room.players.every((p) => room.game.players[p.side] === p.id),
   );
 export const shogiRoomSchema = z.discriminatedUnion("status", [
-  standardShogiWaitingSchema,
-  standardShogiPlayingSchema,
+  standardShogiWaitingSchema.extend(roomNameField),
+  standardShogiPlayingSchema.safeExtend(roomNameField),
 ]);
 const otherRoomSchemas = [
   fourShogiRoomSchema,
@@ -908,7 +936,7 @@ const storedChatTextSchema = z
   .trim()
   .min(1)
   .refine((text) => Array.from(segmenter.segment(text)).length <= 200)
-  .refine((text) => !/(?:https?:\/\/|www\.|\b[a-z0-9-]+\.[a-z]{2,}\b)/i.test(text));
+  .refine((text) => !containsUrl(text));
 export const chatTextSchema = storedChatTextSchema.refine(
   (text) => countCharacters(text) <= chatCharacterLimit,
 );
@@ -946,11 +974,18 @@ const roomMembershipIssuedSchema = z.strictObject({
 });
 
 // 作成・参加では旧クライアントもこの応答を検証してから参加資格を保存します。
+const unnamedOtherRoomSchemas = [
+  z.discriminatedUnion("status", [shogiWaitingSchema, shogiPlayingSchema]),
+  z.discriminatedUnion("status", [reversiWaitingSchema, reversiPlayingRoomSchema]),
+  z.discriminatedUnion("status", [gomokuWaitingSchema, gomokuPlayingRoomSchema]),
+  z.discriminatedUnion("status", [fourGomokuWaitingSchema, fourGomokuPlayingRoomSchema]),
+  z.discriminatedUnion("status", [standardShogiWaitingSchema, standardShogiPlayingSchema]),
+] as const;
 export const fourReversiEntryRoomSchema = z
   .discriminatedUnion("status", [waitingRoomSchema, playingRoomSchema])
   .superRefine(checkFourReversiRoomMode);
 const roomEntryResponseSchema = z.strictObject({
-  room: z.union([fourReversiEntryRoomSchema, ...otherRoomSchemas]),
+  room: z.union([fourReversiEntryRoomSchema, ...unnamedOtherRoomSchemas]),
   membership: roomMembershipIssuedSchema,
 });
 
@@ -963,14 +998,23 @@ const roomSnapshotSchema = z.strictObject({
   stampsSupported: z.literal(true).optional(),
 });
 const roomEntryQuerySchema = z.object({ snapshot: z.literal("1").optional() });
+const roomEntrySnapshotSchema = roomSnapshotSchema.extend({
+  room: z.union([
+    z
+      .discriminatedUnion("status", [fourReversiWaitingRoomSchema, fourReversiPlayingRoomSchema])
+      .superRefine(checkFourReversiRoomMode),
+    ...unnamedOtherRoomSchemas,
+  ]),
+});
 const roomEntryResponseWithSnapshotSchema = roomEntryResponseSchema.extend({
-  snapshot: roomSnapshotSchema.optional(),
+  snapshot: roomEntrySnapshotSchema.optional(),
   currentMembership: roomMembershipSchema.optional(),
 });
 
 export function roomForEntryResponse(room: Room): z.infer<typeof roomEntryResponseSchema>["room"] {
-  if (!isFourReversiRoom(room)) return room;
-  const { roundId: _roundId, positionRevision: _positionRevision, ...entryRoom } = room;
+  const { roomName: _roomName, ...unnamedRoom } = room;
+  if (!isFourReversiRoom(unnamedRoom)) return unnamedRoom;
+  const { roundId: _roundId, positionRevision: _positionRevision, ...entryRoom } = unnamedRoom;
   return entryRoom;
 }
 
@@ -1003,6 +1047,7 @@ export const createRoomContract = {
   request: playerNameRequestSchema
     .extend({
       quickPlay: z.boolean(),
+      roomName: roomNameSchema.optional(),
       cpuLevel: cpuLevelSchema.optional(),
       mode: roomModeSchema.optional(),
       game: roomGameSchema.optional(),
@@ -1150,10 +1195,16 @@ export const roomSocketContract = {
   clientMessage: z.discriminatedUnion("type", [
     z.strictObject({ type: z.literal("room.auth"), token: membershipTokenSchema }),
     z.strictObject({ type: z.literal("room.ready.set"), ready: z.boolean() }),
+    z.strictObject({
+      type: z.literal("room.name.set"),
+      expectedPublicUpdatedAtMs: serverNowMsSchema,
+      roomName: roomNameSchema.nullable(),
+    }),
     z.strictObject({ type: z.literal("room.mode.set"), mode: roomModeSchema }),
     z.strictObject({
       type: z.literal("room.settings.apply"),
       expectedPublicUpdatedAtMs: serverNowMsSchema,
+      roomName: roomNameSchema.nullable().optional(),
       mode: roomModeSchema.optional(),
       timeControl: roomTimeControlSchema,
       threePlayerAttackProhibited: z.boolean().optional(),

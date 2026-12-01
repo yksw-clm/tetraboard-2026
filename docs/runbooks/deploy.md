@@ -106,6 +106,33 @@ bun run --cwd apps/worker preview:production
 - 旧版の `/profile` は `/account`、`/games/game-…` と `/guest/name` は `/games/four-reversi` へ302転送します。旧ルーム・棋譜は移行しません。旧ルームの取得失敗は既存のエラー画面からロビーへ戻れます。ログイン状態とオリジン別の `sessionStorage` は移行せず、再ログイン・再入室します。
 - 切替前にアカウントの追加移行を済ませ、CI成功後にドメイン・`APP_ORIGIN`・CIの `PRODUCTION_URL` を同じ変更で切り替えます。ドメインの割当先、HTML・API・WebSocket、Googleログイン、プロフィールと既存棋譜を確認した後、旧Worker `tetraboard`、旧D1 `tetraboard-db-prod`、旧R2 `tetraboard-objects-prod` を削除します。削除前に旧版へ戻す場合は、ドメインの割当先を旧Workerへ戻します。
 
+### TB-254 より前の Worker への切り戻し
+
+TB-254（ルーム名）より前の Worker へ戻す場合も、`0063_room_name.sql` で追加した列は残します。旧 Worker の保存スキーマで読めるよう、現行 Worker が動いている間に名前を消します。旧 Worker は索引の `room_name` を更新しないため、番号の再利用に備えて索引からも名前が消えたことを確認します。
+
+1. ルーム名の作成・変更が止まり、索引への書き込みが反映された状態で、戻す環境の D1 から名前付きの部屋番号を取得します。
+
+   ```sh
+   mise exec -- bun run --cwd apps/worker wrangler d1 execute APP_DB --env production --remote --command "SELECT room_id FROM room_index WHERE room_name IS NOT NULL ORDER BY room_id"
+   ```
+
+2. 取得した部屋ごとに、現行 Worker の管理 API を呼びます。`ROOM_CODE` は取得した5桁の番号、`TB254_ADMIN_COOKIE_FILE` は対象環境の管理者セッションを入れた curl 用の Cookie ファイルです。URL と `Origin` は同じ環境の `APP_ORIGIN` に揃えます。
+
+   ```sh
+   APP_ORIGIN=https://tetraboard.net
+   ROOM_CODE=12345
+   curl --fail-with-body --request POST \
+     --header "Origin: ${APP_ORIGIN}" \
+     --cookie "${TB254_ADMIN_COOKIE_FILE}" \
+     "${APP_ORIGIN}/api/admin/rooms/${ROOM_CODE}/room-name/clear"
+   ```
+
+3. 索引への反映を待ち、手順1の SELECT が0件になったことを確かめてから戻します。管理 API が 404 を返した部屋は、閉鎖の反映後に索引の名前が消えたことを同じ SELECT で確かめます。名前の書き込みが続く場合や、索引への反映を確認できない場合は修正を前進適用します。
+
+   索引の書き込みが失敗して再送を待っている部屋は、保存状態に名前があっても索引に出ないため、この手順では見つけられません。D1 の障害と切り戻しが重なったときは、この手順で戻さず前進適用します（2026-12-01 に開発者が決定）。
+
+開発環境では `--env development` と `APP_ORIGIN=https://tetraboard-dev.chaossi-lab.workers.dev` を使います。削除 API は保存状態から名前のキーを取り除き、索引の名前を `NULL` にします。閉鎖したルームも索引の名前が `NULL` になります。
+
 ## 本番AIと4ゲーム同時公開
 
 2026-11-11の開発者指示により、本番専用AI 4コンテナと4ゲームのレート戦を同時公開する構成です。本番の外部AIはレート戦だけで使い、通常ルーム・大会のCPU、ルール・時計・レート計算は変更しません。設定追加と実際の公開を区別し、以下の確認・承認が終わるまでmainへ取り込みません。

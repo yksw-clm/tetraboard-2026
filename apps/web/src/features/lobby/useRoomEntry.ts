@@ -67,6 +67,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
   const account = useAccount();
   const restored = useRegistrationRestore();
   const [name, setName] = useState(() => restored?.entry?.name ?? readGuestName());
+  const [roomName, setRoomName] = useState("");
   const [roomCode, setRoomCode] = useState(restored?.entry?.roomCode ?? "");
   const [timeControl, setTimeControl] = useState<RoomTimeControl>(
     restored?.entry?.timeControl ?? roomTimeControl,
@@ -87,6 +88,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
     selectedRoomCode = roomCode,
     instanceId?: string,
     avatarPresetId?: AvatarPresetId,
+    roomName?: string,
     friendRoom?: FriendRoomSubmission,
   ): Promise<void> {
     if (submitting.current || account.loading || account.error) return;
@@ -154,6 +156,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
         createRoomRequests[game]({
           name: user ? undefined : name,
           quickPlay: intent === "quick",
+          ...(roomName === undefined ? {} : { roomName }),
           ...(intent === "quick" ? { cpuLevel } : {}),
           mode: friendRoomSettings?.mode ?? mode,
           timeControl: friendRoomSettings?.timeControl ?? timeControl,
@@ -244,7 +247,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
     game,
     !account.loading && !account.error && isSubmitting === null,
     (request) => {
-      void submitRoom("create", undefined, undefined, undefined, request);
+      void submitRoom("create", undefined, undefined, undefined, undefined, request);
     },
   );
 
@@ -252,6 +255,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
     registrationDraft: restored?.entry,
     name,
     setName,
+    roomNameDraft: { value: roomName, onChange: setRoomName },
     roomCode,
     setRoomCode,
     mode,

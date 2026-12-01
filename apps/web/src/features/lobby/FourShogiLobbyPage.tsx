@@ -21,6 +21,7 @@ export function FourShogiLobbyPage() {
         showRatedMatchmaking={available}
         registrationDraft={entry.registrationDraft}
         name={entry.name}
+        roomNameDraft={entry.roomNameDraft}
         roomCode={entry.roomCode}
         mode={entry.mode}
         cpuLevel={entry.cpuLevel}
@@ -36,9 +37,7 @@ export function FourShogiLobbyPage() {
         onTimeControlChange={entry.setTimeControl}
         onThreePlayerAttackChange={entry.setThreePlayerAttackProhibited}
         onClearMessage={entry.clearMessage}
-        onSubmitRoom={(intent, roomId, instanceId, avatarPresetId) =>
-          void entry.submitRoom(intent, roomId, instanceId, avatarPresetId)
-        }
+        onSubmitRoom={entry.submitRoom}
         renderRooms={(onJoin) => (
           <LobbyList
             {...lobby}

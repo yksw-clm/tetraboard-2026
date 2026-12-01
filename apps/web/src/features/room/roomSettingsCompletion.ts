@@ -8,6 +8,8 @@ export function commonSettingsComplete(
   if (room.status !== "waiting") return true;
   switch (command.type) {
     case "room.settings.apply": {
+      if (command.roomName !== undefined && (room.roomName ?? null) !== command.roomName)
+        return false;
       if (command.mode !== undefined && room.settings.mode !== command.mode) return false;
       if (
         room.settings.timeControl.mainTimeMs !== command.timeControl.mainTimeMs ||
@@ -45,6 +47,8 @@ export function commonSettingsComplete(
         .sort();
       return JSON.stringify(added) === JSON.stringify(requested);
     }
+    case "room.name.set":
+      return (room.roomName ?? null) === command.roomName;
     case "room.mode.set":
       return room.settings.mode === command.mode;
     case "room.time-control.set":

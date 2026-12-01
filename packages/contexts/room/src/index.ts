@@ -20,6 +20,7 @@ export * from "./use-cases/participants";
 export * from "./use-cases/ports";
 export * from "./use-cases/progress";
 export * from "./use-cases/rematch";
+export { clearRoomName, setRoomName } from "./use-cases/roomName";
 export * from "./use-cases/removeWaitingPlayer";
 export * from "./use-cases/settings";
 export * from "./use-cases/start";
