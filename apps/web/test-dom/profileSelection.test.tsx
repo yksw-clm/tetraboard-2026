@@ -406,6 +406,51 @@ test("フォーム用の画面は既定背景と下部のロビーリンクを�
   expect(view.querySelector(".app-theme.lobby-background")).not.toBeNull();
 });
 
+test.each([false, true])(
+  "マイページの大会優勝歴はゲーム共通で本人切替後に消える（ゲスト: %s）",
+  async (isGuest) => {
+    const profileId = "a0000000-0000-4000-8000-000000000001";
+    const nextProfileId = "a0000000-0000-4000-8000-000000000002";
+    const winRequests = () => requests.filter(({ url }) => url.includes("/tournament-wins"));
+    const page = (id: string) =>
+      wrap({ ...profile, profileId: id, isGuest }, "/account")(<ProfilePage />);
+    const view = render(page(profileId));
+    expect(winRequests().map(({ url }) => url)).toEqual([
+      `/api/players/${profileId}/tournament-wins`,
+    ]);
+    winRequests()[0]!.respond({ profileId, count: 1 });
+    await flush();
+    const card = view.querySelector<HTMLElement>('[data-testid="account-profile-card"]')!;
+    expect(card.querySelector('[aria-label="大会優勝 1回"]')?.textContent).toBe("🏆 大会優勝");
+    expect(card.textContent!.indexOf(`@${profile.username}`)).toBeLessThan(
+      card.textContent!.indexOf("大会優勝"),
+    );
+    expect(view.querySelector('header [aria-label^="大会優勝"]')).toBeNull();
+
+    await chooseGame(view, "四人将棋");
+    chooseMode(view, "ダブルス");
+    expect(winRequests()).toHaveLength(1);
+    press(card, "🏆 大会優勝");
+    await flush();
+    const oldHistory = winRequests()[1]!;
+    expect(oldHistory.url).toEndWith("?view=history");
+
+    rerender(view, page(nextProfileId));
+    await flush();
+    expect(oldHistory.init.signal?.aborted).toBe(true);
+    winRequests()[2]!.respond({ profileId: nextProfileId, count: 0 });
+    oldHistory.respond({
+      profileId,
+      items: [{ id: 1, name: "切替前の大会", startsAtMs: 1 }],
+      nextCursor: null,
+    });
+    await flush();
+    expect(view.querySelector('[aria-label^="大会優勝"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.textContent).not.toContain("切替前の大会");
+  },
+);
+
 test("四人五目並べのダブルス戦績と履歴を表示し、ゲーム往復と再表示で選択を復元する", async () => {
   const { view, router } = profilePage({
     accountSelection: { game: "four-gomoku", modes: { "four-gomoku": "singles" } },

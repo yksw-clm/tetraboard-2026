@@ -24,6 +24,7 @@ import { AccountMenu } from "./AccountMenu";
 import { useAccount } from "./useAccount";
 import { ProfileForm } from "./ProfileForm";
 import { ProfileDetails } from "../players/ProfileDetails";
+import { TournamentChampionTitle } from "../players/TournamentChampionTitle";
 import { readGuestRegistration } from "./guestRegistration";
 import { GuestRegistrationCompletion } from "./GuestRegistrationCompletion";
 import { useSocialSignIn } from "./useSocialSignIn";
@@ -39,14 +40,12 @@ export function AccountPageShell({
   game = defaultGameId,
   profile,
   navigation,
-  modeTabs,
 }: {
   children: ReactNode;
   layout?: "form" | "profile" | "login";
   game?: GameId;
   profile?: ReactNode;
   navigation?: ReactNode;
-  modeTabs?: ReactNode;
 }) {
   const { user } = useAccount();
   const profileLayout = layout === "profile";
@@ -86,7 +85,6 @@ export function AccountPageShell({
             <>
               {profile}
               {navigation}
-              {modeTabs}
             </>
           )}
           {children}
@@ -299,61 +297,51 @@ function AccountProfilePage({
   );
   return (
     <>
-      <AppTabs
-        selectedKey={mode}
-        onSelectionChange={(key) => setMode(key as RoomMode)}
-        className="contents"
+      <AccountPageShell
+        layout="profile"
+        game={game}
+        profile={
+          <AccountProfileCard user={user} notice={notice} editButton={editButton} mobile={mobile} />
+        }
+        navigation={
+          <ProfileGameButtons
+            game={game}
+            onChange={setGame}
+            ratingForGame={(id) => ratings.games?.[id].summary}
+          />
+        }
       >
-        <AccountPageShell
-          layout="profile"
-          game={game}
-          profile={
-            <AccountProfileCard
-              user={user}
-              notice={notice}
-              editButton={editButton}
-              mobile={mobile}
-            />
-          }
-          navigation={
-            <ProfileGameButtons
-              game={game}
-              onChange={setGame}
-              ratingForGame={(id) => ratings.games?.[id].summary}
-            />
-          }
-          modeTabs={
-            <AppTabs.List
-              aria-label="プロフィールの対局モード"
-              hidden={!gameCatalog[game].hasModes}
-              aria-hidden={!gameCatalog[game].hasModes || undefined}
-              className={cn(
-                "w-full min-w-0 self-start [@media(min-width:651px)]:w-[240px]",
-                !gameCatalog[game].hasModes && "hidden!",
-              )}
-            >
-              {(["singles", "doubles"] as const).map((tab) => (
-                <AppTabs.Tab
-                  key={tab}
-                  id={tab}
-                  render={(props) =>
-                    "href" in props ? (
-                      <a {...props} aria-controls={props["aria-selected"] ? panelId : undefined} />
-                    ) : (
-                      <div
-                        {...props}
-                        aria-controls={props["aria-selected"] ? panelId : undefined}
-                      />
-                    )
-                  }
-                >
-                  {!gameCatalog[game].hasModes ? "" : tab === "singles" ? "シングルス" : "ダブルス"}
-                  <AppTabs.Indicator />
-                </AppTabs.Tab>
-              ))}
-            </AppTabs.List>
-          }
+        <AppTabs
+          selectedKey={mode}
+          onSelectionChange={(key) => setMode(key as RoomMode)}
+          className="contents"
         >
+          <AppTabs.List
+            aria-label="プロフィールの対局モード"
+            hidden={!gameCatalog[game].hasModes}
+            aria-hidden={!gameCatalog[game].hasModes || undefined}
+            className={cn(
+              "w-full min-w-0 self-start [@media(min-width:651px)]:w-[240px]",
+              !gameCatalog[game].hasModes && "hidden!",
+            )}
+          >
+            {(["singles", "doubles"] as const).map((tab) => (
+              <AppTabs.Tab
+                key={tab}
+                id={tab}
+                render={(props) =>
+                  "href" in props ? (
+                    <a {...props} aria-controls={props["aria-selected"] ? panelId : undefined} />
+                  ) : (
+                    <div {...props} aria-controls={props["aria-selected"] ? panelId : undefined} />
+                  )
+                }
+              >
+                {!gameCatalog[game].hasModes ? "" : tab === "singles" ? "シングルス" : "ダブルス"}
+                <AppTabs.Indicator />
+              </AppTabs.Tab>
+            ))}
+          </AppTabs.List>
           {error && <AccountStatus />}
           {/* 選択パネルを取り外さず、タブの参照先を同じDOMにそろえます。 */}
           <AppTabs.Panel
@@ -378,8 +366,8 @@ function AccountProfilePage({
               <MatchHistory game={game} mode={mode} />
             </div>
           </AppTabs.Panel>
-        </AccountPageShell>
-      </AppTabs>
+        </AppTabs>
+      </AccountPageShell>
       {editing && (
         <AppDialog
           title="プロフィールを編集"
@@ -414,6 +402,7 @@ function AccountProfileCard({
   editButton: ReactNode;
   mobile: boolean;
 }) {
+  const { refresh } = useAccount();
   return (
     <AppCard data-testid="account-profile-card">
       <div className="grid grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-x-4 [@media(max-width:650px)]:grid-cols-[64px_minmax(0,1fr)]">
@@ -431,6 +420,13 @@ function AccountProfileCard({
         </div>
         {!mobile && editButton}
       </div>
+      {user.profileId && (
+        <TournamentChampionTitle
+          key={user.profileId}
+          profileId={user.profileId}
+          onUnavailable={() => void refresh("privacy")}
+        />
+      )}
       {!user.isGuest && (
         <ProfileDetails profileMessage={user.profileMessage} favoriteGames={user.favoriteGames} />
       )}

@@ -421,6 +421,8 @@ Webの `roomNames.test.tsx` は大会・レート・通常の名称、番号な�
 
 ## プレイヤー情報と戦績の表示
 
+大会の優勝歴は、Workerの `tournamentResults.test.ts` で確定の前後、`tournamentList.test.ts` で公開結果との一致・ページ境界・退会・統合、`guestLinkFences.test.ts` でゲストの新規連携を確認します。`test-bun/playerTournamentWinsIndex.test.ts` は件数・履歴の先頭と続きのSQLの実行計画を検査します。Webの `publicPlayerPage.test.tsx`・`profileSelection.test.tsx` では、0件・1件・複数件、操作時の履歴取得、追加読込と本人切替を確認します。実ブラウザでは、320px幅とデスクトップで80文字の大会名を最後まで読めること、結果リンク、閉じたときのフォーカス復帰を確認します。
+
 ひとこと・お気に入りゲームはWorkerの `profileDetails.test.ts` と `playerProfiles.test.ts`・`guestAccounts.test.ts` で、30／31書記素・絵文字・空白・改行、0／3／4ゲーム・不正ID・重複、初回設定・旧フォームの省略時保持・明示的な削除・ゲストの拒否を確認します。公開ID・入室済みの部屋・保存棋譜の参照から現在値を取得し、要求がない旧クライアントへの応答形状、統合先の優先、退会後の非公開を検証します。
 
 Webの `profileDetails.test.tsx` は選択上限と解除、通常テキストの表示、未設定項目の省略、保存・失敗・再試行・取消・マイページへの反映をDOMで確認します。`accountRecovery.test.tsx` は認証再確認中の追加項目の下書き保持、`avatarPresets.test.tsx` はゲストにも設定項目を表示し、ID・ひとことの入力が読み取り専用であることを確認します。お気に入りの各ゲーム色・20／24pxの盤面画像・選択枠とチェック・2列から1列への切替は一時的な画面撮影で確認し、自動テストやworkflowは追加しません。スマホでの配置、吹き出しの先端とアイコンの位置、30文字・絵文字・長い英数字の実寸での折り返しは手動確認とし、未実施の場合はPRに明記します。

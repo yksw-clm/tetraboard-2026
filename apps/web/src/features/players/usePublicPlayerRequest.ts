@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 export type PublicPlayerRequest<T> = { status: "loading" | "error" } | { status: "ready"; data: T };
 
@@ -7,33 +7,44 @@ export function usePublicPlayerRequest<T>(
   schema: { parse(value: unknown): T },
   onUnavailable?: () => void,
 ) {
-  const [request, setRequest] = useState({ url });
+  const [request, setRequest] = useState<{ url: string | null; background?: boolean }>({ url });
   if (request.url !== url) setRequest({ url });
   const [response, setResponse] = useState<{
     request: typeof request;
     result: PublicPlayerRequest<T>;
   }>();
+  const notifyUnavailable = useEffectEvent(() => onUnavailable?.());
   useEffect(() => {
     const url = request.url;
     if (url === null) return;
     const controller = new AbortController();
     const complete = (result: PublicPlayerRequest<T>) => {
-      if (!controller.signal.aborted) setResponse({ request, result });
+      if (!controller.signal.aborted && (!request.background || result.status === "ready"))
+        setResponse({ request, result });
     };
     void (async () => {
       try {
         const reply = await fetch(url, { cache: "no-store", signal: controller.signal });
         if (controller.signal.aborted) return;
-        if (reply.status === 404 && onUnavailable) onUnavailable();
-        else if (!reply.ok) complete({ status: "error" });
-        else complete({ status: "ready", data: schema.parse(await reply.json()) });
+        if (!reply.ok) {
+          complete({ status: "error" });
+          if (reply.status === 404) notifyUnavailable();
+        } else complete({ status: "ready", data: schema.parse(await reply.json()) });
       } catch {
         complete({ status: "error" });
       }
     })();
     return () => controller.abort();
-  }, [request, schema, onUnavailable]);
+  }, [request, schema]);
   const result: PublicPlayerRequest<T> =
-    request.url === url && response?.request === request ? response.result : { status: "loading" };
-  return { result, retry: () => setRequest({ url }) };
+    request.url === url &&
+    response &&
+    (response.request === request || (request.background && response.request.url === url))
+      ? response.result
+      : { status: "loading" };
+  return {
+    result,
+    retry: () => setRequest({ url }),
+    recheck: () => setRequest({ url, background: result.status === "ready" }),
+  };
 }

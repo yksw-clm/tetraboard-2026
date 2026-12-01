@@ -5,8 +5,13 @@ import { gameIds } from "@tetraboard/protocol/games";
 import { tournamentListSchema, tournamentDetailSchema } from "@tetraboard/protocol";
 import worker from "../src/worker";
 import { publicTournamentList } from "../src/adapters/tournament/store";
+import {
+  playerTournamentWinsCountSql,
+  playerTournamentWinsHistorySql,
+} from "../src/adapters/tournament/playerTournamentWinsSql";
 import { requestDeletion } from "../src/flows/accountPurge/requestDeletion";
 import { mergeGuestAccounts } from "../src/flows/guestRegistration/guestLink";
+import { deleteAccountData, purgeTournaments } from "../src/flows/accountPurge/deletionCleanup";
 import { accountFixture, origin } from "./accountFixtures";
 
 const db = (env as typeof env & { TOURNAMENT_PRIVACY_TEST_DB: D1Database })
@@ -68,11 +73,12 @@ async function player(name: string, guest = false) {
   const user = await accountFixture(true, crypto.randomUUID(), db);
   accounts.add(user.id);
   const avatar = crypto.randomUUID();
+  const profileId = crypto.randomUUID();
   await db
-    .prepare("UPDATE user SET name=?,avatarKey=?,isAnonymous=? WHERE id=?")
-    .bind(name, `avatars/${avatar}.webp`, guest ? 1 : 0, user.id)
+    .prepare("UPDATE user SET name=?,avatarKey=?,isAnonymous=?,publicProfileId=? WHERE id=?")
+    .bind(name, `avatars/${avatar}.webp`, guest ? 1 : 0, profileId, user.id)
     .run();
-  return { ...user, name, avatar };
+  return { ...user, name, avatar, profileId };
 }
 async function score(key: string, accountId: string, rank: number, games = 1) {
   const id = crypto.randomUUID();
@@ -96,6 +102,49 @@ const request = (query = "") =>
     { ...env, APP_DB: db },
     {} as ExecutionContext,
   );
+const wins = (profileId: string, query = "", database = db) =>
+  worker.fetch(
+    new Request(`${origin}/api/players/${profileId}/tournament-wins${query}`),
+    { ...env, APP_DB: database },
+    {} as ExecutionContext,
+  );
+
+async function winData(profileId: string, query = "", database = db) {
+  const response = await wins(profileId, query, database);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  return response.json();
+}
+
+async function winError(response: Promise<Response>, status: number) {
+  const actual = await response;
+  expect(actual.status).toBe(status);
+  expect(actual.headers.get("Cache-Control")).toBe("no-store");
+  expect(await actual.json()).toEqual({ message: expect.any(String) });
+}
+
+function onWinRead(sql: string, afterRead: () => Promise<void>) {
+  async function observe<T>(pending: Promise<T>) {
+    const result = await pending;
+    await afterRead();
+    return result;
+  }
+  return {
+    prepare(query: string) {
+      const statement = db.prepare(query);
+      if (query !== sql) return statement;
+      return {
+        bind: (...values: unknown[]) => {
+          const bound = statement.bind(...values);
+          return {
+            first: (column: string) => observe(bound.first(column)),
+            all: () => observe(bound.all()),
+          };
+        },
+      };
+    },
+  } as D1Database;
+}
 async function list(query = "") {
   const response = await request(query);
   expect(response.status).toBe(200);
@@ -152,8 +201,37 @@ test("優勝者は確定した1位の全員だけを返し、未確定と0局の
   await score(noContest, runner.id, 1, 0);
   const upcoming = await tournament(5, now + 10000);
   await score(upcoming, runner.id, 1);
+  const draft = await tournament(null, now - 21000, true);
+  await score(draft, runner.id, 1);
+  const inactive = await tournament(6, now - 22000, true);
+  const winDeleted = await score(inactive, runner.id, 1);
+  await db.prepare("UPDATE tournament_entries SET deleted=1 WHERE id=?").bind(winDeleted).run();
+  const mismatched = await tournament(7, now - 24000, true);
+  const wrongScore = await score(mismatched, runner.id, 1);
+  await db
+    .prepare("UPDATE tournament_scores SET tournament_key=? WHERE entry_id=?")
+    .bind(draft, wrongScore)
+    .run();
+  await db
+    .prepare("UPDATE tournament_scores SET first=1 WHERE tournament_key=? AND final_rank=3")
+    .bind(finished)
+    .run();
   const result = await list();
   const winners = result.tournaments.find((item) => item.id === 1)!.winners;
+  for (const champion of tied) {
+    expect(await winData(champion.profileId)).toEqual({ profileId: champion.profileId, count: 1 });
+    expect(await winData(champion.profileId, "?view=history")).toEqual({
+      profileId: champion.profileId,
+      items: [{ id: 1, name: "大会1", startsAtMs: now - 10000 }],
+      nextCursor: null,
+    });
+  }
+  expect(await winData(runner.profileId)).toEqual({ profileId: runner.profileId, count: 0 });
+  expect(await winData(runner.profileId, "?view=history")).toEqual({
+    profileId: runner.profileId,
+    items: [],
+    nextCursor: null,
+  });
   expect(winners.map((winner) => winner.name).sort()).toEqual(["優勝者A", "優勝者B"]);
   for (const champion of tied)
     expect(winners.find((winner) => winner.name === champion.name)).toMatchObject({
@@ -179,7 +257,7 @@ test("確定優勝者のプロフィール変更は反映し、退会受付直�
   const champion = await player("旧優勝名"),
     other = await player("同率優勝者"),
     runner = await player("次順位");
-  const entry = await score(key, champion.id, 1);
+  await score(key, champion.id, 1);
   await score(key, other.id, 1);
   await score(key, runner.id, 3);
   const updatedAvatar = crypto.randomUUID();
@@ -191,15 +269,23 @@ test("確定優勝者のプロフィール変更は反映し、退会受付直�
     name: "新優勝名",
     avatarUrl: `/api/avatars/${updatedAvatar}`,
   });
-  expect(await requestDeletion({ ...env, APP_DB: db }, champion.id, crypto.randomUUID())).toBe(
-    true,
-  );
+  expect(await winData(champion.profileId)).toEqual({ profileId: champion.profileId, count: 1 });
+  const duringDeletion = onWinRead(playerTournamentWinsCountSql, async () => {
+    expect(await requestDeletion({ ...env, APP_DB: db }, champion.id, crypto.randomUUID())).toBe(
+      true,
+    );
+  });
+  await winError(wins(champion.profileId, "", duringDeletion), 404);
   for (const detached of [false, true]) {
-    if (detached)
-      await db
-        .prepare("UPDATE tournament_entries SET account_id=NULL WHERE id=?")
-        .bind(entry)
-        .run();
+    if (detached) {
+      const appEnv = { ...env, APP_DB: db };
+      await purgeTournaments(appEnv, champion.id);
+      await deleteAccountData(appEnv, champion.id);
+    }
+    await winError(wins(champion.profileId), 404);
+    await winError(wins(champion.profileId, "?view=history"), 404);
+    expect(await winData(other.profileId)).toEqual({ profileId: other.profileId, count: 1 });
+    expect(await winData(runner.profileId)).toEqual({ profileId: runner.profileId, count: 0 });
     const result = await list();
     expect(result.tournaments[0]!.winners).toContainEqual({
       name: "退会したプレイヤー",
@@ -224,16 +310,12 @@ test("確定優勝者のプロフィール変更は反映し、退会受付直�
   }
 });
 
-test("優勝者のゲスト統合後は同じ確定順位のまま統合先の現在名と画像を返す", async () => {
-  const key = await tournament(1, Date.now() - 10000, true);
-  const guest = await player("統合前のゲスト", true),
-    target = await player("統合先の名前");
-  const entry = await score(key, guest.id, 1);
+async function pendingMerge(guest: Awaited<ReturnType<typeof player>>, targetId: string) {
   const tokenHash = crypto.randomUUID(),
     state = crypto.randomUUID();
   const session = await db
     .prepare("SELECT id FROM session WHERE userId=?")
-    .bind(target.id)
+    .bind(targetId)
     .first<{ id: string }>();
   await db.batch([
     db
@@ -243,19 +325,36 @@ test("優勝者のゲスト統合後は同じ確定順位のまま統合先の�
       .prepare(
         "INSERT INTO guest_oauth_flows(state,guest_id,guest_token_hash,provider,started_at_ms,expires_at_ms,target_id,target_session_id,is_new_target) VALUES(?,?,?,'google',?,?,?,?,0)",
       )
-      .bind(state, guest.id, tokenHash, Date.now(), Date.now() + 60000, target.id, session!.id),
+      .bind(state, guest.id, tokenHash, Date.now(), Date.now() + 60000, targetId, session!.id),
   ]);
-  await mergeGuestAccounts(
-    { ...env, APP_DB: db },
-    {
-      state,
-      guest_id: guest.id,
-      target_id: target.id,
-      target_session_id: session!.id,
-      name: guest.name,
-      is_new_target: 0,
-    },
+  return () =>
+    mergeGuestAccounts(
+      { ...env, APP_DB: db },
+      {
+        state,
+        guest_id: guest.id,
+        target_id: targetId,
+        target_session_id: session!.id,
+        name: guest.name,
+        is_new_target: 0,
+      },
+    );
+}
+
+test("優勝者のゲスト統合後は同じ確定順位のまま統合先の現在名と画像を返す", async () => {
+  const key = await tournament(1, Date.now() - 10000, true);
+  const guest = await player("統合前のゲスト", true),
+    target = await player("統合先の名前");
+  const entry = await score(key, guest.id, 1);
+  const merge = await pendingMerge(guest, target.id);
+  expect(await winData(guest.profileId)).toEqual({ profileId: guest.profileId, count: 1 });
+  expect(await winData(target.profileId)).toEqual({ profileId: target.profileId, count: 0 });
+  await winError(
+    wins(guest.profileId, "?view=history", onWinRead(playerTournamentWinsHistorySql(false), merge)),
+    404,
   );
+  await winError(wins(guest.profileId), 404);
+  expect(await winData(target.profileId)).toEqual({ profileId: target.profileId, count: 1 });
   const result = await list();
   expect(result.tournaments[0]!.winners).toEqual([
     { name: target.name, avatarUrl: `/api/avatars/${target.avatar}` },
@@ -267,6 +366,93 @@ test("優勝者のゲスト統合後は同じ確定順位のまま統合先の�
       .bind(entry)
       .first(),
   ).toEqual({ final_rank: 1 });
+});
+
+test("同じ大会の統合競合では、それぞれの大会優勝歴を保持する", async () => {
+  const key = await tournament(1, Date.now() - 10000, true);
+  const guest = await player("元のゲスト", true);
+  const target = await player("既存の登録者");
+  await score(key, guest.id, 1);
+  await score(key, target.id, 2);
+
+  const merge = await pendingMerge(guest, target.id);
+  await expect(merge()).rejects.toThrow();
+  expect(await winData(guest.profileId)).toEqual({ profileId: guest.profileId, count: 1 });
+  expect(await winData(target.profileId)).toEqual({ profileId: target.profileId, count: 0 });
+});
+
+test("大会優勝回数を通算し、改称した過去大会を公開番号の降順で20件ずつ返す", async () => {
+  const start = Date.UTC(2024, 0, 1);
+  const champion = await player("同じ名前");
+  const other = await player("同じ名前");
+  for (let id = 1; id <= 21; id++) {
+    const key = await tournament(id, start + id * 2000, true);
+    if (id === 1)
+      await db
+        .prepare(
+          "UPDATE tournaments SET game='four-reversi',rule_version=2,settings_json=?,name='改称後の大会' WHERE key=?",
+        )
+        .bind(
+          '{"game":"four-reversi","mode":"singles","timeControl":{"mainTimeMs":0,"byoyomiMs":30000}}',
+          key,
+        )
+        .run();
+    await score(key, champion.id, 1);
+  }
+  const profileId = champion.profileId;
+  const reads: string[] = [];
+  const measured = {
+    prepare(sql: string) {
+      if (sql.includes("FROM tournament_entries")) reads.push(sql);
+      return db.prepare(sql);
+    },
+  } as D1Database;
+  expect(await winData(other.profileId)).toEqual({ profileId: other.profileId, count: 0 });
+  expect(await winData(profileId, "", measured)).toEqual({ profileId, count: 21 });
+  const items = Array.from({ length: 20 }, (_, index) => {
+    const id = 21 - index;
+    return { id, name: `大会${id}`, startsAtMs: start + id * 2000 };
+  });
+  expect(await winData(profileId, "?view=history", measured)).toEqual({
+    profileId,
+    items,
+    nextCursor: 2,
+  });
+  expect(await winData(profileId, "?view=history&cursor=2", measured)).toEqual({
+    profileId,
+    items: [{ id: 1, name: "改称後の大会", startsAtMs: start + 2000 }],
+    nextCursor: null,
+  });
+  expect(reads).toEqual([
+    playerTournamentWinsCountSql,
+    playerTournamentWinsHistorySql(false),
+    playerTournamentWinsHistorySql(true),
+  ]);
+});
+
+test("優勝歴APIは無効な照会・内部ID・非公開プロフィール・D1障害を区別する", async () => {
+  const { profileId, id } = await player("公開プロフィール");
+  for (const query of [
+    "?view=count",
+    "?cursor=2",
+    "?view=history&cursor=",
+    "?view=history&cursor=0",
+    "?view=history&cursor=2e1",
+    "?view=history&cursor=9007199254740992",
+    "?view=history&view=history",
+    "?view=history&cursor=2&cursor=3",
+    "?game=four-shogi",
+  ])
+    await winError(wins(profileId, query), 400);
+  await winError(wins("bad-profile-id"), 400);
+  await winError(wins(id), 404);
+  await winError(wins(crypto.randomUUID()), 404);
+  const broken = onWinRead(playerTournamentWinsCountSql, async () => {
+    throw new Error("D1 unavailable");
+  });
+  await winError(wins(profileId, "", broken), 503);
+  await db.prepare("UPDATE user SET profileCompleted=0 WHERE id=?").bind(id).run();
+  await winError(wins(profileId), 404);
 });
 
 test("優勝者は表示する20大会分を一括取得し、一覧の大会数でD1往復を増やさない", async () => {

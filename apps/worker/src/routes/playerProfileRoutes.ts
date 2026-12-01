@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import {
   getPlayerGameRatingsContract,
   getPlayerProfileContract,
+  getPlayerTournamentWinsContract,
   listPlayerMatchesContract,
   ratedMatchmakingGameIds,
 } from "@tetraboard/protocol";
@@ -12,6 +13,10 @@ import { readGameRatingSummary } from "../adapters/matchmaking/ratedMatchmaking"
 import { readStoredMatch } from "../adapters/record/matchDataContracts";
 import { participantProfiles } from "../adapters/record/matchProfiles";
 import { D1MatchReadStore } from "../adapters/record/matchReadStore";
+import {
+  countPlayerTournamentWins,
+  readPlayerTournamentWins,
+} from "../adapters/tournament/playerTournamentWins";
 export const playerProfileRoutes = new Hono<{ Bindings: Env }>();
 playerProfileRoutes.get(getPlayerProfileContract.path, async (c) => {
   c.header("Cache-Control", "no-store");
@@ -25,6 +30,43 @@ playerProfileRoutes.get(getPlayerProfileContract.path, async (c) => {
   } catch {
     console.error("Player profile request failed");
     return c.json({ message: "プレイヤー情報を取得できませんでした。" }, 503);
+  }
+});
+
+playerProfileRoutes.get(getPlayerTournamentWinsContract.path, async (c) => {
+  c.header("Cache-Control", "no-store");
+  const contract = getPlayerTournamentWinsContract;
+  const params = contract.params.safeParse(c.req.param());
+  const query = contract.query.safeParse(c.req.query());
+  if (
+    !params.success ||
+    !query.success ||
+    Object.values(c.req.queries()).some((values) => values.length > 1)
+  )
+    return c.json({ message: "大会の優勝歴の取得条件が正しくありません。" }, 400);
+  try {
+    const ports = playerProfilePorts(c.env);
+    const { profileId } = params.data;
+    const player = await resolvePublicPlayer(ports, profileId);
+    if (player?.profileId !== profileId)
+      return c.json({ message: "プロフィールを表示できません。" }, 404);
+    const result =
+      "view" in query.data
+        ? contract.historyResponse.parse({
+            profileId,
+            ...(await readPlayerTournamentWins(c.env.APP_DB, player.accountId, query.data.cursor)),
+          })
+        : contract.countResponse.parse({
+            profileId,
+            ...(await countPlayerTournamentWins(c.env.APP_DB, player.accountId)),
+          });
+    const current = await resolvePublicPlayer(ports, profileId);
+    if (current?.accountId !== player.accountId || current.profileId !== profileId)
+      return c.json({ message: "プロフィールを表示できません。" }, 404);
+    return c.json(result);
+  } catch {
+    console.error("Player tournament wins request failed");
+    return c.json({ message: "大会の優勝歴を取得できませんでした。" }, 503);
   }
 });
 

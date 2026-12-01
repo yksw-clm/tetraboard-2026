@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { afterEach, expect, test } from "vitest";
-import { accountFixture } from "./accountFixtures";
+import { accountFixture, origin } from "./accountFixtures";
 import {
   allStandings,
   entryCount,
@@ -11,6 +11,7 @@ import {
 } from "../src/adapters/tournament/store";
 import { requestDeletion } from "../src/flows/accountPurge/requestDeletion";
 import { resultPublication } from "./tournamentResultFixtures";
+import { playerProfileRoutes } from "../src/routes/playerProfileRoutes";
 
 const fixtureKeys = new Set<string>();
 const fixtureAccounts = new Set<string>();
@@ -262,11 +263,25 @@ test.each(["reserved", "playing", "saving"] as const)(
   "%sが1件でも残ると結果を確定せず、解決後に一度だけ確定する",
   async (phase) => {
     const { row, players } = await fixture(2);
+    const { publicProfileId: profileId } = (await env.APP_DB.prepare(
+      "SELECT publicProfileId FROM user WHERE id=?",
+    )
+      .bind(players[0]!.id)
+      .first<{ publicProfileId: string }>())!;
+    const wins = async () => {
+      const response = await playerProfileRoutes.fetch(
+        new Request(`${origin}/players/${profileId}/tournament-wins`),
+        env,
+      );
+      expect(response.status).toBe(200);
+      return response.json();
+    };
     await score(row, players[0]!, { points: 96 });
     await score(row, players[1]!, { points: 48 });
     const blocker = await match(row, phase);
     await finalizeTournament(env.APP_DB, row.key, row.ends_at_ms!);
     expect((await fresh(row)).finalized_at_ms).toBeNull();
+    expect(await wins()).toEqual({ profileId, count: 0 });
     expect(
       await env.APP_DB.prepare(
         "SELECT COUNT(*) AS n FROM tournament_scores WHERE tournament_key=? AND final_rank IS NOT NULL",
@@ -281,8 +296,10 @@ test.each(["reserved", "playing", "saving"] as const)(
     const finalized = await fresh(row);
     expect(finalized.finalized_at_ms).toBe(row.ends_at_ms);
     expect((await allStandings(env.APP_DB, finalized)).map((value) => value.rank)).toEqual([1, 2]);
+    expect(await wins()).toEqual({ profileId, count: 1 });
     await finalizeTournament(env.APP_DB, row.key, row.ends_at_ms! + 1000);
     expect((await fresh(row)).finalized_at_ms).toBe(row.ends_at_ms);
+    expect(await wins()).toEqual({ profileId, count: 1 });
   },
 );
 

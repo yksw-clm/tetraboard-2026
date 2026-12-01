@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import { mergeGuestAccounts, promoteGuestLink } from "../src/flows/guestRegistration/guestLink";
 import { guestLinkRoutes } from "../src/routes/guestLinkRoutes";
+import { playerProfileRoutes } from "../src/routes/playerProfileRoutes";
+import { origin } from "./accountFixtures";
 import {
   guestFenceDb as db,
   guestFenceFixture,
@@ -185,3 +187,32 @@ for (const promote of [false, true]) {
     ).toEqual({ last_sent_at_ms: 1 });
   });
 }
+
+test("新規連携では公開プロフィールの再設定後に元の大会優勝歴を表示する", async () => {
+  const f = await transitionFixture(true);
+  const { publicProfileId: profileId } = (await db
+    .prepare("SELECT publicProfileId FROM user WHERE id=?")
+    .bind(f.guest.id)
+    .first<{ publicProfileId: string }>())!;
+  await db.batch([
+    db
+      .prepare(`UPDATE tournaments SET published=1,finalized_at_ms=3,
+      public_id=(SELECT COALESCE(MAX(public_id),0)+1 FROM tournaments)
+      WHERE key=(SELECT tournament_key FROM tournament_entries WHERE account_id=?)`)
+      .bind(f.guest.id),
+    db
+      .prepare(`INSERT INTO tournament_scores(entry_id,tournament_key,games,final_rank)
+      SELECT id,tournament_key,1,1 FROM tournament_entries WHERE account_id=?`)
+      .bind(f.guest.id),
+  ]);
+  const wins = () =>
+    playerProfileRoutes.fetch(new Request(`${origin}/players/${profileId}/tournament-wins`), f.env);
+  expect(await (await wins()).json()).toEqual({ profileId, count: 1 });
+  await promoteGuestLink(f.request(), f.env, f.flow);
+  expect((await wins()).status).toBe(404);
+  await db
+    .prepare("UPDATE user SET profileCompleted=1 WHERE id=? AND isAnonymous=0")
+    .bind(f.guest.id)
+    .run();
+  expect(await (await wins()).json()).toEqual({ profileId, count: 1 });
+});

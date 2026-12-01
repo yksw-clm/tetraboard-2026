@@ -10,7 +10,7 @@ import { PublicPlayerPage } from "../src/features/players/PublicPlayerPage";
 import { startPageMetadata } from "../src/seo/pageMetadata";
 import { match } from "../test/fixtures/matchSummary";
 import { profile as signedIn } from "../test/fixtures/account";
-import { act, flush, press, render, requests } from "./harness";
+import { act, clock, flush, press, render, requests } from "./harness";
 
 const playerId = "10000000-0000-4000-8000-000000000001";
 const otherId = "20000000-0000-4000-8000-000000000002";
@@ -65,6 +65,7 @@ const histories = () =>
 const session = () => requests.findLast((request) => request.url === "/api/account/session")!;
 const ratings = () =>
   requests.filter(({ url }) => url.startsWith("/api/players/") && url.endsWith("/game-ratings"));
+const winRequests = () => requests.filter(({ url }) => url.includes("/tournament-wins"));
 const games = {
   "four-reversi": { status: "rated", rating: 1620 },
   "four-shogi": { status: "placement", games: 2 },
@@ -140,6 +141,192 @@ function open(initialEntry = pagePath, sameUrlLink = false) {
 const backButton = (view: HTMLElement) =>
   [...view.querySelectorAll("main button")].find((button) => button.textContent === "戻る");
 
+test("公開ゲストの大会優勝はゲーム切替後も同じ件数を使う", async () => {
+  const { view } = open();
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond({ ...player("four-reversi"), isGuest: true });
+  await flush();
+  expect(winRequests().map(({ url }) => url)).toEqual([`/api${pagePath}/tournament-wins`]);
+  expect(view.querySelector('[aria-label^="大会優勝"]')).toBeNull();
+  winRequests()[0]!.respond({ profileId: playerId, count: 1 });
+  await flush();
+  expect(view.querySelector('[aria-label="大会優勝 1回"]')?.textContent).toContain("大会優勝");
+
+  act(() => gameButton(view, "four-shogi").click());
+  await flush();
+  profiles()
+    .at(-1)!
+    .respond({ ...player("four-shogi"), isGuest: true });
+  await flush();
+  press(view, "ダブルス");
+  expect(view.querySelector('[aria-label="大会優勝 1回"]')).not.toBeNull();
+  expect(winRequests()).toHaveLength(1);
+});
+
+test("公開プロフィールの大会優勝歴をキーボードで開き、追加取得を再試行して元のボタンに戻る", async () => {
+  const { view } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  winRequests()[0]!.respond({ profileId: playerId, count: 21 });
+  await flush();
+  const title = view.querySelector<HTMLButtonElement>('[aria-label="大会優勝 21回"]')!;
+  expect(title.textContent).toBe("🏆 大会優勝 ×21");
+  expect(title.querySelector('[aria-hidden="true"]')?.textContent).toBe("🏆");
+  expect(winRequests()).toHaveLength(1);
+  const keyPress = (target: HTMLElement, key: string) =>
+    act(() => {
+      for (const type of ["keydown", "keyup"]) {
+        target.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
+      }
+    });
+  act(() => title.focus());
+  keyPress(title, "Enter");
+  await flush();
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("大会の優勝歴");
+  expect(winRequests()[1]!.url).toBe(`/api${pagePath}/tournament-wins?view=history`);
+  const longName = "長".repeat(80);
+  const startsAtMs = Date.UTC(2025, 11, 31, 15, 30);
+  const items = Array.from({ length: 20 }, (_, index) => ({
+    id: 21 - index,
+    name: index === 0 ? longName : `大会 ${21 - index}`,
+    startsAtMs,
+  }));
+  winRequests()[1]!.respond({ profileId: playerId, items, nextCursor: 2 });
+  await flush();
+  expect(dialog.querySelector("li")?.textContent).toContain(longName);
+  expect(dialog.querySelector("li")?.textContent).toContain("2026年1月1日");
+  expect(dialog.querySelector("li a")?.getAttribute("href")).toBe("/tournaments/21");
+  expect(dialog.querySelector("li a")?.textContent).toBe("結果を見る");
+
+  const more = [...dialog.querySelectorAll("button")].find(
+    (button) => button.textContent === "もっと見る",
+  )!;
+  act(() => more.focus());
+  press(dialog, "もっと見る");
+  await flush();
+  expect(document.activeElement === more).toBe(true);
+  expect(winRequests()[2]!.url).toEndWith("?view=history&cursor=2");
+  winRequests()[2]!.respond({}, 503);
+  await flush();
+  expect(dialog.querySelectorAll("li")).toHaveLength(20);
+  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain("取得できませんでした");
+  expect(document.activeElement === more).toBe(true);
+  press(dialog, "再試行");
+  await flush();
+  expect(document.activeElement === more).toBe(true);
+  expect(winRequests()[3]!.url).toBe(winRequests()[2]!.url);
+  winRequests()[3]!.respond({
+    profileId: playerId,
+    items: [{ id: 1, name: "最初の大会", startsAtMs }],
+    nextCursor: null,
+  });
+  await flush();
+  expect([...dialog.querySelectorAll("li a")].map((link) => link.getAttribute("href"))).toEqual(
+    Array.from({ length: 21 }, (_, i) => `/tournaments/${21 - i}`),
+  );
+  const finalResult = dialog.querySelector<HTMLAnchorElement>('a[href="/tournaments/1"]')!;
+  expect(document.activeElement === finalResult).toBe(true);
+  keyPress(finalResult, "Escape");
+  clock.advance(16);
+  await flush();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement === title).toBe(true);
+
+  keyPress(title, " ");
+  await flush();
+  winRequests()[4]!.respond({}, 503);
+  await flush();
+  const reopened = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const retry = [...reopened.querySelectorAll("button")].find(
+    (button) => button.textContent === "再試行",
+  )!;
+  act(() => retry.focus());
+  press(reopened, "再試行");
+  await flush();
+  expect(document.activeElement === retry).toBe(true);
+  const close = document.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="閉じる"]')!;
+  act(() => close.click());
+  clock.advance(16);
+  await flush();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement === title).toBe(true);
+  expect(winRequests()[5]!.init.signal?.aborted).toBe(true);
+});
+
+test("優勝歴APIの404ではプロフィールを再確認し、公開中なら称号欄だけ再試行できる", async () => {
+  const { view } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  winRequests()[0]!.respond("Not Found", 404);
+  await flush();
+  expect(view.querySelector("h1")?.textContent).toBe("公開プレイヤー");
+  expect(profiles()).toHaveLength(2);
+  profiles()[1]!.respond(player("four-reversi"));
+  await flush();
+  const retry = view.querySelector<HTMLButtonElement>('[aria-label="大会の優勝歴を再試行"]')!;
+  act(() => retry.click());
+  await flush();
+  winRequests()[1]!.respond({ profileId: playerId, count: 1 });
+  await flush();
+  const champion = view.querySelector<HTMLButtonElement>('[aria-label="大会優勝 1回"]')!;
+  act(() => champion.click());
+  await flush();
+  winRequests()[2]!.respond({ message: "プロフィールを表示できません。" }, 404);
+  await flush();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(view.querySelector('[aria-label="大会優勝 1回"]')).toBeNull();
+  profiles()[2]!.respond({ message: "プロフィールを表示できません。" }, 404);
+  await flush();
+  expect(view.querySelector("h1")?.textContent).toBe("プレイヤーページ");
+  expect(view.textContent).toContain("プロフィールを表示できません。");
+});
+
+test("別の公開プロフィールへ移ると、前の人の件数と履歴の遅い応答を破棄する", async () => {
+  const { view, router } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  const staleCount = winRequests()[0]!;
+  const visit = async (path: string, id: string) => {
+    await act(() => router.navigate(path));
+    await flush();
+    profiles().at(-1)!.respond(player("four-reversi", id));
+    await flush();
+  };
+  await visit(otherUsernamePath, otherId);
+  expect(staleCount.init.signal?.aborted).toBe(true);
+  winRequests()[1]!.respond({ profileId: otherId, count: 0 });
+  staleCount.respond({ profileId: playerId, count: 10 });
+  await flush();
+  expect(view.querySelector('[aria-label^="大会優勝"]')).toBeNull();
+
+  await visit(usernamePath, playerId);
+  winRequests()[2]!.respond({ profileId: playerId, count: 1 });
+  await flush();
+  press(view, "🏆 大会優勝");
+  await flush();
+  const staleHistory = winRequests()[3]!;
+  await visit(otherUsernamePath, otherId);
+  winRequests()[4]!.respond({ profileId: otherId, count: 0 });
+  expect(staleHistory.init.signal?.aborted).toBe(true);
+  staleHistory.respond({
+    profileId: playerId,
+    items: [{ id: 1, name: "前の人が優勝した大会", startsAtMs: 1 }],
+    nextCursor: null,
+  });
+  await flush();
+  expect(document.body.textContent).not.toContain("前の人が優勝した大会");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(view.querySelector('[aria-label^="大会優勝"]')).toBeNull();
+});
+
 test.each(["/lobby", boardSource, `${usernamePath}?game=four-shogi&mode=singles`])(
   "%s から通常の公開IDを開くと現在の所有者を表示する",
   async (source) => {
@@ -152,6 +339,7 @@ test.each(["/lobby", boardSource, `${usernamePath}?game=four-shogi&mode=singles`
       await flush();
       profiles()[0]!.respond(player("four-shogi"));
       await flush();
+      expect(winRequests()).toHaveLength(0);
     }
     if (!direct) {
       act(() => document.querySelector<HTMLAnchorElement>(`a[href^="${usernamePath}?"]`)!.click());
@@ -338,6 +526,7 @@ test("直アクセスでは本人の確認を待ち、公開プロフィール�
   expect(profiles()).toHaveLength(0);
   expect(histories()).toHaveLength(0);
   expect(ratings()).toHaveLength(0);
+  expect(winRequests()).toHaveLength(0);
 });
 
 test.each([
