@@ -10,16 +10,15 @@ import {
   submitDeletion,
 } from "./loginProviderDeletionFixtures";
 import {
-  authPost,
   beginLink,
   beginNormal,
   createOAuthProfile,
   credentialOwner,
   expectLinkResult,
   issuedSession,
+  linkPost,
   listProviders,
   mockProviderHTTP,
-  providerPath,
   readNextLink,
   registeredFixture,
   rowCount,
@@ -41,12 +40,7 @@ test("停止中は追加の開始と開始済みの両段階を拒否し、正�
   const atTarget = readNextLink(await oauth.callback(begin, user.profile), begin);
 
   const statesBefore = await rowCount("login_provider_links");
-  const response = await authPost(
-    `${providerPath}/link`,
-    { provider: "discord" },
-    user.cookie,
-    paused(),
-  );
+  const response = await linkPost({ provider: "discord" }, user.cookie, paused());
   expect(response.status).toBe(503);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   expect(await response.json()).toEqual({ message: "ログイン方法を追加できません。" });

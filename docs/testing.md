@@ -431,6 +431,8 @@ Webの `profileDetails.test.tsx` は選択上限と解除、通常テキスト�
 
 ## 登録者のログイン方法を追加するAPIの確認
 
+Worker の `loginProviderIdentity.test.ts` は、画面の再確認より先に別本人の有効な Cookie が使われたときの GET・POST の拒否、公開IDの欠落と旧要求、複数回の開始から戻るときの操作の印を確認します。Web の `accountSettings.test.tsx` は、focus を経ない認証の再確認と開始の再送抑止、古い Worker の応答、期限切れ・別タブ・旧形式の復帰、照合済みの一覧を取得するまで開始記録を保持することを確認します。
+
 Worker の `loginProviders.test.ts` は外部 OAuth の HTTP 応答を差し替え、Google→Discord・Discord→Google の本人確認から、ログアウト後に双方で同じ本人のプロフィール、戦績、棋譜、レート・バッジを取得するところまで確かめます。`loginProviderRaces.test.ts` は通常登録・追加同士の競合、ログアウト、保存失敗・応答喪失を扱います。`loginProviderDeletion.test.ts` は連携の前後に退会を受け付けた場合、追加側の失効・欠落による保留と再認可、両社の解除と再試行、旧形式の退会ジョブを確認します。`loginProviderPause.test.ts` は追加連携の停止中にも、連携済みの資格による通常ログイン・共有 callback での退会再認可・退会ジョブを使えることを確認します。`deletionRevocationTiming.test.ts` は期限直前と外部照会中の期限消費を、`deletionRevocationClaims.test.ts` は受付直後と定期処理の競合、実行者の停止・遅れて戻る解除応答を検証します。`oauthRevocationBoundary.test.ts` は、同一の本人・プロバイダーについて解除前の認可を持ち越せないこと、解除後に始めた新しい認可、同時刻・期限・外部での失効、旧／新台帳を検証します。配信の事前検査は `scripts/ci/test/deletionDeployment.test.ts` で、対象環境のスキーマと稼働版を切り替えて確かめます。DB の `test-bun/loginProviderMigration.test.ts` は、更新前のスキーマに Google 登録者・セッション・処理中の退会を作成し、migration 後も認証情報を引き継げることと、重複があるときに適用を止めることを確認します。
 
 初回配信・復元時の公開条件は `oauthCutover.test.ts` で、本番と同じmigrationを適用した別のローカルD1へ、準備中の既存ログイン・新規登録、開放後に戻る通常／追加のcallbackを送って検証します。`oauthSourceSeal.test.ts` ではローカルD1を2台使い、結果が不明な間の固定拒否、固定前に届いた解除結果の継承と、最後の照合後の元DBへの書き込み拒否を検証します。切替の証跡、旧解除の排出、復元元・先の対応と有効な解除確定値の照合は、配信スクリプトを対象にローカルSQLiteで確認します。実環境での配信伝播と外部解除の反映は[初回の配信と有効化](runbooks/deploy.md#初回の配信と有効化)の手順で確認します。

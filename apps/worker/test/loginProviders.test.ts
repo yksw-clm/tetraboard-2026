@@ -15,6 +15,7 @@ import {
   credentialOwner,
   expectLinkResult,
   issuedSession,
+  linkPost,
   listProviders,
   mockProviderHTTP,
   oauthReturn,
@@ -112,7 +113,10 @@ test.each(["google", "discord"] as const)(
       games: { "four-reversi": { status: "rated", rating: 1650 } },
     });
     expect(JSON.stringify(before[5])).toContain('"games"');
-    expect(await (await listProviders(original.cookie)).json()).toEqual({ providers: [source] });
+    expect(await (await listProviders(original.cookie)).json()).toEqual({
+      providers: [source],
+      profileId,
+    });
     const counts = await Promise.all(
       ["user", "session", "legal_consents", "guest_oauth_flows"].map((table) =>
         rowCount(table as "user" | "session" | "legal_consents" | "guest_oauth_flows"),
@@ -129,7 +133,7 @@ test.each(["google", "discord"] as const)(
     const next = readNextLink(await oauth.callback(flow, original.profile), flow);
     expect(next.url.searchParams.get("state")).not.toEqual(flow.url.searchParams.get("state"));
     expect(next.url.searchParams.get("code_challenge_method")).toBe("S256");
-    expectLinkResult(await oauth.callback(next, added), "linked");
+    expectLinkResult(await oauth.callback(next, added), "linked", next);
     expect(await lastLogin()).toBe(initialLogin);
     expect(
       await Promise.all([
@@ -141,10 +145,11 @@ test.each(["google", "discord"] as const)(
     ).toEqual(counts);
     expect(await (await listProviders(original.cookie)).json()).toEqual({
       providers: ["google", "discord"],
+      profileId,
     });
-    expect(
-      await (await authPost(`${providerPath}/link`, { provider: target }, original.cookie)).json(),
-    ).toEqual({ status: "already_linked" });
+    expect(await (await linkPost({ provider: target }, original.cookie)).json()).toEqual({
+      status: "already_linked",
+    });
     expectLinkResult(await oauth.callback(next, added), "restart");
     const credentials = await env.APP_DB.prepare(
       "SELECT userId,accountId,accessToken,refreshToken,idToken,addedLoginProvider FROM account WHERE userId=? ORDER BY addedLoginProvider",
@@ -226,8 +231,8 @@ test("GET・POSTの登録者境界と409コード。確認が重なるとゲス�
   const oauth = await mockProviderHTTP();
   const anon = await guest();
   const account = await registeredFixture("google", false);
-  const post = (cookie: string, input: unknown = { provider: "discord" }) =>
-    authPost(`${providerPath}/link`, input, cookie);
+  const post = (cookie: string, input = { provider: "discord" } as Record<string, unknown>) =>
+    linkPost(input, cookie);
   for (const cookie of ["", anon.cookie]) {
     expect((await listProviders(cookie)).status).toBe(401);
     expect((await post(cookie)).status).toBe(401);
@@ -235,7 +240,7 @@ test("GET・POSTの登録者境界と409コード。確認が重なるとゲス�
   for (const response of [await listProviders(account.cookie), await post(account.cookie)]) {
     expect(response.status).toBe(409);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(await response.json()).toEqual({ code: "profile_setup_required" });
+    expect(await response.json()).toEqual({ code: "profile_setup_required", profileId: null });
   }
 
   const signed = await oauth.callback(
@@ -244,9 +249,18 @@ test("GET・POSTの登録者境界と409コード。確認が重なるとゲス�
   );
   expect(signed.headers.get("Location")).toBe("/account?guestMerge=1");
   const combined = `${issuedSession(signed)}; ${anon.cookie}`;
+  const { user } = await (
+    await appGet("/account/session", issuedSession(signed))
+  ).json<{
+    user: { profileId: string; profileCompleted: boolean };
+  }>();
+  expect(user.profileCompleted).toBe(false);
   for (const response of [await listProviders(combined), await post(combined)]) {
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ code: "guest_merge_pending" });
+    expect(await response.json()).toEqual({
+      code: "guest_merge_pending",
+      profileId: user.profileId,
+    });
   }
 
   const ready = await registeredFixture("discord");
@@ -261,16 +275,11 @@ test("GET・POSTの登録者境界と409コード。確認が重なるとゲス�
       )
     ).status,
   ).toBe(403);
-  for (const input of [
-    { provider: "google", userId: ready.id },
-    { provider: "github" },
-    null,
-    ["google"],
-  ])
+  for (const input of [{ provider: "google", userId: ready.id }, { provider: "github" }, {}])
     expect((await post(ready.cookie, input)).status).toBe(400);
   expect(
     (
-      await authPost(`${providerPath}/link`, { provider: "google" }, ready.cookie, {
+      await linkPost({ provider: "google" }, ready.cookie, {
         ...env,
         GOOGLE_CLIENT_ID: "",
       })
@@ -278,7 +287,7 @@ test("GET・POSTの登録者境界と409コード。確認が重なるとゲス�
   ).toBe(503);
   const unrelatedGuest = await guest();
   const both = `${ready.cookie}; ${unrelatedGuest.cookie}`;
-  expect(await (await listProviders(both)).json()).toEqual({ providers: ["discord"] });
+  expect(await (await listProviders(both)).json()).toMatchObject({ providers: ["discord"] });
   const flow = await beginLink("google", both);
   expectLinkResult(await oauthReturn(flow, { error: "access_denied" }), "cancelled");
   expect(await (await appGet("/account/session", unrelatedGuest.cookie)).json()).toMatchObject({
@@ -295,9 +304,9 @@ test("外部ID競合は追加先の認証完了時だけ通知し、同一メー
     .all();
   const flow = await beginLink("discord", other.cookie);
   const next = readNextLink(await oauth.callback(flow, other.profile), flow);
-  expectLinkResult(await oauth.callback(next, owner.profile), "in_use");
+  expectLinkResult(await oauth.callback(next, owner.profile), "in_use", next);
   expect(await credentialOwner(owner.profile)).toBe(owner.id);
-  expect(await (await listProviders(other.cookie)).json()).toEqual({ providers: ["google"] });
+  expect(await (await listProviders(other.cookie)).json()).toMatchObject({ providers: ["google"] });
 
   const unlinked = createOAuthProfile("discord", other.profile.email);
   const login = await oauth.callback(await beginNormal("discord"), unlinked);
@@ -362,11 +371,11 @@ test("取消・別人・欠落メール・無効nonce・失効や別Cookieでは
     "cancelled",
   );
   expect(await credentialOwner(candidate)).toBeNull();
-  expect(await (await listProviders(original.cookie)).json()).toEqual({ providers: ["google"] });
-  expect(await (await listProviders(other.cookie)).json()).toEqual({ providers: [] });
-  expect(
-    (await authPost(`${providerPath}/link`, { provider: "discord" }, original.cookie)).status,
-  ).toBe(503);
+  expect(await (await listProviders(original.cookie)).json()).toMatchObject({
+    providers: ["google"],
+  });
+  expect(await (await listProviders(other.cookie)).json()).toMatchObject({ providers: [] });
+  expect((await linkPost({ provider: "discord" }, original.cookie)).status).toBe(503);
 });
 
 test("署名された Google ID トークンでも issuer・audience・有効期限が不正なら追加できない", async () => {
@@ -384,7 +393,7 @@ test("署名された Google ID トークンでも issuer・audience・有効期
     expectLinkResult(await oauth.callback(next, { ...candidate, claims }), "unavailable");
   }
   expect(await credentialOwner(candidate)).toBeNull();
-  expect(await (await listProviders(user.cookie)).json()).toEqual({ providers: ["discord"] });
+  expect(await (await listProviders(user.cookie)).json()).toMatchObject({ providers: ["discord"] });
 });
 
 test("同じ本人に発行した別セッションに認可結果を渡しても連携できない", async () => {

@@ -47,7 +47,6 @@ export function AccountPageShell({
   profile?: ReactNode;
   navigation?: ReactNode;
 }) {
-  const { user } = useAccount();
   const profileLayout = layout === "profile";
   const loginLayout = layout === "login";
   return (
@@ -89,11 +88,6 @@ export function AccountPageShell({
           )}
           {children}
           <PrivacyLinks />
-          {profileLayout && !user?.isGuest && (
-            <AppButtonLink to="/account/deletion" appearance="quiet">
-              アカウントを削除
-            </AppButtonLink>
-          )}
           {!profileLayout && (
             <div className={loginLayout ? "text-center" : undefined}>
               <AppButtonLink to={gameCatalog[defaultGameId].lobbyPath} appearance="quiet">
@@ -106,7 +100,7 @@ export function AccountPageShell({
     </div>
   );
 }
-function AccountStatus() {
+export function AccountStatus() {
   const { error, loading, pendingSource, refresh } = useAccount();
   return error ? (
     <AppCard>
@@ -240,7 +234,15 @@ export function ProfilePage({ setup = false }: { setup?: boolean }) {
       </AccountPageShell>
     );
   if (!user) return <Navigate to="/login" replace state={{ sessionLost: Boolean(sessionLost) }} />;
-  if (setup && user.profileCompleted) return <Navigate to="/account" replace />;
+  if (setup && user.profileCompleted) {
+    if (loading || error)
+      return (
+        <AccountPageShell>
+          <AccountStatus />
+        </AccountPageShell>
+      );
+    return <Navigate to="/account" replace />;
+  }
   if (!setup && !user.profileCompleted) return <Navigate to="/account/setup" replace />;
   if (!setup)
     return (
@@ -313,11 +315,21 @@ function AccountProfilePage({
           <AccountProfileCard user={user} notice={notice} editButton={editButton} mobile={mobile} />
         }
         navigation={
-          <ProfileGameButtons
-            game={game}
-            onChange={setGame}
-            ratingForGame={(id) => ratings.games?.[id].summary}
-          />
+          <>
+            {!user.isGuest && (
+              <AppButtonLink
+                to="/account/settings"
+                className="self-start [@media(min-width:768px)]:hidden"
+              >
+                アカウント設定
+              </AppButtonLink>
+            )}
+            <ProfileGameButtons
+              game={game}
+              onChange={setGame}
+              ratingForGame={(id) => ratings.games?.[id].summary}
+            />
+          </>
         }
       >
         <AppTabs

@@ -36,6 +36,7 @@ function isSpaPath(path: string) {
       "/login",
       "/account",
       "/account/setup",
+      "/account/settings",
       "/account/deletion",
       "/feedback",
       "/updates",

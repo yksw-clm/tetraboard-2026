@@ -213,7 +213,9 @@ test("共通操作で戦績・棋譜を同期し、カード・キャッシュ�
   const historyCard = view.querySelector('[data-testid="account-replay-card"]');
   const gameButtons = view.querySelector('[role="group"][aria-label="プロフィールのゲーム"]')!;
   const modeTabs = view.querySelector('[role="tablist"]')!;
-  expect(profileCard!.nextElementSibling).toBe(gameButtons);
+  expect(profileCard!.compareDocumentPosition(gameButtons) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
   expect(gameButtons.compareDocumentPosition(modeTabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );

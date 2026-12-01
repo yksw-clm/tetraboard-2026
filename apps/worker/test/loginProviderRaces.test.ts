@@ -9,10 +9,10 @@ import {
   expectLinkResult,
   gateBatch,
   issuedSession,
+  linkPost,
   listProviders,
   mockProviderHTTP,
   oauthReturn,
-  providerPath,
   readNextLink,
   registeredFixture,
   rowCount,
@@ -49,7 +49,10 @@ test.each(["owners", "different subjects", "same subject"] as const)(
       oauth.callback(nextB, competing, { wait }),
     ]);
     const winner =
-      resultA.headers.get("Location") === "/account?linkResult=linked" ? "first" : "second";
+      new URL(resultA.headers.get("Location")!, env.APP_ORIGIN).searchParams.get("linkResult") ===
+      "linked"
+        ? "first"
+        : "second";
     const conflict = kind === "owners" ? "in_use" : "already_linked";
     expectLinkResult(resultA, winner === "first" ? "linked" : conflict);
     expectLinkResult(resultB, winner === "second" ? "linked" : conflict);
@@ -141,7 +144,9 @@ test("成功応答の喪失と D1 書き込み障害を区別し、本人が一�
   try {
     expectLinkResult(await oauth.callback(next, target), "unavailable");
     expect(await credentialOwner(target)).toBeNull();
-    expect(await (await listProviders(user.cookie)).json()).toEqual({ providers: ["google"] });
+    expect(await (await listProviders(user.cookie)).json()).toMatchObject({
+      providers: ["google"],
+    });
     expectLinkResult(await oauth.callback(next, target), "restart");
   } finally {
     await env.APP_DB.prepare("DROP TRIGGER tb264_link_abort").run();
@@ -149,12 +154,12 @@ test("成功応答の喪失と D1 書き込み障害を区別し、本人が一�
   const retry = await beginLink("discord", user.cookie);
   const retryTarget = readNextLink(await oauth.callback(retry, user.profile), retry);
   await oauth.callback(retryTarget, target);
-  expect(await (await listProviders(user.cookie)).json()).toEqual({
+  expect(await (await listProviders(user.cookie)).json()).toMatchObject({
     providers: ["google", "discord"],
   });
-  expect(
-    await (await authPost(`${providerPath}/link`, { provider: "discord" }, user.cookie)).json(),
-  ).toEqual({ status: "already_linked" });
+  expect(await (await linkPost({ provider: "discord" }, user.cookie)).json()).toEqual({
+    status: "already_linked",
+  });
   expectLinkResult(await oauth.callback(retryTarget, target), "restart");
 });
 
@@ -229,5 +234,5 @@ test("後処理が失敗しても取消の結果を保持し、使い終わっ�
 
   expectLinkResult(response, "cancelled");
   expectLinkResult(await oauth.callback(flow, user.profile), "restart");
-  expect(await (await listProviders(user.cookie)).json()).toEqual({ providers: ["discord"] });
+  expect(await (await listProviders(user.cookie)).json()).toMatchObject({ providers: ["discord"] });
 });

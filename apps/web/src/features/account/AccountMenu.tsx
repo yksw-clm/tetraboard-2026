@@ -16,7 +16,7 @@ import {
   saveRegistrationReturn,
 } from "./registrationReturn";
 export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
-  const { user, loading, error, pendingSource, refresh } = useAccount();
+  const { user, loading, error, pendingSource, refresh, update } = useAccount();
   const navigate = useNavigate();
   const location = useLocation();
   const [busy, setBusy] = useState(false);
@@ -33,6 +33,7 @@ export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
         body: "{}",
       });
       // Cookie失効後の画面と認証状態を同じページ読み込みで確定します。
+      update(null);
       clearRegistrationReturn();
       window.location.replace(gameCatalog[defaultGameId].lobbyPath);
     } catch (err) {
@@ -116,6 +117,7 @@ export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
                     ? { state: { accountSelection: createAccountSelection(lobbyGame) } }
                     : undefined,
                 );
+              if (key === "settings") void navigate("/account/settings");
               if (key === "logout") void logout();
             }}
           >
@@ -128,6 +130,17 @@ export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
               <AppIcon name="user" />
               マイページ
             </Dropdown.Item>
+            {!user.isGuest && user.profileCompleted && (
+              <Dropdown.Item
+                id="settings"
+                isDisabled={busy}
+                textValue="アカウント設定"
+                className="flex min-h-11 items-center gap-3 rounded-control px-3 text-sm cursor-pointer data-[focused=true]:bg-surface-hover"
+              >
+                <AppIcon name="settings" />
+                アカウント設定
+              </Dropdown.Item>
+            )}
             {!user.isGuest && (
               <Dropdown.Item
                 id="logout"

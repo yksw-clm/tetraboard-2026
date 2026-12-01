@@ -65,6 +65,8 @@ export function GuestMergeConfirmation() {
             // 統合の成功応答を失った場合も、確定済みの手続きを再開します。
             const params = new URLSearchParams(location.search);
             params.delete("guestMerge");
+            params.delete("linkResult");
+            params.delete("linkAttempt");
             void navigate(location.pathname + (params.size ? `?${params}` : ""), { replace: true });
           }
         }
@@ -95,6 +97,8 @@ export function GuestMergeConfirmation() {
       setPending(null);
       const params = new URLSearchParams(location.search);
       params.delete("guestMerge");
+      params.delete("linkResult");
+      params.delete("linkAttempt");
       const path = location.pathname + (params.size ? `?${params}` : "");
       const handoff = readGuestRegistration();
       if (!merge && handoff?.linkGuest && handoff.registrationId === pending?.roomRegistrationId) {

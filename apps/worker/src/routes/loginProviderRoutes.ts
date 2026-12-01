@@ -29,6 +29,7 @@ type RouteContext = Context<RouteEnv>;
 export const loginProviderRoutes = new Hono<RouteEnv>();
 const path = "/account/login-providers";
 const secretPattern = /^[a-f0-9]{64}$/;
+const profileHeader = "X-Account-Profile-Id";
 
 loginProviderRoutes.use(`${path}/*`, async (c, next) => {
   c.header("Cache-Control", "no-store");
@@ -39,18 +40,32 @@ loginProviderRoutes.onError((_err, c) =>
   c.json({ message: "ログイン方法を確認できませんでした。" }, 503),
 );
 
-async function requireLinkIdentity(c: RouteContext, store: D1LoginProviderLinks) {
+async function requireLinkIdentity(
+  c: RouteContext,
+  store: D1LoginProviderLinks,
+  expected: unknown,
+) {
   const session = await accountSessionIdentity(c.req.raw, c.env, { refresh: false });
-  if (!session) return c.json({ message: "ログインしてください。" }, 401);
-  const identity = { userId: session.user.id, sessionId: session.sessionId };
+  const unauthorized = () => c.json({ message: "ログイン状態を確認してください。" }, 401);
+  if (!session) return unauthorized();
+  const profileId = session.user.publicProfileId ?? null;
+  if (expected !== undefined && expected !== profileId) return unauthorized();
+  const identity = { userId: session.user.id, sessionId: session.sessionId, profileId };
   const blocker = await store.readBlocker(identity, Date.now());
-  if (blocker === "unauthorized") return c.json({ message: "ログインしてください。" }, 401);
-  if (blocker) return c.json({ code: blocker }, 409);
+  if (blocker === "unauthorized") return unauthorized();
+  if (blocker)
+    return c.json({ code: blocker, ...(expected === undefined ? {} : { profileId }) }, 409);
+  // 公開IDがない本人や旧クライアントは、手続き前の確認までに制限します。
+  if (!profileId || expected === undefined) return unauthorized();
   return identity;
 }
 
+function expectedProfileId(input: unknown) {
+  return input && typeof input === "object" && "profileId" in input ? input.profileId : undefined;
+}
+
 function readProvider(input: unknown) {
-  if (!input || typeof input !== "object" || Object.keys(input).length !== 1) return null;
+  if (!input || typeof input !== "object" || Object.keys(input).length !== 2) return null;
   if ("provider" in input && isLoginProvider(input.provider)) return input.provider;
   return null;
 }
@@ -80,25 +95,30 @@ async function readBinding(c: RouteContext, id: string) {
   return cookie && secretPattern.test(cookie) ? digest(cookie) : null;
 }
 
-function returnResult(c: RouteContext, result: LoginProviderLinkResult) {
-  return c.redirect(`/account?linkResult=${result}`, 303);
+function returnResult(c: RouteContext, result: LoginProviderLinkResult, flow?: LinkFlow) {
+  const params = new URLSearchParams({ linkResult: result });
+  if (flow && flow.expires_at_ms > Date.now()) params.set("linkAttempt", flow.id);
+  return c.redirect(`/account?${params}`, 303);
 }
 
 loginProviderRoutes.get(path, async (c) => {
   const store = new D1LoginProviderLinks(c.env.APP_DB, c.env.OAUTH_WRITE_DB_ID);
-  const identity = await requireLinkIdentity(c, store);
+  const expected = c.req.header(profileHeader);
+  const identity = await requireLinkIdentity(c, store, expected === "none" ? null : expected);
   if (identity instanceof Response) return identity;
   const { providers } = await store.readProviders(identity.userId);
-  return c.json({ providers });
+  return c.json({ providers, profileId: identity.profileId });
 });
 
 loginProviderRoutes.post(`${path}/link`, async (c) => {
   if (c.req.header("Origin") !== c.env.APP_ORIGIN)
     return c.json({ message: "操作元を確認できません。" }, 403);
   const store = new D1LoginProviderLinks(c.env.APP_DB, c.env.OAUTH_WRITE_DB_ID);
-  const identity = await requireLinkIdentity(c, store);
+  const input: unknown = await c.req.json().catch(() => null);
+  const expected = expectedProfileId(input);
+  const identity = await requireLinkIdentity(c, store, expected);
   if (identity instanceof Response) return identity;
-  const provider = readProvider(await c.req.json().catch(() => null));
+  const provider = readProvider(input);
   if (!provider) return c.json({ message: "認証方法の指定が正しくありません。" }, 400);
 
   if (c.env.LOGIN_PROVIDER_LINKING_ENABLED === "false")
@@ -131,7 +151,7 @@ loginProviderRoutes.post(`${path}/link`, async (c) => {
     Date.now(),
   );
   if (!started) {
-    const current = await requireLinkIdentity(c, store);
+    const current = await requireLinkIdentity(c, store, expected);
     if (current instanceof Response) return current;
     if ((await store.readProviders(current.userId)).providers.includes(provider))
       return c.json({ status: "already_linked" });
@@ -139,7 +159,7 @@ loginProviderRoutes.post(`${path}/link`, async (c) => {
   }
 
   setBinding(c, id, binding, loginProviderLinkLifetimeMs / 1000);
-  return c.json({ status: "redirect", url: url.href });
+  return c.json({ status: "redirect", url: url.href, attemptId: id });
 });
 
 loginProviderRoutes.get(`${path}/callback/:provider`, async (c) => {
@@ -188,7 +208,7 @@ async function handleLinkCallback(c: RouteContext, provider: string) {
     { ...flow, code_verifier: flow.code_verifier },
     provider,
     params,
-  );
+  ).catch(() => "unavailable" as const);
   // 次の認可へ進んだ行と、確定batchで消費済みの行には回収処理が不要です。
   if (result instanceof Response) return result;
   try {
@@ -197,7 +217,7 @@ async function handleLinkCallback(c: RouteContext, provider: string) {
     // 使用済みの state は既に失効しており、残った行は定期処理で期限後に回収します。
     console.warn("Login provider link cleanup will be retried");
   }
-  return returnResult(c, result);
+  return returnResult(c, result, flow);
 }
 
 async function completeClaimedStage(
@@ -234,6 +254,7 @@ async function completeClaimedStage(
         },
         Date.now(),
       ),
+      flow,
     );
   }
   if (
