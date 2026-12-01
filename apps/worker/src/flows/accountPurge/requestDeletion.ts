@@ -31,7 +31,7 @@ export async function requestDeletion(
   const holds = await captureProviderHolds(env, deletion, credentials);
   const now = Date.now();
   const results = await db.batch([
-    insertDeletionStatement(db, deletion, now, checked),
+    insertDeletionStatement(db, deletion, now, env.OAUTH_WRITE_DB_ID, checked),
     captureProviderRevocations(db, deletion, checked?.strict ?? false),
     ...holds,
     ...(checked ? [consumeSeatedChallenge(db, checked.proof, now)] : []),

@@ -10,7 +10,7 @@ import { deleteAccountData, deleteFeedback, purgeTournaments } from "./deletionC
 
 export function processDeletions(env: AuthEnv, accountId?: string) {
   return runDeletionJobs(
-    new D1DeletionJobs(env.APP_DB, accountId),
+    new D1DeletionJobs(env.APP_DB, accountId, env.OAUTH_WRITE_DB_ID),
     {
       restoreProviderHolds: (id) => restoreProviderHolds(env, id),
       reapplyDeletion: (accountId) => reapplyDeletionCascade(env, accountId),

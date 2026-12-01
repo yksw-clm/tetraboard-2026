@@ -1,3 +1,4 @@
+import { deletionWritesAvailable } from "../account/oauthWriteBoundary";
 import { minimumRevocationLifetimeMs } from "./revocationTiming";
 import { sessionExpiryMsSql } from "../account/sessionExpiry";
 import type { DeletionCredential } from "./deletionCredentials";
@@ -44,6 +45,7 @@ export function insertDeletionStatement(
   db: D1Database,
   { accountId, batchReceipt }: DeletionBatch,
   now: number,
+  databaseId: string | undefined,
   checked?: CheckedDeletion,
 ) {
   const verification = checked
@@ -63,7 +65,7 @@ export function insertDeletionStatement(
     : [accountId, null, null, null, now, batchReceipt];
   return db
     .prepare(`INSERT INTO deleted_accounts(id,requested_at_ms,receipt_hash,avatar_key)
-    SELECT u.id,?5,?6,u.avatarKey FROM user u WHERE ${canInsertDeletion} AND ${verification}
+    SELECT u.id,?5,?6,u.avatarKey FROM user u WHERE ${canInsertDeletion} AND ${verification} AND ${deletionWritesAvailable(databaseId)}
     RETURNING id`)
     .bind(...values);
 }

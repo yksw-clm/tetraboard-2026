@@ -125,9 +125,15 @@ test("追加連携を停止しても旧形式の処理中退会ジョブの資�
   const { id } = await registeredFixture("google");
   const token = `legacy-${crypto.randomUUID()}`;
   const sealed = await sealToken(env, token);
-  await env.APP_DB.prepare(`INSERT INTO deleted_accounts(id,requested_at_ms,receipt_hash,provider,revocation_token)
-    VALUES(?,?,?,'google',?)`)
-    .bind(id, Date.now(), crypto.randomUUID(), sealed)
+  await env.APP_DB.prepare(
+    "INSERT INTO deleted_accounts(id,requested_at_ms,receipt_hash) VALUES(?,?,?)",
+  )
+    .bind(id, Date.now(), crypto.randomUUID())
+    .run();
+  await env.APP_DB.prepare(
+    "UPDATE deleted_accounts SET provider='google',revocation_token=? WHERE id=?",
+  )
+    .bind(sealed, id)
     .run();
   oauth.failedRevocations.add("google");
   await processFixtureDeletion(id, bindings);

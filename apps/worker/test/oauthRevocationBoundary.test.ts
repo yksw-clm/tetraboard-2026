@@ -372,16 +372,17 @@ test.each(["legacy", "normalized", "confirmed"] as const)(
     const oauth = await mockProviderHTTP();
     const id = crypto.randomUUID();
     const token = await sealToken(env, "old-credential");
-    await env.APP_DB.prepare(`INSERT INTO deleted_accounts(id,requested_at_ms,receipt_hash,provider,revocation_token)
-      VALUES (?,?,?,?,?)`)
-      .bind(
-        id,
-        Date.now(),
-        id,
-        format === "legacy" ? "discord" : null,
-        format === "legacy" ? token : null,
-      )
+    await env.APP_DB.prepare(
+      "INSERT INTO deleted_accounts(id,requested_at_ms,receipt_hash) VALUES (?,?,?)",
+    )
+      .bind(id, Date.now(), id)
       .run();
+    if (format === "legacy")
+      await env.APP_DB.prepare(
+        "UPDATE deleted_accounts SET provider='discord',revocation_token=? WHERE id=?",
+      )
+        .bind(token, id)
+        .run();
     if (format !== "legacy")
       await env.APP_DB.prepare(`INSERT INTO deletion_revocations
       (account_id,provider,token,revocation_confirmed) VALUES (?,'discord',?,?)`)
@@ -404,7 +405,7 @@ test.each(["legacy", "normalized", "confirmed"] as const)(
   },
 );
 
-test("開始時刻のない配信前の通常stateでも、期限切れ履歴は既存ログインを妨げない", async () => {
+test("準備中は開始時刻のない旧stateでも、期限切れ履歴は既存ログインを妨げない", async () => {
   const oauth = await mockProviderHTTP();
   const user = await registeredFixture("google");
   const hash = await providerDeletionHash(env, user.profile.provider, user.profile.subject);
@@ -417,22 +418,29 @@ test("開始時刻のない配信前の通常stateでも、期限切れ履歴は
     return flow;
   };
   await env.APP_DB.prepare(
-    `INSERT INTO deletion_provider_releases VALUES ('google',?,${oauthDatabaseNow})`,
-  )
-    .bind(hash)
-    .run();
-  expect(issuedSession(await oauth.callback(await startOldState(), user.profile))).toBe("");
-  await env.APP_DB.prepare(`UPDATE deletion_provider_releases
-    SET released_at_ms=${oauthDatabaseNow}-${providerAuthorizationLifetimeMs} WHERE subject_hash=?`)
-    .bind(hash)
-    .run();
-
-  expect(issuedSession(await oauth.callback(await startOldState(), user.profile))).not.toBe("");
-  expect(
+    "UPDATE oauth_write_boundary SET phase='preparing',opened_at_ms=NULL",
+  ).run();
+  try {
     await env.APP_DB.prepare(
-      "SELECT 1 AS present FROM deletion_provider_releases WHERE subject_hash=?",
+      `INSERT INTO deletion_provider_releases VALUES ('google',?,${oauthDatabaseNow})`,
     )
       .bind(hash)
-      .first(),
-  ).toEqual({ present: 1 });
+      .run();
+    expect(issuedSession(await oauth.callback(await startOldState(), user.profile))).toBe("");
+    await env.APP_DB.prepare(`UPDATE deletion_provider_releases
+    SET released_at_ms=${oauthDatabaseNow}-${providerAuthorizationLifetimeMs} WHERE subject_hash=?`)
+      .bind(hash)
+      .run();
+
+    expect(issuedSession(await oauth.callback(await startOldState(), user.profile))).not.toBe("");
+    expect(
+      await env.APP_DB.prepare(
+        "SELECT 1 AS present FROM deletion_provider_releases WHERE subject_hash=?",
+      )
+        .bind(hash)
+        .first(),
+    ).toEqual({ present: 1 });
+  } finally {
+    await env.APP_DB.prepare("UPDATE oauth_write_boundary SET phase='open',opened_at_ms=0").run();
+  }
 });

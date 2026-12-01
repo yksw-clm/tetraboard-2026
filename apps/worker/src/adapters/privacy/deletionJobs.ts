@@ -1,3 +1,4 @@
+import { deletionWritesAvailable } from "../account/oauthWriteBoundary";
 import type {
   DeletionJob,
   DeletionJobStore,
@@ -28,11 +29,12 @@ export class D1DeletionJobs implements DeletionJobStore {
   constructor(
     private readonly db: D1Database,
     private readonly accountId?: string,
+    private readonly databaseId?: string,
   ) {}
 
   async readJobs(limit: number): Promise<DeletionJob[]> {
     const statement = this.db.prepare(
-      `SELECT id,avatar_key FROM deleted_accounts WHERE completed_at_ms IS NULL
+      `SELECT id,avatar_key FROM deleted_accounts WHERE completed_at_ms IS NULL AND ${deletionWritesAvailable(this.databaseId)}
         ${this.accountId === undefined ? "" : "AND id=?"}
         ORDER BY last_attempted_at_ms,requested_at_ms LIMIT ${limit}`,
     );
@@ -117,7 +119,7 @@ export class D1DeletionJobs implements DeletionJobStore {
     return this.db
       .prepare(`UPDATE ${row} SET revocation_claim_id=?4,
         revocation_claim_until_ms=${revocationDatabaseNow}+${revocationClaimLifetimeMs}
-      WHERE ${credential} AND provider IS ?2
+      WHERE ${credential} AND provider IS ?2 AND ${deletionWritesAvailable(this.databaseId)}
         AND (revocation_claim_until_ms IS NULL OR revocation_claim_until_ms<=${revocationDatabaseNow})
         AND EXISTS(SELECT 1 FROM deleted_accounts WHERE id=?1 AND completed_at_ms IS NULL)
         AND EXISTS(SELECT 1 FROM deletion_provider_holds WHERE account_id=?1 AND provider=?2)
@@ -132,12 +134,15 @@ export class D1DeletionJobs implements DeletionJobStore {
     claim: DeletionRevocationClaim,
     now: number,
   ) {
-    if (!revoke.requireSuccess) return true;
+    if (!revoke.requireSuccess)
+      return Boolean(
+        await this.db.prepare(`SELECT 1 WHERE ${deletionWritesAvailable(this.databaseId)}`).first(),
+      );
     const result = await this.db
       .prepare(`INSERT INTO deletion_revocation_attempts(claim_id,account_id,provider)
       SELECT ?4,account_id,provider FROM deletion_revocations
       WHERE account_id=?1 AND provider=?2 AND token=?3 AND revocation_claim_id=?4
-        AND revocation_confirmed=0
+        AND revocation_confirmed=0 AND ${deletionWritesAvailable(this.databaseId)}
         AND revocation_claim_until_ms>=${revocationDatabaseNow}+${minimumRevocationClaimToSendMs}
       ON CONFLICT(claim_id) DO NOTHING`)
       .bind(accountId, revoke.provider, revoke.token, claim.id, now)
@@ -222,15 +227,15 @@ export class D1DeletionJobs implements DeletionJobStore {
     const statement = revoke.legacy
       ? this.db.prepare(`UPDATE deleted_accounts SET provider=NULL,revocation_token=NULL,
           revocation_claim_id=NULL,revocation_claim_until_ms=NULL
-        WHERE id=?1 AND revocation_token=?3 AND ${owned}`)
+        WHERE id=?1 AND revocation_token=?3 AND ${owned} RETURNING 1 AS changed`)
       : this.db.prepare(
-          `DELETE FROM deletion_revocations WHERE account_id=?1 AND token=?3 AND ${owned}`,
+          `DELETE FROM deletion_revocations WHERE account_id=?1 AND token=?3 AND ${owned} RETURNING 1 AS changed`,
         );
     const [result] = await this.db.batch([
       statement.bind(accountId, revoke.provider, revoke.token, claim.id, now),
       ...releaseProviderHoldStatements(this.db, accountId, revoke.provider),
     ]);
-    return result.meta.changes === 1;
+    return result.results.length === 1;
   }
 
   async clearAvatarKey(accountId: string, avatarKey: string) {

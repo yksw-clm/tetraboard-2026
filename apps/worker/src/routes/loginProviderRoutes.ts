@@ -85,7 +85,7 @@ function returnResult(c: RouteContext, result: LoginProviderLinkResult) {
 }
 
 loginProviderRoutes.get(path, async (c) => {
-  const store = new D1LoginProviderLinks(c.env.APP_DB);
+  const store = new D1LoginProviderLinks(c.env.APP_DB, c.env.OAUTH_WRITE_DB_ID);
   const identity = await requireLinkIdentity(c, store);
   if (identity instanceof Response) return identity;
   const { providers } = await store.readProviders(identity.userId);
@@ -95,7 +95,7 @@ loginProviderRoutes.get(path, async (c) => {
 loginProviderRoutes.post(`${path}/link`, async (c) => {
   if (c.req.header("Origin") !== c.env.APP_ORIGIN)
     return c.json({ message: "操作元を確認できません。" }, 403);
-  const store = new D1LoginProviderLinks(c.env.APP_DB);
+  const store = new D1LoginProviderLinks(c.env.APP_DB, c.env.OAUTH_WRITE_DB_ID);
   const identity = await requireLinkIdentity(c, store);
   if (identity instanceof Response) return identity;
   const provider = readProvider(await c.req.json().catch(() => null));
@@ -166,7 +166,7 @@ async function handleLinkCallback(c: RouteContext, provider: string) {
     return returnResult(c, "restart");
   const session = await accountSessionIdentity(c.req.raw, c.env, { refresh: false });
   if (!session) return returnResult(c, "restart");
-  const store = new D1LoginProviderLinks(c.env.APP_DB);
+  const store = new D1LoginProviderLinks(c.env.APP_DB, c.env.OAUTH_WRITE_DB_ID);
   const stateHash = await digest(state);
   const flow = await store.findStage(
     { userId: session.user.id, sessionId: session.sessionId },

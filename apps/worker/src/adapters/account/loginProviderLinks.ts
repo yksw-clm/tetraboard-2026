@@ -1,3 +1,4 @@
+import { newOAuthWritesOpen, oauthStartedAfterOpen } from "./oauthWriteBoundary";
 import {
   isLoginProvider,
   loginProviderBlocker,
@@ -10,7 +11,7 @@ import { accountNotDeletedSql } from "../../db/deletionGuard";
 import { oauthDatabaseNow, providerAuthorizationLifetimeMs } from "./providerAuthorizationClock";
 import {
   providerAuthorizationOrderSql,
-  providerAuthorizationSql,
+  newProviderAuthorizationSql,
   providerNotHeldSql,
   pruneProviderRelease,
 } from "./providerDeletionHold";
@@ -50,7 +51,10 @@ const activeFlow = `user_id=?1 AND session_id=?2 AND expires_at_ms>${nowInD1}
   AND started_at_ms IS NOT NULL AND ${readySession} AND ${currentSource}`;
 
 export class D1LoginProviderLinks {
-  constructor(private readonly db: D1Database) {}
+  constructor(
+    private readonly db: D1Database,
+    private readonly databaseId: string | undefined,
+  ) {}
 
   async readBlocker({ userId, sessionId }: LinkIdentity, now: number) {
     const row = await this.db
@@ -103,7 +107,7 @@ export class D1LoginProviderLinks {
         stage,started_at_ms,expires_at_ms,binding_hash,state_hash,code_verifier,nonce)
       SELECT ?4,?1,?2,a.id,a.providerId,a.accountId,?8,'source',${oauthDatabaseNow},${oauthDatabaseNow}+${providerAuthorizationLifetimeMs},?9,?10,?11,?12
       FROM account a WHERE a.id=?5 AND a.userId=?1 AND a.providerId=?6 AND a.accountId=?7
-        AND a.addedLoginProvider=0 AND ${readySession}
+        AND a.addedLoginProvider=0 AND ${readySession} AND ${newOAuthWritesOpen(this.databaseId)}
         AND NOT EXISTS(SELECT 1 FROM account WHERE userId=?1 AND providerId=?8)
       RETURNING id`)
       .bind(
@@ -177,16 +181,16 @@ export class D1LoginProviderLinks {
     now: number,
   ): Promise<LoginProviderLinkResult> {
     const active = `id=?4 AND stage='finishing' AND target_provider=?5 AND ${activeFlow}`;
-    const allowed = providerAuthorizationSql("?5", "?12", "login_provider_links.started_at_ms");
+    const started = "login_provider_links.started_at_ms";
     const timestamp = new Date(now).toISOString();
     // 一意制約の候補にだけ DO NOTHING を使い、書き込み障害は呼び出し元へ返します。
     const [insert, conflict] = await this.db.batch<TargetConflict>([
       this.db
         .prepare(`INSERT INTO account(
-          id,accountId,providerId,userId,accessToken,accessTokenExpiresAt,scope,createdAt,updatedAt,addedLoginProvider)
-        SELECT ?6,?7,?5,?1,?8,?9,?10,?11,?11,1 FROM login_provider_links WHERE ${active} AND ${allowed}
+          id,accountId,providerId,userId,accessToken,accessTokenExpiresAt,scope,createdAt,updatedAt,addedLoginProvider,oauth_write_started_at_ms)
+        SELECT ?6,?7,?5,?1,?8,?9,?10,?11,?11,1,started_at_ms FROM login_provider_links WHERE ${active} AND ${newProviderAuthorizationSql("?5", "?12", started, this.databaseId)}
         ON CONFLICT(providerId,accountId) DO NOTHING
-        ON CONFLICT(userId,providerId) WHERE "providerId" = 'google' OR "providerId" = 'discord' DO NOTHING`)
+        ON CONFLICT(userId,providerId) WHERE "providerId" = 'google' OR "providerId" = 'discord' DO NOTHING RETURNING id`)
         .bind(
           flow.user_id,
           flow.session_id,
@@ -207,7 +211,8 @@ export class D1LoginProviderLinks {
           EXISTS(SELECT 1 FROM account WHERE userId=?1 AND providerId=?5) AS hasProvider,
           NOT ${providerNotHeldSql("?5", "?7")} AS held
         FROM login_provider_links WHERE ${active}
-          AND ${providerAuthorizationOrderSql("?5", "?7", "login_provider_links.started_at_ms")}`)
+          AND ${oauthStartedAfterOpen(started, this.databaseId)}
+          AND ${providerAuthorizationOrderSql("?5", "?7", started)}`)
         .bind(
           flow.user_id,
           flow.session_id,
@@ -222,7 +227,7 @@ export class D1LoginProviderLinks {
         .bind(flow.id),
       pruneProviderRelease(this.db, credential.provider, credential.subjectHash),
     ]);
-    if (insert.meta.changes === 1) return "linked";
+    if (insert.results.length === 1) return "linked";
     const result = conflict.results[0];
     if (result?.held) return "unavailable";
     return result

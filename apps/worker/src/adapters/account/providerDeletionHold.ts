@@ -1,3 +1,4 @@
+import { oauthStartedAfterOpen } from "./oauthWriteBoundary";
 import { oauthDatabaseNow, providerAuthorizationLifetimeMs } from "./providerAuthorizationClock";
 import type { AuthEnv } from "./auth";
 import { authSecret } from "./authTokens";
@@ -35,6 +36,15 @@ export function providerAuthorizationOrderSql(provider: string, hash: string, st
 
 export function providerAuthorizationSql(provider: string, hash: string, started: string) {
   return `${providerAuthorizationOrderSql(provider, hash, started)} AND ${providerNotHeldSql(provider, hash)}`;
+}
+
+export function newProviderAuthorizationSql(
+  provider: string,
+  hash: string,
+  started: string,
+  databaseId: string | undefined,
+) {
+  return `${oauthStartedAfterOpen(started, databaseId)} AND ${providerAuthorizationSql(provider, hash, started)}`;
 }
 
 export function pruneProviderRelease(db: D1Database, provider: string, hash: string) {

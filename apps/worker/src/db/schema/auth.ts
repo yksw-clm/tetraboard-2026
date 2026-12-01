@@ -34,6 +34,7 @@ export const user = sqliteTable(
     favoriteGames: text("favoriteGames")
       .notNull()
       .default(sql`'[]'`),
+    oauthWriteStartedAtMs: integer("oauth_write_started_at_ms"),
   },
   (t) => [
     primaryKey({ columns: [t.id] }),
@@ -63,6 +64,7 @@ export const account = sqliteTable(
     createdAt: integer("createdAt").notNull(),
     updatedAt: integer("updatedAt").notNull(),
     addedLoginProvider: integer("addedLoginProvider").notNull().default(0),
+    oauthWriteStartedAtMs: integer("oauth_write_started_at_ms"),
   },
   (t) => [
     primaryKey({ columns: [t.id] }),
@@ -157,3 +159,13 @@ export const loginProviderLinks = sqliteTable(
     index("login_provider_links_expiry_idx").on(t.expiresAtMs),
   ],
 );
+
+export const oauthWriteBoundary = sqliteTable("oauth_write_boundary", {
+  id: integer("id").primaryKey(),
+  phase: text("phase").notNull(),
+  challenge: text("challenge").notNull(),
+  closedAtMs: integer("closed_at_ms").notNull(),
+  openedAtMs: integer("opened_at_ms"),
+  databaseId: text("database_id"),
+  legacyChangedAtMs: integer("legacy_changed_at_ms"),
+});

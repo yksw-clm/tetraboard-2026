@@ -1,3 +1,4 @@
+import { configuredDatabase, deploymentEnvironment } from "./oauthBoundaryConfig";
 import { fileURLToPath } from "node:url";
 import { providerAuthorizationLifetimeMs } from "../../apps/worker/src/adapters/account/providerAuthorizationClock";
 
@@ -28,13 +29,18 @@ function count(row: Row, key: string) {
   return value;
 }
 
-export async function deletionDeploymentCounts(query: Query, deployed = false) {
+export async function deletionDeploymentCounts(
+  query: Query,
+  deployed = false,
+  databaseId?: string,
+) {
   const tables = await query(`SELECT
     (SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='account') AS account,
     (SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='deleted_accounts') AS deleted_accounts,
     (SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='deletion_revocations') AS revocations,
     (SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='deletion_provider_holds') AS holds,
-    (SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='deletion_provider_releases') AS releases`);
+    (SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='deletion_provider_releases') AS releases,
+    (SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='oauth_write_boundary') AS boundary`);
   if (requiredTables.some((table) => count(tables, table) !== 1))
     throw new Error("Missing baseline deletion tables");
   const revocations = count(tables, "revocations");
@@ -42,6 +48,17 @@ export async function deletionDeploymentCounts(query: Query, deployed = false) {
   const releases = count(tables, "releases");
   if (revocations > 1 || holds > revocations || releases > holds || (deployed && releases !== 1))
     throw new Error("Unexpected deletion schema");
+
+  if (count(tables, "boundary") === 1) {
+    const row = await query("SELECT phase,database_id FROM oauth_write_boundary WHERE id=1");
+    if (
+      !(
+        (row.phase === "preparing" && row.database_id === null) ||
+        (row.phase === "open" && databaseId && row.database_id === databaseId)
+      )
+    )
+      throw new Error("Database is not ready for deployment");
+  }
 
   const missingSubject = `p.provider IS NULL OR p.provider NOT IN ('google','discord') OR (
     (SELECT COUNT(*) FROM account a WHERE a.userId=p.account_id
@@ -102,10 +119,10 @@ export async function hasDeployedDeletionOrder(
 
 if (import.meta.main) {
   try {
-    const target = process.argv[2];
+    const target = deploymentEnvironment(process.argv[2]);
+    const databaseId = await configuredDatabase(target);
     const tag = process.env.DELETION_ORDER_WORKER_TAG;
-    if ((target !== "development" && target !== "production") || !tag)
-      throw new Error("Invalid environment");
+    if (!tag) throw new Error("Invalid environment");
     const cwd = fileURLToPath(new URL("../../apps/worker/", import.meta.url));
     const run = async (...command: string[]) => {
       const process = Bun.spawn(["bun", "run", "wrangler", ...command, "--env", target, "--json"], {
@@ -126,6 +143,7 @@ if (import.meta.main) {
       async (sql) =>
         readD1Result(await run("d1", "execute", "APP_DB", "--remote", "--command", sql)),
       deployed,
+      databaseId,
     );
     console.log(JSON.stringify(counts));
     if (counts.unidentified !== 0 || counts.recent !== 0) process.exitCode = 1;

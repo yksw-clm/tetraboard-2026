@@ -1,3 +1,4 @@
+import { existingOAuthWritesAvailable } from "./oauthWriteBoundary";
 import { oauthDatabaseNow } from "./providerAuthorizationClock";
 import type {
   Account,
@@ -13,6 +14,7 @@ import { providerAccessSubject } from "./providerAccessIdentity";
 import type { AuthEnv } from "./auth";
 import {
   currentProviderReleasesSql,
+  newProviderAuthorizationSql,
   providerAuthorizationSql,
   providerDeletionHash,
   providerNotHeldSql,
@@ -22,11 +24,11 @@ import { prepareFenceAbort } from "../../db/fenceAbort";
 
 type RegistrationUser = User & { profileCompleted: boolean };
 
-function userInsert(db: D1Database, user: RegistrationUser) {
+function userInsert(db: D1Database, user: RegistrationUser, startedAt: number) {
   return db
     .prepare(`INSERT INTO user
-      (id,name,email,emailVerified,image,createdAt,updatedAt,profileCompleted)
-    VALUES(?,?,?,?,?,?,?,?)`)
+      (id,name,email,emailVerified,image,createdAt,updatedAt,profileCompleted,oauth_write_started_at_ms)
+    VALUES(?,?,?,?,?,?,?,?,?)`)
     .bind(
       user.id,
       user.name,
@@ -36,14 +38,21 @@ function userInsert(db: D1Database, user: RegistrationUser) {
       user.createdAt.toISOString(),
       user.updatedAt.toISOString(),
       Number(user.profileCompleted),
+      startedAt,
     );
 }
 
-function accountInsert(db: D1Database, account: Account, subjectHash: string, startedAt: number) {
+function accountInsert(
+  db: D1Database,
+  account: Account,
+  subjectHash: string,
+  startedAt: number,
+  databaseId: string | undefined,
+) {
   return db
     .prepare(`INSERT INTO account
-      (id,accountId,providerId,userId,accessToken,accessTokenExpiresAt,scope,createdAt,updatedAt)
-    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9 WHERE ${providerAuthorizationSql("?3", "?10", "?11")}`)
+      (id,accountId,providerId,userId,accessToken,accessTokenExpiresAt,scope,createdAt,updatedAt,oauth_write_started_at_ms)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?11 WHERE ${newProviderAuthorizationSql("?3", "?10", "?11", databaseId)}`)
     .bind(
       account.id,
       account.accountId,
@@ -113,8 +122,8 @@ export function useAtomicOAuthRegistration<Options extends BetterAuthOptions>(
         throw new Error("OAuth registration must be restarted");
       const hold = await providerDeletionHash(env, account.providerId, account.accountId);
       await db.batch([
-        userInsert(db, user),
-        accountInsert(db, account, hold, startedAt),
+        userInsert(db, user, startedAt),
+        accountInsert(db, account, hold, startedAt, env.OAUTH_WRITE_DB_ID),
         prepareFenceAbort(db, { when: "changes()<>1", code: "incomplete oauth registration" }),
         pruneProviderRelease(db, account.providerId, hold),
       ]);
@@ -141,7 +150,7 @@ export async function canUpdateOAuthAccount(env: AuthEnv, accountId: string) {
   if (!account || !isLoginProvider(account.providerId)) return false;
   const hash = await providerDeletionHash(env, account.providerId, account.accountId);
   const startedAt = state.serverContext?.startedAt;
-  // 配信前に作られた状態は、期限内かつ過去の解除境界がない既存アカウントだけで通します。
+  // 配信前に作られた状態は、準備中かつ期限内で、解除履歴のない既存アカウントだけで通します。
   const allowed =
     typeof startedAt === "number"
       ? providerAuthorizationSql("?1", "?2", "?4")
@@ -150,7 +159,9 @@ export async function canUpdateOAuthAccount(env: AuthEnv, accountId: string) {
   if (typeof startedAt === "number") params.push(startedAt);
   return Boolean(
     await db
-      .prepare(`SELECT 1 WHERE ?3>${oauthDatabaseNow} AND ${allowed}`)
+      .prepare(
+        `SELECT 1 WHERE ?3>${oauthDatabaseNow} AND ${existingOAuthWritesAvailable(env.OAUTH_WRITE_DB_ID, typeof startedAt === "number" ? "?4" : "NULL")} AND ${allowed}`,
+      )
       .bind(...params)
       .first(),
   );

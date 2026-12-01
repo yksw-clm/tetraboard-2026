@@ -166,7 +166,7 @@ jobs:
       group: ${{ github.ref_name == 'main' && 'production-deploy' || 'development-deploy' }}
       cancel-in-progress: false
     env:
-      DELETION_ORDER_WORKER_TAG: tb264-oauth-revocation-order-v1
+      DELETION_ORDER_WORKER_TAG: tb264-oauth-revocation-order-v2
       DEPLOY_ENV: ${{ github.ref_name == 'main' && 'production' || 'development' }}
       DEPLOY_URL: ${{ github.ref_name == 'main' && 'https://tetraboard.net' || 'https://tetraboard-dev.chaossi-lab.workers.dev' }}
     steps:

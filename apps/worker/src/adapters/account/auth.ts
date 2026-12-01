@@ -25,6 +25,7 @@ export type AuthEnv = Env & {
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
   LOGIN_PROVIDER_LINKING_ENABLED?: string;
+  OAUTH_WRITE_DB_ID?: string;
 };
 
 // 認証する経路だけでCookieを集め、最終HTTP応答にまとめて引き継ぎます。
