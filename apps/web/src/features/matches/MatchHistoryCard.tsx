@@ -80,7 +80,7 @@ export function MatchHistoryCard({
       aria-label={`${absoluteDate} ${gameLabel}の対局`}
       className={`flex min-w-0 flex-col gap-3 rounded-control border border-solid border-line bg-white p-3 ${className}`}
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-muted">
         <time dateTime={new Date(match.startedAtMs).toISOString()} title={absoluteDate}>
           {formatMatchDate(match.startedAtMs, relativeToMs)}
         </time>
