@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import {
+  boardAuthorUsernameHeader,
   boardDetailSchema,
   boardPostResultSchema,
   boardRepliesSchema,
@@ -11,7 +12,16 @@ import { afterEach, expect, test } from "vitest";
 import reversi from "../../../test-fixtures/matches/reversi-doubles-normal.json";
 import { D1BoardReader } from "../src/adapters/community/boardReads";
 import { accountFixture } from "./accountFixtures";
-import { boardRequest, openBoard, postPath, repliesPath, resetBoard } from "./boardFixtures";
+import {
+  allPostsPath,
+  boardPostFixture,
+  boardRequest,
+  openBoard,
+  postPath,
+  readTimeline,
+  repliesPath,
+  resetBoard,
+} from "./boardFixtures";
 import { fixTestTime } from "./fixedTimeFixture";
 import { assetFixture } from "./publicAssetFixtures";
 import { prepareStoredMatchFixture } from "./snapshotMatchFixtures";
@@ -170,6 +180,48 @@ test("自動パスを含む局面を投稿・返信に保存し、各読み取�
   const sitemap = await assets.fetch("/sitemap-posts.xml");
   expect(sitemap.status).toBe(200);
   expect(await sitemap.text()).toContain(`<loc>https://tetraboard.net${detailPath}</loc>`);
+});
+
+test("全ゲームの一覧は添付と投稿者の公開IDを個別の指定に応じて返す", async () => {
+  await openBoard();
+  const { matchId } = await matchFixture();
+  const author = await accountFixture();
+  const attachment = { matchId, position: 0 };
+  const response = await submit(path + includeAttachments, author.headers, attachment);
+  expect(response.status).toBe(200);
+  const { post } = boardPostResultSchema.parse(await response.json());
+  expect(post).not.toBeNull();
+  const withoutAttachment = boardPostFixture({ accountId: author.id, gameId: "shogi" });
+  await withoutAttachment.statement.run();
+
+  const usernameHeaders = { [boardAuthorUsernameHeader]: "1" };
+  for (const [suffix, headers] of [
+    ["", undefined],
+    [includeAttachments, undefined],
+    ["", usernameHeaders],
+    [includeAttachments, usernameHeaders],
+  ] as const) {
+    const allGames = await readTimeline(allPostsPath + suffix, headers);
+    const game = await readTimeline(path + suffix, headers);
+    const attached = allGames.posts.find(({ id }) => id === post!.id);
+    const unattached = allGames.posts.find(({ id }) => id === withoutAttachment.id);
+    expect(game.posts).toEqual([attached]);
+    expect(attached).toMatchObject({
+      id: post!.id,
+      publicNumber: post!.publicNumber,
+      gameId: "four-reversi",
+    });
+    expect(unattached).toMatchObject({ id: withoutAttachment.id, gameId: "shogi" });
+    if (suffix) {
+      expect(attached).toHaveProperty("attachment", attachment);
+      expect(unattached).toHaveProperty("attachment", null);
+    } else {
+      expect(attached).not.toHaveProperty("attachment");
+      expect(unattached).not.toHaveProperty("attachment");
+    }
+    if (headers) expect(attached).toHaveProperty("author.username", author.username);
+    else expect(attached).not.toHaveProperty("author.username");
+  }
 });
 
 test("存在しない、未公開、別ゲーム、または範囲外の添付で投稿を保存しない", async () => {
