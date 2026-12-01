@@ -7,7 +7,7 @@ import {
 } from "@tetraboard/protocol/board";
 import { boardPostPath } from "@tetraboard/protocol/board-presentation";
 import { defaultGameId, gameCatalog, isGameId, type GameId } from "@tetraboard/protocol/games";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   Link,
   Navigate,
@@ -36,7 +36,6 @@ import { BoardComposer } from "./BoardComposer";
 import { BoardEntry, type BoardDetailLink } from "./BoardEntry";
 import {
   applyTimelineDeletions,
-  hiddenBoardPost,
   isStaleTimelineAttachment,
   openTimelineDraft,
   readTimelineVisit,
@@ -44,6 +43,7 @@ import {
   rememberTimelineVisit,
   syncTimelineVisit,
   timelineVisitState,
+  trackTimelineRemoval,
   updateTimelineVisitData,
   useTimelineDeletions,
   type BoardPostRemoval,
@@ -95,15 +95,23 @@ function Retry({
   action,
   pending,
   disabled,
+  postNumber,
 }: {
   action: () => void;
   pending: boolean;
   disabled: boolean;
+  postNumber?: number;
 }) {
   return (
     <div className="flex flex-wrap items-center justify-center gap-3">
       <p role="alert">{boardLoadError}</p>
-      <AppButton appearance="secondary" isPending={pending} isDisabled={disabled} onPress={action}>
+      <AppButton
+        appearance="secondary"
+        isPending={pending}
+        isDisabled={disabled}
+        onPress={action}
+        aria-label={postNumber === undefined ? undefined : `投稿 ${postNumber} の取得を再試行`}
+      >
         再試行
       </AppButton>
     </div>
@@ -186,7 +194,8 @@ function BoardTimeline({
   scope: string;
   mobile: boolean;
 }) {
-  const { loading: checkingSession } = useAccount();
+  const { loading: checkingSession, error: sessionError } = useAccount();
+  const restoreDraft = !checkingSession && !sessionError;
   const catalog = game ? gameCatalog[game] : null;
   const mobileTournaments = useMobileLobbyTournaments(game ?? defaultGameId, !!game && mobile);
   const path = game ? boardTimelinePath(game) : allBoardPath;
@@ -216,7 +225,8 @@ function BoardTimeline({
         restoredDraft?.attachment,
       ),
   );
-  const deletions = useTimelineDeletions(visit);
+  const [removalVisit, setRemovalVisit] = useState(visit);
+  const deletions = useTimelineDeletions(removalVisit);
   const [postingGame, setPostingGame] = useState(draft.game);
   const [allBoardAttachment, setAllBoardAttachment] = useState(draft.attachment);
 
@@ -237,18 +247,14 @@ function BoardTimeline({
   const board = useBoardData(readFirst, initialData);
   const { data, pending, failure } = board;
   const busy = pending !== null;
-  const posts =
-    data &&
-    applyTimelineDeletions(data.posts, deletions).filter(
-      (post) => post.status === "published" || post.replyCount > 0,
-    );
+  const posts = data && applyTimelineDeletions(data.posts, deletions);
 
   useLayoutEffect(() => {
     latestLocation.current = location;
     if (!game || (!staleAttachment && !resumeAttachment)) return;
     const query = new URLSearchParams(location.search);
     let state = location.state;
-    if (resumeAttachment && !explicitAttachment) {
+    if (restoreDraft && resumeAttachment && !explicitAttachment) {
       query.set("match", resumeAttachment.matchId);
       query.set("position", String(resumeAttachment.position));
       state = { ...state, boardDraftAttachment: draft.owner() };
@@ -257,20 +263,33 @@ function BoardTimeline({
       query.delete("position");
       const { boardDraftAttachment: _previous, ...remainingState } = state;
       state = remainingState;
-    }
+    } else return;
     void navigate(
       { pathname: location.pathname, search: query.toString(), hash: location.hash },
       { replace: true, state, preventScrollReset: true },
     );
-  }, [draft, explicitAttachment, game, location, navigate, resumeAttachment, staleAttachment]);
+  }, [
+    draft,
+    explicitAttachment,
+    game,
+    location,
+    navigate,
+    restoreDraft,
+    resumeAttachment,
+    staleAttachment,
+  ]);
+
+  const restoredScroll = useRef(false);
+  useLayoutEffect(() => {
+    if (visit && restoreDraft && !restoredScroll.current) {
+      restoredScroll.current = true;
+      window.scrollTo(0, visit.scrollY);
+    }
+  }, [restoreDraft, visit]);
 
   useLayoutEffect(() => {
-    if (visit) window.scrollTo(0, visit.scrollY);
-  }, [visit]);
-
-  useLayoutEffect(() => {
-    if (!game && data) updateTimelineVisitData(scope, location.key, data);
-  }, [data, game, location.key, scope]);
+    if (!game && data && removalVisit) updateTimelineVisitData(scope, removalVisit.entryKey, data);
+  }, [data, game, removalVisit, scope]);
 
   function refresh() {
     void board.refresh(true, () => setMedia(refreshBoardMedia(media)));
@@ -283,7 +302,14 @@ function BoardTimeline({
   function saveVisit() {
     if (game) saveDraft();
     if (data)
-      rememberTimelineVisit(scope, location, data, attachmentOwner, game ? undefined : draft);
+      return rememberTimelineVisit(
+        scope,
+        location,
+        data,
+        attachmentOwner,
+        game ? undefined : draft,
+        removalVisit,
+      );
   }
 
   function changeAttachment(value: BoardAttachment | null) {
@@ -344,21 +370,12 @@ function BoardTimeline({
     }, retry);
   };
 
-  async function syncRemovedPost(id: string, signal: AbortSignal, removal?: BoardPostRemoval) {
-    board.change((current) => ({
-      ...current,
-      posts: current.posts.map((post) => (post.id === id ? hiddenBoardPost(post) : post)),
-    }));
-    const next = await removal;
-    if (signal.reason?.name === "AbortError") return;
-    if (next === undefined) {
-      board.syncFailed();
-      return;
-    }
-    board.change((current) => ({
-      ...current,
-      posts: current.posts.flatMap((post) => (post.id === id ? (next ? [next.post] : []) : [post])),
-    }));
+  function syncRemovedPost(_id: string, _signal: AbortSignal, removal?: BoardPostRemoval) {
+    if (!removal) return;
+    const current = saveVisit();
+    if (!current) return;
+    trackTimelineRemoval(removal, current);
+    setRemovalVisit(current);
   }
 
   if (game && !mobile && !data && pending === "initial") {
@@ -449,28 +466,45 @@ function BoardTimeline({
               }));
             }}
           />
-          {posts?.length === 0 && <p className="text-muted">まだ投稿はありません。</p>}
+          {!posts?.some(
+            (post) =>
+              post.status === "published" || post.replyCount > 0 || deletions.get(post.id)?.check,
+          ) && <p className="text-muted">まだ投稿はありません。</p>}
           <div className="grid gap-3 [@media(max-width:767px)]:gap-2">
-            {posts?.map((post) => (
-              <BoardEntry
-                key={post.id}
-                item={post}
-                game={post.gameId}
-                showGame={!game}
-                timeline
-                detailLink={detailLink}
-                serverTimeMs={data.serverTimeMs}
-                busy={busy || checkingSession}
-                write={board.write}
-                onLike={(id, like) =>
-                  board.change((current) => ({
-                    ...current,
-                    posts: current.posts.map((post) => likePost(post, id, like)),
-                  }))
-                }
-                onRemove={syncRemovedPost}
-              />
-            ))}
+            {posts?.map((post) => {
+              const check = deletions.get(post.id)?.check;
+              if (check?.failed)
+                return (
+                  <Retry
+                    key={post.id}
+                    action={() => void check.removal.read()}
+                    pending={false}
+                    disabled={busy}
+                    postNumber={post.publicNumber}
+                  />
+                );
+              if (post.status === "deleted" && post.replyCount === 0) return null;
+              return (
+                <BoardEntry
+                  key={post.id}
+                  item={post}
+                  game={post.gameId}
+                  showGame={!game}
+                  timeline
+                  detailLink={detailLink}
+                  serverTimeMs={data.serverTimeMs}
+                  busy={busy || checkingSession}
+                  write={board.write}
+                  onLike={(id, like) =>
+                    board.change((current) => ({
+                      ...current,
+                      posts: current.posts.map((post) => likePost(post, id, like)),
+                    }))
+                  }
+                  onRemove={syncRemovedPost}
+                />
+              );
+            })}
           </div>
           {data.nextCursor && (
             <AppButton
@@ -544,13 +578,15 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
   const board = useBoardData(readFirst);
   const { data, pending, failure } = board;
   const busy = pending !== null;
+  const [confirmedRemoval, setConfirmedRemoval] = useState<BoardPostRemoval>();
   // head には詳細 API が返した最初のページを使います。
-  const metadata = failure?.notFound
-    ? null
-    : !failure || failure.source === "more"
-      ? data?.firstPage
-      : undefined;
-  useEffect(() => {
+  const metadata =
+    confirmedRemoval || failure?.notFound
+      ? null
+      : !failure || failure.source === "more"
+        ? data?.firstPage
+        : undefined;
+  useLayoutEffect(() => {
     if (pathname.replace(/\/$/, "") !== path) return;
     const page = metadata ? boardPageMetadata(metadata) : metadata;
     updatePageMetadata(pathname, undefined, undefined, undefined, undefined, page);
@@ -584,8 +620,16 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
     if (!data) return;
     const { removedId, reply, removal } = change;
     if (removedId && removedId !== data.post.id) removedReplies.current.add(removedId);
+    if (removal) {
+      setConfirmedRemoval(removal);
+      board.change((current) => ({
+        ...current,
+        post: removal.hidden,
+        firstPage: { ...current.firstPage, post: removal.hidden, indexable: false },
+      }));
+    }
     try {
-      const next = removal ? await removal : await readDetailOrMissing(number, signal);
+      const next = removal ? await removal.read() : await readDetailOrMissing(number, signal);
       signal.throwIfAborted();
       if (next === undefined) {
         board.syncFailed();
@@ -618,6 +662,7 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
           reply ? [...current.replies, reply] : current.replies,
         ).filter(({ id }) => !removed.has(id)),
       }));
+      if (removal) setConfirmedRemoval(undefined);
       board.clearSyncFailure();
     } catch {
       if (signal.reason?.name === "AbortError") return;
@@ -632,7 +677,8 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
   }
 
   function retryRead() {
-    if (failure?.source === "sync") void board.retrySync(syncDetail);
+    if (failure?.source === "sync")
+      void board.retrySync((signal) => syncDetail(signal, { removal: confirmedRemoval }));
     else if (failure?.source === "more") more(true);
     else void board.refresh(true);
   }
@@ -708,74 +754,84 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
         </AppButtonLink>
         <h1 className="text-2xl font-bold [@media(max-width:767px)]:text-xl">投稿の詳細</h1>
       </div>
-      <div className="grid min-w-0 gap-3 [@media(max-width:767px)]:gap-2">
-        <BoardEntry item={post} game={game} serverTimeMs={data.serverTimeMs} {...actions} />
-        {(hasReplies || replies.length > 0) && (
-          <section
-            aria-labelledby={hasReplies ? "board-replies-heading" : undefined}
-            aria-label={hasReplies ? undefined : "返信"}
-            className="grid min-w-0 gap-2"
-          >
-            {hasReplies && (
-              <h2 id="board-replies-heading" className="text-sm font-bold">
-                返信 {post.replyCount} 件
-              </h2>
-            )}
-            <div
-              className={`grid min-w-0 gap-2 ${hasReplies ? "ml-3 border-l-2 border-solid border-line pl-3" : ""}`}
-            >
-              {replies.map((reply) => (
-                <BoardEntry
-                  item={reply}
-                  game={game}
-                  key={reply.id}
-                  serverTimeMs={data.serverTimeMs}
-                  {...actions}
-                />
-              ))}
-            </div>
-          </section>
-        )}
-      </div>
-      {data.nextCursor && (
-        <AppButton
-          appearance="secondary"
-          className="justify-self-center"
-          isPending={pending === "more"}
-          isDisabled={busy}
-          onPress={() => more()}
-        >
-          もっと見る
-        </AppButton>
-      )}
-      {failure && retry}
-      {post.status === "deleted" ? (
-        <p className="text-sm text-muted">削除された投稿には返信できません。</p>
+      {confirmedRemoval ? (
+        failure ? (
+          retry
+        ) : (
+          <p role="status">投稿を読み込んでいます…</p>
+        )
       ) : (
-        <BoardComposer
-          posting={data}
-          returnTo={path}
-          initialText={restored?.path === path ? restored.boardDraft?.text : undefined}
-          placeholder="返信を書く"
-          reply
-          busy={busy}
-          write={board.write}
-          onSubmit={async (input, signal) => {
-            const response = await boardEntriesRequest(
-              `${boardPostApiPath(post.id)}/replies`,
-              {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(input),
-                signal,
-              },
-              "返信を送信できませんでした。",
-            );
-            const { reply } = boardReplyResultSchema.parse(await response.json());
-            signal.throwIfAborted();
-            await syncDetail(signal, { reply });
-          }}
-        />
+        <>
+          <div className="grid min-w-0 gap-3 [@media(max-width:767px)]:gap-2">
+            <BoardEntry item={post} game={game} serverTimeMs={data.serverTimeMs} {...actions} />
+            {(hasReplies || replies.length > 0) && (
+              <section
+                aria-labelledby={hasReplies ? "board-replies-heading" : undefined}
+                aria-label={hasReplies ? undefined : "返信"}
+                className="grid min-w-0 gap-2"
+              >
+                {hasReplies && (
+                  <h2 id="board-replies-heading" className="text-sm font-bold">
+                    返信 {post.replyCount} 件
+                  </h2>
+                )}
+                <div
+                  className={`grid min-w-0 gap-2 ${hasReplies ? "ml-3 border-l-2 border-solid border-line pl-3" : ""}`}
+                >
+                  {replies.map((reply) => (
+                    <BoardEntry
+                      item={reply}
+                      game={game}
+                      key={reply.id}
+                      serverTimeMs={data.serverTimeMs}
+                      {...actions}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+          {data.nextCursor && (
+            <AppButton
+              appearance="secondary"
+              className="justify-self-center"
+              isPending={pending === "more"}
+              isDisabled={busy}
+              onPress={() => more()}
+            >
+              もっと見る
+            </AppButton>
+          )}
+          {failure && retry}
+          {post.status === "deleted" ? (
+            <p className="text-sm text-muted">削除された投稿には返信できません。</p>
+          ) : (
+            <BoardComposer
+              posting={data}
+              returnTo={path}
+              initialText={restored?.path === path ? restored.boardDraft?.text : undefined}
+              placeholder="返信を書く"
+              reply
+              busy={busy}
+              write={board.write}
+              onSubmit={async (input, signal) => {
+                const response = await boardEntriesRequest(
+                  `${boardPostApiPath(post.id)}/replies`,
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(input),
+                    signal,
+                  },
+                  "返信を送信できませんでした。",
+                );
+                const { reply } = boardReplyResultSchema.parse(await response.json());
+                signal.throwIfAborted();
+                await syncDetail(signal, { reply });
+              }}
+            />
+          )}
+        </>
       )}
     </BoardLayout>
   );

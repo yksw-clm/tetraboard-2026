@@ -12,7 +12,7 @@ import type { BoardWrite } from "./useBoardData";
 export type BoardDeleteActions = {
   busy: boolean;
   write: BoardWrite;
-  onRemove: (id: string, signal: AbortSignal, removal?: BoardPostRemoval) => Promise<void>;
+  onRemove: (id: string, signal: AbortSignal, removal?: BoardPostRemoval) => void | Promise<void>;
   removalDetail?: "number" | "if-visited";
 };
 

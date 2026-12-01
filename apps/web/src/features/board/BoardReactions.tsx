@@ -140,7 +140,7 @@ export function BoardLikeButton({
         <ReactionIcon name="heart" filled={liked} />
         {likeCount}
       </button>
-      {showLink && (
+      {!account.loading && showLink && (
         <BoardLinkDialog destination={{ path: linkPath }} onClose={() => setLinkPath(null)} />
       )}
     </>

@@ -8,8 +8,16 @@ import { readDetailOrMissing, type readTimeline } from "./boardApi";
 
 type BoardTimeline = Awaited<ReturnType<typeof readTimeline>>;
 type DeletedPost = Extract<BoardPost, { status: "deleted" }>;
-type TimelineDeletions = ReadonlyMap<string, DeletedPost>;
-export type BoardPostRemoval = Promise<Awaited<ReturnType<typeof readDetailOrMissing>> | undefined>;
+type RemovalResult = Awaited<ReturnType<typeof readDetailOrMissing>> | undefined;
+export type BoardPostRemoval = {
+  hidden: DeletedPost;
+  read: () => Promise<RemovalResult>;
+};
+type TimelineDeletion = {
+  post: DeletedPost;
+  check?: { removal: BoardPostRemoval; failed: boolean };
+};
+type TimelineDeletions = ReadonlyMap<string, TimelineDeletion>;
 type AttachmentOwner = { scope: string; id: string };
 type Visit = {
   scope: string;
@@ -40,10 +48,10 @@ export function useTimelineDeletions(visit?: Visit) {
 }
 
 export function applyTimelineDeletions(posts: BoardPost[], deletions: TimelineDeletions) {
-  return deletions.size ? posts.map((post) => deletions.get(post.id) ?? post) : posts;
+  return deletions.size ? posts.map((post) => deletions.get(post.id)?.post ?? post) : posts;
 }
 
-export function hiddenBoardPost({ id, publicNumber, gameId, postedAtMs }: BoardPost): DeletedPost {
+function hiddenBoardPost({ id, publicNumber, gameId, postedAtMs }: BoardPost): DeletedPost {
   return { id, publicNumber, gameId, postedAtMs, replyCount: 0, status: "deleted" };
 }
 
@@ -147,11 +155,12 @@ export function rememberTimelineVisit(
   data: BoardTimeline,
   attachmentOwner?: AttachmentOwner,
   draft?: TimelineDraft,
+  previous?: Visit,
 ) {
   const { key, pathname, search, hash } = location;
-  const deletions = readTimelineVisit(scope, key)?.deletions ?? noDeletions;
-  visits.delete(key);
-  visits.set(key, {
+  const current = previous?.entryKey === key ? previous : undefined;
+  const deletions = previous?.deletions ?? noDeletions;
+  const next = {
     scope,
     entryKey: key,
     to: { pathname, search, hash },
@@ -160,9 +169,13 @@ export function rememberTimelineVisit(
     scrollY: window.scrollY,
     data: { ...data, posts: applyTimelineDeletions(data.posts, deletions) },
     deletions,
-  });
+  };
+  visits.delete(key);
+  const visit = current ? Object.assign(current, next) : next;
+  visits.set(key, visit);
   // 投稿詳細を何度開いても、保持するタイムラインの数には上限を設けます。
   if (visits.size > 8) visits.delete(visits.keys().next().value!);
+  return visit;
 }
 
 export function readTimelineVisit(scope: string, key: unknown) {
@@ -186,36 +199,58 @@ export function syncTimelineVisit(
   visit: Visit | undefined,
   postNumber: number,
   post: BoardPost | null,
-  expectedDeletion?: DeletedPost,
 ) {
-  // 削除を確認した投稿は、履歴にあるすべての一覧に反映します。
-  const targets = post?.status === "published" ? (visit ? [visit] : []) : visits.values();
+  if (post?.status !== "published") {
+    updateTimelineDeletion(postNumber, (current) => ({ post: post ?? hiddenBoardPost(current) }));
+    return;
+  }
+  if (!visit) return;
+  visit.data = {
+    ...visit.data,
+    posts: visit.data.posts.map((current) =>
+      current.publicNumber === postNumber && current.status === "published"
+        ? { ...current, liked: post.liked, likeCount: post.likeCount, replyCount: post.replyCount }
+        : current,
+    ),
+  };
+}
+
+function updateTimelineDeletion(
+  postNumber: number,
+  update: (current: BoardPost) => TimelineDeletion,
+  expected?: BoardPostRemoval,
+  only?: Visit,
+) {
   let notify = false;
-  for (const target of targets) {
+  for (const target of only ? [only] : visits.values()) {
     const { posts } = target.data;
     const index = posts.findIndex((item) => item.publicNumber === postNumber);
     const current = posts[index];
-    if (!current || (expectedDeletion && target.deletions.get(current.id) !== expectedDeletion))
+    if (!current || (expected && target.deletions.get(current.id)?.check?.removal !== expected))
       continue;
     const next = posts.slice();
-    if (post?.status === "published") {
-      if (current.status !== "published") continue;
-      next[index] = {
-        ...current,
-        liked: post.liked,
-        likeCount: post.likeCount,
-        replyCount: post.replyCount,
-      };
-    } else {
-      const deleted = post ?? hiddenBoardPost(current);
-      target.deletions = new Map(target.deletions).set(current.id, deleted);
-      next[index] = deleted;
-      notify = true;
-    }
+    const deletion = update(current);
+    target.deletions = new Map(target.deletions).set(current.id, deletion);
+    next[index] = deletion.post;
     target.data = { ...target.data, posts: next };
+    notify = true;
   }
   if (notify) for (const listener of deletionListeners) listener();
   return notify;
+}
+
+export function trackTimelineRemoval(removal: BoardPostRemoval, visit?: Visit) {
+  const { hidden } = removal;
+  if (visit?.deletions.has(hidden.id)) return false;
+  return updateTimelineDeletion(
+    hidden.publicNumber,
+    () => ({
+      post: hidden,
+      check: { removal, failed: false },
+    }),
+    undefined,
+    visit,
+  );
 }
 
 export function confirmBoardPostRemoval(
@@ -226,20 +261,50 @@ export function confirmBoardPostRemoval(
   // 削除成功後は履歴から本文を除き、枠の表示は Worker の詳細応答で決めます。
   const { publicNumber } = post;
   const hidden = hiddenBoardPost(post);
-  const cached = syncTimelineVisit(undefined, publicNumber, hidden);
-  if (!cached && !needsDetail) return;
-  // 履歴への反映は削除元の画面を離れた後も続けます。
-  const signal = AbortSignal.timeout(10_000);
-  return readDetailOrMissing(detailId, signal).then(
-    (detail) => {
-      if (
-        signal.aborted ||
-        (detail && (detail.post.status !== "deleted" || detail.post.publicNumber !== publicNumber))
-      )
-        return undefined;
-      syncTimelineVisit(undefined, publicNumber, detail?.post ?? null, hidden);
-      return detail;
+  let pending: Promise<RemovalResult> | undefined;
+  const removal: BoardPostRemoval = {
+    hidden,
+    read() {
+      if (pending) return pending;
+      updateTimelineDeletion(
+        publicNumber,
+        () => ({ post: hidden, check: { removal, failed: false } }),
+        removal,
+      );
+      // 履歴への反映は削除元の画面を離れた後も続けます。
+      pending = verify().finally(() => {
+        pending = undefined;
+      });
+      return pending;
     },
-    () => undefined,
-  );
+  };
+  if (!trackTimelineRemoval(removal) && !needsDetail) return;
+  void removal.read();
+  return removal;
+
+  async function verify(): Promise<RemovalResult> {
+    const signal = AbortSignal.timeout(10_000);
+    try {
+      const detail = await readDetailOrMissing(detailId, signal);
+      signal.throwIfAborted();
+      const post = detail?.post;
+      if (
+        post &&
+        (post.status !== "deleted" || post.id !== hidden.id || post.publicNumber !== publicNumber)
+      )
+        throw new Error("Invalid board removal result");
+      updateTimelineDeletion(publicNumber, () => ({ post: post ?? hidden }), removal);
+      return detail;
+    } catch {
+      updateTimelineDeletion(
+        publicNumber,
+        () => ({
+          post: hidden,
+          check: { removal, failed: true },
+        }),
+        removal,
+      );
+      return undefined;
+    }
+  }
 }

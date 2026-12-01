@@ -58,8 +58,6 @@ export function BoardComposer({
 }: Props) {
   const account = useAccount();
   const description = useId();
-  const [accountChecked, setAccountChecked] = useState(!account.loading);
-  if (!accountChecked && !account.loading) setAccountChecked(true);
   const [text, setText] = useState(initialText);
   const [linkDestination, setLinkDestination] = useState<RegistrationDestination | null>(null);
   const [pending, setPending] = useState(false);
@@ -77,14 +75,10 @@ export function BoardComposer({
   const canSubmit = count > 0 && count <= boardTextLimit;
   const submitLabel = reply ? "返信する" : "投稿する";
   const unlinked = !account.user || account.user.isGuest;
-  const checkingAccount = !accountChecked && account.loading && !account.user;
+  const checkingAccount = account.loading;
   const requiresSetup = !unlinked && !account.user?.profileCompleted;
   const canCompose =
-    posting.acceptingPosts &&
-    !posting.postingStopped &&
-    !account.error &&
-    !checkingAccount &&
-    !requiresSetup;
+    posting.acceptingPosts && !posting.postingStopped && !account.error && !requiresSetup;
   const attachment = attachmentEditor?.value ?? null;
   const attachmentKey = JSON.stringify(attachment);
   const game = attachmentEditor?.game;
@@ -183,7 +177,6 @@ export function BoardComposer({
   } else {
     controls = (
       <form className="grid gap-3" onSubmit={submit}>
-        {account.loading && <p role="status">ログイン状態を確認しています…</p>}
         {changeGame && (
           <div className="grid justify-items-start gap-1.5">
             <label htmlFor={`${description}-game`} className="font-semibold">
@@ -298,7 +291,7 @@ export function BoardComposer({
   return (
     <AppCard className="min-w-0 gap-3 text-sm">
       {controls}
-      {attachmentEditor && pickerOpen && (
+      {!checkingAccount && attachmentEditor && pickerOpen && (
         <BoardAttachmentPicker
           game={attachmentEditor.game}
           attachment={attachment}
@@ -312,7 +305,7 @@ export function BoardComposer({
           }}
         />
       )}
-      {activeLink && (
+      {!checkingAccount && activeLink && (
         <BoardLinkDialog destination={activeLink} onClose={() => setLinkDestination(null)} />
       )}
     </AppCard>

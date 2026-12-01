@@ -4,7 +4,7 @@ import {
   boardTextSchema,
   parseBoardPostNumber,
   type BoardAttachment,
-} from "@tetraboard/protocol/board";
+} from "@tetraboard/protocol/board-draft";
 import {
   roomSocketContract,
   ratedMatchmakingGameIds,

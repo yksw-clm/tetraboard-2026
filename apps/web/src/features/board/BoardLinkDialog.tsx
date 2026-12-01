@@ -41,11 +41,7 @@ export function BoardLinkDialog({
       beforeSignInNotice={
         destination.boardDraft ? "連携後も、入力した内容から続けられます。" : undefined
       }
-      signInDisabled={account.loading}
-      beforeSignIn={async () => {
-        if (!canStartBoardWrite(account))
-          throw new Error(account.error ?? "ログイン状態を確認しています…");
-      }}
+      canSignIn={() => canStartBoardWrite(account)}
       destination={destination}
       cancelLabel="キャンセル"
       onClose={onClose}

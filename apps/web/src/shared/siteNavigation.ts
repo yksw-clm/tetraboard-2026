@@ -1,4 +1,4 @@
-import { parseBoardPostNumber } from "@tetraboard/protocol/board";
+import { parseBoardPostNumber } from "@tetraboard/protocol/board-draft";
 
 export const allBoardPath = "/posts";
 export const boardPagePathPattern =
