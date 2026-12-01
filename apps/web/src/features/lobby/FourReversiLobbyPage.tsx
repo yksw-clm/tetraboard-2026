@@ -53,9 +53,7 @@ export function FourReversiLobbyPage() {
         onModeChange={entry.setMode}
         onTimeControlChange={entry.setTimeControl}
         onClearMessage={entry.clearMessage}
-        onSubmitRoom={(intent, roomId, instanceId, avatarPresetId) =>
-          void entry.submitRoom(intent, roomId, instanceId, avatarPresetId)
-        }
+        onSubmitRoom={entry.submitRoom}
       />
       {search.get("matchmaking") === "1" && <RatedMatchmakingDialog game="four-reversi" />}
     </>

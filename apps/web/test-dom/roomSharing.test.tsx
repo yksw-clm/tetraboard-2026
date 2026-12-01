@@ -231,7 +231,7 @@ test("共有ダイアログはURLコピー・再試行・X文章と最新の満�
     );
   }
   try {
-    const room = fixture("four-reversi");
+    const room = { ...fixture("four-reversi"), roomName: "誰でもどうぞ" };
     const view = render(wrap()(<Probe room={room} />));
     press(view, "共有入口");
     let dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;

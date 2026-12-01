@@ -65,6 +65,7 @@ type Props = {
     roomId?: string,
     instanceId?: string,
     avatarPresetId?: AvatarPresetId,
+    roomName?: string,
   ) => void;
 };
 
@@ -282,8 +283,14 @@ export function LobbyView(props: Props) {
           onRoomCodeChange={props.onRoomCodeChange}
           onModeChange={props.onModeChange}
           onThreePlayerAttackChange={props.onThreePlayerAttackChange}
-          onSubmit={(avatarPresetId) =>
-            props.onSubmitRoom?.(dialog.intent, dialog.roomId, dialog.instanceId, avatarPresetId)
+          onSubmit={(avatarPresetId, roomName) =>
+            props.onSubmitRoom?.(
+              dialog.intent,
+              dialog.roomId,
+              dialog.instanceId,
+              avatarPresetId,
+              roomName,
+            )
           }
           onClose={closeDialog}
         />

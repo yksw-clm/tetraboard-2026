@@ -45,6 +45,8 @@ export function commonSettingsComplete(
         .sort();
       return JSON.stringify(added) === JSON.stringify(requested);
     }
+    case "room.name.set":
+      return (room.roomName ?? null) === command.roomName;
     case "room.mode.set":
       return room.settings.mode === command.mode;
     case "room.time-control.set":

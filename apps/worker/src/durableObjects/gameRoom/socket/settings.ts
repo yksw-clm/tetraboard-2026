@@ -1,6 +1,7 @@
 import {
   applySettings,
   setReady,
+  setRoomName,
   setTimeControl,
   updateGameSettings,
 } from "../../../adapters/room/commands";
@@ -24,6 +25,15 @@ export function handleReady(
   tokenHash: string,
 ): void {
   sendUpdate(runtime, socket, setReady(runtime, tokenHash, command.ready));
+}
+
+export function handleRoomName(
+  runtime: RoomRuntime,
+  socket: WebSocket,
+  command: SocketCommand<"room.name.set">,
+  tokenHash: string,
+): void {
+  sendUpdate(runtime, socket, setRoomName(runtime, tokenHash, command.roomName));
 }
 
 export function handleSettings(

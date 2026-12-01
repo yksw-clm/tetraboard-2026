@@ -87,6 +87,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
     selectedRoomCode = roomCode,
     instanceId?: string,
     avatarPresetId?: AvatarPresetId,
+    roomName?: string,
     friendRoom?: FriendRoomSubmission,
   ): Promise<void> {
     if (submitting.current || account.loading || account.error) return;
@@ -154,6 +155,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
         createRoomRequests[game]({
           name: user ? undefined : name,
           quickPlay: intent === "quick",
+          ...(roomName === undefined ? {} : { roomName }),
           ...(intent === "quick" ? { cpuLevel } : {}),
           mode: friendRoomSettings?.mode ?? mode,
           timeControl: friendRoomSettings?.timeControl ?? timeControl,
@@ -244,7 +246,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
     game,
     !account.loading && !account.error && isSubmitting === null,
     (request) => {
-      void submitRoom("create", undefined, undefined, undefined, request);
+      void submitRoom("create", undefined, undefined, undefined, undefined, request);
     },
   );
 

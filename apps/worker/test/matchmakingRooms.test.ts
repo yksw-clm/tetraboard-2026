@@ -6,6 +6,7 @@ import { expect, test, vi } from "vitest";
 import {
   matchmakingRules as rules,
   roomSchema,
+  roomSocketContract,
   reversiRoomSchema,
   shogiRoomSchema,
   matchmakingQueues,
@@ -51,8 +52,23 @@ test.each([
           : game === "shogi"
             ? shogiRoomSchema
             : reversiRoomSchema;
-    for (const state of states)
-      await connect(assignment.roomId, state.assignment!.membership.token);
+    const hostMembership = states.find((state) => state.assignment?.membership.role === "host")
+      ?.assignment?.membership;
+    if (!hostMembership) throw new Error("Expected a host");
+    const host = await connect(assignment.roomId, hostMembership.token);
+    const rejectedName = new Promise<string>((resolve) => {
+      host.addEventListener("message", (event) => {
+        const message = roomSocketContract.message.parse(JSON.parse(String(event.data)));
+        if (message.type === "room.error") resolve(message.error);
+      });
+    });
+    host.send(JSON.stringify({ type: "room.name.set", roomName: "レート戦の名前" }));
+    expect(await rejectedName).toBe("forbidden");
+    expect(await roomStub.getRoom()).not.toHaveProperty("roomName");
+    for (const state of states) {
+      const { membership } = state.assignment!;
+      if (membership.role !== "host") await connect(assignment.roomId, membership.token);
+    }
     now += 5_000;
     const started = schema.parse(await roomStub.getRoom());
     expect(started.settings.timeControl).toEqual({ mainTimeMs, byoyomiMs });

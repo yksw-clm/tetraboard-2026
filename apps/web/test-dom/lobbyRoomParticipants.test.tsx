@@ -143,3 +143,26 @@ test("退会した席と空席は操作対象にせず、開いていた参加�
   expect(requests).toHaveLength(1);
   expect(region()).toBeNull();
 });
+
+test("両ロビーでルーム名を見出しにし、ホストのプロフィール操作も表示する", () => {
+  const hostProfile = {
+    source: "room" as const,
+    roomId: room.id,
+    instanceId,
+    playerId: firstPlayerId,
+  };
+  for (const gameLink of [false, true]) {
+    const named = { ...room, roomName: "誰でもどうぞ", profileTarget: hostProfile };
+    const view = render(renderCard(named, gameLink));
+    expect(view.querySelector("strong")?.textContent).toBe("誰でもどうぞ");
+    const host = view.querySelector('[aria-label="同じ名前のプレイヤー情報"]');
+    expect(host?.textContent).toBe("同じ名前");
+
+    rerender(view, renderCard({ ...named, roomName: undefined }, gameLink));
+    expect(view.querySelector("strong")?.textContent).toBe("同じ名前の部屋");
+    rerender(view, renderCard({ ...named, matchKind: "rated", matchSequence: 3 }, gameLink));
+    expect(view.querySelector("strong")?.textContent).toBe("レート戦 #3");
+    rerender(view, renderCard({ ...named, matchKind: "tournament", matchSequence: 2 }, gameLink));
+    expect(view.querySelector("strong")?.textContent).toBe("大会2局目");
+  }
+});

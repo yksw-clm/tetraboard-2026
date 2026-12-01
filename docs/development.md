@@ -33,6 +33,8 @@ CPUの探索方式・上限・評価値など、現在の採用仕様はルー�
 
 Webの最低対応Workerは2026-11-06時点の本番main `35ddc5ee32127425ea875f1e2bc6457c3e09163d` 以降です。ルームの `eliminatedHands`、ランキングの `profilePreview`・`includeKnockouts`、公開プロフィールの `includeBadges`・`includeStats` を受理することを前提とします。ひとこと・お気に入りゲームを表示するWebには、追加の `includeDetails=1` を受理する本変更以降のWorkerが必要です。400を受けてオプションを除去する自動再取得は行いません。古いWorkerへ切り戻す場合は対応するWebも戻し、欠落公開IDや平文トークンを現行環境へ持ち込まない移行・復元確認が必要です。新Workerの省略可能な応答項目は維持するため、既存Webのタブも引き続き利用できます。
 
+名前付きのルームは、旧Workerの厳格な保存スキーマでは読み取れません。更新前のWebを開いたままのタブで名前付きのルームを開くと、ルーム画面は既存の再読み込みの案内になります。
+
 `scheduledMaintenance.ts` は定期処理を固定順に実行し、一つのジョブが失敗しても後続を実行します。ジョブ名・成否・所要時間を記録し、すべての実行後に失敗名だけを例外として報告します。ログの成功時刻で各ジョブの最終成功を確認し、失敗は次のcronで再試行します。例外本文・認証値・個人情報は追加ログに含めません。退会などの既存の処理順は保ち、全ジョブを並列化しません。
 
 `0027_lookup_indexes.sql` は退会対象ルームの検索に `(room_id, account_id)`、ゲーム横断の最新対局に `(started_at_ms DESC, id DESC)` の索引を追加します。適用は通常の開発・本番デプロイ手順で行い、データを書き換えません。チャットの本文・受付設定・投稿制限・大会状態は `chatPage` の1回のD1 batchで取得します。
@@ -445,6 +447,7 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 - ルームの Durable Object は、ADR 0010 の殻の形に分かれています（TB-68、TB-88）。
   - `packages/contexts/room/src/use-cases/`: ルームの進行の決定（作成、参加、退室、準備、設定、開始、着手、期限の処理、終局、再戦、閉鎖）。Cloudflare と zod に依存せず、状態は `ports.ts` のポートで読み書きし、配信などの外への効果は `effects.ts` の `RoomEffect` で返します。テストは同じパッケージの `test/`（Bun、メモリの上のポート）です。
+  - ルーム名の更新は `packages/contexts/room/src/use-cases/roomName.ts`、管理 API は `apps/worker/src/routes/roomAdminRoutes.ts` にあります。
   - `apps/worker/src/durableObjects/gameRoom/`: `GameRoom` のクラス（RPC の入口だけ）と、入口の処理（`socket/` の WebSocket のメッセージ、`fetch.ts`、`admissions.ts`、`queries.ts`、`profiles.ts`）、配信、チャット、スタンプ、通報、期限の処理の外部への await（`deadlines.ts`）、`RoomRuntime` の組み立て（`createRuntime.ts`）。
   - `apps/worker/src/adapters/room/`: ポートの実装と保存。状態の読み書き（版の移行を含む）、`withIndexTransaction`、効果を transaction の確定後に実行する口、外部への反映のジョブ 7 種類、外部 AI の枠、利用イベント、Alarm の入力。
   - `apps/worker/src/flows/`: 他の文脈にまたがる処理（大会とレート戦のルーム、退会したアカウントの消去、ゲストの登録、席の台帳）。それぞれの文脈のパッケージへは、TB-71〜74 で移します。
@@ -569,7 +572,7 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 総合ロビーのレート表示は `useLobbyGameRatings.ts` が本人と認証世代を照合して取得し、`LobbyGameGrid` が対応マーク・受付状態・本人のレートまたは認定進捗を描画します。作成ダイアログはレート情報を渡さず使います。`GET /api/lobby/game-ratings` は対応ゲームの全件について受付状態を返し、登録者には既存の `ratedMatchmakingPolicy.readSummary` から得た本人の数値・進捗をまとめます。待機列の操作は行いません。1ゲームの読み取り失敗はそのゲームのエラーとして返します。応答は `no-store` とし、公開プロフィールID・ユーザー名を使って取得中の本人切替を照合します。認定中の内部値・ランク・内部アカウントIDを返しません。
 
-通信契約は `@tetraboard/protocol/general-lobby` です。新UIは総合・ゲーム別とも `/lobby/rooms?view=cards` を使い、`game`・`capacity` 条件で20件ずつ最後まで取得します。APIの任意の `mode`・`joinable` 条件と条件適用後の `totalCount` は維持し、Webはモード・参加可能条件を取得済み全件へ適用します。各roomの席順の `participants` は既存appearanceに、人間だけ公開用の `profileTarget` を追加します。通常は部屋番号・世代・席の公開参照、退会者はnullで、CPUの形は変更しません。内部アカウントID・参加資格情報は公開しません。ホスト用公開プロフィール参照も維持します。指定なしの `/lobby/rooms` と既存 `/rooms` の形と順序は変更せず、strict schemaを使う更新前タブとの互換性を保ちます。
+通信契約は `@tetraboard/protocol/general-lobby` です。新UIは総合・ゲーム別とも `/lobby/rooms?view=cards` を使い、`game`・`capacity` 条件で20件ずつ最後まで取得します。APIの任意の `mode`・`joinable` 条件と条件適用後の `totalCount` は維持し、Webはモード・参加可能条件を取得済み全件へ適用します。各roomの席順の `participants` は既存appearanceに、人間だけ公開用の `profileTarget` を追加します。通常は部屋番号・世代・席の公開参照、退会者はnullで、CPUの形は変更しません。内部アカウントID・参加資格情報は公開しません。ホスト用公開プロフィール参照も維持します。公開ルームカードの `roomName` は、`includeRoomName=1` で要求した場合だけ返します。
 
 ルームの並びは募集可能・満室・対局中、更新日時降順・番号降順です。共通hookは初回・10秒更新・手動更新・表示復帰時にカーソルがなくなるまで順次取得し、全ページ成功時だけ一括反映します。取得中の重複要求と繰り返しカーソルを防ぎ、非表示時は中断し、復帰は先頭から取得します。初回途中失敗はエラーだけを表示し、更新途中失敗は前回の全件・選択条件・位置と0件表示を保持します。モード・参加可能条件の切替は通信状態を変えず、画面内でAND適用して件数を算出します。ホームの定員変更だけ取得条件を切り替えます。ゲーム別は初期3件から全件へページ内展開し、条件変更で展開・位置を戻します。追加取得ボタンは使いません。最近の終局は既存記録から最新20件を取得し、人間限定をページ分割より先に適用します。
 
@@ -599,7 +602,7 @@ D1 migration `0017_general_lobby.sql` はチャット・送信者・再送台帳
 
 `GameBadge` は棋譜カードのゲーム名表示に使い、`showGame` で表示を切り替えます。公開ルームカードは常にゲーム名を表示し、総合ロビーでは `gameLink` で各ゲームのロビーへのリンクにします。`LobbyFooter` は総合・各ゲームロビーの規約導線と著作権表記を共用します。
 
-`LobbyRoomCard` は総合・ゲーム別の表示を共用し、盤面、ゲームとモード、時計、ホスト名から作る部屋名、番号、募集状態、実参加者画像と空席、人数、観戦／参加を配置します。ホストと各人間のアイコンは既存の `PlayerProfileTrigger`、CPUは通信不要のlocalProfileを使います。空席・退会者は操作対象にせず、アバター列は操作可能なgroupとして人数も読み上げます。「募集中」は薄いテーマ色と濃い本文色で表示します。参加不可のボタンは無効にし、大会ルームの参加は「大会へ」に接続します。
+`LobbyRoomCard` は総合・ゲーム別の表示を共用し、盤面、ゲームとモード、時計、通常ルームの名前とホスト名（名前がない場合はホスト名から作る部屋名）、番号、募集状態、実参加者画像と空席、人数、観戦／参加を配置します。ホストと各人間のアイコンは既存の `PlayerProfileTrigger`、CPUは通信不要のlocalProfileを使います。空席・退会者は操作対象にせず、アバター列は操作可能なgroupとして人数も読み上げます。「募集中」は薄いテーマ色と濃い本文色で表示します。参加不可のボタンは無効にし、大会ルームの参加は「大会へ」に接続します。
 
 ランキングの詳細、モード・指標の切り替え、更新は共通の `AppTabs` を使います。PCでは詳細ダイアログ、スマートフォンではランキングタブ内に表示します。取得結果を共有し、更新失敗時は取得済みの値を保持します。
 
@@ -1251,6 +1254,8 @@ Webの `useMatchHistoryFilter` は本人の公開識別子と選択をブラウ�
 番号は内部予約と公開索引へ保存し、索引のrevision・instanceId照合と通常ルームへの再利用時の消去を維持します。`GET /api/lobby/rooms?view=cards&includeMatchSequence=1` の要求時だけ省略可能な正整数 `matchSequence` を返します。カード以外の指定と不正値は400です。未採番の部屋は省略し、一覧取得で採番しません。旧公開メタ情報RPC、既存APIの省略時応答、WebSocket・保存済み棋譜の形式は維持します。
 
 新Webは `includeMatchKind=1` とともに要求し、共通カードが名前を整形します。新Webには対応Workerが必要で、旧Workerへの自動再取得は行いません。反映順はmigration→Worker→Webとし、Workerを切り戻す場合は対応するWebも戻します。
+
+`GET /api/lobby/rooms?view=cards&includeRoomName=1` の要求時だけ、名前付きの通常ルームに `roomName` を返します。カード以外の指定と不正値は400です。省略時の一覧と既存の公開メタ情報RPCの応答形式を維持します。新Webは総合・ゲーム別ロビーの共通取得でこの指定を追加し、400時に指定を外して自動再取得しません。
 
 ## ゲーム別のランキング
 

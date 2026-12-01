@@ -26,6 +26,19 @@ import {
 const segmenter = new Intl.Segmenter("ja", { granularity: "grapheme" });
 export const countCharacters = (text: string): number => Array.from(segmenter.segment(text)).length;
 
+function containsUrl(text: string): boolean {
+  return /(?:https?:\/\/|www\.|\b[a-z0-9-]+\.[a-z]{2,}\b)/i.test(text);
+}
+
+const roomNameTextSchema = z
+  .string()
+  .refine((name) => !/[\r\n\u2028\u2029]/u.test(name), "ルーム名に改行は使えません。")
+  .trim()
+  .refine((name) => countCharacters(name) <= 20, "ルーム名は20文字以内で入力してください。")
+  .refine((name) => !containsUrl(name), "ルーム名にURLは使えません。");
+export const roomNameSchema = roomNameTextSchema.min(1, "ルーム名を入力してください。");
+export const roomNameInputSchema = roomNameTextSchema.transform((name) => name || null);
+
 const nicknameSchema = z
   .string()
   .trim()
@@ -224,6 +237,7 @@ const waitingRoomSchema = z.strictObject({
   status: z.literal("waiting"),
   settings: fourReversiRoomSettingsSchema,
   publicUpdatedAtMs: serverNowMsSchema,
+  roomName: roomNameSchema.optional(),
   lastActivityAtMs: serverNowMsSchema,
   players: z.array(
     z.union([
@@ -244,6 +258,7 @@ const activeRoomBaseSchema = z
     instanceId: z.uuid(),
     settings: fourReversiRoomSettingsSchema,
     publicUpdatedAtMs: serverNowMsSchema,
+    roomName: roomNameSchema.optional(),
     lastActivityAtMs: serverNowMsSchema,
     players: z
       .array(
@@ -366,6 +381,7 @@ const reversiPlayingRoomSchema = z
     status: z.literal("playing"),
     settings: reversiSettingsSchema,
     publicUpdatedAtMs: serverNowMsSchema,
+    roomName: roomNameSchema.optional(),
     lastActivityAtMs: serverNowMsSchema,
     players: z
       .array(
@@ -485,6 +501,7 @@ const gomokuPlayingRoomSchema = z
     positionRevision: z.int().nonnegative(),
     settings: gomokuSettingsSchema,
     publicUpdatedAtMs: serverNowMsSchema,
+    roomName: roomNameSchema.optional(),
     lastActivityAtMs: serverNowMsSchema,
     players: z
       .array(
@@ -624,6 +641,7 @@ const fourGomokuPlayingRoomSchema = z
     positionRevision: z.int().nonnegative(),
     settings: fourGomokuSettingsSchema,
     publicUpdatedAtMs: serverNowMsSchema,
+    roomName: roomNameSchema.optional(),
     lastActivityAtMs: serverNowMsSchema,
     players: z
       .array(
@@ -707,6 +725,7 @@ const shogiWaitingSchema = z
     status: z.literal("waiting"),
     settings: fourShogiRoomSettingsSchema,
     publicUpdatedAtMs: serverNowMsSchema,
+    roomName: roomNameSchema.optional(),
     lastActivityAtMs: serverNowMsSchema,
     players: z.array(
       z.union([
@@ -734,6 +753,7 @@ const shogiPlayingSchema = z
     status: z.literal("playing"),
     settings: fourShogiRoomSettingsSchema,
     publicUpdatedAtMs: serverNowMsSchema,
+    roomName: roomNameSchema.optional(),
     lastActivityAtMs: serverNowMsSchema,
     players: z
       .array(
@@ -793,6 +813,7 @@ const standardShogiWaitingSchema = z.strictObject({
   status: z.literal("waiting"),
   settings: shogiSettingsSchema,
   publicUpdatedAtMs: serverNowMsSchema,
+  roomName: roomNameSchema.optional(),
   lastActivityAtMs: serverNowMsSchema,
   players: z.array(
     z.union([
@@ -817,6 +838,7 @@ const standardShogiPlayingSchema = z
     status: z.literal("playing"),
     settings: shogiSettingsSchema,
     publicUpdatedAtMs: serverNowMsSchema,
+    roomName: roomNameSchema.optional(),
     lastActivityAtMs: serverNowMsSchema,
     players: z
       .array(
@@ -908,7 +930,7 @@ const storedChatTextSchema = z
   .trim()
   .min(1)
   .refine((text) => Array.from(segmenter.segment(text)).length <= 200)
-  .refine((text) => !/(?:https?:\/\/|www\.|\b[a-z0-9-]+\.[a-z]{2,}\b)/i.test(text));
+  .refine((text) => !containsUrl(text));
 export const chatTextSchema = storedChatTextSchema.refine(
   (text) => countCharacters(text) <= chatCharacterLimit,
 );
@@ -1003,6 +1025,7 @@ export const createRoomContract = {
   request: playerNameRequestSchema
     .extend({
       quickPlay: z.boolean(),
+      roomName: roomNameSchema.optional(),
       cpuLevel: cpuLevelSchema.optional(),
       mode: roomModeSchema.optional(),
       game: roomGameSchema.optional(),
@@ -1150,6 +1173,7 @@ export const roomSocketContract = {
   clientMessage: z.discriminatedUnion("type", [
     z.strictObject({ type: z.literal("room.auth"), token: membershipTokenSchema }),
     z.strictObject({ type: z.literal("room.ready.set"), ready: z.boolean() }),
+    z.strictObject({ type: z.literal("room.name.set"), roomName: roomNameSchema.nullable() }),
     z.strictObject({ type: z.literal("room.mode.set"), mode: roomModeSchema }),
     z.strictObject({
       type: z.literal("room.settings.apply"),

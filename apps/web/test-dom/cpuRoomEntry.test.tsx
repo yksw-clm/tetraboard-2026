@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { gameIds } from "@tetraboard/protocol/games";
 import { LobbyView } from "../src/features/lobby/LobbyView";
 import { useRoomEntry } from "../src/features/lobby/useRoomEntry";
-import { act, flush, press, render, renderHook, requests, rerender, wrap } from "./harness";
+import { act, enter, flush, press, render, renderHook, requests, rerender, wrap } from "./harness";
 import { profile } from "../test/fixtures/account";
 
 function open(view: HTMLElement, title: string) {
@@ -34,7 +34,7 @@ for (const game of gameIds) {
           onModeChange={h.setMode}
           onTimeControlChange={h.setTimeControl}
           onClearMessage={h.clearMessage}
-          onSubmitRoom={(intent) => void h.submitRoom(intent)}
+          onSubmitRoom={h.submitRoom}
         />
       );
     }
@@ -53,11 +53,23 @@ for (const game of gameIds) {
     open(view, "CPUと遊ぶ");
     await flush();
     expect(radio(2).checked).toBe(true);
+    const field = [...dialog().querySelectorAll("input")].find(
+      (input) => input.labels?.[0]?.textContent === "ルーム名",
+    )!;
+    expect(field?.type).toBe("text");
+    expect(field.labels?.[0]?.textContent).toBe("ルーム名");
+    expect(dialog().textContent).toContain("1〜20文字（URLは使えません）");
+    enter(field, "  誰でもどうぞ  ");
+    await flush();
     press(dialog(), "CPUとの待機室へ");
     requests.at(-1)!.respond({ user: profile });
     await flush();
     const creation = requests.at(-1)!;
-    expect(JSON.parse(String(creation.init.body))).toMatchObject({ quickPlay: true, cpuLevel: 2 });
+    expect(JSON.parse(String(creation.init.body))).toMatchObject({
+      quickPlay: true,
+      cpuLevel: 2,
+      roomName: "誰でもどうぞ",
+    });
     expect(radio(2).disabled).toBe(true);
     creation.respond({ error: "internal_error" }, 500);
     await flush();
@@ -70,7 +82,9 @@ for (const game of gameIds) {
     press(dialog(), "ルームを作る");
     requests.at(-1)!.respond({ user: profile });
     await flush();
-    expect(JSON.parse(String(requests.at(-1)!.init.body)).cpuLevel).toBeUndefined();
+    const normalRequest = JSON.parse(String(requests.at(-1)!.init.body));
+    expect(normalRequest.cpuLevel).toBeUndefined();
+    expect(normalRequest).not.toHaveProperty("roomName");
     requests.at(-1)!.respond({ error: "internal_error" }, 500);
     await flush();
     rerender(view, null);
@@ -100,3 +114,52 @@ for (const game of gameIds) {
     }
   });
 }
+
+test("通常作成では名前のエラーを欄の近くに表示し、修正した名前だけを送信する", async () => {
+  function Probe() {
+    const entry = useRoomEntry("gomoku");
+    return (
+      <LobbyView
+        game="gomoku"
+        {...entry}
+        renderRooms={() => null}
+        onNameChange={entry.setName}
+        onRoomCodeChange={entry.setRoomCode}
+        onModeChange={entry.setMode}
+        onCpuLevelChange={entry.setCpuLevel}
+        onTimeControlChange={entry.setTimeControl}
+        onClearMessage={entry.clearMessage}
+        onSubmitRoom={entry.submitRoom}
+      />
+    );
+  }
+  const view = render(wrap(profile)(<Probe />));
+  open(view, "公開ルームを作る");
+  await flush();
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const field = [...dialog.querySelectorAll("input")].find(
+    (input) => input.labels?.[0]?.textContent === "ルーム名",
+  )!;
+  const requestCount = requests.length;
+  for (const [name, message] of [
+    ["あ".repeat(21), "20文字以内"],
+    ["www.example.com", "URLは使えません"],
+  ] as const) {
+    enter(field, name);
+    await flush();
+    expect(dialog.textContent).toContain(message);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    press(dialog, "ルームを作る");
+  }
+  expect(requests).toHaveLength(requestCount);
+
+  const roomName = "👩‍🎨".repeat(20);
+  enter(field, ` ${roomName} `);
+  await flush();
+  press(dialog, "ルームを作る");
+  requests.at(-1)!.respond({ user: profile });
+  await flush();
+  expect(JSON.parse(String(requests.at(-1)!.init.body))).toMatchObject({ roomName });
+  requests.at(-1)!.respond({ error: "internal_error" }, 500);
+  await flush();
+});

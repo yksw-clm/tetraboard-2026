@@ -86,6 +86,8 @@ export {
   chatHistoryLimit,
   chatCharacterLimit,
   countCharacters,
+  roomNameSchema,
+  roomNameInputSchema,
   systemChatMessageSchema,
   roomPresenceSchema,
   type ChatEntry,

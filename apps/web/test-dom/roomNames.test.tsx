@@ -60,24 +60,29 @@ for (const [kind, sequence, title] of [
   });
 }
 for (const game of [undefined, "four-reversi"] as const) {
-  test(`${game ?? "総合"}ロビーが通し番号を要求し、更新でも応答の番号を表示する`, async () => {
+  test(`${game ?? "総合"}ロビーが通し番号とルーム名を要求し、更新でも表示する`, async () => {
     function Page() {
       const page = useGeneralLobbyRooms(game);
       return <GeneralLobbyRooms page={page} onRoomAction={() => {}} />;
     }
     const view = render(wrap()(<Page />));
     clock.advance(0);
-    expect(
-      new URL(requests.at(-1)!.url, "http://localhost").searchParams.get("includeMatchSequence"),
-    ).toBe("1");
-    const data = { ...room, matchKind: "rated", matchSequence: 123456789 };
-    requests.at(-1)!.respond({ rooms: [data], nextCursor: null, totalCount: 1 });
+    const query = () => new URL(requests.at(-1)!.url, "http://localhost").searchParams;
+    expect(query().get("includeMatchSequence")).toBe("1");
+    expect(query().get("includeRoomName")).toBe("1");
+    const rated = { ...room, matchKind: "rated", matchSequence: 123456789 };
+    const named = { ...room, id: "12346", roomName: "誰でもどうぞ" };
+    const data = { rooms: [rated, named], nextCursor: null, totalCount: 2 };
+    requests.at(-1)!.respond(data);
     await flush();
     expect(view.textContent).toContain("レート戦 #123456789");
+    expect(view.textContent).toContain("誰でもどうぞ");
     clock.advance(10000);
-    requests.at(-1)!.respond({ rooms: [data], nextCursor: null, totalCount: 1 });
+    expect(query().get("includeRoomName")).toBe("1");
+    requests.at(-1)!.respond(data);
     await flush();
     expect(view.textContent).toContain("レート戦 #123456789");
+    expect(view.textContent).toContain("誰でもどうぞ");
     expect(requests.length).toBe(2);
   });
 }

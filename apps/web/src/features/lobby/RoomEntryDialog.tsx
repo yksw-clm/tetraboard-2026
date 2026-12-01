@@ -11,6 +11,8 @@ import { CpuMatchNotice } from "../account/CpuMatchNotice";
 import { useAccount } from "../account/useAccount";
 import { Label, RadioGroup } from "@heroui/react";
 import { AppButton } from "../../shared/ui/AppButton";
+import { roomNameInputSchema } from "@tetraboard/protocol";
+import { RoomNameField } from "../room/RoomNameField";
 import { AppTextField } from "../../shared/ui/AppTextField";
 import { type RoomTimeControl, type RoomMode, type CpuLevel } from "@tetraboard/protocol";
 import { AppDialog } from "../../shared/ui/AppDialog";
@@ -69,11 +71,13 @@ export function RoomEntryDialog({
   onRoomCodeChange: (value: string) => void;
   onModeChange: (mode: RoomMode) => void;
   onThreePlayerAttackChange?: (prohibited: boolean) => void;
-  onSubmit: (avatarPresetId?: AvatarPresetId) => void;
+  onSubmit: (avatarPresetId?: AvatarPresetId, roomName?: string) => void;
   onClose: () => void;
 }) {
   const account = useAccount();
   const [avatarPresetId, setAvatarPresetId] = useState(randomGuestAvatar);
+  const [roomName, setRoomName] = useState("");
+  const parsedRoomName = roomNameInputSchema.safeParse(intent === "join" ? "" : roomName);
   const blocked = unavailable || busy || account.loading || Boolean(account.error);
   const title =
     intent === "quick"
@@ -124,11 +128,12 @@ export function RoomEntryDialog({
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (!blocked)
+          if (!blocked && parsedRoomName.success)
             onSubmit(
               account.user && (!account.user.isGuest || account.user.nameCustomized)
                 ? undefined
                 : avatarPresetId,
+              parsedRoomName.data ?? undefined,
             );
         }}
       >
@@ -162,6 +167,12 @@ export function RoomEntryDialog({
           )
         ) : (
           <>
+            <RoomNameField
+              value={roomName}
+              onChange={setRoomName}
+              disabled={busy}
+              error={parsedRoomName.error?.issues[0]?.message}
+            />
             {intent === "quick" && (
               <RadioGroup
                 className="min-w-0 m-0 p-0 border-0 flex-col! gap-[10px]! [&>.label]:text-[13px] [&>.label]:font-[650] [&>.label]:mb-0 [&>.label]:p-0"
@@ -217,7 +228,12 @@ export function RoomEntryDialog({
         )}
         {message && <RoomEntryMessage message={message} />}
         <LegalNotice />
-        <AppButton type="submit" className="w-full min-h-12" isDisabled={blocked} isPending={busy}>
+        <AppButton
+          type="submit"
+          className="w-full min-h-12"
+          isDisabled={blocked || !parsedRoomName.success}
+          isPending={busy}
+        >
           {unavailable
             ? "準備中"
             : intent === "join"

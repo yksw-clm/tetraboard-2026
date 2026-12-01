@@ -10,7 +10,7 @@ import { saveRoomMembershipToken } from "../src/shared/roomMembership";
 import { waitingRoom, membership, token, now, playerIds } from "../test/fixtures/rooms";
 import { waitingShogiRoom } from "../test/fixtures/fourShogiFixtures";
 import { profile } from "../test/fixtures/account";
-import { act, flush, press, render, wrap } from "./harness";
+import { act, enter, flush, press, render, wrap } from "./harness";
 import { installSocket, Socket } from "./socket";
 
 let restoreSocket: () => void;
@@ -222,4 +222,66 @@ test("将棋の三人攻撃禁止は共通ダイアログで一括適用", async
     mode: "doubles",
     threePlayerAttackProhibited: !room.settings.threePlayerAttackProhibited,
   });
+});
+
+test("ルーム名だけを変更すると専用コマンドを送り、確定した名前をルーム情報に表示する", async () => {
+  const room = { ...waitingRoom(), roomName: "最初の名前" };
+  const { socket, view } = await setup(room);
+  const field = [...dialog().querySelectorAll("input")].find(
+    (input) => input.labels?.[0]?.textContent === "ルーム名",
+  )!;
+  expect(field?.type).toBe("text");
+  expect(field.value).toBe("最初の名前");
+  for (const [name, message] of [
+    ["あ".repeat(21), "20文字以内"],
+    ["example.com", "URLは使えません"],
+  ] as const) {
+    enter(field, name);
+    await flush();
+    expect(dialog().textContent).toContain(message);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    press(dialog(), "適用");
+  }
+  const nameCommands = () => socket.sent.filter((message) => message.type === "room.name.set");
+  expect(nameCommands()).toHaveLength(0);
+  expect(commands(socket)).toHaveLength(0);
+
+  enter(field, "  誰でもどうぞ  ");
+  await flush();
+  press(dialog(), "適用");
+  expect(nameCommands()).toEqual([{ type: "room.name.set", roomName: "誰でもどうぞ" }]);
+  expect(commands(socket)).toHaveLength(0);
+  socket.snapshot({ ...room, roomName: "誰でもどうぞ", publicUpdatedAtMs: now + 1 });
+  await flush();
+  expect(dialog()).toBeNull();
+  expect(view.textContent).toContain("誰でもどうぞ");
+  expect(view.textContent).not.toContain("最初の名前");
+});
+
+test("名前と対局設定を一緒に適用すると、対局設定の確定後に名前も更新する", async () => {
+  const room = { ...waitingRoom(), roomName: "消す名前" };
+  const { socket, view } = await setup(room);
+  const field = [...dialog().querySelectorAll("input")].find(
+    (input) => input.labels?.[0]?.textContent === "ルーム名",
+  )!;
+  enter(field, "");
+  selectMode("doubles");
+  await flush();
+  press(dialog(), "適用");
+  expect(commands(socket)).toHaveLength(1);
+  expect(socket.sent.some((message) => message.type === "room.name.set")).toBe(false);
+
+  const updated = {
+    ...room,
+    settings: { ...room.settings, mode: "doubles" as const },
+    publicUpdatedAtMs: now + 1,
+  };
+  socket.snapshot(updated);
+  await flush();
+  expect(socket.sent.at(-1)).toEqual({ type: "room.name.set", roomName: null });
+  expect(dialog()).not.toBeNull();
+  socket.snapshot({ ...updated, roomName: undefined, publicUpdatedAtMs: now + 2 });
+  await flush();
+  expect(dialog()).toBeNull();
+  expect(view.textContent).not.toContain("消す名前");
 });

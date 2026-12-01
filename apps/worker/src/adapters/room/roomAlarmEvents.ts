@@ -123,6 +123,7 @@ export const eventMethods = [
   "abortMatchmakingRoom",
   "rekeyMatchmakingPlayer",
   "createRoom",
+  "clearRoomName",
   "getRoom",
   "getShareMetadata",
   "getRoomSnapshot",
