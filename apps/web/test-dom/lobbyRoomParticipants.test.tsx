@@ -146,6 +146,7 @@ test("退会した席と空席は操作対象にせず、開いていた参加�
 
 const namedRoom = {
   ...room,
+  matchKind: "normal" as const,
   roomName: "誰でもどうぞ",
   profileTarget: {
     source: "room" as const,
@@ -211,7 +212,7 @@ for (const gameLink of [false, true]) {
     );
   });
 
-  test(`${lobby}ロビーで大会・レート戦やホストを特定できない通常ルームには王冠を付けない`, () => {
+  test(`${lobby}ロビーで大会・レート戦、種別不明・未指定、ホストを特定できない通常ルームには王冠を付けない`, () => {
     const view = render(renderCard(namedRoom, gameLink));
     const retiredRoom: RoomCardData = {
       ...namedRoom,
@@ -223,15 +224,17 @@ for (const gameLink of [false, true]) {
     for (const [data, title] of [
       [{ ...namedRoom, matchKind: "rated", matchSequence: 3 }, "レート戦 #3"],
       [{ ...namedRoom, matchKind: "tournament", matchSequence: 2 }, "大会2局目"],
+      [{ ...namedRoom, matchKind: "unknown" }, namedRoom.roomName],
+      [{ ...room, profileTarget: namedRoom.profileTarget }, "同じ名前の部屋"],
       [{ ...namedRoom, profileTarget: null }, namedRoom.roomName],
       [{ ...namedRoom, profileTarget: undefined }, namedRoom.roomName],
       [retiredRoom, namedRoom.roomName],
     ] satisfies [RoomCardData, string][]) {
       rerender(view, renderCard(data, gameLink));
       expect(view.querySelector("strong")?.textContent).toBe(title);
-      expect(view.querySelector(crownSelector)).toBeNull();
+      expect(view.querySelectorAll(crownSelector)).toHaveLength(0);
       const group = view.querySelector('[role="group"]')!;
-      expect(group.querySelector('button[aria-label*="（ホスト）"]')).toBeNull();
+      expect(group.querySelectorAll('button[aria-label*="（ホスト）"]')).toHaveLength(0);
       expect(
         group.querySelector('button[aria-label="ルーム12345の参加者2のプレイヤー情報"]'),
       ).not.toBeNull();

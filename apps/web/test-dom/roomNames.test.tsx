@@ -48,9 +48,9 @@ for (const [kind, sequence, title] of [
       ),
     );
     const heading = view.querySelector("strong")!;
-    const isNormal = kind === "normal" || kind === "unknown";
+    const isNormal = kind === "normal";
     expect(heading.textContent).toBe(title);
-    expect(Boolean(heading.querySelector("button"))).toBe(isNormal);
+    expect(Boolean(heading.querySelector("button"))).toBe(isNormal || kind === "unknown");
     expect(view.textContent).toContain("#12345");
     expect(
       view.querySelector(

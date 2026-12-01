@@ -36,7 +36,7 @@ export function LobbyRoomCard({
           : `レート戦 #${room.matchSequence}`
         : null;
   const hostPlayerId =
-    title === null && room.profileTarget?.source === "room"
+    room.matchKind === "normal" && room.profileTarget?.source === "room"
       ? room.profileTarget.playerId
       : undefined;
   const hostProfile = (
