@@ -7,6 +7,7 @@ import { defaultGameId, type GameId } from "@tetraboard/protocol/games";
 import { TimeControlSetting } from "../room/TimeControlSetting";
 import { AppRadio } from "../../shared/ui/AppRadio";
 import { RoomIdentityFields } from "../account/RoomIdentityFields";
+import { getRoomEntryProfile } from "../account/roomEntryProfile";
 import { CpuMatchNotice } from "../account/CpuMatchNotice";
 import { useAccount } from "../account/useAccount";
 import { Label, RadioGroup } from "@heroui/react";
@@ -135,10 +136,8 @@ export function RoomEntryDialog({
           event.preventDefault();
           if (!blocked && parsedRoomName.success)
             onSubmit(
-              account.user && (!account.user.isGuest || account.user.nameCustomized)
-                ? undefined
-                : avatarPresetId,
-              parsedRoomName.data ?? undefined,
+              getRoomEntryProfile(account.user) ? undefined : avatarPresetId,
+              intent !== "join" && roomNameDraft ? (parsedRoomName.data ?? "") : undefined,
             );
         }}
       >

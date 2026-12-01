@@ -1,5 +1,5 @@
 import { roomForEntryResponse } from "@tetraboard/protocol";
-import { completeGuestAccount } from "./guestAccountFixtures";
+import { completeGuestAccount, guestProfile } from "./guestAccountFixtures";
 import { legalVersion } from "@tetraboard/protocol/privacy";
 import { expect, test } from "bun:test";
 import { useLocation } from "react-router";
@@ -36,7 +36,7 @@ function snapshot(room: Room) {
   };
 }
 
-test("両ゲームの作成・すぐ遊ぶ・番号／公開一覧のダイアログに保存名を表示し編集できる", async () => {
+test("両ゲームの参加ダイアログで保存名を編集でき、作成時のルーム名は編集するまで追従する", async () => {
   localStorage.setItem(storageKey, "保存名");
   for (const game of games) {
     for (const entry of [
@@ -51,6 +51,7 @@ test("両ゲームの作成・すぐ遊ぶ・番号／公開一覧のダイア�
           <RoomEntryDialog
             {...entry}
             name={h.name}
+            roomNameDraft={h.roomNameDraft}
             roomCode={h.roomCode}
             mode={h.mode}
             timeControl={h.timeControl}
@@ -67,12 +68,29 @@ test("両ゲームの作成・すぐ遊ぶ・番号／公開一覧のダイア�
           />
         );
       }
-      const view = render(wrap()(<Probe />));
+      const user =
+        game === "four-shogi" ? { ...guestProfile("仮の名前"), nameCustomized: false } : null;
+      const view = render(wrap(user)(<Probe />));
       await flush();
       const input = document.querySelector<HTMLInputElement>("#nickname")!;
+      const roomName = [...document.querySelectorAll("input")].find(
+        (input) => input.labels?.[0]?.textContent === "ルーム名",
+      );
+      const editedRoomName = entry.intent === "quick" ? "" : "招待用";
       expect(input.value).toBe("保存名");
+      if (entry.intent === "join") {
+        expect(roomName).toBeUndefined();
+      } else {
+        expect(roomName?.value).toBe("保存名の部屋");
+        enter(input, "   ");
+        expect(roomName?.value).toBe("");
+        enter(input, "  ゲスト  ");
+        expect(roomName?.value).toBe("ゲストの部屋");
+        enter(roomName!, editedRoomName);
+      }
       enter(input, "編集名");
       expect(input.value).toBe("編集名");
+      if (entry.intent !== "join") expect(roomName?.value).toBe(editedRoomName);
       expect(localStorage.getItem(storageKey)).toBe("保存名");
       rerender(view, null);
     }
