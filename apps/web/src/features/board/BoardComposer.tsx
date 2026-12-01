@@ -13,6 +13,7 @@ import { AppCard } from "../../shared/ui/AppCard";
 import type { RegistrationDestination } from "../account/registrationReturn";
 import { useAccount } from "../account/useAccount";
 import { mutationError } from "./boardApi";
+import { canStartBoardWrite } from "./boardViewer";
 import { BoardAttachment } from "./BoardAttachment";
 import { BoardAttachmentPicker } from "./BoardAttachmentPicker";
 import { BoardLinkDialog } from "./BoardLinkDialog";
@@ -112,6 +113,7 @@ export function BoardComposer({
     event?.preventDefault();
     if (
       !canCompose ||
+      !canStartBoardWrite(account) ||
       busy ||
       pending ||
       activeLink ||
@@ -181,6 +183,7 @@ export function BoardComposer({
   } else {
     controls = (
       <form className="grid gap-3" onSubmit={submit}>
+        {account.loading && <p role="status">ログイン状態を確認しています…</p>}
         {changeGame && (
           <div className="grid justify-items-start gap-1.5">
             <label htmlFor={`${description}-game`} className="font-semibold">
@@ -280,7 +283,11 @@ export function BoardComposer({
           <span id={description} className={count > boardTextLimit ? "text-danger" : "text-muted"}>
             {count}/{boardTextLimit}
           </span>
-          <AppButton type="submit" isPending={pending} isDisabled={busy || !canSubmit}>
+          <AppButton
+            type="submit"
+            isPending={pending}
+            isDisabled={busy || account.loading || !canSubmit}
+          >
             {submitLabel}
           </AppButton>
         </div>

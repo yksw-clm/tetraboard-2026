@@ -16,6 +16,7 @@ import {
   renderDiscussionForumPostingJsonLd,
 } from "@tetraboard/protocol/board-pages";
 import { defaultGameId, gameCatalog, gameIds, type GameId } from "@tetraboard/protocol/games";
+import { useState } from "react";
 import {
   createMemoryRouter,
   MemoryRouter,
@@ -41,6 +42,7 @@ import { AccountContext } from "../src/features/account/useAccount";
 import { BoardAttachmentBoard } from "../src/features/board/BoardAttachmentBoard";
 import { BoardDetailPage, BoardTimelinePage } from "../src/features/board/BoardPages";
 import { MobileLobbyHeader } from "../src/features/lobby/MobileLobbyHeader";
+import { LobbyPostPreviewContent } from "../src/features/lobby/LobbyPostPreviewContent";
 import { ActiveTournamentsContext } from "../src/features/tournaments/useActiveTournaments";
 import { BoardLikeButton } from "../src/features/board/BoardReactions";
 import { formatMatchDate } from "../src/features/matches/matchDatePresentation";
@@ -215,6 +217,95 @@ function selectPostingGame(view: HTMLElement, game: GameId) {
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
 }
+
+test.each([
+  [allBoardPath, allBoardUrl, "投稿する"],
+  [postPath, detailUrl, "返信する"],
+] as const)(
+  "照合中と失敗時の下書きは保留し、同じ本人の確定後に送れる (%s)",
+  async (path, url, label) => {
+    const view = render(
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route element={<AccountLayout />}>
+            <Route path={allBoardPath} element={<BoardTimelinePage />} />
+            <Route path="/posts/:id" element={<BoardDetailPage />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    const session = () => requests.findLast((request) => request.url === "/api/account/session")!;
+    session().respond({ user });
+    await flush();
+    requests
+      .findLast((request) => request.url === url)!
+      .respond(path === allBoardPath ? timeline([]) : thread(post(1, "返信先")));
+    await flush();
+    enter(input(view), "照合前の下書き");
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+      input(view).form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(boardWrites()).toHaveLength(0);
+    press(view, label);
+    expect(boardWrites()).toHaveLength(0);
+    expect(view.textContent).toContain("ログイン状態を確認しています");
+
+    session().respond(null, 503);
+    await flush();
+    expect(boardWrites()).toHaveLength(0);
+    expect(view.textContent).toContain("ログイン状態を確認できません");
+    press(view.querySelector("main")!, "再試行");
+    session().respond({ user: { ...user, name: "同じアカウントの表示名" } });
+    await flush();
+    expect(input(view).value).toBe("照合前の下書き");
+    expect(boardWrites()).toHaveLength(0);
+    press(view, label);
+    expect(boardWrites()).toHaveLength(1);
+    expect(requestInput(boardWrites()[0]!).text).toBe("照合前の下書き");
+  },
+);
+
+test.each(["投稿する", "いいね"])(
+  "連携を開いたまま再確認すると、同じゲストのダイアログが再開できる (%s)",
+  async (label) => {
+    const view = render(
+      <MemoryRouter initialEntries={[allBoardPath]}>
+        <Routes>
+          <Route element={<AccountLayout />}>
+            <Route path={allBoardPath} element={<BoardTimelinePage />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    const session = () => requests.findLast(({ url }) => url === "/api/account/session")!;
+    session().respond({ user: guest });
+    await flush();
+    requests
+      .findLast(({ url }) => url === allBoardUrl)!
+      .respond(timeline([post(1, "閲覧する投稿")]));
+    await flush();
+    enter(input(view), "連携中の下書き");
+    if (label === "いいね") act(() => like(view).click());
+    else press(view, label);
+    expectBoardLinkDialog(label === "投稿する");
+    const opened = dialog();
+    const google = [...opened.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Googleで続ける",
+    )!;
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(dialog()).toBe(opened);
+    expect(google.disabled).toBe(true);
+    act(() => google.click());
+    expect(signInRequest()).toBeUndefined();
+    session().respond({ user: guest });
+    await flush();
+    expect(dialog()).toBe(opened);
+    expect(google.disabled).toBe(false);
+    press(opened, "キャンセル");
+    expect(input(view).value).toBe("連携中の下書き");
+  },
+);
 const like = (element: HTMLElement) =>
   element.querySelector<HTMLButtonElement>('button[aria-label="いいね"]')!;
 const postMenuTrigger = (entry: HTMLElement) =>
@@ -1826,6 +1917,157 @@ test("横断一覧はアカウント切替で本人用の投稿操作と下書�
   }
 });
 
+test("照合で別人が確定すると、以前の本人に切り戻しても履歴の下書きを復元しない", async () => {
+  const router = createMemoryRouter(
+    [
+      {
+        element: <AccountLayout />,
+        children: [
+          { path: allBoardPath, Component: BoardTimelinePage },
+          { path: "/posts/:id", Component: BoardDetailPage },
+        ],
+      },
+    ],
+    { initialEntries: [{ pathname: allBoardPath, key: "confirmed-board-owner" }] },
+  );
+  const viewer = { ...user, username: "session_owner" };
+  const otherViewer = { ...user, username: "other_session_owner" };
+  const parent = post(631, "履歴を残す投稿");
+  const session = () => requests.findLast(({ url }) => url === "/api/account/session")!;
+  const readBoard = () => requests.findLast(({ url }) => url === allBoardUrl)!;
+  const readDetail = () => requests.findLast(({ url }) => url.startsWith("/api/posts/1631?"))!;
+  try {
+    const view = render(<RouterProvider router={router} />);
+    session().respond({ user: viewer });
+    await flush();
+    readBoard().respond(timeline([parent]));
+    await flush();
+    enter(input(view), "以前の本人だけの下書き");
+    await act(async () => expectDetailLink(articles(view)[0]!, "/posts/1631").click());
+    readDetail().respond(thread(parent));
+    await flush();
+
+    act(() => window.dispatchEvent(new Event("focus")));
+    const olderCheck = session();
+    act(() => window.dispatchEvent(new Event("focus")));
+    session().respond({ user: otherViewer });
+    await flush();
+    olderCheck.respond({ user: viewer });
+    await flush();
+    await act(async () => router.navigate(-1));
+    readBoard().respond(timeline([]));
+    await flush();
+    expect(input(view).value).toBe("");
+    const previous = readBoard();
+    act(() => window.dispatchEvent(new Event("focus")));
+    session().respond({ user: viewer });
+    await flush();
+    expect(readBoard()).not.toBe(previous);
+    readBoard().respond(timeline([]));
+    await flush();
+    expect(input(view).value).toBe("");
+    expect(boardWrites()).toHaveLength(0);
+  } finally {
+    router.dispose();
+  }
+});
+
+test("ロビーでの削除成功は履歴から本文・投稿者・添付を除き、戻った後に届いた公開返信の枠を表示する", async () => {
+  const removed = post(641, "履歴に戻してはいけない本文", {
+    own: true,
+    replyCount: 1,
+    author: { name: "履歴に戻してはいけない投稿者", avatarUrl: null, profileTarget: null },
+    gameId: "four-reversi",
+    attachment: { matchId: reversiMatch.id, position: 0 },
+  });
+  const other = post(642, "表示済みの別の投稿", { gameId: "four-reversi" });
+  const removedPath = `/posts/${removed.publicNumber}`;
+  const otherPath = `/posts/${other.publicNumber}`;
+  const previewData = {
+    acceptingPosts: true,
+    posts: [removed],
+    nowMs: 1_790_899_200_000,
+  };
+  function Preview() {
+    const [data, change] = useState(previewData);
+    return <LobbyPostPreviewContent data={data} change={change} refresh={async () => null} />;
+  }
+  const router = createMemoryRouter(
+    [
+      { path: allBoardPath, Component: BoardTimelinePage },
+      { path: "/posts/:id", Component: BoardDetailPage },
+      { path: "/games/four-reversi", Component: Preview },
+    ],
+    { initialEntries: [{ pathname: allBoardPath, key: "lobby-removal-visit" }] },
+  );
+  const scroll = spyOn(window, "scrollTo");
+  const originalScrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+  try {
+    const view = render(
+      <AccountContext
+        value={{ user, loading: false, error: null, refresh: async () => {}, update() {} }}
+      >
+        <RouterProvider router={router} />
+      </AccountContext>,
+    );
+    async function openLobby() {
+      await act(async () => expectDetailLink(articles(view)[0]!, otherPath).click());
+      await respond(thread(other));
+      await act(async () =>
+        view
+          .querySelector<HTMLAnchorElement>(
+            'nav[aria-label="掲示板の移動"] a[href="/games/four-reversi"]',
+          )!
+          .click(),
+      );
+      choosePostMenu(view, "削除");
+      press(dialog(), "削除する");
+      expect(latest().init.method).toBe("DELETE");
+    }
+    await respond(timeline([other], cursor(other)));
+    press(view, "もっと見る");
+    await respond(timeline([removed], cursor(removed)));
+    await respond({ match: reversiMatch });
+    expect(articles(view)[1]?.querySelector('a[href$="?position=0"]')).not.toBeNull();
+    selectPostingGame(view, "gomoku");
+    enter(input(view), "ロビーに行っても保つ下書き");
+
+    await openLobby();
+    await respond({ message: "削除に失敗しました。" }, 503);
+    await act(async () => router.navigate(-2));
+    expect(articles(view)[1]?.textContent).toContain(removed.text);
+    expect(articles(view)[1]?.textContent).toContain(removed.author.name);
+
+    Object.defineProperty(window, "scrollY", { configurable: true, value: 751 });
+    await openLobby();
+    await respond(null, 204);
+    expect(view.textContent).not.toContain(removed.text);
+    const publicDetail = latest();
+    expect(publicDetail.url).toBe(`/api/posts/${removed.id}${detailQuery}`);
+    await act(async () => router.navigate(-2));
+    expect(articles(view)).toHaveLength(1);
+    expect(view.textContent).not.toContain(removed.text);
+    expect(view.textContent).not.toContain(removed.author.name);
+    expect(view.querySelector(`a[href="/matches/${reversiMatch.id}?position=0"]`)).toBeNull();
+    expect(input(view).value).toBe("ロビーに行っても保つ下書き");
+    expect(postingGame(view).value).toBe("gomoku");
+    expect(scroll).toHaveBeenCalledWith(0, 751);
+
+    publicDetail.respond(thread(deleted({ ...removed, replyCount: 2 })));
+    await flush();
+    expect(articles(view)[1]?.textContent).toContain("削除された投稿");
+    expectReplyLink(articles(view)[1]!, removedPath, 2);
+    press(view, "もっと見る");
+    expect(latest().url).toBe(`${allBoardUrl}&before=${encodeURIComponent(cursor(removed))}`);
+    expect(requests.filter(({ url }) => url === allBoardUrl)).toHaveLength(1);
+  } finally {
+    if (originalScrollY) Object.defineProperty(window, "scrollY", originalScrollY);
+    else Reflect.deleteProperty(window, "scrollY");
+    scroll.mockRestore();
+    router.dispose();
+  }
+});
+
 test.each([false, true])(
   "直リンクの投稿から大会詳細を経由して下書きを復元する（棋譜添付: %s）",
   async (withAttachment) => {
@@ -2932,7 +3174,8 @@ test("タイムラインの削除は詳細の404で消し、200なら返信の�
   await respond(null, 204);
   expect(latest().url).toBe(`/api/posts/${losesReplies.id}${detailQuery}`);
   expect(latest().init.method).toBeUndefined();
-  expect(articles(view)).toHaveLength(3);
+  expect(articles(view)).toHaveLength(2);
+  expect(view.textContent).not.toContain(losesReplies.text);
   await respond(null, 404);
   expect(articles(view)).toHaveLength(2);
   expect(view.textContent).not.toContain(losesReplies.text);
@@ -2961,23 +3204,50 @@ test("タイムラインの削除は詳細の404で消し、200なら返信の�
   expect(view.textContent).toContain("残った返信");
 });
 
-test("タイムラインの削除後に詳細の取得が失敗すると表示を保ち、先頭から再試行できる", async () => {
-  const view = show();
-  const parent = post(1, "表示を保つ投稿", { own: true });
-  await respond(timeline([parent]));
-  choosePostMenu(articles(view)[0]!, "削除");
-  press(dialog(), "削除する");
-  await respond(null, 204);
-  expect(latest().url).toBe(postUrl + detailQuery);
-  expect(latest().init.method).toBeUndefined();
-  await respond(null, 503);
-  expect(articles(view)[0]?.textContent).toContain(parent.text);
-  expect(view.textContent).toContain("投稿を取得できませんでした。");
-  press(view, "再試行");
-  expect(latest().url).toBe(timelineUrl);
-  await respond(timeline([]));
-  expect(articles(view)).toHaveLength(0);
-});
+test.each(["503", "タイムアウト"])(
+  "削除後の詳細取得が%sでも、再試行でWorkerの最新の削除枠を表示する",
+  async (failure) => {
+    const { view, router, dispose } = mobileBoard(allBoardPath);
+    const parent = post(651, "削除前の投稿", { own: true });
+    const other = post(652, "表示を保つ投稿");
+    const path = `/posts/${parent.publicNumber}`;
+    const timeout =
+      failure === "タイムアウト"
+        ? spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+            const controller = new AbortController();
+            setTimeout(() => controller.abort(new DOMException("deadline", "TimeoutError")), ms);
+            return controller.signal;
+          })
+        : undefined;
+    try {
+      await respond(timeline([other, parent]));
+      await act(async () => expectDetailLink(articles(view)[0]!, "/posts/1652").click());
+      await respond(thread(other));
+      await act(async () => router.navigate(-1));
+      choosePostMenu(articles(view)[1]!, "削除");
+      press(dialog(), "削除する");
+      await respond(null, 204);
+      expect(latest().url).toBe(`/api/posts/${parent.id}${detailQuery}`);
+      if (timeout) {
+        clock.advance(10_000);
+        latest().reject(new DOMException("deadline", "TimeoutError"));
+        await flush();
+      } else await respond(null, 503);
+      expect(view.textContent).toContain(other.text);
+      expect(view.textContent).not.toContain(parent.text);
+      expect(view.textContent).not.toContain("削除された投稿");
+      expect(view.textContent).toContain("投稿を取得できませんでした。");
+      press(view, "再試行");
+      expect(latest().url).toBe(allBoardUrl);
+      await respond(timeline([other, deleted({ ...parent, replyCount: 2 })]));
+      expect(articles(view)[1]?.textContent).toContain("削除された投稿");
+      expectReplyLink(articles(view)[1]!, path, 2);
+    } finally {
+      timeout?.mockRestore();
+      dispose();
+    }
+  },
+);
 
 test("詳細で返信を削除すると読み直した数になり、投稿の再取得が404なら掲示板へ戻る", async () => {
   const view = show(postPath);

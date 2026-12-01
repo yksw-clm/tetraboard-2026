@@ -6,6 +6,7 @@ import { registrationPath } from "../account/registrationReturn";
 import { useAccount } from "../account/useAccount";
 import { boardPostApiPath, boardRequest, mutationError } from "./boardApi";
 import { boardTimelineReturnPath, readBoardAttachmentSearch } from "./boardAttachmentSearch";
+import { canStartBoardWrite } from "./boardViewer";
 import { BoardLinkDialog } from "./BoardLinkDialog";
 import type { BoardDetailLink } from "./BoardEntry";
 import type { BoardWrite } from "./useBoardData";
@@ -82,8 +83,8 @@ export function BoardLikeButton({
   const [linkPath, setLinkPath] = useState<string | null>(null);
   const [optimistic, setOptimistic] = useState<BoardLike | null>(null);
   const { liked, likeCount } = optimistic ?? item;
-  const pending = busy || optimistic !== null;
-  const canLink = !account.error && (account.user ? account.user.isGuest : !account.loading);
+  const pending = busy || account.loading || optimistic !== null;
+  const canLink = !account.error && (!account.user || account.user.isGuest);
   const path = registrationPath(pathname.replace(/\/$/, "") || "/");
   const returnPath =
     path && boardPagePathPattern.exec(path)?.[1]
@@ -100,7 +101,7 @@ export function BoardLikeButton({
         ? "プロフィールの初回設定を完了するといいねできます。"
         : null);
     onError(reason);
-    if (reason) return;
+    if (reason || !canStartBoardWrite(account)) return;
     if (!account.user || account.user.isGuest) {
       if (canLink) setLinkPath(returnPath);
       return;

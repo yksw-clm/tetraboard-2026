@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAccount } from "../account/useAccount";
 import { BoardRequestError } from "./boardApi";
+import { canStartBoardWrite } from "./boardViewer";
 
 type ReadAction = "initial" | "refresh" | "more";
 type ReadFailure = { source: ReadAction | "sync"; notFound: boolean };
@@ -10,6 +12,7 @@ function readFailure(source: ReadAction, error: unknown): ReadFailure {
 }
 
 export function useBoardData<T>(readFirst: (signal: AbortSignal) => Promise<T>, initialData?: T) {
+  const account = useAccount();
   const [data, setData] = useState<T | null>(initialData ?? null);
   const [pending, setPending] = useState<Pending | null>(initialData ? null : "initial");
   const [failure, setFailure] = useState<ReadFailure | null>(null);
@@ -97,8 +100,8 @@ export function useBoardData<T>(readFirst: (signal: AbortSignal) => Promise<T>, 
     retrySync(operation: (signal: AbortSignal) => Promise<void>) {
       return run("retry", operation);
     },
-    write(operation: (signal: AbortSignal) => Promise<void>) {
-      return run("write", operation);
+    async write(operation: (signal: AbortSignal) => Promise<void>) {
+      if (canStartBoardWrite(account)) await run("write", operation);
     },
     replace,
   };

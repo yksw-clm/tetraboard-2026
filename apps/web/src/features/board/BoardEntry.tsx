@@ -51,6 +51,7 @@ function BoardEntryActions({
   write,
   onLike,
   onRemove,
+  removalDetail,
 }: EntryActions & { item: BoardReply | BoardPublishedPost; replies: ReactNode; game: GameId }) {
   const account = useAccount();
   const [confirm, setConfirm] = useState(false);
@@ -102,7 +103,15 @@ function BoardEntryActions({
             通報
           </AppButton>
         )}
-        {post && <BoardPostMenu post={post} busy={busy} write={write} onRemove={onRemove} />}
+        {post && (
+          <BoardPostMenu
+            post={post}
+            busy={busy}
+            write={write}
+            onRemove={onRemove}
+            removalDetail={removalDetail}
+          />
+        )}
       </div>
       {reportNotice && (
         <p className="text-sm" role="status">

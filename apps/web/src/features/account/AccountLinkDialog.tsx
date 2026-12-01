@@ -16,6 +16,7 @@ export function AccountLinkDialog({
   destination,
   beforeSignIn,
   beforeSignInNotice,
+  signInDisabled = false,
   cancelLabel = "あとで",
   onClose,
   onBusyChange,
@@ -28,6 +29,7 @@ export function AccountLinkDialog({
   destination?: RegistrationDestination;
   beforeSignIn?: () => Promise<void>;
   beforeSignInNotice?: string;
+  signInDisabled?: boolean;
   cancelLabel?: string;
   onClose: () => void;
   onBusyChange?: (busy: boolean) => void;
@@ -50,7 +52,7 @@ export function AccountLinkDialog({
     return () => onBusyChange?.(false);
   }, [busy, onBusyChange]);
   async function start(nextProvider: SocialProvider) {
-    if (busy || submitting.current) return;
+    if (busy || signInDisabled || submitting.current) return;
     submitting.current = true;
     signIn.trackEntry();
     const version = ++requestVersion.current;
@@ -87,7 +89,7 @@ export function AccountLinkDialog({
         )}
         {beforeSignInNotice && <p className="text-sm font-semibold">{beforeSignInNotice}</p>}
         <SocialSignInButtons
-          busy={busy}
+          busy={busy || signInDisabled}
           pendingProvider={provider ?? signIn.pendingProvider}
           consentBelowButtons
           onSignIn={(next) => void start(next)}

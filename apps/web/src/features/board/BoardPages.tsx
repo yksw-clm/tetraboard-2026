@@ -35,6 +35,8 @@ import { boardLinkClasses } from "./BoardBody";
 import { BoardComposer } from "./BoardComposer";
 import { BoardEntry, type BoardDetailLink } from "./BoardEntry";
 import {
+  applyTimelineDeletions,
+  hiddenBoardPost,
   isStaleTimelineAttachment,
   openTimelineDraft,
   readTimelineVisit,
@@ -43,6 +45,8 @@ import {
   syncTimelineVisit,
   timelineVisitState,
   updateTimelineVisitData,
+  useTimelineDeletions,
+  type BoardPostRemoval,
 } from "./boardTimelineVisit";
 import { BoardMediaContext, createBoardMedia, refreshBoardMedia } from "./boardMedia";
 import {
@@ -137,8 +141,13 @@ function likePost(post: BoardPost, id: string, like: Pick<BoardReply, "liked" | 
   return post.id === id && post.status === "published" ? { ...post, ...like } : post;
 }
 
-function deletedPost({ id, publicNumber, gameId, postedAtMs, replyCount }: BoardPost): BoardPost {
-  return { id, publicNumber, gameId, postedAtMs, replyCount, status: "deleted" };
+async function readTimelinePage(game: GameId | null, signal: AbortSignal, before?: string) {
+  const page = await readTimeline(game, signal, before);
+  signal.throwIfAborted();
+  for (const post of page.posts) {
+    if (post.status === "deleted") syncTimelineVisit(undefined, post.publicNumber, post);
+  }
+  return page;
 }
 
 export function BoardTimelinePage() {
@@ -177,6 +186,7 @@ function BoardTimeline({
   scope: string;
   mobile: boolean;
 }) {
+  const { loading: checkingSession } = useAccount();
   const catalog = game ? gameCatalog[game] : null;
   const mobileTournaments = useMobileLobbyTournaments(game ?? defaultGameId, !!game && mobile);
   const path = game ? boardTimelinePath(game) : allBoardPath;
@@ -206,6 +216,7 @@ function BoardTimeline({
         restoredDraft?.attachment,
       ),
   );
+  const deletions = useTimelineDeletions(visit);
   const [postingGame, setPostingGame] = useState(draft.game);
   const [allBoardAttachment, setAllBoardAttachment] = useState(draft.attachment);
 
@@ -221,12 +232,16 @@ function BoardTimeline({
   const resumeAttachment = initialEntry.key === location.key ? initialEntry.attachment : null;
   const attachment = game ? (urlAttachment ?? resumeAttachment) : allBoardAttachment;
   const returnTo = game ? boardTimelineReturnPath(path, attachment) : path;
-  const readFirst = useCallback((signal: AbortSignal) => readTimeline(game, signal), [game]);
+  const readFirst = useCallback((signal: AbortSignal) => readTimelinePage(game, signal), [game]);
   const [initialData] = useState(() => visit?.data);
   const board = useBoardData(readFirst, initialData);
   const { data, pending, failure } = board;
   const busy = pending !== null;
-  const posts = data?.posts.filter((post) => post.status === "published" || post.replyCount > 0);
+  const posts =
+    data &&
+    applyTimelineDeletions(data.posts, deletions).filter(
+      (post) => post.status === "published" || post.replyCount > 0,
+    );
 
   useLayoutEffect(() => {
     latestLocation.current = location;
@@ -324,35 +339,26 @@ function BoardTimeline({
     const before = data?.nextCursor;
     if (!before) return;
     void board.more(async (signal) => {
-      const next = await readTimeline(game, signal, before);
+      const next = await readTimelinePage(game, signal, before);
       return (current) => ({ ...next, posts: appendDistinct(current.posts, next.posts) });
     }, retry);
   };
 
-  async function syncRemovedPost(id: string, signal: AbortSignal) {
-    const removed = data?.posts.find((post) => post.id === id);
-    if (removed) {
-      const deleted = deletedPost(removed);
-      syncTimelineVisit(undefined, removed.publicNumber, deleted);
-      if (!game)
-        board.change((current) => ({
-          ...current,
-          posts: current.posts.map((post) => (post.id === id ? deleted : post)),
-        }));
+  async function syncRemovedPost(id: string, signal: AbortSignal, removal?: BoardPostRemoval) {
+    board.change((current) => ({
+      ...current,
+      posts: current.posts.map((post) => (post.id === id ? hiddenBoardPost(post) : post)),
+    }));
+    const next = await removal;
+    if (signal.reason?.name === "AbortError") return;
+    if (next === undefined) {
+      board.syncFailed();
+      return;
     }
-    try {
-      const next = await readDetailOrMissing(id, signal);
-      signal.throwIfAborted();
-      if (removed) syncTimelineVisit(undefined, removed.publicNumber, next?.post ?? null);
-      board.change((current) => ({
-        ...current,
-        posts: current.posts.flatMap((post) =>
-          post.id === id ? (next ? [next.post] : []) : [post],
-        ),
-      }));
-    } catch {
-      if (signal.reason?.name !== "AbortError") board.syncFailed();
-    }
+    board.change((current) => ({
+      ...current,
+      posts: current.posts.flatMap((post) => (post.id === id ? (next ? [next.post] : []) : [post])),
+    }));
   }
 
   if (game && !mobile && !data && pending === "initial") {
@@ -454,7 +460,7 @@ function BoardTimeline({
                 timeline
                 detailLink={detailLink}
                 serverTimeMs={data.serverTimeMs}
-                busy={busy}
+                busy={busy || checkingSession}
                 write={board.write}
                 onLike={(id, like) =>
                   board.change((current) => ({
@@ -503,6 +509,7 @@ export function BoardDetailPage() {
 }
 
 function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
+  const { loading: checkingSession } = useAccount();
   const navigate = useNavigate();
   const [media] = useState(createBoardMedia);
   const { pathname, state } = useLocation();
@@ -572,28 +579,33 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
 
   async function syncDetail(
     signal: AbortSignal,
-    change: { removedId?: string; reply?: BoardReply | null } = {},
+    change: { removedId?: string; reply?: BoardReply | null; removal?: BoardPostRemoval } = {},
   ) {
     if (!data) return;
-    const { removedId, reply } = change;
+    const { removedId, reply, removal } = change;
     if (removedId && removedId !== data.post.id) removedReplies.current.add(removedId);
-    if (removedId === data.post.id)
-      syncTimelineVisit(timelineVisit, number, deletedPost(data.post));
     try {
-      const next = await readDetailOrMissing(number, signal);
+      const next = removal ? await removal : await readDetailOrMissing(number, signal);
       signal.throwIfAborted();
+      if (next === undefined) {
+        board.syncFailed();
+        return;
+      }
       if (!next) {
         updatePageMetadata(pathname, undefined, undefined, undefined, undefined, null);
         const timeline = boardTimelinePath(data.post.gameId);
         const visit = data.post.gameId === sourceGame ? timelineVisit : undefined;
-        syncTimelineVisit(timelineVisit, number, null);
+        if (!removal) syncTimelineVisit(timelineVisit, number, null);
         void navigate(visit?.to ?? timeline, {
           replace: true,
           state: visit ? timelineVisitState(visit) : undefined,
         });
         return;
       }
-      if (next.post.status === "deleted" || sourceGame === null || next.post.gameId === sourceGame)
+      if (
+        !removal &&
+        (next.post.status === "deleted" || sourceGame === null || next.post.gameId === sourceGame)
+      )
         syncTimelineVisit(timelineVisit, number, next.post);
       const removed = removedReplies.current;
       removedReplies.current = new Set();
@@ -658,10 +670,12 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
   }
 
   const actions = {
-    busy,
+    busy: busy || checkingSession,
     write: board.write,
     onLike: updateLike,
-    onRemove: (removedId: string, signal: AbortSignal) => syncDetail(signal, { removedId }),
+    removalDetail: "number" as const,
+    onRemove: (removedId: string, signal: AbortSignal, removal?: BoardPostRemoval) =>
+      syncDetail(signal, { removedId, removal }),
   };
   return (
     <BoardLayout game={game} media={media}>
