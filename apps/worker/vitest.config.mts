@@ -62,6 +62,7 @@ export function workerTestConfig(extraBindings: Record<string, string> = {}) {
           r2Buckets: ["OBJECT_STORAGE"],
           d1Databases: {
             APP_DB: "app-tests",
+            ADMIN_USERS_TEST_DB: "admin-users-tests",
             OAUTH_CUTOVER_TEST_DB: "oauth-cutover-tests",
             OAUTH_SEAL_SOURCE_DB: "oauth-seal-source-tests",
             OAUTH_SEAL_TARGET_DB: "oauth-seal-target-tests",

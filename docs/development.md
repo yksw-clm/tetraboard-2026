@@ -1323,7 +1323,9 @@ Workerテストで未ログインアクセス・全色・同率優勝・両チ�
 
 ### 管理画面の部品と復旧
 
-`apps/admin/components.json` はshadcn CLI 4.23のBase UI・base-nova・neutralを設定し、生成部品を `src/components/ui` に置きます。`@/` はAdminの `src/` への参照です。Base UIのCheckboxとLabelは同じコンテナ内でIDを関連付け、Checkboxをlabelで囲みません。フォームのロックは各Checkboxにも明示します。グラフは `ChartContainer` とRecharts、ユーザー表はTanStack Table v9の `useTable` と共通 `DataTable` を使います。既存の検索・追加取得・並べ替え条件は変更せず、PR6で列・サーバー側の並べ替えを追加しています。
+`apps/admin/components.json` はshadcn CLI 4.23のBase UI・base-nova・neutralを設定し、生成部品を `src/components/ui` に置きます。`@/` はAdminの `src/` への参照です。Base UIのCheckboxとLabelは同じコンテナ内でIDを関連付け、Checkboxをlabelで囲みません。フォームのロックは各Checkboxにも明示します。グラフは `ChartContainer` とRechartsを使います。
+
+「ユーザー」は `GET /api/admin/users` に連携区分とページの開始カーソルを渡します。ページごとに管理者を確認し、[管理用の日時](#管理一覧のアカウント日時)と公開プロフィールへの参照をD1から一括で取得します。表示項目とページの順序は[管理画面の仕様](../README.md#管理画面)に従います。
 
 `ThemeProvider` はライト／ダーク／OS設定を切り替え、初期値はOS設定です。選択はlocalStorageの `tetraboard:admin-theme:v1` だけに保存し、別タブでの変更も反映します。保存不能でもその画面の選択は使えます。サイドバーの開閉はページ内だけで保持し、新しいCookieを発行しません。フォントは同梱のGeistを使い、外部フォント配信へ接続しません。
 

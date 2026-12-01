@@ -23,6 +23,7 @@ export class AdminApiError extends Error {
 export async function adminRequest(path: string, signal?: AbortSignal) {
   const response = await fetch(path, { credentials: "same-origin", cache: "no-store", signal });
   const body = await response.json().catch(() => null);
+  signal?.throwIfAborted();
   if (!response.ok)
     throw failure(
       response.status,

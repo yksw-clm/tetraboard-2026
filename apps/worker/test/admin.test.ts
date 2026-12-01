@@ -51,7 +51,7 @@ test("管理API・HTMLは本人限定で、通報用トークンを流用せず�
   expect((await fetchWith(deployed, "/admin", { headers: { Cookie: other.cookie } })).status).toBe(
     403,
   );
-  for (const path of ["/admin", "/admin/kpi"]) {
+  for (const path of ["/admin", "/admin/kpi", "/admin/users"]) {
     const allowed = await fetchWith(deployed, path, {
       headers: { Cookie: owner.cookie, "User-Agent": "Mozilla/5.0" },
     });
