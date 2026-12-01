@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { expect, test, vi } from "vitest";
 import { legalVersion } from "@tetraboard/protocol/privacy";
 import { readRegistrationFlow } from "../src/flows/guestRegistration/account";
+import { createAuth } from "../src/adapters/account/auth";
 import { accountFixture, origin } from "./accountFixtures";
 import {
   type Credential,
@@ -104,6 +105,17 @@ test.each([false, true])(
     const cookie = [cookies(redirected), guest].filter(Boolean).join("; ");
     const registered = await session(cookie);
     expect(registered.user.id).toBe(target?.id ?? before.guest_account_id);
+    const authentication = await createAuth(env).api.getSession({
+      headers: new Headers({ Cookie: cookie }),
+    });
+    const lastLogin = async (id: string) =>
+      env.APP_DB.prepare(
+        "SELECT last_login_at_ms FROM account WHERE userId=? AND addedLoginProvider=0",
+      )
+        .bind(id)
+        .first<number>("last_login_at_ms");
+    const issuedAt = authentication!.session.createdAt.getTime();
+    expect(await lastLogin(registered.user.id)).toBe(issuedAt);
     if (target) {
       expect(redirected.headers.get("Location")).toBe("/account?guestMerge=1");
       expect((await registrationRequest(prepared.flow, "complete", cookie)).status).toBe(409);
@@ -128,6 +140,8 @@ test.each([false, true])(
       rooms().forgetClosedRoom(otherRoom.room.id);
       const response = await merge();
       expect(response.status).toBe(200);
+      expect(await lastLogin(before.guest_account_id!)).toBeNull();
+      expect(await lastLogin(target.id)).toBe(issuedAt);
     } else {
       const saved = await accountRequest(profileRequest(prepared.flow, cookie));
       expect(saved.status).toBe(200);
@@ -183,7 +197,7 @@ test.each([false, true])(
 );
 
 test("ゲストがOAuthを中止すると席を保持したまま準備待ちに戻り、遅れた認証を反映しない", async () => {
-  discord();
+  const providerId = discord();
   const guest = await guestCookie();
   const prepared = await setup(undefined, guest);
   const auth = await startOAuth(prepared.flow, {}, guest);
@@ -199,6 +213,13 @@ test("ゲストがOAuthを中止すると席を保持したまま準備待ちに
   const delayed = await callback(auth);
   expect(delayed.headers.get("Location")).toBe("/login?error=guest_room_link_expired");
   expect(cookies(delayed)).not.toContain("tetraboard-2026.session_token=");
+  expect(
+    await env.APP_DB.prepare(
+      "SELECT last_login_at_ms FROM account WHERE providerId='discord' AND accountId=?",
+    )
+      .bind(providerId)
+      .first(),
+  ).toEqual({ last_login_at_ms: null });
   expect(
     await (await request("/account/session", { headers: { Cookie: guest } })).json(),
   ).toMatchObject({ user: { isGuest: true } });

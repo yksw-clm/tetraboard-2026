@@ -94,6 +94,13 @@ test.each(["google", "discord"] as const)(
     const original =
       source === "google" ? await registeredFixture(source) : await registerDiscord(oauth);
     const added = createOAuthProfile(target);
+    const lastLogin = () =>
+      env.APP_DB.prepare(
+        "SELECT last_login_at_ms FROM account WHERE userId=? AND addedLoginProvider=0",
+      )
+        .bind(original.id)
+        .first<number>("last_login_at_ms");
+    const initialLogin = await lastLogin();
     const profileId = (await env.APP_DB.prepare("SELECT publicProfileId FROM user WHERE id=?")
       .bind(original.id)
       .first<string>("publicProfileId"))!;
@@ -123,6 +130,7 @@ test.each(["google", "discord"] as const)(
     expect(next.url.searchParams.get("state")).not.toEqual(flow.url.searchParams.get("state"));
     expect(next.url.searchParams.get("code_challenge_method")).toBe("S256");
     expectLinkResult(await oauth.callback(next, added), "linked");
+    expect(await lastLogin()).toBe(initialLogin);
     expect(
       await Promise.all([
         rowCount("user"),
@@ -176,6 +184,16 @@ test.each(["google", "discord"] as const)(
         headers: new Headers({ Cookie: cookie }),
       });
       expect(session?.user.id).toBe(original.id);
+      expect(await lastLogin()).toBe(session!.session.createdAt.getTime());
+      const timestamps = await env.APP_DB.prepare(
+        "SELECT addedLoginProvider,last_login_at_ms FROM account WHERE userId=? ORDER BY addedLoginProvider",
+      )
+        .bind(original.id)
+        .all();
+      expect(timestamps.results).toEqual([
+        { addedLoginProvider: 0, last_login_at_ms: session!.session.createdAt.getTime() },
+        { addedLoginProvider: 1, last_login_at_ms: null },
+      ]);
       expect(await recordsFor(cookie, match, profileId)).toEqual(before);
       expect((await authPost("/api/auth/sign-out", {}, cookie)).status).toBe(200);
     }

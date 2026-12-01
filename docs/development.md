@@ -1009,6 +1009,10 @@ migration 0021はゲストセッション、OAuth対応、統合済み内部ID�
 
 ## Google認証とアカウント移行
 
+### 管理一覧のアカウント日時
+
+管理者認証を通した一覧の D1 クエリは、`user u` を基点に `admin/accountTimestamps.ts` の `adminAccountTimestampColumns` を選択し、`adminAccountVisibleSql` で退会受付済みと統合元を除きます。`createdAtMs` はユーザー作成時の UTC Unix ミリ秒、`lastLoginAtMs` は直近に記録できた OAuth ログイン成功時刻の同単位の整数または `null` です。どちらのログイン方法でも、元の登録方法（Google・Discord のうち `addedLoginProvider=0` の唯一の行）の `account.last_login_at_ms` を更新します。ゲストの昇格時にはこの行が元のゲスト ID に移り、作成日はゲスト作成時の値を保ちます。日本時間への変換は表示側で行います。収集対象と保持期間は[プライバシー仕様](specs/privacy.md#管理用の最終ログイン日時)に従います。
+
 ### 認証時のDB読み取り
 
 `adapters/account/auth.ts` は認証インスタンスをリクエスト間で共有せず、`advanced.database.validateSchema: false` により実行時のスキーマ検証を無効にします。Better Auth 1.7.5の検証キャッシュはアダプター単位で、インスタンスを作り直すたびに `sqlite_master` と全表の `pragma_table_info` を読み直すためです。代わりに `authDatabaseReads.test.ts` が全migration適用後のローカルD1で同じ認証設定の検証を明示的に有効にし、HTTP・HTTPSの両方で整合性を確認します。スキーマの不整合は実リクエスト前のテストで検出します。既存のデプロイはmigration適用後にWorkerを配信します。

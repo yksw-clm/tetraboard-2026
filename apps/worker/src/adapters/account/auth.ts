@@ -10,6 +10,8 @@ import { addOAuthServerContext, createAuthMiddleware } from "better-auth/api";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { oauthDatabaseNow } from "./providerAuthorizationClock";
 import { D1AccountProfiles } from "./profiles";
+import { issuedSessionSetCookie } from "./authCookies";
+import type { IssuedOAuthSession } from "./lastLogin";
 export type { StoredProfile } from "@tetraboard/context-account";
 export {
   publicProfile,
@@ -85,17 +87,34 @@ function userOptions() {
   } satisfies BetterAuthOptions["user"];
 }
 
-function recordLoginProvider(db: D1Database) {
+export type OAuthCallback = {
+  createdAccounts: Set<string>;
+  issuedSession?: IssuedOAuthSession & { cookieName: string; cookie: string };
+};
+
+function recordLoginProvider(env: AuthEnv, callback?: OAuthCallback) {
   return createAuthMiddleware(async (ctx) => {
     if (ctx.path !== "/callback/:id") return;
     const provider: unknown = ctx.params?.id;
     const session = ctx.context.newSession?.session;
     if (!session || !isLoginProvider(provider)) return;
     try {
-      await db
-        .prepare("UPDATE session SET loginProvider=? WHERE id=? AND userId=?")
-        .bind(provider, session.id, session.userId)
+      // 昇格で所有者が変わっても、発行されたセッションだけに方式を記録します。
+      await env.APP_DB.prepare("UPDATE session SET loginProvider=? WHERE id=? AND token=?")
+        .bind(provider, session.id, session.token)
         .run();
+      if (!callback) return;
+      const cookieName = ctx.context.authCookies.sessionToken.name;
+      const cookie = issuedSessionSetCookie(ctx.context.responseHeaders, cookieName);
+      if (!cookie) return;
+      callback.issuedSession = {
+        id: session.id,
+        token: session.token,
+        provider,
+        issuedAtMs: session.createdAt.getTime(),
+        cookieName,
+        cookie,
+      };
     } catch {
       // 記録できないセッションは一般機能にだけ使用できます。
       console.error("Login provider could not be recorded");
@@ -111,7 +130,7 @@ function recordOAuthStart(db: D1Database) {
   });
 }
 
-export function createAuth(env: AuthEnv, createdAccounts?: Set<string>) {
+export function createAuth(env: AuthEnv, callback?: OAuthCallback) {
   const local = new URL(env.APP_ORIGIN).protocol === "http:";
   const secret = authSecret(env);
   return betterAuth({
@@ -140,7 +159,7 @@ export function createAuth(env: AuthEnv, createdAccounts?: Set<string>) {
       },
     },
     user: userOptions(),
-    hooks: { before: recordOAuthStart(env.APP_DB), after: recordLoginProvider(env.APP_DB) },
+    hooks: { before: recordOAuthStart(env.APP_DB), after: recordLoginProvider(env, callback) },
     databaseHooks: {
       session: {
         create: {
@@ -160,7 +179,7 @@ export function createAuth(env: AuthEnv, createdAccounts?: Set<string>) {
       user: {
         create: {
           after: async (user) => {
-            createdAccounts?.add(user.id);
+            callback?.createdAccounts.add(user.id);
           },
           before: async (user) => ({
             data: { ...user, name: "", image: null },
