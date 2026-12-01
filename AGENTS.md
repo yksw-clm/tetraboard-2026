@@ -13,8 +13,8 @@ AI エージェント（Claude Code / Codex）と開発者の作業規約。
 
 ## 役割
 
-- **Claude Code**: 設計とレビュー。Notion のタスクに設計と受け入れ条件を書き、Codex を呼び、差分をレビューし、コミットと PR を作る。文書とハーネス（この文書、スキル、ADR、仕様書）は自分で書く。実装コードは書かない。
-- **Codex**: 実装。渡されたタスクに沿って、指定された worktree の中だけを変更する。commit、push、PR 作成はしない。
+- **設計者**: モデルは作業ごとに開発者に確認する。Notion のタスクに設計と受け入れ条件を書き、別セッションの Codex に実装を任せ、差分をレビューしてコミットと PR を作る。文書とハーネス（この文書、スキル、ADR、仕様書）は自分で書く。実装コードは書かない。
+- **実装者（Codex）**: 渡されたタスクに沿って、指定された worktree の中だけを変更する。commit、push、PR 作成はしない。
 - **開発者**: 各フェーズの設計、マージ、本番デプロイを承認する。
 - 手順は [codex-delegate](.agents/skills/codex-delegate/SKILL.md) と [notion-tasks](.agents/skills/notion-tasks/SKILL.md) にある。
 
