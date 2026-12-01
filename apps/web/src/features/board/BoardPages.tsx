@@ -24,6 +24,7 @@ import { AppHeader } from "../../shared/ui/AppHeader";
 import { AppPageLoading, AppPageState } from "../../shared/ui/AppPageState";
 import { appThemeClasses, gameThemes } from "../../shared/ui/appTheme";
 import { appPageWidthClasses } from "../../shared/ui/pageLayout";
+import { accountRequestGeneration, isCurrentAccountRequest } from "../account/accountRequestScope";
 import { useAccount } from "../account/useAccount";
 import { HowToPlayDialog } from "../lobby/HowToPlayDialog";
 import { MobileLobbyHeader } from "../lobby/MobileLobbyHeader";
@@ -62,7 +63,7 @@ import {
   readTimeline,
 } from "./boardApi";
 import { boardPageMetadata } from "./boardPageMetadata";
-import { useViewerKey } from "./boardViewer";
+import { canStartBoardWrite, useViewerKey } from "./boardViewer";
 import { useBoardData } from "./useBoardData";
 
 function BoardLayout({
@@ -542,9 +543,19 @@ export function BoardDetailPage() {
   return <BoardDetail key={`${number}:${viewer}`} number={number} viewer={viewer} />;
 }
 
+type DetailPage = Awaited<ReturnType<typeof readDetail>>;
+type DetailData = DetailPage & { firstPage: DetailPage; removal?: BoardPostRemoval };
+
 function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
-  const { loading: checkingSession } = useAccount();
+  const account = useAccount();
+  const checkingSession = account.loading;
   const navigate = useNavigate();
+  const removalView = useRef<AbortSignal | undefined>(undefined);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    removalView.current = controller.signal;
+    return () => controller.abort();
+  }, []);
   const [media] = useState(createBoardMedia);
   const { pathname, state } = useLocation();
   const path = boardPostPath(number);
@@ -556,7 +567,7 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
       ? readTimelineVisit(`${sourceGame ?? "all"}:${viewer}`, sourceEntry)
       : undefined;
   const readFirst = useCallback(
-    async (signal: AbortSignal) => {
+    async (signal: AbortSignal): Promise<DetailData> => {
       try {
         const firstPage = await readDetail(number, signal);
         signal.throwIfAborted();
@@ -578,7 +589,7 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
   const board = useBoardData(readFirst);
   const { data, pending, failure } = board;
   const busy = pending !== null;
-  const [confirmedRemoval, setConfirmedRemoval] = useState<BoardPostRemoval>();
+  const confirmedRemoval = data?.removal;
   // head には詳細 API が返した最初のページを使います。
   const metadata =
     confirmedRemoval || failure?.notFound
@@ -619,19 +630,40 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
   ) {
     if (!data) return;
     const { removedId, reply, removal } = change;
+    const viewSignal = removalView.current;
+    const generation = accountRequestGeneration();
     if (removedId && removedId !== data.post.id) removedReplies.current.add(removedId);
     if (removal) {
-      setConfirmedRemoval(removal);
-      board.change((current) => ({
-        ...current,
+      if (viewSignal?.aborted) return;
+      const hidden: DetailPage = {
+        ...data.firstPage,
         post: removal.hidden,
-        firstPage: { ...current.firstPage, post: removal.hidden, indexable: false },
-      }));
+        indexable: false,
+        replies: [],
+        nextCursor: null,
+      };
+      board.change(() => ({ ...hidden, firstPage: hidden, removal }));
+      if (!canStartBoardWrite(account)) {
+        board.syncFailed();
+        return;
+      }
     }
     try {
       const next = removal ? await removal.read() : await readDetailOrMissing(number, signal);
+      if (viewSignal?.aborted) return;
       signal.throwIfAborted();
-      if (next === undefined) {
+      const reconcileDeleted =
+        removal || data.post.status === "deleted" || next?.post.status === "deleted";
+      if (
+        next === undefined ||
+        (reconcileDeleted &&
+          (!isCurrentAccountRequest(generation) ||
+            !canStartBoardWrite(account) ||
+            (next &&
+              (next.post.status !== "deleted" ||
+                next.post.id !== data.post.id ||
+                next.post.publicNumber !== number))))
+      ) {
         board.syncFailed();
         return;
       }
@@ -653,19 +685,21 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
         syncTimelineVisit(timelineVisit, number, next.post);
       const removed = removedReplies.current;
       removedReplies.current = new Set();
-      board.change((current) => ({
-        ...next,
-        firstPage: next,
-        nextCursor: current.nextCursor,
-        replies: mergeReplies(
-          next.replies,
-          reply ? [...current.replies, reply] : current.replies,
-        ).filter(({ id }) => !removed.has(id)),
-      }));
-      if (removal) setConfirmedRemoval(undefined);
+      // 親の削除後は、今回の公開返信とカーソルで詳細全体を置き換えます。
+      if (next.post.status === "deleted") board.change(() => ({ ...next, firstPage: next }));
+      else
+        board.change((current) => ({
+          ...next,
+          firstPage: next,
+          nextCursor: current.nextCursor,
+          replies: mergeReplies(
+            next.replies,
+            reply ? [...current.replies, reply] : current.replies,
+          ).filter(({ id }) => !removed.has(id)),
+        }));
       board.clearSyncFailure();
     } catch {
-      if (signal.reason?.name === "AbortError") return;
+      if (signal.reason?.name === "AbortError" || (removal && viewSignal?.aborted)) return;
       if (reply) {
         board.change((current) => ({
           ...current,
@@ -677,13 +711,23 @@ function BoardDetail({ number, viewer }: { number: number; viewer: string }) {
   }
 
   function retryRead() {
+    if (confirmedRemoval && account.error) {
+      void account.refresh("board-retry");
+      return;
+    }
     if (failure?.source === "sync")
       void board.retrySync((signal) => syncDetail(signal, { removal: confirmedRemoval }));
     else if (failure?.source === "more") more(true);
     else void board.refresh(true);
   }
 
-  const retry = <Retry action={retryRead} pending={pending === "retry"} disabled={busy} />;
+  const retry = (
+    <Retry
+      action={retryRead}
+      pending={pending === "retry"}
+      disabled={busy || (!!confirmedRemoval && checkingSession)}
+    />
+  );
 
   if (failure?.notFound) return <Missing />;
   if (!data) {

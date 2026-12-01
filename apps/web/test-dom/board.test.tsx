@@ -1547,13 +1547,14 @@ test.each([200, 404])(
       own: true,
       author: { name: "削除済みの親投稿者", avatarUrl: null, profileTarget: null },
       attachment: { matchId: reversiMatch.id, position: 0 },
-      replyCount: 1,
+      replyCount: 2,
     });
     const child = reply(2, "残った公開返信");
-    const { router, dispose } = initialBoardMetadata(parent, [child], postPath, user);
+    const retired = reply(3, "非公開になった返信", { own: true });
+    const { router, dispose } = initialBoardMetadata(parent, [child, retired], postPath, user);
     try {
       const view = render(<RouterProvider router={router} />);
-      await respond(thread(parent, [child], null, true));
+      await respond(thread(parent, [child, retired], null, true));
       await respond({ match: reversiMatch });
       expect(articles(view)[0]?.querySelector('a[href$="?position=0"]')).not.toBeNull();
       expect(readBoardHead().jsonLd).toContain(parent.author.name);
@@ -1564,9 +1565,11 @@ test.each([200, 404])(
       function expectRedacted() {
         expect(view.textContent).not.toContain(parent.text);
         expect(view.textContent).not.toContain(parent.author.name);
+        expect(view.textContent).not.toContain(retired.text);
         expect(view.querySelector('a[href$="?position=0"]')).toBeNull();
         expect(input(view)).toBeNull();
         expect(like(view)).toBeNull();
+        expect(reportButton(view)).toBeUndefined();
         expect(postMenuTrigger(view)).toBeNull();
         expect(document.head.innerHTML).not.toContain(parent.text);
         expect(document.head.innerHTML).not.toContain(parent.author.name);
@@ -1584,11 +1587,21 @@ test.each([200, 404])(
       press(view, "再試行");
       expect(latest().url).toBe(detailUrl);
       if (status === 200) {
-        await respond(thread(deleted(parent), [child], null, false));
+        await respond(thread(deleted({ ...parent, replyCount: 1 }), [child], null, false));
         expect(view.textContent).toContain("削除された投稿");
         expect(view.textContent).toContain(child.text);
+        expect(view.textContent).not.toContain(retired.text);
+        expect(articles(view)).toHaveLength(2);
+        expect(view.querySelector("h2")?.textContent).toBe("返信 1 件");
+        expect(like(articles(view)[1]!)).not.toBeNull();
+        expect(reportButton(articles(view)[1]!)).toBeDefined();
         expect(input(view)).toBeNull();
-        expect(readBoardHead().title).toContain("削除された投稿");
+        expect(readBoardHead()).toMatchObject({
+          title: "削除された投稿｜四人将棋の掲示板 | TetraBoard",
+          description: "四人将棋の掲示板の削除された投稿です。返信 1 件を読めます。",
+          jsonLd: undefined,
+          robots: "noindex,follow",
+        });
       } else {
         await respond(null, 404);
         await respond(timeline([]));
@@ -1598,6 +1611,170 @@ test.each([200, 404])(
     } finally {
       dispose();
     }
+  },
+);
+
+test("親の削除後はタイムアウトした応答を捨て、再試行のカーソルから返信を読み直す", async () => {
+  const timeout = spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException("deadline", "TimeoutError")), ms);
+    return controller.signal;
+  });
+  try {
+    const view = show(postPath);
+    const parent = post(1, "親の本文", { own: true, replyCount: 51 });
+    const oldFirst = Array.from({ length: 50 }, (_, index) => reply(index + 11, `旧返信 ${index}`));
+    const oldTail = reply(61, "取得済みの旧追加ページ");
+    const oldCursor = cursor(oldFirst[49]!);
+    await respond(thread(parent, oldFirst, oldCursor));
+    press(view, "もっと見る");
+    expect(latest().url).toBe(`${repliesUrl}&after=${encodeURIComponent(oldCursor)}`);
+    await respond({ replies: [oldTail], nextCursor: null });
+    expect(view.textContent).toContain(oldTail.text);
+
+    choosePostMenu(articles(view)[0]!, "削除");
+    press(dialog(), "削除する");
+    await respond(null, 204);
+    expect(latest().url).toBe(detailUrl);
+    expect(articles(view)).toHaveLength(0);
+    clock.advance(10_000);
+    await respond(thread(deleted(parent), oldFirst, oldCursor));
+    expect(articles(view)).toHaveLength(0);
+    expect(view.textContent).not.toContain("もっと見る");
+
+    press(view, "再試行");
+    expect(latest().url).toBe(detailUrl);
+    const currentFirst = Array.from({ length: 50 }, (_, index) =>
+      reply(index + 101, `公開返信 ${index}`),
+    );
+    const currentCursor = cursor(currentFirst[49]!);
+    await respond(thread(deleted(parent), currentFirst, currentCursor));
+    expect(articles(view)).toHaveLength(51);
+    expect(view.textContent).not.toContain("旧返信");
+    expect(view.textContent).not.toContain(oldTail.text);
+    press(view, "もっと見る");
+    expect(latest().url).toBe(`${repliesUrl}&after=${encodeURIComponent(currentCursor)}`);
+    const currentTail = reply(151, "公開中の追加ページ");
+    await respond({ replies: [currentTail], nextCursor: null });
+    expect(articles(view)).toHaveLength(52);
+    expect(articles(view).at(-1)?.textContent).toContain(currentTail.text);
+    expect(view.textContent).not.toContain("もっと見る");
+  } finally {
+    timeout.mockRestore();
+  }
+});
+
+test.each(["同じ閲覧者の詳細", "別の閲覧者の詳細", "同じ閲覧者の一覧履歴"])(
+  "親の削除確認中に照合が終わると%sに古い確認応答を表示しない",
+  async (destination) => {
+    const router = createMemoryRouter(
+      [
+        {
+          element: <AccountLayout />,
+          children: [
+            { path: allBoardPath, Component: BoardTimelinePage },
+            { path: "/posts/:id", Component: BoardDetailPage },
+          ],
+        },
+      ],
+      {
+        initialEntries: [
+          { pathname: allBoardPath, key: `board-removal-generation-${destination}` },
+        ],
+      },
+    );
+    const view = render(<RouterProvider router={router} />);
+    const session = () => requests.findLast(({ url }) => url === "/api/account/session")!;
+    const detail = () => requests.findLast(({ url }) => url === detailUrl)!;
+    try {
+      session().respond({ user });
+      await flush();
+      const parent = post(1, "削除前の親本文", { own: true, replyCount: 1 });
+      const neighbor = post(2, "一覧履歴に残る別の投稿");
+      requests.findLast(({ url }) => url === allBoardUrl)!.respond(timeline([parent, neighbor]));
+      await flush();
+      await act(async () => expectDetailLink(articles(view)[0]!, postPath).click());
+      detail().respond(thread(parent, [reply(2, "削除前の返信")]));
+      await flush();
+      choosePostMenu(articles(view)[0]!, "削除");
+      press(dialog(), "削除する");
+      await respond(null, 204);
+      const oldCheck = detail();
+      expect(latest()).toBe(oldCheck);
+      act(() => window.dispatchEvent(new Event("focus")));
+      const sameViewer = destination !== "別の閲覧者の詳細";
+      const history = destination === "同じ閲覧者の一覧履歴";
+      session().respond({ user: sameViewer ? user : { ...user, username: "other_viewer" } });
+      await flush();
+
+      const current = reply(4, "照合後に取得した公開返信", { own: sameViewer });
+      if (history) {
+        await act(async () => router.navigate(-1));
+        expect(detail()).toBe(oldCheck);
+      } else if (!sameViewer) {
+        expect(detail()).not.toBe(oldCheck);
+        detail().respond(thread(deleted(parent), [current]));
+        await flush();
+        expect(view.textContent).toContain(current.text);
+      }
+      oldCheck.respond(thread(deleted(parent), [reply(3, "前の照合世代の返信", { own: true })]));
+      await flush();
+      expect(view.textContent).not.toContain("前の照合世代の返信");
+      expect(view.textContent).not.toContain(parent.text);
+      if (sameViewer) {
+        expect(articles(view)).toHaveLength(history ? 1 : 0);
+        press(view, "再試行");
+        expect(detail()).not.toBe(oldCheck);
+        detail().respond(thread(deleted(parent), [current]));
+        await flush();
+      }
+      expect(articles(view)).toHaveLength(2);
+      if (history) {
+        expectReplyLink(articles(view)[0]!, postPath, 1);
+        expect(articles(view)[1]?.textContent).toContain(neighbor.text);
+      } else {
+        const visible = articles(view)[1]!;
+        expect(visible.textContent).toContain(current.text);
+        expect(visible.textContent?.includes("削除")).toBe(sameViewer);
+      }
+    } finally {
+      router.dispose();
+    }
+  },
+);
+
+test.each(["返信送信", "返信削除", "削除枠の返信削除"])(
+  "%sの再取得が削除枠を返したときは公開中の先頭ページだけを表示する",
+  async (action) => {
+    const view = show(postPath);
+    const parent = post(1, "元の親本文", { replyCount: 2 });
+    const own = reply(2, "本人の古い返信", { own: true });
+    const oldTail = reply(3, "古い追加ページの返信");
+    await respond(
+      thread(action === "削除枠の返信削除" ? deleted(parent) : parent, [own], cursor(own)),
+    );
+    press(view, "もっと見る");
+    await respond({ replies: [oldTail], nextCursor: cursor(oldTail) });
+    expect(view.textContent).toContain(oldTail.text);
+    if (action === "返信送信") {
+      const sent = reply(4, "送信直後に非公開になった返信", { own: true });
+      enter(input(view), sent.text);
+      press(view, "返信する");
+      await respond({ reply: sent, availableAtMs: 0 });
+    } else {
+      press(articles(view)[1]!, "削除");
+      press(dialog(), "削除する");
+      await respond(null, 204);
+    }
+
+    expect(latest().url).toBe(detailUrl);
+    const current = reply(5, "新しく取得した公開返信");
+    await respond(thread(deleted({ ...parent, replyCount: 1 }), [current]));
+    expect(view.querySelector("h2")?.textContent).toBe("返信 1 件");
+    expect(articles(view)).toHaveLength(2);
+    expect(articles(view)[1]?.textContent).toContain(current.text);
+    expect(view.textContent).not.toContain("もっと見る");
+    expect(input(view)).toBeNull();
   },
 );
 

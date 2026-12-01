@@ -3,6 +3,7 @@ import type { GameId } from "@tetraboard/protocol/games";
 import type { Location } from "react-router";
 import { useSyncExternalStore } from "react";
 import { createUuid } from "../../shared/createUuid";
+import { accountRequestGeneration, isCurrentAccountRequest } from "../account/accountRequestScope";
 import type { BoardSubmission } from "./BoardComposer";
 import { readDetailOrMissing, type readTimeline } from "./boardApi";
 
@@ -261,32 +262,38 @@ export function confirmBoardPostRemoval(
   // 削除成功後は履歴から本文を除き、枠の表示は Worker の詳細応答で決めます。
   const { publicNumber } = post;
   const hidden = hiddenBoardPost(post);
-  let pending: Promise<RemovalResult> | undefined;
+  let pending: { generation: number; result: Promise<RemovalResult> } | undefined;
+  let readVersion = 0;
   const removal: BoardPostRemoval = {
     hidden,
     read() {
-      if (pending) return pending;
+      const generation = accountRequestGeneration();
+      if (pending?.generation === generation) return pending.result;
+      const version = ++readVersion;
       updateTimelineDeletion(
         publicNumber,
         () => ({ post: hidden, check: { removal, failed: false } }),
         removal,
       );
       // 履歴への反映は削除元の画面を離れた後も続けます。
-      pending = verify().finally(() => {
-        pending = undefined;
+      const result = verify(version, generation).finally(() => {
+        if (version === readVersion) pending = undefined;
       });
-      return pending;
+      pending = { generation, result };
+      return result;
     },
   };
   if (!trackTimelineRemoval(removal) && !needsDetail) return;
   void removal.read();
   return removal;
 
-  async function verify(): Promise<RemovalResult> {
+  async function verify(version: number, generation: number): Promise<RemovalResult> {
     const signal = AbortSignal.timeout(10_000);
     try {
       const detail = await readDetailOrMissing(detailId, signal);
+      if (version !== readVersion) return undefined;
       signal.throwIfAborted();
+      if (!isCurrentAccountRequest(generation)) throw new Error("Stale board removal result");
       const post = detail?.post;
       if (
         post &&
@@ -296,6 +303,7 @@ export function confirmBoardPostRemoval(
       updateTimelineDeletion(publicNumber, () => ({ post: post ?? hidden }), removal);
       return detail;
     } catch {
+      if (version !== readVersion) return undefined;
       updateTimelineDeletion(
         publicNumber,
         () => ({
