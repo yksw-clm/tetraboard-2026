@@ -3,6 +3,7 @@ import { matchmakingQueueKeys } from "@tetraboard/protocol";
 import type { AuthEnv } from "../../adapters/account/auth";
 import { avatarKeyPattern } from "../../adapters/account/profilePolicy";
 import { D1DeletionJobs, deletePrivacyImages } from "../../adapters/privacy/deletionJobs";
+import { restoreProviderHolds } from "../../adapters/privacy/deletionProviderHolds";
 import { revokeProviderToken } from "../../adapters/privacy/revokeProviderToken";
 import { reapplyDeletionCascade } from "./deletionCascade";
 import { deleteAccountData, deleteFeedback, purgeTournaments } from "./deletionCleanup";
@@ -11,6 +12,7 @@ export function processDeletions(env: AuthEnv, accountId?: string) {
   return runDeletionJobs(
     new D1DeletionJobs(env.APP_DB, accountId),
     {
+      restoreProviderHolds: (id) => restoreProviderHolds(env, id),
       reapplyDeletion: (accountId) => reapplyDeletionCascade(env, accountId),
       async purgeRoom(accountId, roomId) {
         await env.GAME_ROOM.getByName(roomId).purgeAccount(accountId);

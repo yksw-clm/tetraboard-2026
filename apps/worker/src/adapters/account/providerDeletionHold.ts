@@ -1,3 +1,4 @@
+import { oauthDatabaseNow, providerAuthorizationLifetimeMs } from "./providerAuthorizationClock";
 import type { AuthEnv } from "./auth";
 import { authSecret } from "./authTokens";
 
@@ -17,4 +18,28 @@ export async function providerDeletionHash(env: AuthEnv, provider: string, subje
 
 export function providerNotHeldSql(provider: string, hash: string) {
   return `NOT EXISTS(SELECT 1 FROM deletion_provider_holds WHERE provider=${provider} AND subject_hash=${hash})`;
+}
+
+export function currentProviderReleasesSql(provider: string, hash: string) {
+  return `SELECT 1 FROM deletion_provider_releases
+    WHERE provider=${provider} AND subject_hash=${hash}
+      AND released_at_ms>${oauthDatabaseNow}-${providerAuthorizationLifetimeMs}`;
+}
+
+export function providerAuthorizationOrderSql(provider: string, hash: string, started: string) {
+  return `${started} IS NOT NULL
+    AND ${started}<=${oauthDatabaseNow}
+    AND ${started}+${providerAuthorizationLifetimeMs}>${oauthDatabaseNow}
+    AND NOT EXISTS(${currentProviderReleasesSql(provider, hash)} AND released_at_ms>=${started})`;
+}
+
+export function providerAuthorizationSql(provider: string, hash: string, started: string) {
+  return `${providerAuthorizationOrderSql(provider, hash, started)} AND ${providerNotHeldSql(provider, hash)}`;
+}
+
+export function pruneProviderRelease(db: D1Database, provider: string, hash: string) {
+  return db
+    .prepare(`DELETE FROM deletion_provider_releases WHERE provider=? AND subject_hash=?
+    AND released_at_ms<=${oauthDatabaseNow}-${providerAuthorizationLifetimeMs}`)
+    .bind(provider, hash);
 }

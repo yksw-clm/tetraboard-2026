@@ -23,6 +23,7 @@ for (const provider of ["google", "discord"] as const)
         .join("; ");
     const mock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/v1/userinfo")) return Response.json({ sub: providerId });
       if (url.includes("/revoke")) return new Response(null, { status: 200 });
       if (url.includes("/token")) {
         const jwt = `${btoa(JSON.stringify({ alg: "none" }))}.${btoa(JSON.stringify({ sub: providerId, email, email_verified: true, name: "External private name", picture: "https://private.test/avatar" }))}.fake`;
@@ -219,14 +220,15 @@ test("本番の__Secure認証Cookieでも同意・再認証を保存し、退会
       { waitUntil: () => {} } as unknown as ExecutionContext,
     );
   const jwt = `${btoa('{"alg":"none"}')}.${btoa(JSON.stringify({ sub: subject, email, email_verified: true, name: "private" }))}.fake`;
-  vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-    Response.json({
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    if (new Request(input).url.includes("/v1/userinfo")) return Response.json({ sub: subject });
+    return Response.json({
       access_token: "secure-provider-token",
       id_token: jwt,
       token_type: "Bearer",
       expires_in: 3600,
-    }),
-  );
+    });
+  });
   const begin = await call("/auth/sign-in/social", {
     method: "POST",
     headers: {

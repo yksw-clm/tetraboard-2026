@@ -122,7 +122,7 @@ test("退会受付が先行すると、同時に交換中の追加資格は D1 �
 test("追加連携を停止しても旧形式の処理中退会ジョブの資格を再試行して消去する", async () => {
   const bindings = { ...env, LOGIN_PROVIDER_LINKING_ENABLED: "false" };
   const oauth = await mockProviderHTTP();
-  const id = crypto.randomUUID();
+  const { id } = await registeredFixture("google");
   const token = `legacy-${crypto.randomUUID()}`;
   const sealed = await sealToken(env, token);
   await env.APP_DB.prepare(`INSERT INTO deleted_accounts(id,requested_at_ms,receipt_hash,provider,revocation_token)

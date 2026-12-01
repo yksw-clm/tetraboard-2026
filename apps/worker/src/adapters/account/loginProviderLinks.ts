@@ -7,13 +7,20 @@ import {
   type LoginProviderLinkResult,
 } from "@tetraboard/context-account";
 import { accountNotDeletedSql } from "../../db/deletionGuard";
-import { providerNotHeldSql } from "./providerDeletionHold";
+import { oauthDatabaseNow, providerAuthorizationLifetimeMs } from "./providerAuthorizationClock";
+import {
+  providerAuthorizationOrderSql,
+  providerAuthorizationSql,
+  providerNotHeldSql,
+  pruneProviderRelease,
+} from "./providerDeletionHold";
 import { activeGuestMergeSql } from "./guestLinks";
 import { sessionExpiryMsSql } from "./sessionExpiry";
 import { type OAuthStageWrite, type sealLoginCredential } from "./loginProviderOAuth";
 
 type LinkIdentity = { userId: string; sessionId: string };
 type SourceCredential = { id: string; providerId: LoginProvider; accountId: string };
+type TargetConflict = { owner: string | null; hasProvider: number; held: number };
 type Stage = "source" | "target" | "proving" | "finishing";
 export type LinkFlow = {
   id: string;
@@ -40,7 +47,7 @@ const readySession = `EXISTS(SELECT 1 FROM user u JOIN session s ON s.userId=u.i
 const currentSource = `EXISTS(SELECT 1 FROM account a WHERE a.id=source_id AND a.userId=user_id
   AND a.providerId=source_provider AND a.accountId=source_subject AND a.addedLoginProvider=0)`;
 const activeFlow = `user_id=?1 AND session_id=?2 AND expires_at_ms>${nowInD1}
-  AND ${readySession} AND ${currentSource}`;
+  AND started_at_ms IS NOT NULL AND ${readySession} AND ${currentSource}`;
 
 export class D1LoginProviderLinks {
   constructor(private readonly db: D1Database) {}
@@ -87,16 +94,16 @@ export class D1LoginProviderLinks {
     { userId, sessionId }: LinkIdentity,
     source: SourceCredential,
     target: LoginProvider,
-    flow: { id: string; bindingHash: string; expiresAt: number } & OAuthStageWrite,
+    flow: { id: string; bindingHash: string } & OAuthStageWrite,
     now: number,
   ) {
     const row = await this.db
       .prepare(`INSERT INTO login_provider_links(
         id,user_id,session_id,source_id,source_provider,source_subject,target_provider,
-        stage,expires_at_ms,binding_hash,state_hash,code_verifier,nonce)
-      SELECT ?4,?1,?2,a.id,a.providerId,a.accountId,?8,'source',?9,?10,?11,?12,?13
+        stage,started_at_ms,expires_at_ms,binding_hash,state_hash,code_verifier,nonce)
+      SELECT ?4,?1,?2,a.id,a.providerId,a.accountId,?8,'source',${oauthDatabaseNow},${oauthDatabaseNow}+${providerAuthorizationLifetimeMs},?9,?10,?11,?12
       FROM account a WHERE a.id=?5 AND a.userId=?1 AND a.providerId=?6 AND a.accountId=?7
-        AND a.addedLoginProvider=0 AND ?9>${nowInD1} AND ${readySession}
+        AND a.addedLoginProvider=0 AND ${readySession}
         AND NOT EXISTS(SELECT 1 FROM account WHERE userId=?1 AND providerId=?8)
       RETURNING id`)
       .bind(
@@ -108,7 +115,6 @@ export class D1LoginProviderLinks {
         source.providerId,
         source.accountId,
         target,
-        flow.expiresAt,
         flow.bindingHash,
         flow.stateHash,
         flow.codeVerifier,
@@ -171,13 +177,14 @@ export class D1LoginProviderLinks {
     now: number,
   ): Promise<LoginProviderLinkResult> {
     const active = `id=?4 AND stage='finishing' AND target_provider=?5 AND ${activeFlow}`;
+    const allowed = providerAuthorizationSql("?5", "?12", "login_provider_links.started_at_ms");
     const timestamp = new Date(now).toISOString();
     // 一意制約の候補にだけ DO NOTHING を使い、書き込み障害は呼び出し元へ返します。
-    const [insert, conflict] = await this.db.batch<{ owner: string | null; hasProvider: number }>([
+    const [insert, conflict] = await this.db.batch<TargetConflict>([
       this.db
         .prepare(`INSERT INTO account(
           id,accountId,providerId,userId,accessToken,accessTokenExpiresAt,scope,createdAt,updatedAt,addedLoginProvider)
-        SELECT ?6,?7,?5,?1,?8,?9,?10,?11,?11,1 FROM login_provider_links WHERE ${active} AND ${providerNotHeldSql("?5", "?12")}
+        SELECT ?6,?7,?5,?1,?8,?9,?10,?11,?11,1 FROM login_provider_links WHERE ${active} AND ${allowed}
         ON CONFLICT(providerId,accountId) DO NOTHING
         ON CONFLICT(userId,providerId) WHERE "providerId" = 'google' OR "providerId" = 'discord' DO NOTHING`)
         .bind(
@@ -197,15 +204,27 @@ export class D1LoginProviderLinks {
       this.db
         .prepare(`SELECT
           (SELECT userId FROM account WHERE providerId=?5 AND accountId=?6) AS owner,
-          EXISTS(SELECT 1 FROM account WHERE userId=?1 AND providerId=?5) AS hasProvider
-        FROM login_provider_links WHERE ${active}`)
-        .bind(flow.user_id, flow.session_id, now, flow.id, credential.provider, credential.subject),
+          EXISTS(SELECT 1 FROM account WHERE userId=?1 AND providerId=?5) AS hasProvider,
+          NOT ${providerNotHeldSql("?5", "?7")} AS held
+        FROM login_provider_links WHERE ${active}
+          AND ${providerAuthorizationOrderSql("?5", "?7", "login_provider_links.started_at_ms")}`)
+        .bind(
+          flow.user_id,
+          flow.session_id,
+          now,
+          flow.id,
+          credential.provider,
+          credential.subject,
+          credential.subjectHash,
+        ),
       this.db
         .prepare("DELETE FROM login_provider_links WHERE id=? AND stage='finishing'")
         .bind(flow.id),
+      pruneProviderRelease(this.db, credential.provider, credential.subjectHash),
     ]);
     if (insert.meta.changes === 1) return "linked";
     const result = conflict.results[0];
+    if (result?.held) return "unavailable";
     return result
       ? resolveLoginProviderConflict(flow.user_id, result.owner, Boolean(result.hasProvider))
       : "restart";

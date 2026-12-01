@@ -148,6 +148,7 @@ export const loginProviderLinks = sqliteTable(
     stateHash: text("state_hash"),
     codeVerifier: text("code_verifier"),
     nonce: text("nonce"),
+    startedAtMs: integer("started_at_ms"),
   },
   (t) => [
     uniqueIndex("login_provider_links_state_idx").on(t.stateHash),

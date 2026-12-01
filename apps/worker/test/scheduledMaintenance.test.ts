@@ -4,6 +4,10 @@ import { applyD1Migrations } from "cloudflare:test";
 import worker from "../src/worker";
 import { runMaintenanceTasks } from "../src/scheduledMaintenance";
 import * as monthlyKpi from "../src/kpi/monthly";
+import {
+  oauthDatabaseNow,
+  providerAuthorizationLifetimeMs,
+} from "../src/adapters/account/providerAuthorizationClock";
 import { createAuth } from "../src/adapters/account/auth";
 import { accountFixture } from "./accountFixtures";
 
@@ -235,4 +239,28 @@ test("後処理が残した追加連携の行を、定期処理が期限到達�
     .bind(user.id)
     .all();
   expect(remaining.results).toEqual([{ id: active }]);
+});
+
+test("毎時の期限処理は保存から10分経過した解除履歴だけを物理削除する", async () => {
+  vi.spyOn(monthlyKpi, "savePreviousMonthKpi").mockResolvedValue();
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  const expired = crypto.randomUUID();
+  const active = crypto.randomUUID();
+  await env.APP_DB.batch([
+    env.APP_DB.prepare(
+      `INSERT INTO deletion_provider_releases VALUES ('google',?,${oauthDatabaseNow}-${providerAuthorizationLifetimeMs})`,
+    ).bind(expired),
+    env.APP_DB.prepare(
+      `INSERT INTO deletion_provider_releases VALUES ('google',?,${oauthDatabaseNow})`,
+    ).bind(active),
+  ]);
+
+  await worker.scheduled({} as ScheduledController, env);
+
+  const { results } = await env.APP_DB.prepare(
+    "SELECT subject_hash FROM deletion_provider_releases WHERE subject_hash IN (?,?)",
+  )
+    .bind(expired, active)
+    .all();
+  expect(results).toEqual([{ subject_hash: active }]);
 });

@@ -1,3 +1,4 @@
+import { oauthDatabaseNow } from "./providerAuthorizationClock";
 import type {
   Account,
   BetterAuthOptions,
@@ -5,8 +6,18 @@ import type {
   DBTransactionAdapter,
   User,
 } from "better-auth";
+import { getOAuthState } from "better-auth/api";
+import { isLoginProvider } from "@tetraboard/context-account";
+import { unsealToken } from "./authTokens";
+import { providerAccessSubject } from "./providerAccessIdentity";
 import type { AuthEnv } from "./auth";
-import { providerDeletionHash, providerNotHeldSql } from "./providerDeletionHold";
+import {
+  currentProviderReleasesSql,
+  providerAuthorizationSql,
+  providerDeletionHash,
+  providerNotHeldSql,
+  pruneProviderRelease,
+} from "./providerDeletionHold";
 import { prepareFenceAbort } from "../../db/fenceAbort";
 
 type RegistrationUser = User & { profileCompleted: boolean };
@@ -28,11 +39,11 @@ function userInsert(db: D1Database, user: RegistrationUser) {
     );
 }
 
-function accountInsert(db: D1Database, account: Account, subjectHash: string) {
+function accountInsert(db: D1Database, account: Account, subjectHash: string, startedAt: number) {
   return db
     .prepare(`INSERT INTO account
       (id,accountId,providerId,userId,accessToken,accessTokenExpiresAt,scope,createdAt,updatedAt)
-    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9 WHERE ${providerNotHeldSql("?3", "?10")}`)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9 WHERE ${providerAuthorizationSql("?3", "?10", "?11")}`)
     .bind(
       account.id,
       account.accountId,
@@ -44,6 +55,7 @@ function accountInsert(db: D1Database, account: Account, subjectHash: string) {
       account.createdAt.toISOString(),
       account.updatedAt.toISOString(),
       subjectHash,
+      startedAt,
     );
 }
 
@@ -96,12 +108,50 @@ export function useAtomicOAuthRegistration<Options extends BetterAuthOptions>(
       const result = await callback({ ...transaction, create });
       if (!user) return result;
       if (!account) return missingAccount();
+      const startedAt = (await getOAuthState())?.serverContext?.startedAt;
+      if (typeof startedAt !== "number" || !(await checkNewCredential(env, account)))
+        throw new Error("OAuth registration must be restarted");
       const hold = await providerDeletionHash(env, account.providerId, account.accountId);
       await db.batch([
         userInsert(db, user),
-        accountInsert(db, account, hold),
+        accountInsert(db, account, hold, startedAt),
         prepareFenceAbort(db, { when: "changes()<>1", code: "incomplete oauth registration" }),
+        pruneProviderRelease(db, account.providerId, hold),
       ]);
       return result;
     });
+}
+
+async function checkNewCredential(env: AuthEnv, account: Account) {
+  if (!isLoginProvider(account.providerId) || !account.accessToken) return false;
+  // Discord の通常 callback は既に同じアクセストークンで本人情報を取得しています。
+  if (account.providerId === "discord") return true;
+  const token = await unsealToken(env, account.accessToken);
+  return (await providerAccessSubject("google", token)) === account.accountId;
+}
+
+export async function canUpdateOAuthAccount(env: AuthEnv, accountId: string) {
+  const state = await getOAuthState();
+  if (!state) return false;
+  const db = env.APP_DB;
+  const account = await db
+    .prepare("SELECT providerId,accountId FROM account WHERE id=?")
+    .bind(accountId)
+    .first<{ providerId: string; accountId: string }>();
+  if (!account || !isLoginProvider(account.providerId)) return false;
+  const hash = await providerDeletionHash(env, account.providerId, account.accountId);
+  const startedAt = state.serverContext?.startedAt;
+  // 配信前に作られた状態は、期限内かつ過去の解除境界がない既存アカウントだけで通します。
+  const allowed =
+    typeof startedAt === "number"
+      ? providerAuthorizationSql("?1", "?2", "?4")
+      : `${providerNotHeldSql("?1", "?2")} AND NOT EXISTS(${currentProviderReleasesSql("?1", "?2")})`;
+  const params = [account.providerId, hash, state.expiresAt];
+  if (typeof startedAt === "number") params.push(startedAt);
+  return Boolean(
+    await db
+      .prepare(`SELECT 1 WHERE ?3>${oauthDatabaseNow} AND ${allowed}`)
+      .bind(...params)
+      .first(),
+  );
 }

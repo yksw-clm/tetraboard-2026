@@ -1,5 +1,7 @@
+import { providerHTTPTimeoutMs } from "../account/providerAccessIdentity";
+
 const revocationSafetyMarginMs = 5_000;
-export const revocationRequestTimeoutMs = 10_000;
+export const revocationRequestTimeoutMs = providerHTTPTimeoutMs;
 
 // 2社の解除は直列で試すため、通信2回分にD1などの待ち時間を加えます。
 export const minimumRevocationLifetimeMs =

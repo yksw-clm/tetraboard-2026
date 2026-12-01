@@ -6,8 +6,9 @@ import {
 import { authSecret } from "./authTokens";
 import { isDeleted } from "../privacy/identity";
 import { isLoginProvider } from "@tetraboard/context-account";
-import { createAuthMiddleware } from "better-auth/api";
+import { addOAuthServerContext, createAuthMiddleware } from "better-auth/api";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { oauthDatabaseNow } from "./providerAuthorizationClock";
 import { D1AccountProfiles } from "./profiles";
 export type { StoredProfile } from "@tetraboard/context-account";
 export {
@@ -101,6 +102,14 @@ function recordLoginProvider(db: D1Database) {
   });
 }
 
+function recordOAuthStart(db: D1Database) {
+  return createAuthMiddleware(async (ctx) => {
+    if (ctx.path !== "/sign-in/social") return;
+    const startedAt = await db.prepare(`SELECT ${oauthDatabaseNow} AS now`).first<number>("now");
+    await addOAuthServerContext({ startedAt });
+  });
+}
+
 export function createAuth(env: AuthEnv, createdAccounts?: Set<string>) {
   const local = new URL(env.APP_ORIGIN).protocol === "http:";
   const secret = authSecret(env);
@@ -130,7 +139,7 @@ export function createAuth(env: AuthEnv, createdAccounts?: Set<string>) {
       },
     },
     user: userOptions(),
-    hooks: { after: recordLoginProvider(env.APP_DB) },
+    hooks: { before: recordOAuthStart(env.APP_DB), after: recordLoginProvider(env.APP_DB) },
     databaseHooks: {
       session: {
         create: {

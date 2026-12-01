@@ -60,6 +60,7 @@ export interface DeletionJobStore {
 }
 
 export interface DeletionJobEffects {
+  restoreProviderHolds(accountId: string): Promise<void>;
   reapplyDeletion(accountId: string): Promise<void>;
   purgeRoom(accountId: string, roomId: string): Promise<void>;
   purgeMatchmaking(accountId: string): Promise<void>;
@@ -84,6 +85,7 @@ export async function runDeletionJobs(
   for (const job of jobs) {
     try {
       await store.recordAttempt(job.id, now());
+      await effects.restoreProviderHolds(job.id);
       const revocations = await store.readRevocations(job.id);
       const requireEarlyRevocation = revocations.some(({ requireSuccess }) => requireSuccess);
       if (requireEarlyRevocation) await revokeProviders(store, effects, job.id, revocations, now);

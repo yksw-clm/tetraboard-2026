@@ -212,3 +212,16 @@ export const deletionRevocationAttempts = sqliteTable(
     index("deletion_revocation_attempts_credential").on(t.accountId, t.provider),
   ],
 );
+
+export const deletionProviderReleases = sqliteTable(
+  "deletion_provider_releases",
+  {
+    provider: text("provider").notNull(),
+    subjectHash: text("subject_hash").notNull(),
+    releasedAtMs: integer("released_at_ms").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.provider, t.subjectHash] }),
+    index("deletion_provider_releases_time_idx").on(t.releasedAtMs),
+  ],
+);

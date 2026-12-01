@@ -208,6 +208,7 @@ export async function mockProviderHTTP() {
   const lostRevocationResponses = new Set<LoginProvider>();
   const invalidRevocations = new Set<LoginProvider>();
   const invalidAccessTokens = new Set<string>();
+  const accessResponses = new Map<string, { subject?: string; status?: number }>();
 
   async function googleJWT(profile: OAuthProfile, url: URL) {
     const now = Math.floor(Date.now() / 1000);
@@ -295,9 +296,11 @@ export async function mockProviderHTTP() {
       const code = request.headers.get("authorization")?.split(" ")[1] ?? "";
       const profile = invalidAccessTokens.has(code) ? null : pending.get(code)?.profile;
       if (!profile) return Response.json({ error: "invalid_token" }, { status: 401 });
+      const override = accessResponses.get(profile.token);
+      if (override?.status) return new Response(null, { status: override.status });
       return Response.json({
-        id: profile.subject,
-        sub: profile.subject,
+        id: override?.subject ?? profile.subject,
+        sub: override?.subject ?? profile.subject,
         email: profile.email,
         verified: profile.verified ?? true,
         avatar: null,
@@ -316,6 +319,7 @@ export async function mockProviderHTTP() {
     beforeRevocations,
     beforeProviderChecks,
     invalidAccessTokens,
+    accessResponses,
     callback(
       flow: OAuthFlow,
       profile: OAuthProfile,

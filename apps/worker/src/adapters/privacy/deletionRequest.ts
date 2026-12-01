@@ -90,18 +90,6 @@ export function captureProviderRevocations(
     .bind(accountId, Number(requireSuccess), batchReceipt);
 }
 
-export function holdDeletingProvider(
-  db: D1Database,
-  { accountId, batchReceipt }: DeletionBatch,
-  provider: DeletionCredential["provider"],
-  subjectHash: string,
-) {
-  return db
-    .prepare(`INSERT INTO deletion_provider_holds(account_id,provider,subject_hash)
-    SELECT ?1,?2,?3 WHERE ${acceptedDeletionSql}`)
-    .bind(accountId, provider, subjectHash, batchReceipt);
-}
-
 // 解除自体はプロバイダー別に確定するため、旧アカウントのメールと外部IDを先に取り除きます。
 export function retireLinkedCredentials(
   db: D1Database,

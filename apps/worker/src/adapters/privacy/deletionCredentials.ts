@@ -4,7 +4,8 @@ import { unsealToken } from "../account/authTokens";
 import { sessionExpiryMsSql } from "../account/sessionExpiry";
 import { D1DeletionProviderAuthorization } from "./deletionProviderAuthorization";
 import type { DeletionVerification } from "./deletionVerification";
-import { minimumRevocationLifetimeMs, revocationRequestTimeoutMs } from "./revocationTiming";
+import { providerAccessSubject } from "../account/providerAccessIdentity";
+import { minimumRevocationLifetimeMs } from "./revocationTiming";
 
 export type DeletionCredential = {
   id: string;
@@ -47,26 +48,8 @@ export async function checkDeletionCredentials(env: AuthEnv, proof: DeletionVeri
 
 async function providerTokenIsValid(env: AuthEnv, credential: DeletionCredential) {
   if (!credential.token || !hasRevocationLifetime(credential.expiresMs)) return false;
-  const url =
-    credential.provider === "google"
-      ? "https://openidconnect.googleapis.com/v1/userinfo"
-      : "https://discord.com/api/users/@me";
   const token = await unsealToken(env, credential.token);
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${token}` },
-    redirect: "manual",
-    signal: AbortSignal.timeout(revocationRequestTimeoutMs),
-  });
-  if (response.status === 401 || response.status === 403) return false;
-  if (response.status === 400) {
-    const body = (await response.json().catch(() => null)) as { error?: unknown } | null;
-    if (body?.error === "invalid_token") return false;
-  }
-  if (!response.ok) throw new Error("Provider credential could not be checked");
-  const profile = (await response.json()) as { sub?: unknown; id?: unknown } | null;
-  const subject = credential.provider === "google" ? profile?.sub : profile?.id;
-  if (typeof subject !== "string") throw new Error("Provider credential subject missing");
-  return subject === credential.subject;
+  return (await providerAccessSubject(credential.provider, token)) === credential.subject;
 }
 
 function hasRevocationLifetime(expiresAt: number | null | undefined, now = Date.now()) {

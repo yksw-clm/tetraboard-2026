@@ -64,6 +64,7 @@ test("退会ジョブを順に進め、アップロード中、部屋の残件�
     },
   };
   const effects: DeletionJobEffects = {
+    async restoreProviderHolds() {},
     async reapplyDeletion(id) {
       events.push(`reapply:${id}`);
     },

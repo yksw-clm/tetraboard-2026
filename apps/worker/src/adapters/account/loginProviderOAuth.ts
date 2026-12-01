@@ -6,7 +6,7 @@ import { socialProviders, type AuthEnv } from "./auth";
 import { sealToken } from "./authTokens";
 
 export const loginProviderCallback = "/api/account/login-providers/callback";
-export const loginProviderLinkLifetimeMs = 10 * 60_000;
+export { providerAuthorizationLifetimeMs as loginProviderLinkLifetimeMs } from "./providerAuthorizationClock";
 
 type OAuthStage = { state: string; codeVerifier: string; nonce: string | null };
 export type OAuthStageWrite = {

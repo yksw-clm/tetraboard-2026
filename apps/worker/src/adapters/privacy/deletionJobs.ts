@@ -6,6 +6,7 @@ import type {
   DeletionRevocationResult,
 } from "@tetraboard/context-privacy";
 import { deletionGuard } from "../../db/deletionGuard";
+import { releaseProviderHoldStatements } from "./deletionProviderHolds";
 import { roomDeletionQuery } from "./roomDeletionQuery";
 import { minimumRevocationClaimToSendMs, revocationClaimLifetimeMs } from "./revocationTiming";
 
@@ -119,6 +120,7 @@ export class D1DeletionJobs implements DeletionJobStore {
       WHERE ${credential} AND provider IS ?2
         AND (revocation_claim_until_ms IS NULL OR revocation_claim_until_ms<=${revocationDatabaseNow})
         AND EXISTS(SELECT 1 FROM deleted_accounts WHERE id=?1 AND completed_at_ms IS NULL)
+        AND EXISTS(SELECT 1 FROM deletion_provider_holds WHERE account_id=?1 AND provider=?2)
       RETURNING revocation_claim_id AS id,revocation_claim_until_ms AS expiresAtMs`)
       .bind(accountId, revoke.provider, revoke.token, crypto.randomUUID(), now)
       .first<DeletionRevocationClaim>();
@@ -187,7 +189,7 @@ export class D1DeletionJobs implements DeletionJobStore {
       ...this.releaseConfirmedStatements(accountId, revoke, now),
     ];
     const results = await this.db.batch(statements);
-    return results.at(-2)?.meta.changes === 1;
+    return results.at(-3)?.meta.changes === 1;
   }
 
   async releaseConfirmedRevocation(accountId: string, revoke: DeletionRevocation, now: number) {
@@ -201,15 +203,11 @@ export class D1DeletionJobs implements DeletionJobStore {
       this.db
         .prepare(`DELETE FROM deletion_revocations
         WHERE account_id=?1 AND provider=?2 AND revocation_confirmed=1
+          AND EXISTS(SELECT 1 FROM deletion_provider_holds WHERE account_id=?1 AND provider=?2)
           AND (revocation_claim_until_ms IS NULL OR revocation_claim_until_ms<=${current})
           AND NOT EXISTS(SELECT 1 FROM deletion_revocation_attempts WHERE account_id=?1 AND provider=?2)`)
         .bind(accountId, revoke.provider, now),
-      // 直前の資格行を消せた同じバッチで、そのプロバイダーの保留を解除します。
-      this.db
-        .prepare(
-          "DELETE FROM deletion_provider_holds WHERE account_id=?1 AND provider=?2 AND changes()=1",
-        )
-        .bind(accountId, revoke.provider),
+      ...releaseProviderHoldStatements(this.db, accountId, revoke.provider),
     ];
   }
 
@@ -228,9 +226,10 @@ export class D1DeletionJobs implements DeletionJobStore {
       : this.db.prepare(
           `DELETE FROM deletion_revocations WHERE account_id=?1 AND token=?3 AND ${owned}`,
         );
-    const result = await statement
-      .bind(accountId, revoke.provider, revoke.token, claim.id, now)
-      .run();
+    const [result] = await this.db.batch([
+      statement.bind(accountId, revoke.provider, revoke.token, claim.id, now),
+      ...releaseProviderHoldStatements(this.db, accountId, revoke.provider),
+    ]);
     return result.meta.changes === 1;
   }
 

@@ -1,3 +1,4 @@
+import { providerAccessSubject } from "../adapters/account/providerAccessIdentity";
 import {
   isLoginProvider,
   matchesLoginProvider,
@@ -126,7 +127,6 @@ loginProviderRoutes.post(`${path}/link`, async (c) => {
       ...write,
       id,
       bindingHash: await digest(binding),
-      expiresAt: now + loginProviderLinkLifetimeMs,
     },
     Date.now(),
   );
@@ -222,6 +222,8 @@ async function completeClaimedStage(
   if (!credential) return "unavailable";
   if (flow.stage === "target") {
     if (!credential.verifiedEmail) return "unavailable";
+    // Discord はコード交換後の同じアクセストークンで既に本人情報を取得しています。
+    if (provider === "google" && !(await matchesGoogleAccessToken(credential))) return "restart";
     return returnResult(
       c,
       await store.finish(
@@ -253,4 +255,13 @@ async function completeClaimedStage(
   c.header("Set-Cookie", undefined);
   setBinding(c, flow.id, binding, Math.ceil((flow.expires_at_ms - Date.now()) / 1000));
   return c.redirect(next.url.href, 303);
+}
+
+async function matchesGoogleAccessToken(
+  credential: NonNullable<Awaited<ReturnType<typeof verifyLoginCredential>>>,
+) {
+  const token = credential.tokens.accessToken;
+  return token
+    ? (await providerAccessSubject("google", token).catch(() => null)) === credential.subject
+    : false;
 }
