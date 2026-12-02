@@ -19,7 +19,7 @@ import {
   roomShareMetadata,
   type ShareRoom,
 } from "@tetraboard/protocol/room-sharing";
-import { legalDocuments } from "@tetraboard/protocol/privacy";
+import { findPublicLegalPage } from "@tetraboard/protocol/legal-pages";
 import { matchShareMetadata, type ShareMatch } from "@tetraboard/protocol/match-sharing";
 import {
   tournamentDetailMetadata,
@@ -148,8 +148,7 @@ export function updatePageMetadata(
     boardPage ??
     tournamentMetadata ??
     (path === "/" ? generalLobbyMetadata : game ? lobbyMetadata[game] : null);
-  const legalDocument =
-    path === "/terms" ? legalDocuments.terms : path === "/privacy" ? legalDocuments.privacy : null;
+  const legalPage = findPublicLegalPage(path);
   const isPlayer = publicPlayerPagePathPattern.test(currentPath);
   // 管理対象だけを取り替え、faviconやviewportなどには触れない。
   for (const element of document.head.querySelectorAll(
@@ -179,8 +178,8 @@ export function updatePageMetadata(
     return;
   }
   setPageTitle(
-    legalDocument
-      ? `${legalDocument.title} | TetraBoard`
+    legalPage
+      ? `${legalPage.label} | TetraBoard`
       : (metadata?.title ??
           (isDetail
             ? "大会｜TetraBoard"

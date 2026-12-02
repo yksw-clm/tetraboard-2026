@@ -4,7 +4,7 @@ import {
   type AccountProfile,
   type AvatarPresetId,
 } from "@tetraboard/protocol";
-import { legalVersion } from "@tetraboard/protocol/privacy";
+import { legalVersion } from "@tetraboard/protocol/legal-consent";
 import { accountRequest, readAccount } from "./accountApi";
 import { getRoomEntryProfile } from "./roomEntryProfile";
 

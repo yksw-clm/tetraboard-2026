@@ -9,6 +9,7 @@ import { fourShogiRulesPath, gameCatalog, gameIds } from "@tetraboard/protocol/g
 import { lobbyMetadata } from "../src/seo/lobbyMetadata";
 import { lobbyBoardSources, resolveRulesDiagramAsset } from "./fixtures/lobbyBoardSources";
 import { expectPublicPageSocialTags } from "./fixtures/publicPageSocialTags";
+import { expectPublicLegalLinks } from "./fixtures/publicPageLegalLinks";
 import { expectPublicPageStructuredData, readJsonLd } from "./fixtures/publicPageStructuredData";
 import { lobbyBoardSourcesFromManifest } from "../build/lobbyBoardAssets";
 import { helpScreenshotsFromManifest } from "../build/helpScreenshotAssets";
@@ -42,6 +43,7 @@ test("トップ・6ロビー・四人将棋のルールのheadに構造化デー
 
 test.each([...gameIds])("公開後のHTML検証は%sの生成済みナビゲーションを受け付ける", (game) => {
   const html = renderPublicLobby(template, game, lobbyBoardSources);
+  expectPublicLegalLinks(html);
   expect(() =>
     validateDeploymentLobbyHtml(html, game, {
       publicOrigin: "https://tetraboard.net",
@@ -370,6 +372,7 @@ test("サイトマップは総合と6ゲームのロビー、四人将棋のル�
     "User-agent: *\nAllow: /\nSitemap: https://tetraboard.net/sitemap.xml\nSitemap: https://tetraboard.net/sitemap-posts.xml\n",
   );
   const html = renderNotFound(template);
+  expectPublicLegalLinks(html);
   expect(html).toContain("ページが見つかりません。");
   expect(html).toContain('content="noindex,follow"');
   expect(html).toContain('href="/games/four-shogi"');
@@ -384,6 +387,7 @@ test("メタ情報の特殊文字をエスケープし、不正な生成テン�
 
 test("総合ロビーの初期HTMLは全ゲームへの入口と正規URLを持つ", () => {
   const html = renderGeneralLobby(template, lobbyBoardSources);
+  expectPublicLegalLinks(html);
   expect(html).toContain('data-public-lobby="all"');
   expect(html).toContain('href="https://tetraboard.net/"');
   expect(html).toContain("<h1>総合ロビー</h1>");

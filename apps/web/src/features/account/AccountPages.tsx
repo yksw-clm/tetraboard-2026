@@ -38,12 +38,14 @@ export function AccountPageShell({
   children,
   layout = "form",
   game = defaultGameId,
+  lobbyPath = gameCatalog[defaultGameId].lobbyPath,
   profile,
   navigation,
 }: {
   children: ReactNode;
   layout?: "form" | "profile" | "login";
   game?: GameId;
+  lobbyPath?: string;
   profile?: ReactNode;
   navigation?: ReactNode;
 }) {
@@ -87,10 +89,10 @@ export function AccountPageShell({
             </>
           )}
           {children}
-          <PrivacyLinks />
+          <PrivacyLinks includeCommerce />
           {!profileLayout && (
             <div className={loginLayout ? "text-center" : undefined}>
-              <AppButtonLink to={gameCatalog[defaultGameId].lobbyPath} appearance="quiet">
+              <AppButtonLink to={lobbyPath} appearance="quiet">
                 ロビーへ
               </AppButtonLink>
             </div>

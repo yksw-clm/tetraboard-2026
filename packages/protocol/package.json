@@ -15,6 +15,8 @@
     "./match-sharing": "./src/matchSharing.ts",
     "./replay-positions": "./src/replayPositions.ts",
     "./tournament-pages": "./src/tournamentPages.ts",
+    "./legal-consent": "./src/legalConsent.ts",
+    "./legal-pages": "./src/legalPages.ts",
     "./privacy": "./src/privacy.ts",
     "./visits": "./src/visits.ts",
     "./visit-schema": "./src/visitSchema.ts"

@@ -1,4 +1,5 @@
 import { fourShogiRulesPath } from "@tetraboard/protocol/games";
+import { findPublicLegalPage } from "@tetraboard/protocol/legal-pages";
 import { NotificationProvider } from "../notifications/NotificationProvider";
 import { GuestMergeConfirmation } from "./GuestAccountControls";
 import { accountPrivacyEvent } from "./accountPrivacy";
@@ -209,9 +210,8 @@ export function AccountLayout() {
     !accountSettings &&
     location.pathname !== "/account/setup" &&
     location.pathname !== "/" &&
-    !["/privacy", "/terms", "/account/deletion", "/how-to-play", "/how-to-play/"].includes(
-      location.pathname,
-    ) &&
+    !findPublicLegalPage(location.pathname) &&
+    !["/account/deletion", "/how-to-play", "/how-to-play/"].includes(location.pathname) &&
     location.pathname !== "/feedback" &&
     location.pathname.replace(/\/$/, "") !== fourShogiRulesPath &&
     !/^\/tournaments\/[1-9]\d*\/?$/.test(location.pathname) &&

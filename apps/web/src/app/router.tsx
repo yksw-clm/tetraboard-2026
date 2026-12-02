@@ -18,6 +18,7 @@ import {
   type GameId,
 } from "@tetraboard/protocol/games";
 import type { ComponentType } from "react";
+import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
 export const lobbyRoutes = {
   "four-gomoku": {
     path: gameCatalog["four-gomoku"].lobbyPath,
@@ -108,24 +109,14 @@ export const router = createBrowserRouter([
         }),
         hydrateFallbackElement: <AppPageLoading message="遊び方を読み込んでいます…" />,
       },
-      {
-        path: "/privacy",
+      ...publicLegalPages.map(({ kind, path, label }) => ({
+        path,
         lazy: async () => {
           const { LegalPage } = await import("../features/privacy/LegalPage");
-          return { element: <LegalPage kind="privacy" /> };
+          return { element: <LegalPage kind={kind} /> };
         },
-        hydrateFallbackElement: (
-          <AppPageLoading message="プライバシーポリシーを読み込んでいます…" />
-        ),
-      },
-      {
-        path: "/terms",
-        lazy: async () => {
-          const { LegalPage } = await import("../features/privacy/LegalPage");
-          return { element: <LegalPage kind="terms" /> };
-        },
-        hydrateFallbackElement: <AppPageLoading message="利用規約を読み込んでいます…" />,
-      },
+        hydrateFallbackElement: <AppPageLoading message={`${label}を読み込んでいます…`} />,
+      })),
       {
         path: "/feedback",
         lazy: async () => ({

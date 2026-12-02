@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
 import { Route, Routes } from "react-router";
 import { AppHeader } from "../src/shared/ui/AppHeader";
 import { AccountMenu } from "../src/features/account/AccountMenu";
@@ -42,6 +43,12 @@ test("共通ヘッダーは新ナビを表示し、お知らせはフッター�
       view.querySelector('[aria-label="メインナビゲーション"] a[href="/posts"]'),
     ).not.toBeNull();
     expect(view.textContent).toContain(user?.name ?? "登録・ログイン");
+    expect(
+      [...view.querySelectorAll("footer nav a")].map((link) => ({
+        path: link.getAttribute("href"),
+        label: link.textContent,
+      })),
+    ).toEqual(publicLegalPages.map(({ path, label }) => ({ path, label })));
     const updates = view.querySelector<HTMLAnchorElement>('footer a[href="/updates"]')!;
     expect(updates.textContent).toBe("お知らせ");
     act(() => updates.click());

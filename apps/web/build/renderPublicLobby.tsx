@@ -4,6 +4,7 @@ import { howToPlayMetadata, howToPlayPath } from "../src/seo/howToPlayMetadata";
 import { HowToPlayPage } from "../src/features/help/HowToPlayPage";
 import type { helpScreenshots } from "../src/features/help/helpScreenshots";
 import { appThemeClasses, gameThemes } from "../src/shared/ui/appTheme";
+import { Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { renderBreadcrumbJsonLd, renderWebSiteJsonLd } from "@tetraboard/protocol";
 import {
@@ -14,6 +15,7 @@ import {
   type GameId,
 } from "@tetraboard/protocol/games";
 import { openGraphTags } from "@tetraboard/protocol/room-sharing";
+import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
 import { GameIntroduction } from "../src/seo/GameIntroduction";
 import { InitialNavigation } from "../src/seo/InitialNavigation";
 import { FourShogiRulesPage } from "../src/features/lobby/FourShogiRulesPage";
@@ -58,6 +60,19 @@ function renderPublicPage(
     .replace('<div id="root"></div>', `<div id="root" data-public-lobby="${marker}">${body}</div>`);
 }
 
+function PublicLegalNavigation() {
+  return (
+    <nav aria-label="規約とプライバシー">
+      {publicLegalPages.map(({ path, label }, index) => (
+        <Fragment key={path}>
+          {index > 0 && " "}
+          <a href={path}>{label}</a>
+        </Fragment>
+      ))}
+    </nav>
+  );
+}
+
 export function renderPublicLobby(
   template: string,
   game: GameId,
@@ -83,9 +98,7 @@ export function renderPublicLobby(
           再読み込み
         </a>
         <noscript>対局するにはJavaScriptを有効にしてください。</noscript>
-        <nav aria-label="規約とプライバシー">
-          <a href="/terms">利用規約</a> <a href="/privacy">プライバシーポリシー</a>
-        </nav>
+        <PublicLegalNavigation />
       </main>
     </div>,
   );
@@ -171,9 +184,7 @@ export function renderNotFound(template: string): string {
                 <a href={gameCatalog[game].lobbyPath}>{gameCatalog[game].name}のロビーへ</a>
               </p>
             ))}
-            <nav aria-label="規約とプライバシー">
-              <a href="/terms">利用規約</a> <a href="/privacy">プライバシーポリシー</a>
-            </nav>
+            <PublicLegalNavigation />
           </main>
         </div>,
       ),
@@ -206,9 +217,7 @@ export function renderGeneralLobby(template: string, boardSources: LobbyBoardSou
           再読み込み
         </a>
         <noscript>参加・観戦するにはJavaScriptを有効にしてください。</noscript>
-        <nav aria-label="規約とプライバシー">
-          <a href="/terms">利用規約</a> <a href="/privacy">プライバシーポリシー</a>
-        </nav>
+        <PublicLegalNavigation />
       </main>
     </div>,
   );

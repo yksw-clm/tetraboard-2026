@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { expect, test, vi } from "vitest";
 import { gameIds } from "@tetraboard/protocol/games";
+import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
 import worker from "../src/worker";
 import { recordUsageEvents } from "./usageEventsRecorder";
 import { visitMetaTag } from "./publicAssetFixtures";
@@ -343,8 +344,7 @@ test.each([
 });
 
 test.each([
-  { path: "/privacy" },
-  { path: "/terms" },
+  ...publicLegalPages.map(({ path }) => ({ path })),
   { path: "/admin" },
   { path: "/admin/settings" },
   { path: "/api/missing" },
@@ -429,8 +429,7 @@ test.each<{ path?: string; headers?: Record<string, string | null> }>([
   { headers: { Cookie: null } },
   { headers: { Cookie: `${cookieName}=not-a-uuid` } },
   ...[
-    "/privacy",
-    "/terms",
+    ...publicLegalPages.map(({ path }) => path),
     "/admin",
     "/admin/settings",
     "/api",

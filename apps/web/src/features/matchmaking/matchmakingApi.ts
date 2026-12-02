@@ -9,7 +9,7 @@ import {
   type MatchmakingGame,
   type RatedMatchmakingGame,
 } from "@tetraboard/protocol";
-import { legalVersion } from "@tetraboard/protocol/privacy";
+import { legalVersion } from "@tetraboard/protocol/legal-consent";
 import { accountRequest } from "../account/accountApi";
 import { notifyRoomResponseValidation } from "../../shared/roomResponseValidation";
 const api = (game: MatchmakingGame) => `/api/matchmaking/${game}`;

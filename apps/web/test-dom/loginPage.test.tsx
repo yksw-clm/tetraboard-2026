@@ -1,10 +1,15 @@
 import { expect, test } from "bun:test";
+import { defaultGameId, gameCatalog } from "@tetraboard/protocol/games";
 import { profile } from "../test/fixtures/account";
 import { LoginPage } from "../src/features/account/AccountPages";
 import { render, rerender, wrap, press, requests, flush } from "./harness";
 
 test("ログインは両ゲームのバッジ例とメリットを表示し、Discord失敗でも操作を再開できる", async () => {
   const view = render(wrap(null, "/login")(<LoginPage />));
+  const lobbyLink = [...view.querySelectorAll("main a")].find(
+    (link) => link.textContent === "ロビーへ",
+  );
+  expect(lobbyLink?.getAttribute("href")).toBe(gameCatalog[defaultGameId].lobbyPath);
   expect(view.textContent).not.toContain("対局の楽しさを、自分のアカウントに。");
   const badges = [...view.querySelectorAll("li")].find(
     (item) => item.querySelector("strong")?.textContent === "バッジを集めよう",

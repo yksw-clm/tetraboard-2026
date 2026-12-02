@@ -3,6 +3,7 @@ import { publicPlayerPagePathPattern } from "@tetraboard/protocol";
 import { parseBoardPostNumber } from "@tetraboard/protocol/board";
 import { boardPostPath } from "@tetraboard/protocol/board-presentation";
 import { fourShogiRulesPath, gameCatalog, gameIds, isGameId } from "@tetraboard/protocol/games";
+import { findPublicLegalPage } from "@tetraboard/protocol/legal-pages";
 import { serveRoomShareHtml } from "./roomShareHtml";
 import { serveMatchShareHtml } from "./matchSharing/html";
 import { withVisitHtml } from "./usageEvents/visit";
@@ -137,8 +138,8 @@ export async function servePublicAssets(
   if (boardDetail) return html(await serveBoardDetailAsset(request, url, assets, env));
   if (boardSitemap && env?.APP_ORIGIN === "https://tetraboard.net")
     return serveBoardSitemap(request, env);
-  if (path === "/privacy" || path === "/terms")
-    return legalHtml(request, assets, path.slice(1) as "privacy" | "terms");
+  const legalPage = findPublicLegalPage(path);
+  if (legalPage) return legalHtml(request, assets, legalPage.kind);
   if (path === "/" || path === "/index.html") {
     if (path === "/index.html") {
       url.pathname = "/";

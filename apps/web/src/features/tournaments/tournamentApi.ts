@@ -7,7 +7,7 @@ import {
 } from "@tetraboard/protocol";
 import type { GameId } from "@tetraboard/protocol/games";
 import { accountRequest } from "../account/accountApi";
-import { legalVersion } from "@tetraboard/protocol/privacy";
+import { legalVersion } from "@tetraboard/protocol/legal-consent";
 import { parseTournamentData, requestSignal } from "./tournamentRequest";
 
 export const tournamentPath = (id: number) => `/api/tournaments/${id}`;

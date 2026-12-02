@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { legalVersion } from "@tetraboard/protocol/privacy";
+import { legalVersion } from "@tetraboard/protocol/legal-consent";
 import { AppButton } from "../../shared/ui/AppButton";
 import { LegalNotice } from "../privacy/LegalNotice";
 
