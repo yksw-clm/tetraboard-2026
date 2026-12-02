@@ -11,7 +11,7 @@ export function LobbyFooter({ children }: { children: ReactNode }) {
           お知らせ
         </Link>
       </div>
-      <PrivacyLinks />
+      <PrivacyLinks includeCommerce />
       <p className="mt-3">© 2026 chaossi · TetraBoard</p>
     </footer>
   );

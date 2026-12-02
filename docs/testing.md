@@ -460,7 +460,9 @@ Worker の `loginProviders.test.ts` は外部 OAuth の HTTP 応答を差し替�
 
 [privacy.test.tsx](../apps/web/test-dom/privacy.test.tsx) は全6ゲームの登録者／ゲストの事前説明、OAuth／参加の同意拒否と許可、全文・連絡先、同意文言→ボタン→別タブの文書リンクの順序、常時計測の説明、退会の在室／確認・処理中／障害／完了を確認します。[accountSession.test.tsx](../apps/web/test-dom/accountSession.test.tsx) と [roomSession.test.tsx](../apps/web/test-dom/roomSession.test.tsx) は退会による接続失効・セッション再確認と、古い本人応答の破棄を確認します。
 
-[publicLobbies.test.tsx](../apps/web/test-dom/publicLobbies.test.tsx) は `/terms`・`/privacy` の初期表示・再読み込み相当のメタ情報同期と、クエリ・ハッシュを含む画面遷移・履歴の戻りで文書名を含むtitleを確認します。ロビー・棋譜・アカウント等の既存titleと検索除外も回帰確認し、Workerの `privacy.test.ts` で初回HTMLのtitleを確認します。
+`/terms`・`/privacy`・`/commerce-disclosure` の3文書は、Workerの `privacy.test.ts` が未認証の初回HTMLとHEAD、署名行・全節・節のリンク・共通リンクの並び、訪問の目印がないことを確認し、`publicAssets.test.ts` が末尾スラッシュ付きのURLを3文書とも404にすることを確認します。Web DOMの `privacy.test.tsx` は未認証と初回設定前に、アプリのrouterで3文書を開き、protocolのデータと同じ見出し・本文・リンクと署名行を表示し、初回設定へ移さないことを確認します。同意文の近くのリンクに特定商取引法に基づく表記を含めないことも確認します。ロビーのフッターの3リンクは `announcements.test.tsx`、掲示板と大会の初回HTMLのリンクは `boardPages.test.ts`・`publicTournamentAssets.test.ts`、HTMLのエスケープは `privacy.test.ts` の単体テストが確認します。protocolの `test/privacy.test.ts` は同意版が `2026-11-26` のままであることと、掲載文に仮記載や未確認の項目名がないことを確認します。
+
+[publicLobbies.test.tsx](../apps/web/test-dom/publicLobbies.test.tsx) は `/terms`・`/privacy`・`/commerce-disclosure` の初期表示・再読み込み相当のメタ情報同期と、クエリ・ハッシュを含む画面遷移・履歴の戻りで文書名を含むtitleを確認します。ロビー・棋譜・アカウント等の既存titleと検索除外も回帰確認し、Workerの `privacy.test.ts` で初回HTMLのtitleを確認します。
 
 部分実行は `bun run --cwd apps/worker test test/privacy.test.ts test/discordAuth.test.ts test/matchCompatibility.test.ts test/admin.test.ts` と `bun test --cwd apps/web --preload ../../test-support/dom.ts ./test-dom/privacy.test.tsx ./test-dom/accountSession.test.tsx ./test-dom/roomSession.test.tsx` を使います。既存の同意済みゲームfixtureは `AcceptedGameRequest` で現在版の確認を表し、未確認の拒否テストは通常の `Request` を使います。DOMでは同意チェック・端末保存がなくても、説明後のボタン操作で現在版を送ることを確認します。
 

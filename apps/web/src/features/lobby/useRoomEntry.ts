@@ -1,5 +1,5 @@
 import { prepareRoomGuest } from "../account/guestAccount";
-import { legalVersion } from "@tetraboard/protocol/privacy";
+import { legalVersion } from "@tetraboard/protocol/legal-consent";
 import { createRoomRequests } from "./createRoomRequests";
 import { defaultGameId, type GameId } from "@tetraboard/protocol/games";
 import { useAccount } from "../account/useAccount";

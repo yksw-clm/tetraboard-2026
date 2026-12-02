@@ -1,4 +1,4 @@
-import { legalVersion } from "@tetraboard/protocol/privacy";
+import { legalVersion } from "@tetraboard/protocol/legal-consent";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import {

@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { gameIds } from "@tetraboard/protocol/games";
+import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
 import { formationCatalog } from "@tetraboard/four-shogi/formation-catalog";
 import { assetFixture, visitMetaTag } from "./publicAssetFixtures";
 import { recordUsageEvents } from "./usageEventsRecorder";
@@ -195,11 +196,14 @@ test("既知SPA画面はnoindexで配信し、未知画面と欠落資産は本�
   }
 });
 
-test.each(["/privacy", "/terms"])("%s のHTMLには訪問の目印を付けない", async (path) => {
-  const response = await assetFixture().fetch(path, { headers: { "User-Agent": "Mozilla/5.0" } });
-  expect(response.status).toBe(200);
-  expect(response.headers.get("Content-Type")).toContain("text/html");
-  expect(await response.text()).not.toContain(visitMetaTag);
+test.each(publicLegalPages)("$path は末尾スラッシュ付きの場合に404を返す", async ({ path }) => {
+  const assets = assetFixture();
+  const response = await assets.fetch(`${path}/`);
+  expect(response.status).toBe(404);
+  expect(await response.text()).toContain("ページが見つかりません。");
+  const head = await assets.fetch(`${path}/`, { method: "HEAD" });
+  expect(head.status).toBe(404);
+  expect(await head.text()).toBe("");
 });
 
 test("robots・sitemap・資産のContent-Typeを保持し、画面のPOST・WebSocketを拒否", async () => {

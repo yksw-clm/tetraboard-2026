@@ -87,7 +87,7 @@ export function AccountPageShell({
             </>
           )}
           {children}
-          <PrivacyLinks />
+          <PrivacyLinks includeCommerce />
           {!profileLayout && (
             <div className={loginLayout ? "text-center" : undefined}>
               <AppButtonLink to={gameCatalog[defaultGameId].lobbyPath} appearance="quiet">

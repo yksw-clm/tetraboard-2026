@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { gameIds } from "@tetraboard/protocol/games";
+import { findPublicLegalPage } from "@tetraboard/protocol/legal-pages";
 import { visitContract } from "@tetraboard/protocol/visits";
 import { visitInputSchema } from "@tetraboard/protocol/visit-schema";
 import { normalizePublicAssetPath } from "../publicAssetPath";
@@ -32,7 +33,9 @@ function pageType(path: string): string {
 
 function isExcludedVisitPath(path: string): boolean {
   return (
-    ["/privacy", "/terms", "/admin", "/api"].includes(path) ||
+    Boolean(findPublicLegalPage(path)) ||
+    path === "/admin" ||
+    path === "/api" ||
     path.startsWith("/admin/") ||
     path.startsWith("/api/")
   );
