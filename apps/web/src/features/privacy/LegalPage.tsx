@@ -5,7 +5,7 @@ import { AppCard } from "../../shared/ui/AppCard";
 export function LegalPage({ kind }: { kind: LegalDocumentKind }) {
   const doc = legalDocuments[kind];
   return (
-    <AccountPageShell>
+    <AccountPageShell lobbyPath="/">
       <AppCard>
         <h1 className="text-2xl font-bold">{doc.title}</h1>
         <p>{legalDocumentSignature(kind)}</p>

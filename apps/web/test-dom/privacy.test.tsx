@@ -136,6 +136,16 @@ test.each([
           label: link.textContent,
         })),
       ).toEqual(publicLegalPages.map(({ path, label }) => ({ path, label })));
+      const lobbyLink = [...view.querySelectorAll<HTMLAnchorElement>("main a")].find(
+        (link) => link.textContent === "ロビーへ",
+      );
+      expect(lobbyLink?.getAttribute("href")).toBe("/");
+      if (user) {
+        await act(async () => lobbyLink!.click());
+        await flush();
+        expect(router.state.location.pathname).toBe("/");
+        expect(view.querySelector("main #game-list-title")?.textContent).toBe("ゲーム一覧");
+      }
     }
     rerender(view, null);
   } finally {

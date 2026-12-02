@@ -4,6 +4,7 @@ import { fourShogiRulesMetadata } from "../src/seo/fourShogiRulesMetadata";
 import { howToPlayMetadata } from "../src/seo/howToPlayMetadata";
 import { generalLobbyMetadata, lobbyMetadata } from "../src/seo/lobbyMetadata";
 import { expectPublicPageSocialTags } from "./fixtures/publicPageSocialTags";
+import { expectPublicLegalLinks } from "./fixtures/publicPageLegalLinks";
 import { expectPublicPageStructuredData } from "./fixtures/publicPageStructuredData";
 
 const developmentOrigin = "https://tetraboard-dev.chaossi-lab.workers.dev";
@@ -17,7 +18,7 @@ test("開発ビルドのHTML・サイトマップ・画面内遷移は開発URL�
     import { createMemoryRouter } from "react-router";
     import { Window } from "happy-dom";
     import { gameIds } from "@tetraboard/protocol/games";
-    import { renderFourShogiRules, renderGeneralLobby, renderHowToPlay, renderPublicLobby, renderSitemap, robotsText } from "./build/renderPublicLobby";
+    import { renderFourShogiRules, renderGeneralLobby, renderHowToPlay, renderNotFound, renderPublicLobby, renderSitemap, robotsText } from "./build/renderPublicLobby";
     import { boardPageMetadata } from "./src/features/board/boardPageMetadata";
     import { helpScreenshots } from "./src/features/help/helpScreenshots";
     import { lobbyBoardSources, resolveRulesDiagramAsset } from "./test/fixtures/lobbyBoardSources";
@@ -69,7 +70,7 @@ test("開発ビルドのHTML・サイトマップ・画面内遷移は開発URL�
     const helpHtml = renderHowToPlay(template, lobbyBoardSources, helpScreenshots);
     updatePageMetadata("/how-to-play");
     const helpHead = document.head.innerHTML;
-    console.log(JSON.stringify({ home, lobbies, rulesHtml, helpHtml, helpHead, boardHead, sitemap: renderSitemap(), robotsText, pages }));
+    console.log(JSON.stringify({ home, lobbies, notFound: renderNotFound(template), rulesHtml, helpHtml, helpHead, boardHead, sitemap: renderSitemap(), robotsText, pages }));
   `,
     ],
     {
@@ -83,9 +84,12 @@ test("開発ビルドのHTML・サイトマップ・画面内遷移は開発URL�
   );
   expect(result.exitCode).toBe(0);
   const output = JSON.parse(result.stdout.toString());
+  expectPublicLegalLinks(output.home);
+  expectPublicLegalLinks(output.notFound);
   expectPublicPageStructuredData(developmentOrigin, output.home, output.lobbies, output.rulesHtml);
   expectPublicPageSocialTags(output.home, generalLobbyMetadata, `${developmentOrigin}/`);
   for (const game of gameIds) {
+    expectPublicLegalLinks(output.lobbies[game]);
     expectPublicPageSocialTags(
       output.lobbies[game],
       lobbyMetadata[game],
