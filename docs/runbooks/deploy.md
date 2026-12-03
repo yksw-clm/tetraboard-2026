@@ -271,7 +271,7 @@ mise exec -- bun run --cwd apps/worker wrangler d1 execute tetraboard-lobby-loca
    - `invoice.paid`
    - `invoice.payment_failed`
    - `invoice.payment_action_required`
-4. 開発 Worker にだけ、sandbox の API 鍵を `STRIPE_SECRET_KEY`、エンドポイントの別の署名用秘密を `STRIPE_WEBHOOK_SECRET`、開発専用の乱数を `PAYMENT_CORRELATION_SECRET` として登録します。sandbox の価格 ID は `wrangler.jsonc` の `env.development.vars.STRIPE_PRICE_ID` にあります。配信は設定ファイルの `vars` で上書きするので、ダッシュボードでは設定しません。本番の `vars` には販売開始の承認まで入れません。
+4. 開発 Worker にだけ、sandbox の API 鍵を `STRIPE_SECRET_KEY`、エンドポイントの別の署名用秘密を `STRIPE_WEBHOOK_SECRET`、開発専用の乱数を `PAYMENT_CORRELATION_SECRET` として登録します。sandbox の価格 ID は `wrangler.jsonc` の `env.development.vars.STRIPE_PRICE_ID` にあります。配信は設定ファイルの `vars` で上書きするので、ダッシュボードでは設定しません。本番の `vars` には販売開始の承認まで入れません。制限付きの API 鍵には、契約と請求書に加えて価格の読み取り権限が要ります。価格の読み取りは、消失確認の API が同じアカウント・同じモードへの接続を確かめるのに使います。
 5. Stripe の最終再試行が失敗したときは契約を解約するよう設定します。本番の設定は販売開始の承認時に別に行います。
 
 ## D1 復元後の決済の再照合
@@ -279,4 +279,7 @@ mise exec -- bun run --cwd apps/worker wrangler d1 execute tetraboard-lobby-loca
 1. 公開を止めたまま [退会の復元手順](privacy.md#障害復元時の-oauth-再開条件) に従います。決済を照合する前に削除台帳を戻し、`0073_payments.sql` を含む migration を適用します。
 2. 復元前にその環境で使っていた `PAYMENT_CORRELATION_SECRET` が設定されていることを、値を記録せずに確認します。
 3. 復元先の Worker で Google 管理者セッションを使い、同一 Origin から `POST /api/admin/payments/reconcile` を実行します。先頭は JSON 本文を `{"phase":"stripe","after":null}` にします。応答の `nextCursor` があれば、次のリクエストの JSON 本文にそのまま使います。`stripe` 段の後に `known` 段があり、`nextCursor` が `null` になれば両段の末尾です。
-4. `nextCursor` が `null` で、D1 全体の `summary.pending` と `summary.unmatchedOpen` がともに0になるまで公開を再開しません。進捗が残る場合は再試行を待ち、`known` 段を再度実行して集計を確かめます。終了済みを含むすべての `summary.unmatched` について、開発者が返金の要否を1件ずつ確認します。未完了 Checkout の扱いは TB-268／TB-269 で確かめます。
+4. `summary.pending` が残る場合は、同じ Google 管理者セッションと同一 Origin から `POST /api/admin/payments/pending` で一覧を取得します。続きがあれば、JSON 本文を `{ "after": "<nextCursor>" }` にします。契約 ID をログや URL に載せません。
+   - `last_error` が `auth` または `other` の契約は、設定や接続先を直して再照合します。エラーが空の契約は、定期処理による照合の続きと結果を確認します。
+   - `last_error` が `missing` の契約は、運営者が Stripe Dashboard で、同じアカウントと同じモード（本番または sandbox）に該当する契約が存在しないことを確認します。確認後、`POST /api/admin/payments/subscriptions/missing` に JSON 本文 `{ "subscriptionId": "<契約 ID>", "confirm": true }` を指定し、1件ずつ実行します。
+5. 全件照合の `nextCursor` が `null` で、D1 全体の `summary.pending` と `summary.unmatchedOpen` がともに0になるまで公開を再開しません。再試行や消失確認の後は照合と集計を確認します。終了済みを含むすべての `summary.unmatched` と消失確認済みの契約について、開発者が返金の要否を1件ずつ判断します。未完了 Checkout の扱いは TB-268／TB-269 で確かめます。

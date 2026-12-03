@@ -1,7 +1,8 @@
 import type { InvoiceEvidence, InvoiceLineEvidence } from "../domain/paymentEvidence";
 import type { MatchState, MembershipTerm, SubscriptionState } from "../domain/membership";
-import type { PaidCoverage, PaymentAccount } from "../domain/subscription";
+import type { PaymentAccount } from "../domain/subscription";
 import type { WebhookReceipt } from "../domain/webhook";
+import type { PaymentReconciliationErrorKind } from "./paymentReconciliationError";
 import type { ReconciliationBudget } from "./reconciliationBudget";
 import type { SubscriptionProgress } from "./subscriptionProgress";
 
@@ -23,7 +24,7 @@ export type SubscriptionSnapshot = SubscriptionState &
     paidThroughMs: number | null;
   };
 
-export type SubscriptionLease = PaidCoverage & {
+export type SubscriptionLease = {
   token: string;
   generation: number;
   attempts: number;
@@ -32,7 +33,6 @@ export type SubscriptionLease = PaidCoverage & {
 export type PaymentPage<T> = { items: T[]; nextAfter: string | null };
 export type PaymentInvoice = InvoiceEvidence & {
   id: string;
-  created: number;
   lines: InvoiceLineEvidence[];
   linesAfter: string | null;
 };
@@ -49,7 +49,6 @@ export interface PaymentProcessor {
   listPaidInvoices(
     id: string,
     after: string | null,
-    createdFrom: number | null,
     budget: ReconciliationBudget,
   ): Promise<PaymentPage<PaymentInvoice>>;
   listInvoiceLines(
@@ -74,7 +73,6 @@ export interface PaymentStore {
     id: string,
     lease: SubscriptionLease,
     snapshot: SubscriptionSnapshot,
-    progress: SubscriptionProgress,
     nowMs: number,
   ): Promise<SavedSubscription | null>;
   checkpointSubscription(
@@ -87,6 +85,7 @@ export interface PaymentStore {
   failSubscription(
     id: string,
     lease: SubscriptionLease,
+    reason: PaymentReconciliationErrorKind,
     nowMs: number,
     nextAttemptAtMs: number,
   ): Promise<void>;

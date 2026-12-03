@@ -24,6 +24,7 @@ function reconciliationCounts() {
     unmatchedOpen: 0,
     wrong_price: 0,
     deleted_account: 0,
+    missing: 0,
     duplicates: 0,
     limitReached: 0,
   };

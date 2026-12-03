@@ -8,8 +8,10 @@ import { paymentConfig } from "../src/adapters/payments/config";
 import { D1PaymentStore } from "../src/adapters/payments/paymentStore";
 import { paymentReconciliation } from "../src/adapters/payments/reconciliation";
 import {
+  completeEvent,
   db,
   env,
+  installStripe,
   invoice,
   line,
   list,
@@ -17,6 +19,7 @@ import {
   paymentFixtures,
   stripeHttp,
   subscription,
+  subscriptionEvent,
   subscriptionRow,
   supporterPath,
   webRequest,
@@ -59,13 +62,13 @@ test("長い請求書履歴と候補を複数回で走査し、完了時にだ�
     const read = async () =>
       (await webRequest(supporterPath, { headers: { Cookie: account.cookie } }).response).json();
     for (const expected of [
-      { historyAfter: "in_newest", paidThroughMs: periods.until, firstPaidAtMs: start * 1000 },
       {
-        historyAfter: "in_long",
+        invoiceAfter: "in_newest",
         paidThroughMs: periods.until,
-        firstPaidAtMs: (start - 500) * 1000,
+        firstPaidAtMs: start * 1000,
+        invoice: { id: "in_long", after: "il_2" },
       },
-      { historyComplete: true, accountAfter: "!candidate_2000", firstPaidAtMs: periods.first },
+      { invoicesComplete: true, accountAfter: "!candidate_2000", firstPaidAtMs: periods.first },
     ]) {
       expect(await reconcileSubscription(reconciliation, id)).toEqual({
         saved: null,
@@ -103,12 +106,12 @@ test("長い請求書履歴と候補を複数回で走査し、完了時にだ�
       urls
         .filter((url) => url.pathname === "/v1/invoices")
         .map((url) => url.searchParams.get("starting_after")),
-    ).toEqual([null, "in_newest", "in_long", "in_long"]);
+    ).toEqual([null, "in_long"]);
     expect(
       urls
         .filter((url) => url.pathname === "/v1/invoices/in_long/lines")
         .map((url) => url.searchParams.get("starting_after")),
-    ).toEqual(["il_0", "il_1", "il_0", "il_1", "il_2"]);
+    ).toEqual(["il_0", "il_1", "il_2"]);
   } finally {
     await db.prepare("DELETE FROM user WHERE id GLOB '!candidate_*'").run();
   }
@@ -130,7 +133,6 @@ function installLongInvoiceHistory(
     if (url.pathname === "/v1/invoices") {
       spend(3_000);
       if (after === null) return Response.json(list([newest, long], true));
-      if (after === "in_newest") return Response.json(list([long], true));
       expect(after).toBe("in_long");
       return Response.json(list([oldest]));
     }
@@ -159,7 +161,7 @@ test("期限切れの占有は途中経過も確定値も保存できず、新�
   const now = Date.now();
   await store.requestReconciliation(id, now);
   const first = (await store.claimSubscription(id, now))!;
-  const progress = startSubscriptionProgress(null, first.generation, first);
+  const progress = startSubscriptionProgress(null, first.generation);
   const stale = { ...progress, paidThroughMs: 10, firstPaidAtMs: 5 };
   const snapshot = {
     stripeCustomerId: "cus_fixture",
@@ -176,7 +178,7 @@ test("期限切れの占有は途中経過も確定値も保存できず、新�
   };
   const expired = now + 60_001;
   await store.checkpointSubscription(id, first, stale, expired, expired + 60_000);
-  expect(await store.saveSubscription(id, first, snapshot, stale, expired)).toBeNull();
+  expect(await store.saveSubscription(id, first, snapshot, expired)).toBeNull();
   expect(await subscriptionRow(id)).toMatchObject({
     reconciliation_progress: null,
     reconciled_gen: 0,
@@ -194,10 +196,9 @@ test("期限切れの占有は途中経過も確定値も保存できず、新�
     id,
     latest,
     { ...snapshot, paidThroughMs: 20, firstPaidAtMs: 2 },
-    newer,
     expired + 60_000,
   );
-  expect(await store.saveSubscription(id, first, snapshot, stale, expired + 60_000)).toBeNull();
+  expect(await store.saveSubscription(id, first, snapshot, expired + 60_000)).toBeNull();
   expect(await subscriptionRow(id)).toMatchObject({
     paid_through_ms: 20,
     first_paid_at_ms: 2,
@@ -235,7 +236,7 @@ test("Stripe の呼び出しを残り予算で打ち切ったときは、失敗�
   await reconciliation.store.requestReconciliation(id, now);
   expect(await reconcileSubscription(reconciliation, id)).toEqual({ saved: null, failed: false });
   expect(await savedProgress(id)).toMatchObject({
-    historyAfter: paid.id,
+    invoiceAfter: paid.id,
     paidThroughMs: (start + 500) * 1000,
   });
   expect(await subscriptionRow(id)).toMatchObject({
@@ -245,3 +246,103 @@ test("Stripe の呼び出しを残り予算で打ち切ったときは、失敗�
     paid_through_ms: null,
   });
 });
+
+test("7.5秒ずつかかる複数の明細ページを続きから読み、次世代の通知でも途中値を公開しない", async () => {
+  const account = await paymentAccount();
+  const id = "sub_many_line_pages";
+  const start = Math.floor(Date.now() / 1000) - 500;
+  const contract = subscription(id, account.ref);
+  const original = invoice("in_previous", [line(id, start, start + 1000)]);
+  installStripe({ [id]: contract }, { [id]: [original] });
+  await completeEvent(subscriptionEvent("evt_before_large_invoice", id));
+  const originalRow = {
+    reconciled_gen: 1,
+    paid_through_ms: (start + 1000) * 1000,
+    first_paid_at_ms: start * 1000,
+    status: "active",
+  };
+
+  let now = Date.now();
+  let started = now;
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  const afters: string[] = [];
+  installSlowLines(
+    id,
+    contract,
+    original,
+    start,
+    (ms) => {
+      if (now + ms > started + subscriptionReconciliationBudgetMs) {
+        now = started + subscriptionReconciliationBudgetMs;
+        throw Object.assign(new TypeError("Request timed out"), { code: "ETIMEDOUT" });
+      }
+      now += ms;
+    },
+    afters,
+  );
+
+  const reconciliation = paymentReconciliation(db, config);
+  await reconciliation.store.requestReconciliation(id, now);
+  const resume = async () => {
+    started = now;
+    return reconcileSubscription(reconciliation, id);
+  };
+  expect(await resume()).toEqual({ saved: null, failed: false });
+  expect(await savedProgress(id)).toMatchObject({ generation: 2, invoice: { after: "il_2" } });
+  expect(await subscriptionRow(id)).toMatchObject(originalRow);
+
+  started = now;
+  await completeEvent(
+    subscriptionEvent("evt_during_large_invoice", id, "customer.subscription.updated"),
+  );
+  expect(await savedProgress(id)).toMatchObject({ generation: 2, invoice: { after: "il_4" } });
+  expect(await subscriptionRow(id)).toMatchObject({ ...originalRow, requested_gen: 3 });
+
+  expect(await resume()).toEqual({ saved: null, failed: false });
+  expect(await savedProgress(id)).toMatchObject({ generation: 2, invoiceAfter: "in_large" });
+  expect(await subscriptionRow(id)).toMatchObject(originalRow);
+  expect(afters).toEqual(["il_0", "il_1", "il_2", "il_3", "il_4", "il_4", "il_5"]);
+
+  for (let i = 0; i < 6; i++) {
+    expect((await resume()).failed).toBe(false);
+    if ((await subscriptionRow(id))?.reconciled_gen === 3) break;
+  }
+  expect(await subscriptionRow(id)).toMatchObject({
+    reconciled_gen: 3,
+    requested_gen: 3,
+    paid_through_ms: (start + 2006) * 1000,
+    first_paid_at_ms: start * 1000,
+    status: "past_due",
+    reconciliation_progress: null,
+    attempts: 0,
+  });
+});
+
+function installSlowLines(
+  id: string,
+  contract: ReturnType<typeof subscription>,
+  original: ReturnType<typeof invoice>,
+  start: number,
+  spend: (ms: number) => void,
+  afters: string[],
+) {
+  const large = invoice("in_large", [line(id, start + 1000, start + 2000, { id: "il_0" })], true);
+  stripeHttp((url) => {
+    const after = url.searchParams.get("starting_after");
+    if (url.pathname === "/v1/invoices") {
+      spend(3_000);
+      return Response.json(after === null ? list([large, original]) : list([original]));
+    }
+    if (url.pathname === "/v1/invoices/in_large/lines") {
+      afters.push(after!);
+      spend(7_500);
+      const page = Number(after?.slice(3)) + 1;
+      return Response.json(
+        list([line(id, start + 1000, start + 2000 + page, { id: `il_${page}` })], page < 6),
+      );
+    }
+    expect(url.pathname).toBe(`/v1/subscriptions/${id}`);
+    spend(2_000);
+    return Response.json({ ...contract, status: "past_due" });
+  });
+}

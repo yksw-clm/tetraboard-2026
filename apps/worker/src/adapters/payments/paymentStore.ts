@@ -2,12 +2,14 @@ import {
   hourMs,
   type MatchState,
   type PaymentStore,
+  type PaymentReconciliationErrorKind,
   type SubscriptionLease,
   type SubscriptionProgress,
   type SubscriptionSnapshot,
   type WebhookReceipt,
 } from "@tetraboard/context-payments";
 import { D1PaymentAccounts } from "./paymentAccounts";
+import { pendingPaymentSql } from "./paymentRecoveryStore";
 
 const openSubscription = "ended_at_ms IS NULL AND status NOT IN ('canceled', 'incomplete_expired')";
 
@@ -57,7 +59,6 @@ export class D1PaymentStore implements PaymentStore {
       .prepare(`UPDATE payment_subscriptions SET lease_token=?, lease_expires_at_ms=?
         WHERE subscription_id=? AND (lease_expires_at_ms IS NULL OR lease_expires_at_ms<?)
         RETURNING lease_token AS token, requested_gen AS generation, attempts,
-          paid_through_ms AS paidThroughMs, first_paid_at_ms AS firstPaidAtMs,
           reconciliation_progress AS progressJson`)
       .bind(crypto.randomUUID(), nowMs + 60_000, id, nowMs)
       .first<Omit<SubscriptionLease, "progress"> & { progressJson: string | null }>();
@@ -78,18 +79,9 @@ export class D1PaymentStore implements PaymentStore {
     id: string,
     lease: SubscriptionLease,
     snapshot: SubscriptionSnapshot,
-    progress: SubscriptionProgress,
     nowMs: number,
   ) {
-    const completed = {
-      ...progress,
-      generation: null,
-      accountAfter: null,
-      accountCorrelator: null,
-      recentAfter: null,
-      recentNewestCreated: null,
-    };
-    const statements = [this.updateSubscription(id, lease, snapshot, completed, nowMs)];
+    const statements = [this.updateSubscription(id, lease, snapshot, nowMs)];
     // 占有を失って UPDATE できなかった取得結果は、対応表にも書き込みません。
     if (snapshot.accountId && snapshot.correlator)
       statements.push(this.saveAccountMapping(snapshot, nowMs));
@@ -126,7 +118,6 @@ export class D1PaymentStore implements PaymentStore {
     id: string,
     lease: SubscriptionLease,
     s: SubscriptionSnapshot,
-    progress: SubscriptionProgress,
     nowMs: number,
   ) {
     const deleted = "EXISTS(SELECT 1 FROM deleted_accounts WHERE id=?1)";
@@ -137,7 +128,8 @@ export class D1PaymentStore implements PaymentStore {
       status=?4, cancel_at_period_end=?5, current_period_end_ms=?6, ended_at_ms=?7,
       paid_through_ms=?8, first_paid_at_ms=?9,
       member_until_ms=CASE WHEN ${deleted} THEN NULL ELSE ?10 END,
-      reconciled_gen=?11, reconciled_at_ms=?12, updated_at_ms=?12, reconciliation_progress=?15,
+      reconciled_gen=?11, reconciled_at_ms=?12, updated_at_ms=?12, reconciliation_progress=NULL,
+      last_error=NULL, missing_confirmed_at_ms=NULL,
       lease_token=NULL, lease_expires_at_ms=NULL, attempts=0, next_attempt_at_ms=NULL
       WHERE subscription_id=?13 AND lease_token=?14 AND lease_expires_at_ms>=?12
       RETURNING match_state, account_id, requested_gen>reconciled_gen AS pending,
@@ -162,7 +154,6 @@ export class D1PaymentStore implements PaymentStore {
         nowMs,
         id,
         lease.token,
-        JSON.stringify(progress),
       );
   }
 
@@ -196,14 +187,15 @@ export class D1PaymentStore implements PaymentStore {
   async failSubscription(
     id: string,
     lease: SubscriptionLease,
+    reason: PaymentReconciliationErrorKind,
     nowMs: number,
     nextAttemptAtMs: number,
   ) {
     await this.db
       .prepare(`UPDATE payment_subscriptions SET lease_token=NULL, lease_expires_at_ms=NULL,
-      attempts=attempts+1, next_attempt_at_ms=?1, updated_at_ms=?2
+      attempts=attempts+1, next_attempt_at_ms=?1, updated_at_ms=?2, last_error=?5
       WHERE subscription_id=?3 AND lease_token=?4 AND lease_expires_at_ms>=?2`)
-      .bind(nextAttemptAtMs, nowMs, id, lease.token)
+      .bind(nextAttemptAtMs, nowMs, id, lease.token, reason)
       .run();
   }
 
@@ -230,7 +222,7 @@ export class D1PaymentStore implements PaymentStore {
         AND (
           requested_gen>reconciled_gen
           OR (member_until_ms BETWEEN ?2 AND ?1 AND reconciled_at_ms<=member_until_ms)
-          OR (${openSubscription} AND reconciled_at_ms<=?3)
+          OR (match_state IS NOT 'missing' AND ${openSubscription} AND reconciled_at_ms<=?3)
         )
       ORDER BY (requested_gen>reconciled_gen) DESC, updated_at_ms ASC, subscription_id ASC LIMIT ?4`)
       .bind(nowMs, nowMs - 48 * hourMs, nowMs - 24 * hourMs, limit)
@@ -250,7 +242,8 @@ export class D1PaymentStore implements PaymentStore {
 export function readPaymentSummary(db: D1Database) {
   return db
     .prepare(`SELECT
-    COUNT(*) FILTER (WHERE requested_gen>reconciled_gen) AS pending,
+    COUNT(*) FILTER (WHERE ${pendingPaymentSql}) AS pending,
+    COUNT(*) FILTER (WHERE match_state='missing') AS missing,
     COUNT(*) FILTER (WHERE match_state='unmatched') AS unmatched,
     COUNT(*) FILTER (WHERE match_state='unmatched' AND ${openSubscription}) AS unmatchedOpen,
     COUNT(*) FILTER (WHERE match_state='wrong_price') AS wrongPrice,
@@ -258,6 +251,7 @@ export function readPaymentSummary(db: D1Database) {
     FROM payment_subscriptions`)
     .first<{
       pending: number;
+      missing: number;
       unmatched: number;
       unmatchedOpen: number;
       wrongPrice: number;

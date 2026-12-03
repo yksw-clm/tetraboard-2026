@@ -39,8 +39,6 @@ function memoryPaymentStore() {
         token: "lease",
         generation: requested,
         attempts,
-        paidThroughMs: snapshots.at(-1)?.paidThroughMs ?? null,
-        firstPaidAtMs: snapshots.at(-1)?.firstPaidAtMs ?? null,
         progress: progress && structuredClone(progress),
       };
     },
@@ -50,8 +48,8 @@ function memoryPaymentStore() {
     async scanPaymentAccounts() {
       return { account: null, nextAfter: null };
     },
-    async saveSubscription(_id, lease, snapshot, state) {
-      progress = { ...state, generation: null };
+    async saveSubscription(_id, lease, snapshot) {
+      progress = null;
       reconciled = lease.generation;
       leased = false;
       attempts = 0;
@@ -69,7 +67,7 @@ function memoryPaymentStore() {
       leased = false;
     },
     async *listKnownSubscriptionIds() {},
-    async failSubscription(_id, _lease, _now, next) {
+    async failSubscription(_id, _lease, _reason, _now, next) {
       leased = false;
       attempts++;
       retryAt = next;
@@ -105,7 +103,6 @@ function invoicePage(startMs: number, endMs: number) {
     items: [
       {
         id: "invoice",
-        created: 1,
         status: "paid",
         amountPaid: 480,
         paidAt: 1,

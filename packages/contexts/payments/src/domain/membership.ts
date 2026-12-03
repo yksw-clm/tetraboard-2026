@@ -1,6 +1,6 @@
 export const hourMs = 60 * 60 * 1000;
 
-export type MatchState = "matched" | "wrong_price" | "unmatched" | "deleted_account";
+export type MatchState = "matched" | "wrong_price" | "unmatched" | "deleted_account" | "missing";
 export type SubscriptionState = {
   status: string;
   cancelAtPeriodEnd: boolean;

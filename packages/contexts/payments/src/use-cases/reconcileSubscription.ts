@@ -1,5 +1,6 @@
 import { hourMs, memberUntilMs } from "../domain/membership";
 import { isCorrelator, matchSubscription } from "../domain/subscription";
+import { PaymentReconciliationError } from "./paymentReconciliationError";
 import type { PaymentProcessor, PaymentStore, SavedSubscription, SubscriptionLease } from "./ports";
 import {
   ReconciliationBudgetExceeded,
@@ -56,11 +57,10 @@ async function readSnapshot(
 ) {
   const subscription = await processor.readSubscription(id, budget);
   const { hasPrice, correlator, supporterPriceId, ...state } = subscription;
-  if (hasPrice)
-    await scanSubscriptionInvoices(
-      { processor, subscriptionId: id, priceId: supporterPriceId, budget },
-      progress,
-    );
+  await scanSubscriptionInvoices(
+    { processor, subscriptionId: id, priceId: supporterPriceId, budget },
+    progress,
+  );
   const account =
     hasPrice && isCorrelator(correlator)
       ? await findAccount(store, correlator, progress, budget)
@@ -89,15 +89,13 @@ async function reconcileWithLease(
   budget: ReconciliationBudget,
 ): Promise<ReconciliationResult> {
   const { store, now } = reconciliation;
-  const progress = startSubscriptionProgress(lease.progress, lease.generation, lease);
+  const progress = startSubscriptionProgress(lease.progress, lease.generation);
   try {
     const snapshot = await readSnapshot(reconciliation, id, progress, budget);
-    const generation = progress.generation ?? lease.generation;
     const saved = await store.saveSubscription(
       id,
-      { ...lease, generation },
+      { ...lease, generation: progress.generation },
       snapshot,
-      progress,
       now(),
     );
     return { saved, failed: false };
@@ -113,7 +111,14 @@ async function reconcileWithLease(
       );
       return { saved: null, failed: false };
     }
-    await store.failSubscription(id, lease, stoppedAt, stoppedAt + retryDelayMs(lease.attempts));
+    const reason = error instanceof PaymentReconciliationError ? error.kind : "other";
+    await store.failSubscription(
+      id,
+      lease,
+      reason,
+      stoppedAt,
+      stoppedAt + retryDelayMs(lease.attempts),
+    );
     return { saved: null, failed: true };
   }
 }

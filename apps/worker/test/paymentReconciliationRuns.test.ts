@@ -364,7 +364,10 @@ test("Stripe 一覧から外れた既知の契約を known 段で照合し、資
   expect(await read()).toMatchObject({ active: true });
 
   const changed = subscription(id, admin.ref, "price_other");
-  installStripe({ [id]: changed }, {});
+  installStripe(
+    { [id]: changed },
+    { [id]: [invoice("in_changed_price", [line(id, start, start + 1000)])] },
+  );
   await db
     .prepare(
       "UPDATE payment_subscriptions SET requested_gen=requested_gen+1 WHERE subscription_id=?",

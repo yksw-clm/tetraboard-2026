@@ -25,6 +25,8 @@ export const paymentSubscriptions = sqliteTable(
     firstPaidAtMs: integer("first_paid_at_ms"),
     memberUntilMs: integer("member_until_ms"),
     reconciliationProgress: text("reconciliation_progress"),
+    lastError: text("last_error", { enum: ["missing", "auth", "other"] }),
+    missingConfirmedAtMs: integer("missing_confirmed_at_ms"),
     requestedGen: integer("requested_gen").notNull().default(0),
     reconciledGen: integer("reconciled_gen").notNull().default(0),
     leaseToken: text("lease_token"),

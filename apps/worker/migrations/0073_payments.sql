@@ -29,6 +29,8 @@ CREATE TABLE `payment_subscriptions` (
 	`first_paid_at_ms` integer,
 	`member_until_ms` integer,
 	`reconciliation_progress` text,
+	`last_error` text,
+	`missing_confirmed_at_ms` integer,
 	`requested_gen` integer DEFAULT 0 NOT NULL,
 	`reconciled_gen` integer DEFAULT 0 NOT NULL,
 	`lease_token` text,

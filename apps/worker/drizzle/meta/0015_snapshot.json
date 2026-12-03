@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "377d2adb-9e0a-427a-85a8-a6908cb6c11a",
+  "id": "42a99ea2-37f8-4f50-9e1c-363b71b98798",
   "prevId": "7830e240-086e-41c4-a350-80a8f66723b6",
   "tables": {
     "account": {
@@ -4290,6 +4290,20 @@
         "reconciliation_progress": {
           "name": "reconciliation_progress",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "last_error": {
+          "name": "last_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "missing_confirmed_at_ms": {
+          "name": "missing_confirmed_at_ms",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

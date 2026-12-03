@@ -92,10 +92,21 @@ test("正規の初回と更新で資格を付与し、0円の更新で期限を�
   await completeEvent(subscriptionEvent("evt_first_payment", id, "customer.subscription.updated"));
   expect(await read()).toMatchObject({ active: true, until: new Date(end * 1000).toISOString() });
 
-  const zero = { ...invoice("in_zero_renewal", [line(id, end, end + 1000)]), amount_paid: 0 };
-  installStripe(contracts, { [id]: [zero, first] });
+  const zero = {
+    ...invoice("in_zero_renewal", [line(id, end, end + 1000, { amount: 0 })]),
+    amount_paid: 0,
+  };
+  const offset = {
+    ...invoice("in_offset_renewal", [line(id, end + 1, end + 1001)]),
+    amount_paid: 0,
+  };
+  installStripe(contracts, { [id]: [offset, zero, first] });
   await completeEvent(subscriptionEvent("evt_zero_renewal", id, "customer.subscription.updated"));
-  expect(await read()).toMatchObject({ active: true, until: new Date(end * 1000).toISOString() });
+  expect(await read()).toMatchObject({
+    active: true,
+    until: new Date(end * 1000).toISOString(),
+    firstPaidAt: new Date(start * 1000).toISOString(),
+  });
 
   const renewal = invoice("in_positive_renewal", [line(id, end + 1, end + 2000)]);
   const network = installStripe(contracts, { [id]: [renewal, zero, first] });
@@ -111,5 +122,5 @@ test("正規の初回と更新で資格を付与し、0円の更新で期限を�
   const [invoiceUrl] = network.mock.calls
     .map(([url]) => new URL(String(url)))
     .filter((url) => url.pathname === "/v1/invoices");
-  expect(invoiceUrl.searchParams.get("created[gte]")).toBe(String(end));
+  expect(invoiceUrl.searchParams.has("created[gte]")).toBe(false);
 });

@@ -2,6 +2,8 @@ import Stripe from "stripe";
 import {
   stripeObjectId,
   ReconciliationBudgetExceeded,
+  PaymentReconciliationError,
+  type PaymentReconciliationErrorKind,
   requireReconciliationBudget,
   type InvoiceLineEvidence,
   type PaymentInvoice,
@@ -39,9 +41,22 @@ export function verifyStripeWebhook(
   );
 }
 
+export function stripeReconciliationError(
+  error: unknown,
+  readingSubscription: boolean,
+): PaymentReconciliationErrorKind {
+  if (error instanceof Stripe.errors.StripeError) {
+    if (error.statusCode === 401 || error.statusCode === 403) return "auth";
+    if (readingSubscription && error.statusCode === 404 && error.code === "resource_missing")
+      return "missing";
+  }
+  return "other";
+}
+
 async function budgetedStripeRequest<T>(
   budget: ReconciliationBudget,
   request: (options: Stripe.RequestOptions) => PromiseLike<T>,
+  readingSubscription = false,
 ): Promise<T> {
   const remaining = requireReconciliationBudget(budget);
   try {
@@ -56,7 +71,7 @@ async function budgetedStripeRequest<T>(
       error.detail.code === "ETIMEDOUT"
     )
       throw new ReconciliationBudgetExceeded();
-    throw error;
+    throw new PaymentReconciliationError(stripeReconciliationError(error, readingSubscription));
   }
 }
 
@@ -83,7 +98,6 @@ function invoiceLineEvidence(line: Stripe.InvoiceLineItem): InvoiceLineEvidence 
 function paymentInvoice(invoice: Stripe.Invoice): PaymentInvoice {
   return {
     id: invoice.id,
-    created: invoice.created,
     status: invoice.status,
     amountPaid: invoice.amount_paid,
     paidAt: invoice.status_transitions?.paid_at ?? null,
@@ -100,8 +114,10 @@ export class StripePaymentProcessor implements PaymentProcessor {
   ) {}
 
   async readSubscription(id: string, budget: ReconciliationBudget): Promise<StripeSubscription> {
-    const subscription = await budgetedStripeRequest(budget, (options) =>
-      this.client.subscriptions.retrieve(id, {}, options),
+    const subscription = await budgetedStripeRequest(
+      budget,
+      (options) => this.client.subscriptions.retrieve(id, {}, options),
+      true,
     );
     const stripeCustomerId = stripeObjectId(subscription.customer);
     if (!stripeCustomerId) throw new Error("Missing Stripe customer");
@@ -138,7 +154,6 @@ export class StripePaymentProcessor implements PaymentProcessor {
   async listPaidInvoices(
     id: string,
     after: string | null,
-    createdFrom: number | null,
     budget: ReconciliationBudget,
   ): Promise<PaymentPage<PaymentInvoice>> {
     const page = await budgetedStripeRequest(budget, (options) =>
@@ -148,7 +163,6 @@ export class StripePaymentProcessor implements PaymentProcessor {
           status: "paid",
           limit: 100,
           starting_after: after ?? undefined,
-          created: createdFrom === null ? undefined : { gte: createdFrom },
         },
         options,
       ),
