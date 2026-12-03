@@ -1,3 +1,4 @@
+import { hasPurchaseReview } from "./purchaseReview";
 import { reconcileCheckoutSlot } from "./checkoutStore";
 import { checkoutParams, priceIsValid } from "./checkoutParameters";
 import { queueCheckoutSession } from "./paymentOperationReceipts";
@@ -152,6 +153,7 @@ export async function startSupporterCheckout(
   const hash = await digest(input.confirmationToken);
   const confirmation = await readConfirmation(connection, identity, hash, offer.version);
   if (!confirmation) return { code: "confirmation_required" };
+  if (await hasPurchaseReview(connection.db, identity.accountId)) return { code: "review" };
   const { db } = connection;
   const owner = await readPaymentOwner(db, identity.accountId, connection.config.correlationSecret);
   if (!owner.valid) return { code: "review" };
@@ -209,6 +211,7 @@ async function reserveConfirmedAttempt(
         owner.customerId,
         expiresAtMs,
         offer.checkoutText,
+        offer.version,
       ),
     });
   }

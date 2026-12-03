@@ -1,3 +1,6 @@
+import { readPurchaseReview, resolvePurchaseReview } from "../adapters/payments/purchaseReview";
+import { cancellationScope } from "../adapters/payments/supporterContracts";
+import { supporterWritesAvailable } from "../adapters/payments/supporterAccess";
 import { connectSupporter } from "../adapters/payments/supporterAccess";
 import { reconcileSupporterRecovery } from "../adapters/payments/supporterRecovery";
 import { Hono, type Context } from "hono";
@@ -28,7 +31,7 @@ const stripeAccountInput = z.strictObject({
   confirm: z.literal(true),
 });
 
-type PaymentAdminEnv = { Bindings: Env };
+type PaymentAdminEnv = { Bindings: Env; Variables: { reviewerId: string } };
 export const paymentAdminRoutes = new Hono<PaymentAdminEnv>();
 
 paymentAdminRoutes.onError((_error, c) => {
@@ -42,6 +45,7 @@ paymentAdminRoutes.use("/admin/payments/*", async (c, next) => {
     return c.json({ message: "操作元を確認できません。" }, 403);
   const identity = await adminIdentity(c.req.raw, c.env);
   if (identity.status !== 200) return c.json(identity.error, identity.status);
+  c.set("reviewerId", identity.user.id);
   if (
     c.req.query("after") !== undefined ||
     c.req.query("offset") !== undefined ||
@@ -152,4 +156,33 @@ paymentAdminRoutes.post("/admin/payments/checkout/reconcile", async (c) => {
   if (!connection) return uninitialized(c);
   const result = await reconcileSupporterRecovery(connection, input.data);
   return result ? c.json(result) : c.json({ message: "決済復元の状態を確認してください。" }, 409);
+});
+
+const reviewAccountId = z.string().min(1).max(200);
+const purchaseReviewLookup = z.strictObject({
+  accountId: reviewAccountId,
+  after: z.int().nonnegative().default(0),
+});
+const purchaseReviewResolution = z.strictObject({
+  accountId: reviewAccountId,
+  generation: z.int().positive(),
+  confirm: z.literal(true),
+});
+
+paymentAdminRoutes.post("/admin/payments/purchase-review", async (c) => {
+  const scope = await cancellationScope(c.env);
+  if (!scope) return uninitialized(c);
+  const input = purchaseReviewLookup.safeParse(await readPaymentAdminBody(c.req.raw));
+  if (!input.success) return invalidInput(c);
+  return c.json(await readPurchaseReview(scope, input.data.accountId, input.data.after));
+});
+
+paymentAdminRoutes.post("/admin/payments/purchase-review/resolve", async (c) => {
+  const scope = await cancellationScope(c.env);
+  if (!scope || !(await supporterWritesAvailable(c.env))) return uninitialized(c);
+  const input = purchaseReviewResolution.safeParse(await readPaymentAdminBody(c.req.raw));
+  if (!input.success) return invalidInput(c);
+  const { accountId, generation } = input.data;
+  const resolved = await resolvePurchaseReview(scope, accountId, generation, c.get("reviewerId"));
+  return resolved ? c.json({ resolved: true, generation }) : c.json({ resolved: false }, 409);
 });

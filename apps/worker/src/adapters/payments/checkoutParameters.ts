@@ -1,3 +1,4 @@
+import type { CheckoutAttempt } from "./checkoutStore";
 import type Stripe from "stripe";
 import type { SupporterConnection } from "./supporterAccess";
 
@@ -9,6 +10,7 @@ export function checkoutParams(
   customer: string | null,
   expiresAtMs: number,
   checkoutText: string,
+  offerVersion: string,
 ): Stripe.Checkout.SessionCreateParams {
   return {
     mode: "subscription",
@@ -26,7 +28,9 @@ export function checkoutParams(
     customer: customer ?? undefined,
     client_reference_id: correlator,
     metadata: { tb_attempt: id },
-    subscription_data: { metadata: { tb_ref: correlator } },
+    subscription_data: {
+      metadata: { tb_ref: correlator, tb_attempt: id, tb_offer_version: offerVersion },
+    },
     expires_at: expiresAtMs / 1000,
     consent_collection: { terms_of_service: "required" },
     custom_text: {
@@ -62,4 +66,28 @@ export async function priceIsValid(connection: SupporterConnection) {
     price.product.active &&
     price.product.livemode === connection.livemode
   );
+}
+
+export async function checkoutLinePrice(
+  connection: SupporterConnection,
+  stripeSession: Stripe.Checkout.Session,
+  attempt: CheckoutAttempt | null,
+) {
+  const { stripe } = connection;
+  const { status } = stripeSession;
+  const items = await stripe.checkout.sessions.listLineItems(stripeSession.id, { limit: 2 });
+  const [item] = items.data;
+  const priceId = item?.price?.id ?? null;
+  const priceMatches =
+    !items.has_more &&
+    items.data.length === 1 &&
+    item?.quantity === 1 &&
+    priceId === (attempt?.price_id ?? connection.config.priceId) &&
+    (status !== "open" ||
+      !attempt ||
+      (stripeSession.currency === "jpy" &&
+        stripeSession.amount_total === 480 &&
+        stripeSession.payment_method_types.length === 1 &&
+        stripeSession.payment_method_types[0] === "card"));
+  return { priceId, priceMatches };
 }

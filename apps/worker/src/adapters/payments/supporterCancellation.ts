@@ -79,10 +79,7 @@ async function recordOverlappingRenewal(
     const paidMs = paidAt == null ? null : paidAt * 1000;
     const overlaps =
       (finalizedMs !== null && finalizedMs >= floor && finalizedMs <= observedAt) ||
-      (paidMs !== null &&
-        paidMs >= floor &&
-        (paidMs <= observedAt ||
-          (finalizedMs !== null && finalizedMs >= floor && finalizedMs <= observedAt)));
+      (paidMs !== null && paidMs >= floor);
     if (invoice.billing_reason !== "subscription_cycle" || !overlaps) continue;
     await db
       .prepare(`INSERT INTO payment_cancellation_renewals

@@ -1,4 +1,9 @@
-import { reconciledCheckoutPrice } from "./subscriptionPrice";
+import {
+  cancellationTargetSql,
+  localCancellationTarget,
+  localCancellationTargetIsCurrent,
+  type CancellationTarget,
+} from "./cancellationTarget";
 import type { SupporterManagement } from "@tetraboard/protocol";
 import { createPaymentCorrelator } from "./correlator";
 import { readD1SupporterMemberships } from "./paymentMemberships";
@@ -6,7 +11,6 @@ import {
   databaseNow,
   isEnded,
   paymentWritesOpen,
-  readPaymentOwner,
   stripeScope,
   supporterSessionSql,
   supporterWritesAvailable,
@@ -19,12 +23,10 @@ import {
   type CancellationScope,
   type ManagedSubscription,
 } from "./supporterContracts";
-import { canOfferCardUpdate } from "./supporterPortal";
+import { verifiedCardUpdateSettings } from "./supporterPortal";
 
 const confirmationLifetimeMs = 15 * 60_000;
 const iso = (ms: number | null | undefined) => (ms == null ? null : new Date(ms).toISOString());
-
-type CancellationTarget = { subscriptionId: string; customerId: string; correlator: string };
 
 function cancellationTokenDigest(
   connection: CancellationScope,
@@ -35,7 +37,7 @@ function cancellationTokenDigest(
 ) {
   return createPaymentCorrelator(connection.config.correlationSecret)(
     JSON.stringify([
-      "supporter-management-v1",
+      "supporter-management-v2",
       use,
       connection.env.APP_ORIGIN,
       connection.accountId,
@@ -45,6 +47,7 @@ function cancellationTokenDigest(
       target.subscriptionId,
       target.customerId,
       target.correlator,
+      target.priceId,
       expiry,
     ]),
   );
@@ -64,29 +67,32 @@ async function pendingToken(
 export async function localCancellationView(
   connection: CancellationScope,
   identity: SupporterIdentity,
+  allowNew = false,
 ) {
   const local = await localContract(connection, identity.accountId);
   if (!local || local === "review") return null;
   const request = await lookupCancellation(connection, local.subscription_id);
-  if (request?.account_id !== identity.accountId) return null;
+  if (request && request.account_id !== identity.accountId) return null;
+  const candidate = allowNew ? await localCancellationTarget(connection, identity.accountId) : null;
+  const current =
+    candidate &&
+    (await localCancellationTargetIsCurrent(connection, identity.accountId, candidate.target));
+  const token =
+    current && (!request || request.status === "pending")
+      ? await pendingToken(connection, identity, candidate.target)
+      : undefined;
+  if (!request && !token) return null;
   const membership = (
     await readD1SupporterMemberships(connection.db, [identity.accountId], Date.now())
   ).get(identity.accountId);
   return {
-    state: "pending",
+    state: request ? "pending" : "ready",
     paidThrough: iso(local.paid_through_ms),
     membership: { active: membership?.active ?? false, until: iso(membership?.until) },
-    acceptedAt: iso(request.accepted_at_ms),
-    stripeConfirmedAt: iso(request.first_reflected_at_ms),
+    acceptedAt: iso(request?.accepted_at_ms),
+    stripeConfirmedAt: iso(request?.first_reflected_at_ms),
     cardUpdateAvailable: false,
-    confirmationToken:
-      request.status === "pending"
-        ? await pendingToken(connection, identity, {
-            subscriptionId: request.subscription_id,
-            customerId: request.customer_id,
-            correlator: request.correlator,
-          })
-        : undefined,
+    confirmationToken: token,
   } satisfies SupporterManagement;
 }
 
@@ -100,7 +106,6 @@ export async function cancellationView(
     await readD1SupporterMemberships(connection.db, [identity.accountId], now)
   ).get(identity.accountId);
   const details = target === "review" ? null : target;
-  const subscription = details?.subscription;
   const request = details?.request;
   const state = !details
     ? target === "review"
@@ -124,27 +129,20 @@ export async function cancellationView(
       state === "scheduled" || state === "ended" || state === "pending"
         ? iso(request?.first_reflected_at_ms)
         : null,
-    cardUpdateAvailable: Boolean(
-      subscription && !isEnded(subscription) && canOfferCardUpdate(connection, subscription),
-    ),
+    cardUpdateAvailable: false,
   };
-  if (details && (state === "ready" || state === "pending"))
-    view.confirmationToken = await pendingToken(connection, identity, {
-      subscriptionId: details.subscription.id,
-      customerId: details.customerId,
-      correlator: details.correlator,
-    });
-  if (details && view.cardUpdateAvailable)
-    view.cardUpdateToken = await pendingToken(
-      connection,
-      identity,
-      {
-        subscriptionId: details.subscription.id,
-        customerId: details.customerId,
-        correlator: details.correlator,
-      },
-      "portal",
-    );
+  if (!details) return view;
+  const managementTarget = {
+    subscriptionId: details.subscription.id,
+    customerId: details.customerId,
+    correlator: details.correlator,
+    priceId: details.priceId,
+  };
+  if (state === "ready" || state === "pending")
+    view.confirmationToken = await pendingToken(connection, identity, managementTarget);
+  if (await verifiedCardUpdateSettings(connection, identity, details))
+    view.cardUpdateToken = await pendingToken(connection, identity, managementTarget, "portal");
+  view.cardUpdateAvailable = Boolean(view.cardUpdateToken);
   return view;
 }
 
@@ -152,58 +150,52 @@ export async function acceptCancellation(
   connection: CancellationScope,
   identity: SupporterIdentity,
   confirmation: string,
+  verifiedTarget: ManagedSubscription | null,
 ) {
   const expiry = confirmationExpiry(confirmation);
   if (expiry === null) return null;
-  const local = await localContract(connection, identity.accountId);
-  if (!local || local === "review") return null;
-  const owner = await readPaymentOwner(
-    connection.db,
+  const candidate = await localCancellationTarget(
+    connection,
     identity.accountId,
-    connection.config.correlationSecret,
+    verifiedTarget?.priceId,
   );
-  if (!owner.valid || !owner.customerId || owner.customerId !== local.stripe_customer_id)
+  if (!candidate) return null;
+  const { target } = candidate;
+  if (
+    verifiedTarget &&
+    (verifiedTarget.subscription.id !== target.subscriptionId ||
+      verifiedTarget.customerId !== target.customerId ||
+      verifiedTarget.correlator !== target.correlator)
+  )
     return null;
-  const target = {
-    subscriptionId: local.subscription_id,
-    customerId: owner.customerId,
-    correlator: owner.correlator,
-  };
   if (!(await verifyManagementToken(connection, identity, target, confirmation, "cancel")))
     return null;
+
   const { db, env } = connection;
-  const priceId =
-    (await reconciledCheckoutPrice(
-      db,
-      connection.accountId,
-      connection.livemode,
-      target.subscriptionId,
-    )) ?? connection.config.priceId;
-  await db
+  return db
     .prepare(`INSERT INTO payment_cancellation_requests
     (id, account_id, correlator, stripe_account_id, livemode, origin, price_id, customer_id, subscription_id, accepted_at_ms)
     SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,${databaseNow}
     WHERE ${supporterSessionSql("?2", "?10")} AND ${paymentWritesOpen(env)} AND ?11>${databaseNow}
       AND EXISTS(SELECT 1 FROM payment_stripe_accounts WHERE id=1 AND account_id=?4 AND livemode=?5)
       AND EXISTS(SELECT 1 FROM payment_accounts WHERE account_id=?2 AND correlator=?3 AND stripe_customer_id=?8)
-      AND EXISTS(SELECT 1 FROM payment_subscriptions WHERE subscription_id=?9 AND account_id=?2
-        AND stripe_customer_id=?8 AND match_state='matched')
-    ON CONFLICT DO NOTHING`)
+      AND ${cancellationTargetSql("?2", "?8", "?9", "?7")}
+    ON CONFLICT(stripe_account_id,livemode,subscription_id) DO UPDATE SET id=id
+    WHERE account_id=?2 AND correlator=?3 AND price_id=?7 AND customer_id=?8 AND origin=?6
+    RETURNING *`)
     .bind(
       crypto.randomUUID(),
       identity.accountId,
       target.correlator,
       ...stripeScope(connection),
       env.APP_ORIGIN,
-      priceId,
+      target.priceId,
       target.customerId,
       target.subscriptionId,
       identity.sessionId,
       expiry,
     )
-    .run();
-  const request = await lookupCancellation(connection, target.subscriptionId);
-  return request?.account_id === identity.accountId ? request : null;
+    .first<NonNullable<Awaited<ReturnType<typeof lookupCancellation>>>>();
 }
 
 function confirmationExpiry(token: string) {
@@ -241,6 +233,7 @@ export function validPortalToken(
       subscriptionId: target.subscription.id,
       customerId: target.customerId,
       correlator: target.correlator,
+      priceId: target.priceId,
     },
     token,
     "portal",

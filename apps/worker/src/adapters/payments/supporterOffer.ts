@@ -1,3 +1,4 @@
+import { hasPurchaseReview, purchaseReviewPending } from "./purchaseReview";
 import { supporterServiceName, type SupporterOffer } from "@tetraboard/protocol";
 import { digest } from "../../crypto";
 import { checkoutConfirmationMs, checkoutContractBlock, checkoutSlot } from "./checkoutStore";
@@ -41,6 +42,12 @@ export async function supporterOffer(
   }
 
   const contract = await hasManagedContract(db, identity.accountId);
+  if (await hasPurchaseReview(db, identity.accountId))
+    return {
+      ...offer,
+      action: "review",
+      managementAvailable: Boolean(contract),
+    } satisfies SupporterOffer;
   if (contract) return { ...offer, action: "manage" } satisfies SupporterOffer;
   if (!sale || !config || !configured) return offer;
 
@@ -79,7 +86,7 @@ async function issueConfirmation(
   const result = await env.APP_DB.prepare(`INSERT INTO payment_checkout_confirmations
     (token_hash,account_id,session_id,offer_version,attempt_id,expires_at_ms)
     SELECT ?3,?1,?2,?4,(SELECT id FROM payment_checkout_attempts WHERE account_id=?1 AND holds_slot=1),
-      ${databaseNow}+?5 WHERE ${supporterSessionSql("?1", "?2")} AND ${paymentWritesOpen(env)}`)
+      ${databaseNow}+?5 WHERE ${supporterSessionSql("?1", "?2")} AND ${paymentWritesOpen(env)} AND NOT (${purchaseReviewPending("?1")})`)
     .bind(
       identity.accountId,
       identity.sessionId,

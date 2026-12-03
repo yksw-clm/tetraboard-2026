@@ -19,7 +19,7 @@ export function paymentConfig(env: PaymentEnv) {
   const { STRIPE_WEBHOOK_SECRET: webhookSecret, PAYMENT_CORRELATION_SECRET: correlationSecret } =
     env;
   return stripe && webhookSecret && correlationSecret
-    ? { ...stripe, webhookSecret, correlationSecret }
+    ? { ...stripe, webhookSecret, correlationSecret, appOrigin: env.APP_ORIGIN }
     : null;
 }
 

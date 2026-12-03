@@ -1,7 +1,9 @@
 import type Stripe from "stripe";
+import { stripeReadUnavailable } from "./stripe";
 import { paymentConfig } from "./config";
 import { readRecordedStripeAccount } from "./stripeAccountBinding";
 import {
+  checkSupporterConnection,
   customerSubscriptions,
   isEnded,
   isSupporterSubscription,
@@ -37,6 +39,7 @@ type LocalContract = {
   subscription_id: string;
   stripe_customer_id: string;
   paid_through_ms: number | null;
+  reconciled_price_id: string | null;
 };
 
 export type ManagedSubscription = {
@@ -117,7 +120,7 @@ export async function managedSubscription(connection: SupporterConnection, accou
 export async function localContract(connection: CancellationScope, accountId: string) {
   const db = connection.db;
   const rows = await db
-    .prepare(`SELECT subscription_id,stripe_customer_id,paid_through_ms
+    .prepare(`SELECT subscription_id,stripe_customer_id,paid_through_ms,reconciled_price_id
     FROM payment_subscriptions WHERE account_id=? AND match_state='matched'
       AND (status IS NULL OR (status NOT IN ('canceled','incomplete_expired') AND ended_at_ms IS NULL))
     ORDER BY subscription_id LIMIT 2`)
@@ -127,7 +130,7 @@ export async function localContract(connection: CancellationScope, accountId: st
   let local = rows.results[0];
   if (!local) {
     const last = await db
-      .prepare(`SELECT c.subscription_id,c.customer_id AS stripe_customer_id,s.paid_through_ms
+      .prepare(`SELECT c.subscription_id,c.customer_id AS stripe_customer_id,s.paid_through_ms,s.reconciled_price_id
       FROM payment_cancellation_requests c LEFT JOIN payment_subscriptions s ON s.subscription_id=c.subscription_id
       WHERE c.account_id=? AND c.stripe_account_id=? AND c.livemode=? ORDER BY c.accepted_at_ms DESC LIMIT 1`)
       .bind(accountId, ...stripeScope(connection))
@@ -136,4 +139,41 @@ export async function localContract(connection: CancellationScope, accountId: st
     local = last;
   }
   return local;
+}
+
+async function recordManagementConflict(
+  env: SupporterEnvironment,
+  accountId: string,
+  startedAt: number,
+) {
+  await env.APP_DB.prepare(`UPDATE payment_subscriptions SET management_conflict_at_ms=?
+    WHERE account_id=? AND match_state='matched'
+      AND (management_conflict_at_ms IS NULL OR management_conflict_at_ms<=?)`)
+    .bind(startedAt, accountId, startedAt)
+    .run();
+}
+
+export async function checkManagementContract(env: SupporterEnvironment, accountId: string) {
+  const startedAt = Date.now();
+  const binding = await checkSupporterConnection(env);
+  if (binding.status !== "matched") {
+    if (binding.status === "rejected" && (await cancellationScope(env)))
+      await recordManagementConflict(env, accountId, startedAt);
+    return binding;
+  }
+  const { connection } = binding;
+  try {
+    const target = await managedSubscription(connection, accountId);
+    if (target === "review") await recordManagementConflict(env, accountId, startedAt);
+    else if (target)
+      await env.APP_DB.prepare(`UPDATE payment_subscriptions SET management_conflict_at_ms=NULL
+      WHERE subscription_id=? AND account_id=? AND management_conflict_at_ms<=?`)
+        .bind(target.subscription.id, accountId, startedAt)
+        .run();
+    return { status: "matched", target, connection } as const;
+  } catch (error) {
+    if (stripeReadUnavailable(error)) return { status: "offline" } as const;
+    await recordManagementConflict(env, accountId, startedAt);
+    return { status: "rejected" } as const;
+  }
 }

@@ -16,21 +16,12 @@ import {
 export function supporterOperationFixtures() {
   paymentFixtures();
   beforeEach(async () => {
-    await db.batch([
-      db.prepare("DELETE FROM payment_checkout_recovery"),
-      db.prepare("DELETE FROM payment_checkout_confirmations"),
-      db.prepare("DELETE FROM payment_checkout_sessions"),
-      db.prepare("DELETE FROM payment_checkout_attempts"),
-      db.prepare("DELETE FROM payment_operation_dispatches"),
-      db.prepare("DELETE FROM payment_cancellation_renewals"),
-      db.prepare("DELETE FROM payment_cancellation_requests"),
-      db.prepare("DELETE FROM payment_deletion_handoff"),
-      db
-        .prepare(
-          "UPDATE oauth_write_boundary SET phase='open',opened_at_ms=0,database_id=?,sealed_at_ms=NULL WHERE id=1",
-        )
-        .bind(env.OAUTH_WRITE_DB_ID),
-    ]);
+    await db
+      .prepare(
+        "UPDATE oauth_write_boundary SET phase='open',opened_at_ms=0,database_id=?,sealed_at_ms=NULL WHERE id=1",
+      )
+      .bind(env.OAUTH_WRITE_DB_ID)
+      .run();
   });
 }
 

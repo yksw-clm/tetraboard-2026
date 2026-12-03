@@ -1,3 +1,4 @@
+import { purchaseReviewPending } from "./purchaseReview";
 import type Stripe from "stripe";
 import { stripePaymentApiVersion } from "./stripe";
 import {
@@ -36,7 +37,10 @@ export type CheckoutAttempt = {
   lease: string | null;
 };
 
-export const checkoutContractBlock = (id: string, correlator: string) => `EXISTS(
+export const checkoutContractBlock = (
+  id: string,
+  correlator: string,
+) => `${purchaseReviewPending(id)} OR EXISTS(
   SELECT 1 FROM payment_subscriptions s WHERE
     (s.account_id=${id} OR s.stripe_customer_id=(SELECT stripe_customer_id FROM payment_accounts WHERE account_id=${id})
       OR EXISTS(SELECT 1 FROM payment_checkout_sessions cs WHERE cs.subscription_id=s.subscription_id
@@ -192,13 +196,14 @@ export async function reconcileCheckoutSlot(
       WHEN EXISTS(SELECT 1 FROM payment_checkout_sessions s WHERE s.attempt_id=a.id AND s.verified=0) THEN 'review'
       ELSE COALESCE((SELECT s.status FROM payment_checkout_sessions s WHERE s.attempt_id=a.id),a.state) END,
     holds_slot=CASE WHEN lease_until_ms<=?1
-      AND (SELECT COUNT(*) FROM payment_checkout_sessions s WHERE s.attempt_id=a.id)=1
-      AND EXISTS(SELECT 1 FROM payment_checkout_sessions s WHERE s.attempt_id=a.id
-        AND s.verified=1 AND s.issue IS NULL AND s.requested_gen=s.reconciled_gen
-        AND (s.status='expired' OR (s.status='complete' AND EXISTS(
+      AND NOT (${purchaseReviewPending("a.account_id")})
+      AND EXISTS(SELECT 1 FROM payment_checkout_sessions WHERE attempt_id=a.id)
+      AND NOT EXISTS(SELECT 1 FROM payment_checkout_sessions s WHERE s.attempt_id=a.id AND NOT (
+        s.verified=1 AND s.issue IS NULL AND s.requested_gen=s.reconciled_gen
+        AND (s.status IS 'expired' OR (s.status IS 'complete' AND EXISTS(
           SELECT 1 FROM payment_subscriptions p WHERE p.subscription_id=s.subscription_id
             AND p.account_id=a.account_id AND p.match_state='matched' AND p.status IS NOT NULL
-            AND p.requested_gen=p.reconciled_gen))))
+            AND p.requested_gen=p.reconciled_gen)))))
       THEN 0 ELSE holds_slot END,next_attempt_at_ms=?2
     WHERE a.id=?3 AND a.holds_slot=1`)
     .bind(Date.now(), Date.now() + operationRetryMs, attempt.id)

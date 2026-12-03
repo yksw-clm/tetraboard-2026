@@ -882,4 +882,5 @@ Webの `notificationCenter.test.tsx` はベルの配置と赤丸、更新アイ�
 - `mise exec -- bun run --cwd apps/worker test:db` で決済台帳の表と索引が schema と一致することと、Stripe の応答を根拠に書き込む入口が接続先確認を行うアダプターに限られていることを確認します。
 - `mise exec -- bun run --cwd apps/worker test test/supporterOperations.test.ts test/supporterRecovery.test.ts` で、本人確認・同一 Origin・条件確認、同じ Session の再開、送信結果不明のページ走査と後着、解約の受付と Stripe 反映、更新請求と退会の引き渡しを確認します。決済の確定と資格は上記の TB-193 の試験を合わせて確認します。
 - `apps/web` で `mise exec -- bun test --preload ../../test-support/dom.ts ./test-dom/supporterManagement.test.tsx` を実行し、、解約の確定操作を行うまで送信がないこと、通信障害時の状態確認、アカウント切替後の遅い応答を確認します。
+- `apps/worker` の `test/checkoutEntitlement.test.ts`、`test/paymentReviewEvidence.test.ts`、`test/supporterManagementReview.test.ts` で、最終同意を欠く支払いの保留と再照合、退会後の請求による再起票、契約終了後も残る重複調査、Stripe 障害時の初回解約受付、受付後に支払われた更新を確認します。旧価格の同意済み契約と以前からの契約を含む移行は `test-bun/paymentInvestigationMigration.test.ts` で確認します。
 - 購入開始から更新決済、失敗・猶予、マイページでの通常解約、期間末の契約終了は、開発配信後に[サンドボックス試験](runbooks/deploy.md#サポーター契約の開発サンドボックス試験)で実際の署名付き Webhook と D1 まで突き合わせます。初回配信の JavaScript は `mise exec -- bun run --cwd apps/web build:assets` のページ別 Brotli 予算で確認します。

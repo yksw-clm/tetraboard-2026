@@ -1,6 +1,9 @@
+import { checkoutLinePrice } from "./checkoutParameters";
+import { recordDuplicateCheckout } from "./purchaseReview";
 import {
   requestSubscriptionFromOperation,
   settleCheckoutReceipts,
+  restrictObservedCheckout,
 } from "./paymentOperationReceipts";
 import { stripeObjectId } from "@tetraboard/context-payments";
 import type Stripe from "stripe";
@@ -31,12 +34,13 @@ type SessionRow = {
   subscription_id: string | null;
   verified: number;
   owner_scan_after: string | null;
+  issue: string | null;
 };
 
 function readQueuedSession(connection: SupporterConnection, sessionId: string) {
   return connection.db
     .prepare(`SELECT requested_gen,reconciled_gen,checked_at_ms,account_id,status,
-    customer_id,subscription_id,verified,owner_scan_after FROM payment_checkout_sessions
+    customer_id,subscription_id,verified,owner_scan_after,issue FROM payment_checkout_sessions
     WHERE session_id=? AND stripe_account_id=? AND livemode=?`)
     .bind(sessionId, ...stripeScope(connection))
     .first<SessionRow>();
@@ -196,30 +200,6 @@ async function verifyCheckoutSession(
   return { priceId, verified };
 }
 
-async function checkoutLinePrice(
-  connection: SupporterConnection,
-  stripeSession: Stripe.Checkout.Session,
-  attempt: CheckoutAttempt | null,
-) {
-  const { stripe } = connection;
-  const { status } = stripeSession;
-  const items = await stripe.checkout.sessions.listLineItems(stripeSession.id, { limit: 2 });
-  const [item] = items.data;
-  const priceId = item?.price?.id ?? null;
-  const priceMatches =
-    !items.has_more &&
-    items.data.length === 1 &&
-    item?.quantity === 1 &&
-    priceId === (attempt?.price_id ?? connection.config.priceId) &&
-    (status !== "open" ||
-      !attempt ||
-      (stripeSession.currency === "jpy" &&
-        stripeSession.amount_total === 480 &&
-        stripeSession.payment_method_types.length === 1 &&
-        stripeSession.payment_method_types[0] === "card"));
-  return { priceId, priceMatches };
-}
-
 type SessionObservation = {
   attemptId: string | null;
   attempt: CheckoutAttempt | null;
@@ -242,13 +222,7 @@ async function saveCheckoutObservation(
   const customerId = stripeObjectId(stripeSession.customer);
   const subscriptionId = stripeObjectId(stripeSession.subscription);
   const now = Date.now();
-  const newFacts =
-    previous.checked_at_ms === null ||
-    previous.status !== status ||
-    previous.customer_id !== customerId ||
-    previous.subscription_id !== subscriptionId ||
-    previous.account_id !== accountId ||
-    previous.verified !== Number(verified);
+  const newFacts = sessionFactsChanged(previous, observation, status, customerId, subscriptionId);
   const statements = [
     db
       .prepare(`UPDATE payment_checkout_sessions SET attempt_id=COALESCE(?1,attempt_id),
@@ -277,14 +251,37 @@ async function saveCheckoutObservation(
       ),
   ];
   const needsSubscription =
-    verified && (newFacts || previous.reconciled_gen < previous.requested_gen);
+    appSession &&
+    status === "complete" &&
+    (newFacts || previous.reconciled_gen < previous.requested_gen);
   if (needsSubscription && subscriptionId)
     statements.push(requestSubscriptionFromOperation(db, subscriptionId, now, true));
   if (accountId && newFacts) statements.push(...queueDeletedSupporter(db, accountId, now));
+  if (needsSubscription && subscriptionId && issue)
+    statements.push(restrictObservedCheckout(connection, subscriptionId, id));
+  if (attemptId) statements.push(recordDuplicateCheckout(connection, attemptId, now));
   statements.push(settleCheckoutReceipts(db, id, now));
   const [saved] = await db.batch(statements);
 
   if (needsSubscription && subscriptionId && saved.meta.changes === 1)
     await createPaymentReconciler(connection).reconcileSubscription(subscriptionId);
   return saved.meta.changes === 1 ? { stripeSession, verified, attempt, issue, appSession } : null;
+}
+
+function sessionFactsChanged(
+  previous: SessionRow,
+  observation: SessionObservation,
+  status: string | null,
+  customerId: string | null,
+  subscriptionId: string | null,
+) {
+  return (
+    previous.checked_at_ms === null ||
+    previous.status !== status ||
+    previous.customer_id !== customerId ||
+    previous.subscription_id !== subscriptionId ||
+    previous.account_id !== observation.accountId ||
+    previous.verified !== Number(observation.verified) ||
+    previous.issue !== observation.issue
+  );
 }

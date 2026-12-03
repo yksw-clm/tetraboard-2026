@@ -15,7 +15,11 @@ export function SupporterManagementLink() {
       .then(async (response) => {
         const data = response.ok ? ((await response.json()) as SupporterOffer) : null;
         if (isCurrentAccountRequest(generation, controller.signal))
-          setAvailableFor(data?.action === "manage" ? (identityGeneration ?? generation) : null);
+          setAvailableFor(
+            data?.action === "manage" || data?.managementAvailable
+              ? (identityGeneration ?? generation)
+              : null,
+          );
       })
       .catch(() => {});
     return () => controller.abort();

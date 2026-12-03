@@ -24,7 +24,11 @@ import {
   localCancellationView,
   validPortalToken,
 } from "../adapters/payments/supporterManagement";
-import { managedSubscription, cancellationScope } from "../adapters/payments/supporterContracts";
+import {
+  managedSubscription,
+  cancellationScope,
+  checkManagementContract,
+} from "../adapters/payments/supporterContracts";
 import { reconcileCancellation } from "../adapters/payments/supporterCancellation";
 import { openCardUpdate } from "../adapters/payments/supporterPortal";
 import { readBoardJson } from "./boardInput";
@@ -102,19 +106,14 @@ paymentAccountRoutes.get(`${supporterBase}/cancel`, async (c) => {
     return c.json(supporterSessionRequired, 401);
   const scope = await cancellationScope(c.env);
   if (!scope) return c.json(supporterUnavailable, 503);
-  let view: SupporterManagement | null = null;
-  try {
-    const connection = await connectSupporter(c.env);
-    if (connection) {
-      const target = await managedSubscription(connection, identity.accountId);
-      view =
-        (target === "review" ? await localCancellationView(scope, identity) : null) ??
-        (await cancellationView(connection, identity, target));
-    }
-  } catch {
-    // Stripe can be unavailable while the site's receipt remains available.
-  }
-  view ??= await localCancellationView(scope, identity);
+  const management = await checkManagementContract(c.env, identity.accountId);
+  const view =
+    management.status === "matched" && management.target !== "review"
+      ? await cancellationView(management.connection, identity, management.target)
+      : ((await localCancellationView(scope, identity, management.status === "offline")) ??
+        (management.status === "matched"
+          ? await cancellationView(management.connection, identity, "review")
+          : null));
   if (!(await validSupporterSession(c.env, identity))) return c.json(supporterSessionRequired, 401);
   return view ? c.json(view) : c.json(supporterUnavailable, 503);
 });
@@ -128,13 +127,21 @@ paymentAccountRoutes.post(`${supporterBase}/cancel`, async (c) => {
   if (!(await supporterWritesAvailable(c.env))) return c.json(supporterUnavailable, 503);
   const scope = await cancellationScope(c.env);
   if (!scope) return c.json(supporterUnavailable, 503);
-  const receipt = await acceptCancellation(scope, identity, input.data.confirmationToken);
+  const management = await checkManagementContract(c.env, identity.accountId);
+  if (
+    management.status === "rejected" ||
+    (management.status === "matched" && (!management.target || management.target === "review"))
+  )
+    return c.json({ code: "review" }, 409);
+  const target =
+    management.status === "matched" && management.target !== "review" ? management.target : null;
+  const receipt = await acceptCancellation(scope, identity, input.data.confirmationToken, target);
   if (!receipt) return c.json({ code: "confirmation_required" }, 409);
 
   let view: SupporterManagement | null = null;
   try {
-    const connection = await connectSupporter(c.env);
-    if (connection) {
+    if (management.status === "matched") {
+      const { connection } = management;
       await reconcileCancellation(connection, receipt);
       const current = await managedSubscription(connection, identity.accountId);
       if (current && current !== "review" && current.subscription.id === receipt.subscription_id)
@@ -143,7 +150,7 @@ paymentAccountRoutes.post(`${supporterBase}/cancel`, async (c) => {
   } catch {
     // A failed provider check cannot undo the committed receipt.
   }
-  view ??= await localCancellationView(scope, identity);
+  view ??= await localCancellationView(scope, identity, management.status === "offline");
   if (!(await validSupporterSession(c.env, identity))) return c.json(supporterSessionRequired, 401);
   if (!view) return c.json(supporterUnavailable, 503);
   if (view.state === "pending") c.header("Retry-After", "10");

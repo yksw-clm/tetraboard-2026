@@ -6,6 +6,7 @@ import {
   type PaymentReconciliationErrorKind,
   requireReconciliationBudget,
   type InvoiceLineEvidence,
+  type CheckoutConsent,
   type PaymentInvoice,
   type PaymentPage,
   type ReconciliationBudget,
@@ -42,6 +43,14 @@ export function verifyStripeWebhook(
   );
 }
 
+export function stripeReadUnavailable(error: unknown) {
+  return (
+    error instanceof Stripe.errors.StripeConnectionError ||
+    (error instanceof Stripe.errors.StripeError &&
+      (error.statusCode === 429 || (error.statusCode ?? 0) >= 500))
+  );
+}
+
 export function stripeReconciliationError(
   error: unknown,
   readingSubscription: boolean,
@@ -54,7 +63,7 @@ export function stripeReconciliationError(
   return "other";
 }
 
-async function budgetedStripeRequest<T>(
+export async function budgetedStripeRequest<T>(
   budget: ReconciliationBudget,
   request: (options: Stripe.RequestOptions) => PromiseLike<T>,
   readingSubscription = false,
@@ -112,7 +121,10 @@ export class StripePaymentProcessor implements PaymentProcessor {
   constructor(
     private readonly client: Stripe,
     private readonly priceId: string,
-    private readonly checkoutPrice?: (subscriptionId: string) => Promise<string | null>,
+    private readonly checkoutEntitlement?: (
+      subscription: Stripe.Subscription,
+      budget: ReconciliationBudget,
+    ) => Promise<{ checkoutConsent: CheckoutConsent; priceId?: string }>,
   ) {}
 
   async readSubscription(id: string, budget: ReconciliationBudget): Promise<StripeSubscription> {
@@ -121,7 +133,9 @@ export class StripePaymentProcessor implements PaymentProcessor {
       (options) => this.client.subscriptions.retrieve(id, {}, options),
       true,
     );
-    const priceId = (await this.checkoutPrice?.(id)) ?? this.priceId;
+    if (subscription.id !== id) throw new Error("Unexpected Stripe subscription");
+    const entitlement = await this.checkoutEntitlement?.(subscription, budget);
+    const priceId = entitlement?.priceId ?? this.priceId;
     const stripeCustomerId = stripeObjectId(subscription.customer);
     if (!stripeCustomerId) throw new Error("Missing Stripe customer");
     let currentPeriodEndMs: number | null = null;
@@ -144,6 +158,7 @@ export class StripePaymentProcessor implements PaymentProcessor {
     }
     return {
       stripeCustomerId,
+      checkoutConsent: entitlement?.checkoutConsent,
       correlator: subscription.metadata[paymentCorrelatorMetadataKey] ?? null,
       supporterPriceId: priceId,
       hasPrice: currentPeriodEndMs !== null,

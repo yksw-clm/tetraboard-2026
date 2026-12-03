@@ -64,15 +64,24 @@ export type SupporterConnection = MatchedStripeAccountBinding & {
   env: SupporterEnvironment;
 };
 
+export async function checkSupporterConnection(env: SupporterEnvironment) {
+  if (env.PAYMENT_ACCOUNT_SETUP_ID) return { status: "rejected" } as const;
+  const config = paymentConfig(env);
+  if (!config) return { status: "rejected" } as const;
+  const stripe = createStripeClient(config.secretKey);
+  const binding = await checkStripeAccountBinding(env.APP_DB, config, stripe);
+  if (binding.status === "matched")
+    return { status: "matched", connection: { ...binding, stripe, config, env } } as const;
+  return {
+    status: binding.status === "unavailable" && binding.transient ? "offline" : "rejected",
+  } as const;
+}
+
 export async function connectSupporter(
   env: SupporterEnvironment,
 ): Promise<SupporterConnection | null> {
-  if (env.PAYMENT_ACCOUNT_SETUP_ID) return null;
-  const config = paymentConfig(env);
-  if (!config) return null;
-  const stripe = createStripeClient(config.secretKey);
-  const binding = await checkStripeAccountBinding(env.APP_DB, config, stripe);
-  return binding.status === "matched" ? { ...binding, stripe, config, env } : null;
+  const result = await checkSupporterConnection(env);
+  return result.status === "matched" ? result.connection : null;
 }
 
 export function stripeScope(connection: Pick<SupporterConnection, "accountId" | "livemode">) {

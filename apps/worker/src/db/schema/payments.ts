@@ -45,6 +45,11 @@ export const paymentSubscriptions = sqliteTable(
     nextAttemptAtMs: integer("next_attempt_at_ms"),
     attempts: integer("attempts").notNull().default(0),
     updatedAtMs: integer("updated_at_ms").notNull(),
+    reconciledPriceId: text("reconciled_price_id"),
+    checkoutConsent: text("checkout_consent", {
+      enum: ["legacy", "accepted", "pending", "unverified"],
+    }),
+    managementConflictAtMs: integer("management_conflict_at_ms"),
   },
   (t) => [
     index("payment_subscriptions_account_idx").on(t.accountId),

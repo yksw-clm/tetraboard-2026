@@ -50,15 +50,26 @@ async function findAccount(
 }
 
 async function readSnapshot(
-  { store, processor }: PaymentReconciliation,
+  { store, processor, now }: PaymentReconciliation,
   id: string,
   progress: SubscriptionProgress,
   budget: ReconciliationBudget,
   subscription: Awaited<ReturnType<PaymentProcessor["readSubscription"]>>,
+  lease: SubscriptionLease,
 ) {
   const { hasPrice, correlator, supporterPriceId, ...state } = subscription;
+  const record = store.recordPaidSubscriptionInvoice?.bind(store);
   await scanSubscriptionInvoices(
-    { processor, subscriptionId: id, priceId: supporterPriceId, budget },
+    {
+      processor,
+      subscriptionId: id,
+      priceId: supporterPriceId,
+      budget,
+      recordPaidInvoice:
+        record && hasPrice && isCorrelator(correlator)
+          ? (invoice) => record(id, lease, subscription, invoice, now())
+          : undefined,
+    },
     progress,
   );
   const account =
@@ -74,7 +85,11 @@ async function readSnapshot(
     accountId: account?.id ?? null,
     correlator: account ? correlator : null,
     matchState,
-    memberUntilMs: memberUntilMs({ ...state, paidThroughMs, matchState }),
+    supporterPriceId: hasPrice ? supporterPriceId : null,
+    memberUntilMs:
+      state.checkoutConsent === "pending" || state.checkoutConsent === "unverified"
+        ? null
+        : memberUntilMs({ ...state, paidThroughMs, matchState }),
   };
 }
 
@@ -93,7 +108,7 @@ async function reconcileWithLease(
   try {
     const subscription = await reconciliation.processor.readSubscription(id, budget);
     if (!(await store.restrictSubscription(id, lease, subscription, now()))) return null;
-    const snapshot = await readSnapshot(reconciliation, id, progress, budget, subscription);
+    const snapshot = await readSnapshot(reconciliation, id, progress, budget, subscription, lease);
     return await store.saveSubscription(id, lease, snapshot, now());
   } catch (error) {
     const stoppedAt = now();

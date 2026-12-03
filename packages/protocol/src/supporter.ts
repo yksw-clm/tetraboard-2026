@@ -33,6 +33,7 @@ export type SupporterOffer = {
   documents: readonly { path: string; label: string; version: string }[];
   transferConsent: { version: string; text: string } | null;
   confirmationToken?: string;
+  managementAvailable?: boolean;
 };
 
 export type SupporterManagement = {

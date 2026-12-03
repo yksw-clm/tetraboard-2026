@@ -7,8 +7,9 @@ import {
 import type Stripe from "stripe";
 import type { PaymentConfig, StripeAccountConfig } from "./config";
 import { D1PaymentStore } from "./paymentStore";
+import { subscriptionCheckoutEntitlement } from "./checkoutEntitlement";
 import { reconciledCheckoutPrice } from "./subscriptionPrice";
-import { createStripeClient, StripePaymentProcessor } from "./stripe";
+import { createStripeClient, stripeReadUnavailable, StripePaymentProcessor } from "./stripe";
 
 const canInitialize = `NOT EXISTS(SELECT 1 FROM payment_stripe_accounts)
   AND NOT EXISTS(SELECT 1 FROM payment_subscriptions)
@@ -17,6 +18,8 @@ const canInitialize = `NOT EXISTS(SELECT 1 FROM payment_stripe_accounts)
   AND NOT EXISTS(SELECT 1 FROM payment_checkout_attempts)
   AND NOT EXISTS(SELECT 1 FROM payment_checkout_sessions)
   AND NOT EXISTS(SELECT 1 FROM payment_cancellation_requests)
+  AND NOT EXISTS(SELECT 1 FROM payment_purchase_review_evidence)
+  AND NOT EXISTS(SELECT 1 FROM payment_withdrawal_invoices)
   AND NOT EXISTS(SELECT 1 FROM oauth_write_boundary WHERE id=1 AND phase='restoring')`;
 
 export function readStripeAccountRecord(db: D1Database) {
@@ -48,7 +51,9 @@ export type MatchedStripeAccountBinding = {
   };
 };
 
-type StripeAccountBindingFailure = { status: "mismatch" | "unavailable" };
+type StripeAccountBindingFailure =
+  | { status: "mismatch" }
+  | { status: "unavailable"; transient: boolean };
 type StripeAccountBinding = MatchedStripeAccountBinding | StripeAccountBindingFailure;
 
 export async function checkStripeAccountBinding(
@@ -69,8 +74,8 @@ export async function checkStripeAccountBinding(
       db,
       [verifiedStripeConnection]: { stripe, config },
     };
-  } catch {
-    return { status: "unavailable" };
+  } catch (error) {
+    return { status: "unavailable", transient: stripeReadUnavailable(error) };
   }
 }
 
@@ -81,10 +86,26 @@ export function stripeAccountBindingFailureCounts({ status }: StripeAccountBindi
 export function createPaymentReconciler(binding: MatchedStripeAccountBinding) {
   const { stripe, config } = binding[verifiedStripeConnection];
   const reconciliation = {
-    store: new D1PaymentStore(binding.db, config.correlationSecret),
-    processor: new StripePaymentProcessor(stripe, config.priceId, (id) =>
-      reconciledCheckoutPrice(binding.db, binding.accountId, binding.livemode, id),
-    ),
+    store: new D1PaymentStore(binding.db, config.correlationSecret, binding),
+    processor: new StripePaymentProcessor(stripe, config.priceId, async (subscription, budget) => {
+      const decision = await subscriptionCheckoutEntitlement(
+        { ...binding, stripe, config },
+        subscription,
+        budget,
+      );
+      return {
+        ...decision,
+        priceId:
+          decision.priceId ??
+          (await reconciledCheckoutPrice(
+            binding.db,
+            binding.accountId,
+            binding.livemode,
+            subscription.id,
+          )) ??
+          undefined,
+      };
+    }),
     now: Date.now,
   };
   return {

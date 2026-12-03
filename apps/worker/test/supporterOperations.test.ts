@@ -143,6 +143,8 @@ test.each([priceId, "price_older_fixture"])(
         }
         return Response.json(remote);
       }
+      if (url.pathname === "/v1/checkout/sessions" && url.searchParams.has("subscription"))
+        return Response.json(list([]));
       if (url.pathname === "/v1/invoices") {
         const billed = invoice("in_renewal", [
           line(id, now, now + 10000, { price: purchasedPrice }),
@@ -232,6 +234,8 @@ test("Portal は同じ契約向けの確認とカード限定の実設定を検�
     SUPPORTER_PORTAL_PAYMENT_METHOD_CONFIGURATION_ID: methodId,
   };
   let customerUpdate = false;
+  let pauseUnknown = true;
+  let configurationOutage = false;
   let override: string | null = null;
   let portalSessions = 0;
   stripeOperationFixture((url, init) => {
@@ -247,7 +251,8 @@ test("Portal は同じ契約向けの確認とカード限定の実設定を検�
     if (url.pathname === `/v1/subscriptions/${id}`) return Response.json(remote);
     if (url.pathname === "/v1/subscriptions") return Response.json(list([remote]));
     if (url.pathname === "/v1/invoices") return Response.json(list([]));
-    if (url.pathname === `/v1/billing_portal/configurations/${configuration}`)
+    if (url.pathname === `/v1/billing_portal/configurations/${configuration}`) {
+      if (configurationOutage) return Response.json({}, { status: 503 });
       return Response.json({
         id: configuration,
         active: true,
@@ -261,9 +266,10 @@ test("Portal は同じ契約向けの確認とカード限定の実設定を検�
           invoice_history: { enabled: false },
           subscription_update: { enabled: false },
           subscription_cancel: { enabled: false },
-          subscription_pause: { enabled: false },
+          subscription_pause: pauseUnknown ? undefined : { enabled: false },
         },
       });
+    }
     if (url.pathname === `/v1/payment_method_configurations/${methodId}`)
       return Response.json({
         id: methodId,
@@ -290,6 +296,21 @@ test("Portal は同じ契約向けの確認とカード限定の実設定を検�
     }
     throw new Error("Unexpected Stripe call");
   });
+  expect(await management(account, settings)).toMatchObject({
+    state: "ready",
+    confirmationToken: expect.any(String),
+    cardUpdateAvailable: false,
+  });
+  pauseUnknown = false;
+  configurationOutage = true;
+  const unavailable = await management(account, settings);
+  expect(unavailable).toMatchObject({
+    state: "ready",
+    confirmationToken: expect.any(String),
+    cardUpdateAvailable: false,
+  });
+  expect(unavailable.cardUpdateToken).toBeUndefined();
+  configurationOutage = false;
   const page = await management(account, settings);
   expect(page.cardUpdateAvailable).toBe(true);
   expect(page.cardUpdateToken).toEqual(expect.any(String));
@@ -304,6 +325,9 @@ test("Portal は同じ契約向けの確認とカード限定の実設定を検�
       settings,
     ).response;
   expect((await portal(page.confirmationToken)).status).toBe(409);
+  pauseUnknown = true;
+  expect((await portal(page.cardUpdateToken)).status).toBe(409);
+  pauseUnknown = false;
   customerUpdate = true;
   expect((await portal(page.cardUpdateToken)).status).toBe(409);
   customerUpdate = false;

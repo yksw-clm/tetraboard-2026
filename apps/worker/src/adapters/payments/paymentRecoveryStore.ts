@@ -81,3 +81,26 @@ export async function confirmMissingPayment(
   ]);
   return claimed.meta.changes === 1 && confirmed.meta.changes === 1;
 }
+
+const openSubscriptionForSummary =
+  "ended_at_ms IS NULL AND status NOT IN ('canceled', 'incomplete_expired')";
+
+export function readPaymentSummary(db: D1Database) {
+  return db
+    .prepare(`SELECT
+    COUNT(*) FILTER (WHERE ${pendingPaymentSql}) AS pending,
+    COUNT(*) FILTER (WHERE match_state='missing') AS missing,
+    COUNT(*) FILTER (WHERE match_state='unmatched') AS unmatched,
+    COUNT(*) FILTER (WHERE match_state='unmatched' AND ${openSubscriptionForSummary}) AS unmatchedOpen,
+    COUNT(*) FILTER (WHERE match_state='wrong_price') AS wrongPrice,
+    COUNT(*) FILTER (WHERE match_state='wrong_price' AND ${openSubscriptionForSummary}) AS wrongPriceOpen
+    FROM payment_subscriptions`)
+    .first<{
+      pending: number;
+      missing: number;
+      unmatched: number;
+      unmatchedOpen: number;
+      wrongPrice: number;
+      wrongPriceOpen: number;
+    }>();
+}

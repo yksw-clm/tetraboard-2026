@@ -30,13 +30,6 @@ function hasCardOverride(subscription: Stripe.Subscription) {
   );
 }
 
-export function canOfferCardUpdate(
-  connection: SupporterConnection,
-  subscription: Stripe.Subscription,
-) {
-  return Boolean(portalSettings(connection)) && !hasCardOverride(subscription);
-}
-
 async function portalIsCardOnly(
   connection: SupporterConnection,
   settings: NonNullable<ReturnType<typeof portalSettings>>,
@@ -46,26 +39,26 @@ async function portalIsCardOnly(
   const features = config.features;
   if (
     config.id !== settings.id ||
-    !config.active ||
+    config.active !== true ||
     config.livemode !== livemode ||
-    config.is_default ||
+    config.is_default !== false ||
     config.application !== null ||
-    config.login_page.enabled ||
-    !features.payment_method_update.enabled ||
+    config.login_page?.enabled !== false ||
+    features?.payment_method_update?.enabled !== true ||
     features.payment_method_update.payment_method_configuration !== settings.methods ||
-    features.customer_update.enabled ||
-    features.invoice_history.enabled ||
-    features.subscription_update.enabled ||
+    features.customer_update?.enabled !== false ||
+    features.invoice_history?.enabled !== false ||
+    features.subscription_update?.enabled !== false ||
     features.subscription_pause?.enabled !== false ||
-    features.subscription_cancel.enabled
+    features.subscription_cancel?.enabled !== false
   )
     return false;
   const methods = await stripe.paymentMethodConfigurations.retrieve(settings.methods);
   return (
     methods.id === settings.methods &&
-    methods.active &&
+    methods.active === true &&
     methods.livemode === livemode &&
-    !methods.is_default &&
+    methods.is_default === false &&
     methods.application === null &&
     methods.parent === null &&
     methods.card?.available === true &&
@@ -129,31 +122,42 @@ async function canOpenPortal(
   );
 }
 
+export async function verifiedCardUpdateSettings(
+  connection: SupporterConnection,
+  identity: SupporterIdentity,
+  target: ManagedSubscription,
+) {
+  const settings = portalSettings(connection);
+  if (!settings || isEnded(target.subscription) || hasCardOverride(target.subscription))
+    return null;
+  try {
+    return (await portalIsCardOnly(connection, settings)) &&
+      (await invoiceDefaultsAllowCardUpdate(connection, target.subscription.id)) &&
+      (await canOpenPortal(connection, identity, target))
+      ? settings
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function openCardUpdate(
   connection: SupporterConnection,
   identity: SupporterIdentity,
   target: ManagedSubscription,
 ) {
   const { env, stripe } = connection;
-  const settings = portalSettings(connection);
-  if (
-    !settings ||
-    isEnded(target.subscription) ||
-    hasCardOverride(target.subscription) ||
-    !(await portalIsCardOnly(connection, settings))
-  )
-    return null;
   const fresh = await managedSubscription(connection, identity.accountId);
   if (
     !fresh ||
     fresh === "review" ||
     fresh.subscription.id !== target.subscription.id ||
-    isEnded(fresh.subscription) ||
-    hasCardOverride(fresh.subscription) ||
-    !(await invoiceDefaultsAllowCardUpdate(connection, fresh.subscription.id)) ||
-    !(await canOpenPortal(connection, identity, fresh))
+    fresh.customerId !== target.customerId ||
+    fresh.priceId !== target.priceId
   )
     return null;
+  const settings = await verifiedCardUpdateSettings(connection, identity, fresh);
+  if (!settings) return null;
   const returnUrl = `${env.APP_ORIGIN}/account/supporter`;
   const portal = await stripe.billingPortal.sessions.create({
     customer: fresh.customerId,
