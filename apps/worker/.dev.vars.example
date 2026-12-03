@@ -31,3 +31,6 @@ STRIPE_SECRET_KEY=replace-with-sandbox-api-key
 STRIPE_WEBHOOK_SECRET=replace-with-sandbox-webhook-signing-secret
 PAYMENT_CORRELATION_SECRET=replace-with-development-only-random-secret
 STRIPE_PRICE_ID=replace-with-sandbox-price-id
+
+# 初回登録を承認したときだけ、接続先として許可する Stripe アカウント ID を設定します。
+PAYMENT_ACCOUNT_SETUP_ID=

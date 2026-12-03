@@ -40,6 +40,7 @@ CREATE TABLE `payment_subscriptions` (
 	`last_error` text,
 	`missing_confirmed_at_ms` integer,
 	`missing_confirmed_gen` integer,
+	`missing_confirmed_account_id` text,
 	`requested_gen` integer DEFAULT 0 NOT NULL,
 	`reconciled_gen` integer DEFAULT 0 NOT NULL,
 	`lease_token` text,

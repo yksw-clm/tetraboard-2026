@@ -57,21 +57,31 @@ function invalidInput(c: Context<PaymentAdminEnv>) {
   return c.json({ message: "照合の入力が正しくありません。" }, 400);
 }
 
+function setupInProgress(c: Context<PaymentAdminEnv>) {
+  return c.json({ message: "Stripe アカウントを設定中です。" }, 409);
+}
+
 function uninitialized(c: Context<PaymentAdminEnv>) {
   return c.json({ message: "Stripe アカウントの記録を確認できませんでした。" }, 409);
 }
 
 paymentAdminRoutes.post("/admin/payments/stripe-account", async (c) => {
+  const setupId = c.env.PAYMENT_ACCOUNT_SETUP_ID;
+  if (!setupId) return c.json({ message: "Stripe アカウントの初回登録は無効です。" }, 409);
   const config = stripeAccountConfig(c.env);
   if (!config) return c.notFound();
   const input = stripeAccountInput.safeParse(await readPaymentAdminBody(c.req.raw));
   if (!input.success) return invalidInput(c);
-  if (!(await recordStripeAccount(c.env.APP_DB, config, input.data.accountId)))
+  if (
+    input.data.accountId !== setupId ||
+    !(await recordStripeAccount(c.env.APP_DB, config, setupId))
+  )
     return c.json({ message: "Stripe アカウントを記録できませんでした。" }, 409);
   return c.json({ recorded: true });
 });
 
 paymentAdminRoutes.post("/admin/payments/reconcile", async (c) => {
+  if (c.env.PAYMENT_ACCOUNT_SETUP_ID) return setupInProgress(c);
   const config = paymentConfig(c.env);
   if (!config) return c.notFound();
   if (!(await readRecordedStripeAccount(c.env.APP_DB, config.livemode))) return uninitialized(c);
@@ -86,6 +96,7 @@ paymentAdminRoutes.post("/admin/payments/reconcile", async (c) => {
 });
 
 paymentAdminRoutes.post("/admin/payments/pending", async (c) => {
+  if (c.env.PAYMENT_ACCOUNT_SETUP_ID) return setupInProgress(c);
   const config = paymentConfig(c.env);
   if (!config) return c.notFound();
   if (!(await readRecordedStripeAccount(c.env.APP_DB, config.livemode))) return uninitialized(c);
@@ -95,6 +106,7 @@ paymentAdminRoutes.post("/admin/payments/pending", async (c) => {
 });
 
 paymentAdminRoutes.post("/admin/payments/subscriptions/missing", async (c) => {
+  if (c.env.PAYMENT_ACCOUNT_SETUP_ID) return setupInProgress(c);
   const config = paymentConfig(c.env);
   if (!config) return c.notFound();
   const input = missingInput.safeParse(await readPaymentAdminBody(c.req.raw));

@@ -15,16 +15,15 @@ export function startSubscriptionProgress(
   previous: SubscriptionProgress | null,
   generation: number,
 ): SubscriptionProgress {
-  return (
-    previous ?? {
-      paidThroughMs: null,
-      firstPaidAtMs: null,
-      generation,
-      invoiceAfter: null,
-      invoicesComplete: false,
-      invoice: null,
-      accountAfter: null,
-      accountCorrelator: null,
-    }
-  );
+  if (previous?.generation === generation) return previous;
+  return {
+    paidThroughMs: null,
+    firstPaidAtMs: null,
+    generation,
+    invoiceAfter: null,
+    invoicesComplete: false,
+    invoice: null,
+    accountAfter: null,
+    accountCorrelator: null,
+  };
 }

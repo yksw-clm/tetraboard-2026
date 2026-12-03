@@ -61,7 +61,7 @@ export interface PaymentProcessor {
 
 export interface PaymentStore {
   recordWebhook(receipt: WebhookReceipt): Promise<boolean>;
-  requestReconciliation(id: string, nowMs: number): Promise<void>;
+  requestReconciliation(id: string, nowMs: number, source?: "stripe" | "known"): Promise<boolean>;
   claimSubscription(id: string, nowMs: number): Promise<SubscriptionLease | null>;
   findPaymentAccount(correlator: string): Promise<PaymentAccount | null>;
   scanPaymentAccounts(
@@ -75,11 +75,11 @@ export interface PaymentStore {
     subscription: StripeSubscription,
     nowMs: number,
   ): Promise<boolean>;
-  saveConfirmedMissing(
+  releaseSupersededSubscription(
     id: string,
     lease: SubscriptionLease,
     nowMs: number,
-  ): Promise<SavedSubscription | null>;
+  ): Promise<boolean>;
   saveSubscription(
     id: string,
     lease: SubscriptionLease,
@@ -92,14 +92,14 @@ export interface PaymentStore {
     progress: SubscriptionProgress,
     nowMs: number,
     nextAttemptAtMs: number,
-  ): Promise<void>;
+  ): Promise<boolean>;
   failSubscription(
     id: string,
     lease: SubscriptionLease,
     reason: PaymentReconciliationErrorKind,
     nowMs: number,
     nextAttemptAtMs: number,
-  ): Promise<void>;
+  ): Promise<boolean>;
   listKnownSubscriptionIds(after: string | null): AsyncIterable<string>;
   listDueSubscriptions(nowMs: number, limit: number): Promise<string[]>;
   purgeWebhookEvents(beforeMs: number): Promise<number>;

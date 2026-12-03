@@ -233,3 +233,94 @@ test("引き継ぐ照合がまだなくても、期限切れの占有では資�
     lease_token: lease.token,
   });
 });
+
+test("削除通知より古い照合が完走しても、次の取得が失敗したときに資格は復活しない", async () => {
+  const { contract, now, through, paid, membership } = await paidSupporter();
+  const reserved = { ...contract, cancel_at_period_end: true };
+  installStripe({ [id]: reserved }, { [id]: [paid] });
+  await completeEvent(subscriptionEvent("evt_reservation_confirmed", id));
+  expect(await membership()).toMatchObject({ active: false });
+
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let retrieved = false;
+  stripeHttp(async (url) => {
+    if (url.pathname === "/v1/invoices") {
+      entered.resolve();
+      await release.promise;
+      return Response.json(list([paid]));
+    }
+    expect(url.pathname).toBe(`/v1/subscriptions/${id}`);
+    if (retrieved) return Response.json({ error: { type: "api_error" } }, { status: 503 });
+    retrieved = true;
+    return Response.json(contract);
+  });
+
+  const reconciliation = paymentReconciliation(db, config);
+  // 受付後の待機処理が遅れて、すでに確定した世代を取り直す場合です。
+  const replay = reconcileSubscription(reconciliation, id);
+  try {
+    await entered.promise;
+    await completeEvent(
+      subscriptionEvent("evt_delete_after_reservation", id, "customer.subscription.deleted"),
+    );
+  } finally {
+    release.resolve();
+    await replay;
+  }
+  expect(await subscriptionRow(id)).toMatchObject({
+    requested_gen: 3,
+    reconciled_gen: 2,
+    status: "active",
+    member_until_ms: through,
+    cancel_at_period_end: 1,
+    attempts: 1,
+    last_error: "other",
+  });
+  expect(await membership()).toMatchObject({ active: false, cancelAtPeriodEnd: true });
+
+  const ended = { ...contract, status: "canceled" as const, ended_at: (now - 200_000) / 1000 };
+  installStripe({ [id]: ended }, { [id]: [paid] });
+  await reconcileSubscription(reconciliation, id);
+  expect(await subscriptionRow(id)).toMatchObject({
+    requested_gen: 3,
+    reconciled_gen: 3,
+    status: "canceled",
+    member_until_ms: now - 200_000,
+    attempts: 0,
+    last_error: null,
+  });
+});
+
+test("新しい世代を受け付けた後は、古い応答による先行制限を保存しない", async () => {
+  const { clock, contract, now, through, membership } = await paidSupporter();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  stripeHttp(async (url) => {
+    expect(url.pathname).toBe(`/v1/subscriptions/${id}`);
+    entered.resolve();
+    await release.promise;
+    clock.mockReturnValue(now + 20_000);
+    return Response.json({ ...contract, status: "unpaid" });
+  });
+  const old = completeEvent(subscriptionEvent("evt_older_restriction", id));
+  try {
+    await entered.promise;
+    await completeEvent(subscriptionEvent("evt_newer_state", id, "customer.subscription.updated"));
+  } finally {
+    release.resolve();
+    await old;
+  }
+  expect(await subscriptionRow(id)).toMatchObject({
+    requested_gen: 3,
+    reconciled_gen: 1,
+    match_state: "matched",
+    status: "active",
+    member_until_ms: through + 24 * hourMs,
+    attempts: 0,
+    lease_token: null,
+    next_attempt_at_ms: now + 20_000,
+    reconciliation_progress: null,
+  });
+  expect(await membership()).toMatchObject({ active: true });
+});

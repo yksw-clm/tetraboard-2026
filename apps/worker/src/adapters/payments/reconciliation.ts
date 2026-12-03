@@ -24,6 +24,18 @@ export function paymentReconciliation(
   };
 }
 
+export async function maintainConfiguredPayments(
+  env: Pick<Env, "APP_DB" | "PAYMENT_ACCOUNT_SETUP_ID">,
+  config: PaymentConfig | null,
+  scheduledAt?: number,
+) {
+  if (env.PAYMENT_ACCOUNT_SETUP_ID) {
+    console.info("Payment reconciliation", { setupInProgress: 1 });
+    return;
+  }
+  if (config) await maintainPayments(env.APP_DB, config, scheduledAt);
+}
+
 export async function maintainPayments(
   db: D1Database,
   config: PaymentConfig,

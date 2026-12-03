@@ -42,6 +42,7 @@ export async function confirmMissingPayment(
   db: D1Database,
   id: string,
   candidate: MissingCandidate,
+  account: { id: string; livemode: boolean },
   nowMs: number,
 ) {
   const token = crypto.randomUUID();
@@ -51,7 +52,8 @@ export async function confirmMissingPayment(
       .prepare(`UPDATE payment_subscriptions SET lease_token=?1, lease_expires_at_ms=?2
       WHERE subscription_id=?3 AND last_error='missing' AND ${pendingPaymentSql}
         AND requested_gen=?4 AND updated_at_ms=?5 AND attempts=?6 AND lease_token IS ?7
-        AND (lease_expires_at_ms IS NULL OR lease_expires_at_ms<?8)`)
+        AND (lease_expires_at_ms IS NULL OR lease_expires_at_ms<?8)
+        AND EXISTS(SELECT 1 FROM payment_stripe_accounts WHERE id=1 AND account_id=?9 AND livemode=?10)`)
       .bind(
         token,
         nowMs + 60_000,
@@ -61,52 +63,20 @@ export async function confirmMissingPayment(
         candidate.attempts,
         candidate.leaseToken,
         nowMs,
+        account.id,
+        Number(account.livemode),
       ),
     db
       .prepare(`UPDATE payment_subscriptions SET match_state='missing', member_until_ms=NULL,
       reconciled_gen=requested_gen, reconciled_at_ms=?1, updated_at_ms=?1,
-      last_error=NULL, missing_confirmed_at_ms=?1, missing_confirmed_gen=requested_gen, reconciliation_progress=NULL,
+      last_error=NULL, missing_confirmed_at_ms=?1, missing_confirmed_gen=requested_gen, missing_confirmed_account_id=?4, reconciliation_progress=NULL,
       attempts=0, next_attempt_at_ms=NULL, lease_token=NULL, lease_expires_at_ms=NULL
       WHERE subscription_id=?2 AND lease_token=?3 AND lease_expires_at_ms>=?1`)
-      .bind(nowMs, id, token),
+      .bind(nowMs, id, token, account.id),
     db
       .prepare(`UPDATE payment_webhook_events SET processed_at_ms=?
       WHERE subscription_id=? AND processed_at_ms IS NULL AND changes()=1`)
       .bind(nowMs, id),
   ]);
   return claimed.meta.changes === 1 && confirmed.meta.changes === 1;
-}
-
-export async function saveConfirmedMissingPayment(
-  db: D1Database,
-  id: string,
-  lease: SubscriptionLease,
-  nowMs: number,
-) {
-  const [updated] = await db.batch<{ pending: number }>([
-    db
-      .prepare(`UPDATE payment_subscriptions SET member_until_ms=NULL,
-      reconciled_gen=?1, reconciled_at_ms=?2, updated_at_ms=?2,
-      last_error=NULL, reconciliation_progress=NULL,
-      attempts=0, next_attempt_at_ms=NULL, lease_token=NULL, lease_expires_at_ms=NULL
-      WHERE subscription_id=?3 AND lease_token=?4 AND lease_expires_at_ms>=?2
-        AND match_state='missing' AND missing_confirmed_gen IS NOT NULL
-      RETURNING requested_gen>reconciled_gen AS pending`)
-      .bind(lease.generation, nowMs, id, lease.token),
-    db
-      .prepare(`UPDATE payment_webhook_events SET processed_at_ms=?1
-      WHERE subscription_id=?2 AND processed_at_ms IS NULL AND changes()=1
-        AND EXISTS(SELECT 1 FROM payment_subscriptions WHERE subscription_id=?2 AND requested_gen=reconciled_gen)`)
-      .bind(nowMs, id),
-  ]);
-  const row = updated.results[0];
-  return row
-    ? {
-        pending: Boolean(row.pending),
-        matchState: "missing" as const,
-        accountId: null,
-        open: false,
-        openMatchedCount: 0,
-      }
-    : null;
 }

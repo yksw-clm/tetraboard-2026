@@ -11,6 +11,7 @@ const webhookBodyLimitBytes = 1024 * 1024;
 export const paymentWebhookRoutes = new Hono<{ Bindings: Env }>();
 
 paymentWebhookRoutes.post("/payments/stripe/webhook", async (c) => {
+  if (c.env.PAYMENT_ACCOUNT_SETUP_ID) return c.body(null, 503);
   const config = paymentConfig(c.env);
   if (!config) return c.notFound();
   if (Number(c.req.header("Content-Length")) > webhookBodyLimitBytes) return c.body(null, 413);

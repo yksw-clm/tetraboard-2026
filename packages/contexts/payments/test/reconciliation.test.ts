@@ -31,6 +31,7 @@ function memoryPaymentStore() {
     },
     async requestReconciliation() {
       requested = Math.max(requested, reconciled + 1);
+      return true;
     },
     async claimSubscription() {
       if (leased) return null;
@@ -48,13 +49,18 @@ function memoryPaymentStore() {
     async scanPaymentAccounts() {
       return { account: null, nextAfter: null };
     },
-    async restrictSubscription() {
+    async restrictSubscription(_id, lease) {
+      return requested === lease.generation;
+    },
+    async releaseSupersededSubscription(_id, lease, now) {
+      if (requested === lease.generation) return false;
+      retryAt = now;
+      progress = null;
+      leased = false;
       return true;
     },
-    async saveConfirmedMissing() {
-      return null;
-    },
     async saveSubscription(_id, lease, snapshot) {
+      if (requested !== lease.generation) return null;
       progress = null;
       reconciled = lease.generation;
       leased = false;
@@ -68,15 +74,19 @@ function memoryPaymentStore() {
         openMatchedCount: 1,
       };
     },
-    async checkpointSubscription(_id, _lease, state) {
+    async checkpointSubscription(_id, lease, state) {
+      if (requested !== lease.generation) return false;
       progress = structuredClone(state);
       leased = false;
+      return true;
     },
     async *listKnownSubscriptionIds() {},
-    async failSubscription(_id, _lease, _reason, _now, next) {
+    async failSubscription(_id, lease, _reason, _now, next) {
+      if (requested !== lease.generation) return false;
       leased = false;
       attempts++;
       retryAt = next;
+      return true;
     },
     async listDueSubscriptions(now) {
       return requested > reconciled && retryAt <= now ? ["sub"] : [];
@@ -156,7 +166,6 @@ test("新しい受付の世代を取り直し、同じイベントは世代を�
   );
   expect(reads).toBe(2);
   expect(snapshots.map(({ status, memberUntilMs }) => [status, memberUntilMs])).toEqual([
-    ["active", 200 + 24 * hourMs],
     ["active", 200],
   ]);
 });

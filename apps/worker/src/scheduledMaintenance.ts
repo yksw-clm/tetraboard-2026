@@ -15,7 +15,7 @@ import { matchmakingQueueKeys } from "@tetraboard/protocol";
 import { savePreviousMonthKpi } from "./kpi/monthly";
 import { runRoomIndexRetention } from "./adapters/room/roomIndexRetention";
 import { paymentConfig } from "./adapters/payments/config";
-import { maintainPayments } from "./adapters/payments/reconciliation";
+import { maintainConfiguredPayments } from "./adapters/payments/reconciliation";
 
 const roomIndexRetentionEnabled = true;
 const roomIndexRetentionInspectionEnabled = true;
@@ -76,11 +76,11 @@ export async function runScheduledMaintenance(env: Env, scheduledAt?: number): P
         if (stats.failures) throw new Error("Room index retention failed");
       },
     },
-    ...(payments
+    ...(payments || env.PAYMENT_ACCOUNT_SETUP_ID
       ? [
           {
             name: "payment-reconcile",
-            run: () => maintainPayments(env.APP_DB, payments, scheduledAt),
+            run: () => maintainConfiguredPayments(env, payments, scheduledAt),
           },
         ]
       : []),

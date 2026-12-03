@@ -21,7 +21,7 @@ export async function restrictPaymentMembership(
       status=CASE WHEN ${restricted} THEN ?2 ELSE status END,
       ended_at_ms=CASE WHEN ${restricted} THEN ?3 ELSE ended_at_ms END,
       cancel_at_period_end=CASE WHEN ${restricted} THEN ?4 ELSE cancel_at_period_end END
-      WHERE subscription_id=?5 AND lease_token=?6 AND lease_expires_at_ms>=?7`)
+      WHERE subscription_id=?5 AND lease_token=?6 AND lease_expires_at_ms>=?7 AND requested_gen=?8`)
     .bind(
       Number(subscription.hasPrice),
       subscription.status,
@@ -30,6 +30,7 @@ export async function restrictPaymentMembership(
       id,
       lease.token,
       nowMs,
+      lease.generation,
     )
     .run();
   return result.meta.changes === 1;

@@ -87,46 +87,35 @@ async function reconcileWithLease(
   id: string,
   lease: SubscriptionLease,
   budget: ReconciliationBudget,
-): Promise<ReconciliationResult> {
+): Promise<SavedSubscription | "checkpointed" | "failed" | null> {
   const { store, now } = reconciliation;
   const progress = startSubscriptionProgress(lease.progress, lease.generation);
   try {
     const subscription = await reconciliation.processor.readSubscription(id, budget);
-    if (!(await store.restrictSubscription(id, lease, subscription, now())))
-      return { saved: null, failed: false };
+    if (!(await store.restrictSubscription(id, lease, subscription, now()))) return null;
     const snapshot = await readSnapshot(reconciliation, id, progress, budget, subscription);
-    const saved = await store.saveSubscription(
-      id,
-      { ...lease, generation: progress.generation },
-      snapshot,
-      now(),
-    );
-    return { saved, failed: false };
+    return await store.saveSubscription(id, lease, snapshot, now());
   } catch (error) {
     const stoppedAt = now();
     if (error instanceof ReconciliationBudgetExceeded) {
-      await store.checkpointSubscription(
+      const checkpointed = await store.checkpointSubscription(
         id,
         lease,
         progress,
         stoppedAt,
         stoppedAt + continuationDelayMs,
       );
-      return { saved: null, failed: false };
+      return checkpointed ? "checkpointed" : null;
     }
     const reason = error instanceof PaymentReconciliationError ? error.kind : "other";
-    if (reason === "missing") {
-      const saved = await store.saveConfirmedMissing(id, lease, stoppedAt);
-      if (saved) return { saved, failed: false };
-    }
-    await store.failSubscription(
+    const failed = await store.failSubscription(
       id,
       lease,
       reason,
       stoppedAt,
       stoppedAt + retryDelayMs(lease.attempts),
     );
-    return { saved: null, failed: true };
+    return failed ? "failed" : null;
   }
 }
 
@@ -143,9 +132,13 @@ export async function reconcileSubscription(
       const lease = await store.claimSubscription(id, now());
       if (!lease) break;
       const result = await reconcileWithLease(reconciliation, id, lease, budget);
-      if (result.failed) return { saved, failed: true };
-      if (!result.saved) break;
-      saved = result.saved;
+      if (result === "failed") return { saved, failed: true };
+      if (result === "checkpointed") break;
+      if (!result) {
+        if (await store.releaseSupersededSubscription(id, lease, now())) continue;
+        break;
+      }
+      saved = result;
       if (!saved.pending) break;
     }
     return { saved, failed: false };

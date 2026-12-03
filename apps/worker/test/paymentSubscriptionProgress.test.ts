@@ -295,13 +295,13 @@ test("7.5秒ずつかかる複数の明細ページを続きから読み、次�
   await completeEvent(
     subscriptionEvent("evt_during_large_invoice", id, "customer.subscription.updated"),
   );
-  expect(await savedProgress(id)).toMatchObject({ generation: 2, invoice: { after: "il_4" } });
+  expect(await savedProgress(id)).toMatchObject({ generation: 3, invoice: { after: "il_2" } });
   expect(await subscriptionRow(id)).toMatchObject({ ...originalRow, requested_gen: 3 });
 
   expect(await resume()).toEqual({ saved: null, failed: false });
-  expect(await savedProgress(id)).toMatchObject({ generation: 2, invoiceAfter: "in_large" });
+  expect(await savedProgress(id)).toMatchObject({ generation: 3, invoice: { after: "il_4" } });
   expect(await subscriptionRow(id)).toMatchObject(originalRow);
-  expect(afters).toEqual(["il_0", "il_1", "il_2", "il_3", "il_4", "il_4", "il_5"]);
+  expect(afters).toEqual(["il_0", "il_1", "il_0", "il_1", "il_2", "il_3", "il_4"]);
 
   for (let i = 0; i < 6; i++) {
     expect((await resume()).failed).toBe(false);

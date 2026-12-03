@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "611e8d45-cbf3-476d-a0cf-3f957ca7ee5a",
+  "id": "c9507020-f1da-4519-a7f2-f862c55bca3b",
   "prevId": "7830e240-086e-41c4-a350-80a8f66723b6",
   "tables": {
     "account": {
@@ -4354,6 +4354,13 @@
         "missing_confirmed_gen": {
           "name": "missing_confirmed_gen",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "missing_confirmed_account_id": {
+          "name": "missing_confirmed_account_id",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

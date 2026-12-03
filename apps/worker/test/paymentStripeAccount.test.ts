@@ -1,7 +1,10 @@
 import { expect, test, vi } from "vitest";
 import { accountFixture } from "./accountFixtures";
 import { paymentConfig } from "../src/adapters/payments/config";
-import { maintainPayments } from "../src/adapters/payments/reconciliation";
+import {
+  maintainConfiguredPayments,
+  maintainPayments,
+} from "../src/adapters/payments/reconciliation";
 import {
   adminAccount,
   completeEvent,
@@ -10,11 +13,13 @@ import {
   paymentFixtures,
   postEvent,
   priceId,
+  signedRequest,
   stripeAccountId,
   stripeHttp,
   subscriptionEvent,
   supporterPath,
   tableCount,
+  webhookPath,
   webRequest,
 } from "./paymentFixtures";
 
@@ -24,7 +29,12 @@ const setupPath = "/api/admin/payments/stripe-account";
 const setupInput = { accountId: stripeAccountId, confirm: true };
 type Admin = Awaited<ReturnType<typeof adminAccount>>;
 
-function setup(admin: Admin, body: unknown = setupInput, headers = admin.headers) {
+function setup(
+  admin: Admin,
+  body: unknown = setupInput,
+  headers = admin.headers,
+  setupId = stripeAccountId,
+) {
   return webRequest(
     setupPath,
     {
@@ -32,7 +42,7 @@ function setup(admin: Admin, body: unknown = setupInput, headers = admin.headers
       headers,
       body: JSON.stringify(body),
     },
-    admin.adminEnv,
+    { ...admin.adminEnv, PAYMENT_ACCOUNT_SETUP_ID: setupId },
   ).response;
 }
 
@@ -89,7 +99,7 @@ test("Stripe アカウント未記録なら受付と照合を止め、本人の�
   expect(fetch).not.toHaveBeenCalled();
 });
 
-test("管理者が契約のない D1 に接続先を記録すると受付と照合を始められる", async () => {
+test("Stripe アカウントを記録し、有効化用 Secret を外して受付と照合を始められる", async () => {
   const admin = await adminAccount();
   const log = vi.spyOn(console, "info").mockImplementation(() => {});
   const network = stripeIdentity();
@@ -110,6 +120,7 @@ test("管理者が契約のない D1 に接続先を記録すると受付と照�
   ]);
   expect((await setup(admin)).status).toBe(409);
   expect(network).toHaveBeenCalledTimes(2);
+  await expectPaymentsPaused(admin);
   await completeEvent(unhandledEvent());
   expect(await tableCount("payment_webhook_events")).toBe(1);
   stripeHttp((url) => {
@@ -122,6 +133,50 @@ test("管理者が契約のない D1 に接続先を記録すると受付と照�
   });
   expect(JSON.stringify(log.mock.calls)).not.toContain(stripeAccountId);
 });
+
+async function expectPaymentsPaused(admin: Admin) {
+  const settings = { ...admin.adminEnv, PAYMENT_ACCOUNT_SETUP_ID: stripeAccountId };
+  const prepare = vi.fn(() => {
+    throw new Error("Payment database must not be used");
+  });
+  const noDatabase = { ...settings, APP_DB: { prepare } as unknown as D1Database };
+  const { body, signature } = await signedRequest(unhandledEvent());
+  const webhook = webRequest(
+    webhookPath,
+    {
+      method: "POST",
+      body,
+      headers: { "Stripe-Signature": signature },
+    },
+    noDatabase,
+  );
+  expect((await webhook.response).status).toBe(503);
+  await webhook.settled();
+
+  await maintainConfiguredPayments(noDatabase, paymentConfig(settings), Date.UTC(2026, 11, 3, 18));
+  expect(vi.mocked(console.info).mock.calls).toEqual([
+    ["Payment reconciliation", { setupInProgress: 1 }],
+  ]);
+  expect(prepare).not.toHaveBeenCalled();
+
+  for (const path of ["reconcile", "pending", "subscriptions/missing"]) {
+    expect(
+      (
+        await webRequest(
+          `/api/admin/payments/${path}`,
+          {
+            method: "POST",
+            headers: admin.headers,
+          },
+          settings,
+        ).response
+      ).status,
+    ).toBe(409);
+  }
+  expect(await tableCount("payment_webhook_events")).toBe(0);
+  expect(await tableCount("payment_reconciliation_runs")).toBe(0);
+  expect(fetch).toHaveBeenCalledTimes(2);
+}
 
 test.each([{ id: "acct_different" }, { livemode: true }])(
   "Stripe の ID や価格のモードが食い違うと初期化を拒む %j",
@@ -171,4 +226,30 @@ test("同時に初期化しても、D1 の記録は1回の要求だけで作る"
   const attempts = await Promise.all([setup(admin), setup(admin)]);
   expect(attempts.map(({ status }) => status).sort()).toEqual([200, 409]);
   expect(await tableCount("payment_stripe_accounts")).toBe(1);
+});
+
+test("復元中も OAuth 再開後も、有効化用 Secret がなければ記録できない", async () => {
+  const admin = await adminAccount();
+  stripeIdentity();
+  await db
+    .prepare(
+      "UPDATE oauth_write_boundary SET phase='restoring', database_id='restored_setup_fixture' WHERE id=1",
+    )
+    .run();
+  try {
+    expect((await setup(admin, setupInput, admin.headers, "")).status).toBe(409);
+  } finally {
+    await db.prepare("UPDATE oauth_write_boundary SET phase='open' WHERE id=1").run();
+  }
+  expect((await setup(admin, setupInput, admin.headers, "")).status).toBe(409);
+  expect(await tableCount("payment_stripe_accounts")).toBe(0);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("有効化用 Secret と入力 ID が違えば Stripe を呼ばずに拒む", async () => {
+  const admin = await adminAccount();
+  stripeIdentity();
+  expect((await setup(admin, setupInput, admin.headers, "acct_other")).status).toBe(409);
+  expect(await tableCount("payment_stripe_accounts")).toBe(0);
+  expect(fetch).not.toHaveBeenCalled();
 });

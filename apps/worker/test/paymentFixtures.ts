@@ -14,17 +14,20 @@ const testBindings = bindings as typeof bindings & {
     STRIPE_WEBHOOK_SECRET: string;
     PAYMENT_CORRELATION_SECRET: string;
     STRIPE_PRICE_ID: string;
+    PAYMENT_ACCOUNT_SETUP_ID: string;
   };
   TEST_MIGRATIONS: Parameters<typeof applyD1Migrations>[1];
 };
+const { PAYMENT_ACCOUNT_SETUP_ID: setupId, ...paymentBindings } = testBindings.TEST_PAYMENT_CONFIG;
 export const env = {
   ...bindings,
-  ...testBindings.TEST_PAYMENT_CONFIG,
+  ...paymentBindings,
+  PAYMENT_ACCOUNT_SETUP_ID: "",
   APP_DB: testBindings.PAYMENT_TEST_DB,
 };
 export const db = env.APP_DB;
 export const priceId = env.STRIPE_PRICE_ID;
-export const stripeAccountId = "acct_fixture";
+export const stripeAccountId = setupId;
 export const customerId = "cus_fixture";
 export const webhookPath = "/api/payments/stripe/webhook";
 export const adminPath = "/api/admin/payments/reconcile";

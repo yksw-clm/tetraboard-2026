@@ -103,6 +103,7 @@ export function workerTestConfig(extraBindings: Record<string, string> = {}) {
               STRIPE_WEBHOOK_SECRET: "whsec_worker_fixture",
               PAYMENT_CORRELATION_SECRET: "payment-correlation-worker-fixture",
               STRIPE_PRICE_ID: "price_worker_fixture",
+              PAYMENT_ACCOUNT_SETUP_ID: "acct_fixture",
             },
             ...extraBindings,
             TEST_MIGRATIONS: await testMigrations(),

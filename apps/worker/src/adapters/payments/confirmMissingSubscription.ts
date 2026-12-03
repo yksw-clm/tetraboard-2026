@@ -25,5 +25,11 @@ export async function confirmMissingSubscription(
   if (!(await stripePriceMatches(stripe, config))) return false;
   const account = await stripe.accounts.retrieve(null);
   if (account.id !== recordedAccount) return false;
-  return confirmMissingPayment(db, id, candidate, Date.now());
+  return confirmMissingPayment(
+    db,
+    id,
+    candidate,
+    { id: recordedAccount, livemode: config.livemode },
+    Date.now(),
+  );
 }

@@ -28,6 +28,7 @@ export const paymentSubscriptions = sqliteTable(
     lastError: text("last_error", { enum: ["missing", "auth", "other"] }),
     missingConfirmedAtMs: integer("missing_confirmed_at_ms"),
     missingConfirmedGen: integer("missing_confirmed_gen"),
+    missingConfirmedAccountId: text("missing_confirmed_account_id"),
     requestedGen: integer("requested_gen").notNull().default(0),
     reconciledGen: integer("reconciled_gen").notNull().default(0),
     leaseToken: text("lease_token"),

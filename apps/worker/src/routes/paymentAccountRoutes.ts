@@ -20,7 +20,10 @@ paymentAccountRoutes.get("/account/supporter", async (c) => {
   const now = Date.now();
   const config = paymentConfig(c.env);
   const membership =
-    user.isAnonymous || !config || !(await readRecordedStripeAccount(c.env.APP_DB, config.livemode))
+    user.isAnonymous ||
+    c.env.PAYMENT_ACCOUNT_SETUP_ID ||
+    !config ||
+    !(await readRecordedStripeAccount(c.env.APP_DB, config.livemode))
       ? supporterMembership([], false, now)
       : (await readD1SupporterMemberships(c.env.APP_DB, [user.id], now)).get(user.id)!;
   return c.json({

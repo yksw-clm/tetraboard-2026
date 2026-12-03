@@ -20,6 +20,7 @@ function reconciliationCounts() {
     reconciled: 0,
     failed: 0,
     deferred: 0,
+    skipped: 0,
     unmatched: 0,
     unmatchedOpen: 0,
     wrong_price: 0,
@@ -35,11 +36,15 @@ type ReconciliationCounts = ReturnType<typeof reconciliationCounts>;
 function countResult(
   counts: ReconciliationCounts,
   duplicateAccounts: Set<string>,
-  result: ReconciliationResult | null,
+  result: ReconciliationResult | "skipped" | null,
 ) {
   counts.scanned++;
   if (!result) {
     counts.failed++;
+    return;
+  }
+  if (result === "skipped") {
+    counts.skipped++;
     return;
   }
   const { saved, failed } = result;
@@ -57,9 +62,14 @@ function countResult(
   }
 }
 
-async function requestAndReconcile(reconciliation: PaymentReconciliation, id: string) {
+async function requestAndReconcile(
+  reconciliation: PaymentReconciliation,
+  id: string,
+  source?: ReconciliationCursor["phase"],
+): Promise<ReconciliationResult | "skipped" | null> {
   try {
-    await reconciliation.store.requestReconciliation(id, reconciliation.now());
+    if (!(await reconciliation.store.requestReconciliation(id, reconciliation.now(), source)))
+      return "skipped";
   } catch {
     return null;
   }
@@ -96,7 +106,7 @@ export async function reconcileAllPayments(
       if (counts.scanned >= limit || reconciliation.now() >= deadline)
         return { ...counts, limitReached: 1, nextCursor: { phase, after: lastId } };
 
-      const result = await requestAndReconcile(reconciliation, id);
+      const result = await requestAndReconcile(reconciliation, id, phase);
       countResult(counts, duplicateAccounts, result);
       if (!result) return { ...counts, requestFailed: 1, nextCursor: { phase, after: lastId } };
       lastId = id;

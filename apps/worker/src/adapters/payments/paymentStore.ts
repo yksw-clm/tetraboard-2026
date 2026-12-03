@@ -10,7 +10,7 @@ import {
   type WebhookReceipt,
 } from "@tetraboard/context-payments";
 import { D1PaymentAccounts } from "./paymentAccounts";
-import { pendingPaymentSql, saveConfirmedMissingPayment } from "./paymentRecoveryStore";
+import { pendingPaymentSql } from "./paymentRecoveryStore";
 import { restrictPaymentMembership } from "./paymentMembershipRestriction";
 
 const openSubscription = "ended_at_ms IS NULL AND status NOT IN ('canceled', 'incomplete_expired')";
@@ -46,14 +46,19 @@ export class D1PaymentStore implements PaymentStore {
     return inserted.meta.changes === 1;
   }
 
-  async requestReconciliation(id: string, nowMs: number) {
-    await this.db
-      .prepare(`INSERT INTO payment_subscriptions (subscription_id,requested_gen,updated_at_ms) VALUES (?,1,?)
+  async requestReconciliation(id: string, nowMs: number, source?: "stripe" | "known") {
+    // Stripe 一覧で再発見したときは、照合待ちでも以前の消失判定の世代を進めます。
+    const nextGeneration = `CASE WHEN ?3='stripe' AND missing_confirmed_gen IS NOT NULL
+      THEN requested_gen+1 ELSE MAX(requested_gen,reconciled_gen+1) END`;
+    const result = await this.db
+      .prepare(`INSERT INTO payment_subscriptions (subscription_id,requested_gen,updated_at_ms) VALUES (?1,1,?2)
         ON CONFLICT(subscription_id) DO UPDATE SET
-          requested_gen=reconciled_gen+1, updated_at_ms=excluded.updated_at_ms
-        WHERE requested_gen=reconciled_gen`)
-      .bind(id, nowMs)
+          requested_gen=${nextGeneration},
+          updated_at_ms=CASE WHEN requested_gen<${nextGeneration} THEN excluded.updated_at_ms ELSE updated_at_ms END
+        WHERE ?3 IS NOT 'known' OR match_state IS NOT 'missing' OR requested_gen>reconciled_gen`)
+      .bind(id, nowMs, source ?? null)
       .run();
+    return result.meta.changes === 1;
   }
 
   async claimSubscription(id: string, nowMs: number): Promise<SubscriptionLease | null> {
@@ -86,8 +91,14 @@ export class D1PaymentStore implements PaymentStore {
     return restrictPaymentMembership(this.db, id, lease, subscription, nowMs);
   }
 
-  saveConfirmedMissing(id: string, lease: SubscriptionLease, nowMs: number) {
-    return saveConfirmedMissingPayment(this.db, id, lease, nowMs);
+  async releaseSupersededSubscription(id: string, lease: SubscriptionLease, nowMs: number) {
+    const result = await this.db
+      .prepare(`UPDATE payment_subscriptions SET reconciliation_progress=NULL,
+        lease_token=NULL, lease_expires_at_ms=NULL, next_attempt_at_ms=?1, updated_at_ms=?1
+        WHERE subscription_id=?2 AND lease_token=?3 AND lease_expires_at_ms>=?1 AND requested_gen<>?4`)
+      .bind(nowMs, id, lease.token, lease.generation)
+      .run();
+    return result.meta.changes === 1;
   }
 
   async saveSubscription(
@@ -144,9 +155,9 @@ export class D1PaymentStore implements PaymentStore {
       paid_through_ms=?8, first_paid_at_ms=?9,
       member_until_ms=CASE WHEN ${deleted} THEN NULL ELSE ?10 END,
       reconciled_gen=?11, reconciled_at_ms=?12, updated_at_ms=?12, reconciliation_progress=NULL,
-      last_error=NULL, missing_confirmed_at_ms=NULL, missing_confirmed_gen=NULL,
+      last_error=NULL, missing_confirmed_at_ms=NULL, missing_confirmed_gen=NULL, missing_confirmed_account_id=NULL,
       lease_token=NULL, lease_expires_at_ms=NULL, attempts=0, next_attempt_at_ms=NULL
-      WHERE subscription_id=?13 AND lease_token=?14 AND lease_expires_at_ms>=?12
+      WHERE subscription_id=?13 AND lease_token=?14 AND lease_expires_at_ms>=?12 AND requested_gen=?11
       RETURNING match_state, account_id, requested_gen>reconciled_gen AS pending,
         CASE WHEN ${openSubscription} THEN 1 ELSE 0 END AS is_open,
         CASE WHEN match_state='matched' AND ${openSubscription} THEN 1 + (
@@ -191,12 +202,13 @@ export class D1PaymentStore implements PaymentStore {
     nowMs: number,
     nextAttemptAtMs: number,
   ) {
-    await this.db
+    const result = await this.db
       .prepare(`UPDATE payment_subscriptions SET reconciliation_progress=?1,
         lease_token=NULL, lease_expires_at_ms=NULL, next_attempt_at_ms=?2, updated_at_ms=?3
-        WHERE subscription_id=?4 AND lease_token=?5 AND lease_expires_at_ms>=?3`)
-      .bind(JSON.stringify(progress), nextAttemptAtMs, nowMs, id, lease.token)
+        WHERE subscription_id=?4 AND lease_token=?5 AND lease_expires_at_ms>=?3 AND requested_gen=?6`)
+      .bind(JSON.stringify(progress), nextAttemptAtMs, nowMs, id, lease.token, lease.generation)
       .run();
+    return result.meta.changes === 1;
   }
 
   async failSubscription(
@@ -206,12 +218,13 @@ export class D1PaymentStore implements PaymentStore {
     nowMs: number,
     nextAttemptAtMs: number,
   ) {
-    await this.db
+    const result = await this.db
       .prepare(`UPDATE payment_subscriptions SET lease_token=NULL, lease_expires_at_ms=NULL,
       attempts=attempts+1, next_attempt_at_ms=?1, updated_at_ms=?2, last_error=?5
-      WHERE subscription_id=?3 AND lease_token=?4 AND lease_expires_at_ms>=?2`)
-      .bind(nextAttemptAtMs, nowMs, id, lease.token, reason)
+      WHERE subscription_id=?3 AND lease_token=?4 AND lease_expires_at_ms>=?2 AND requested_gen=?6`)
+      .bind(nextAttemptAtMs, nowMs, id, lease.token, reason, lease.generation)
       .run();
+    return result.meta.changes === 1;
   }
 
   async *listKnownSubscriptionIds(after: string | null): AsyncIterable<string> {
