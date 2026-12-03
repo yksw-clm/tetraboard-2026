@@ -1,0 +1,65 @@
+import type Stripe from "stripe";
+import type { SupporterConnection } from "./supporterAccess";
+
+export function checkoutParams(
+  origin: string,
+  price: string,
+  correlator: string,
+  id: string,
+  customer: string | null,
+  expiresAtMs: number,
+  checkoutText: string,
+): Stripe.Checkout.SessionCreateParams {
+  return {
+    mode: "subscription",
+    ui_mode: "hosted_page",
+    allowed_payment_method_types: ["card"],
+    line_items: [{ price, quantity: 1 }],
+    currency: "jpy",
+    locale: "ja",
+    adaptive_pricing: { enabled: false },
+    automatic_tax: { enabled: false },
+    allow_promotion_codes: false,
+    payment_method_collection: "always",
+    success_url: `${origin}/account?supporter=return`,
+    cancel_url: `${origin}/account?supporter=cancel`,
+    customer: customer ?? undefined,
+    client_reference_id: correlator,
+    metadata: { tb_attempt: id },
+    subscription_data: { metadata: { tb_ref: correlator } },
+    expires_at: expiresAtMs / 1000,
+    consent_collection: { terms_of_service: "required" },
+    custom_text: {
+      submit: { message: checkoutText },
+      terms_of_service_acceptance: {
+        message: `[利用規約](${origin}/terms)に同意し、[プライバシーポリシー](${origin}/privacy)と[特定商取引法に基づく表記](${origin}/commerce-disclosure)を確認しました。`,
+      },
+    },
+  };
+}
+
+export async function priceIsValid(connection: SupporterConnection) {
+  const price = await connection.stripe.prices.retrieve(connection.config.priceId, {
+    expand: ["product"],
+  });
+  return (
+    price.id === connection.config.priceId &&
+    price.livemode === connection.livemode &&
+    price.active &&
+    price.currency === "jpy" &&
+    price.unit_amount === 480 &&
+    price.type === "recurring" &&
+    price.billing_scheme === "per_unit" &&
+    price.recurring?.interval === "month" &&
+    price.recurring.interval_count === 1 &&
+    price.recurring.usage_type === "licensed" &&
+    !price.recurring.trial_period_days &&
+    !price.transform_quantity &&
+    !price.custom_unit_amount &&
+    (price.tax_behavior === "inclusive" || price.tax_behavior === "unspecified") &&
+    typeof price.product !== "string" &&
+    !price.product.deleted &&
+    price.product.active &&
+    price.product.livemode === connection.livemode
+  );
+}

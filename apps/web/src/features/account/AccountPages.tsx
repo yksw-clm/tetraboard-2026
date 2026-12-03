@@ -1,3 +1,4 @@
+import { SupporterManagementLink } from "./SupporterManagementLink";
 import { GuestAccountControls } from "./GuestAccountControls";
 import { PrivacyLinks } from "../privacy/PrivacyLinks";
 import { RegistrationBenefits } from "./RegistrationBenefits";
@@ -326,6 +327,7 @@ function AccountProfilePage({
                 アカウント設定
               </AppButtonLink>
             )}
+            {!user.isGuest && <SupporterManagementLink />}
             <ProfileGameButtons
               game={game}
               onChange={setGame}

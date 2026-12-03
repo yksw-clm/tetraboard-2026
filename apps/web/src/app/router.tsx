@@ -215,6 +215,14 @@ export const router = createBrowserRouter([
         hydrateFallbackElement: <AppPageLoading message="アカウント設定を読み込んでいます…" />,
       },
       {
+        path: "/account/supporter",
+        lazy: async () => ({
+          Component: (await import("../features/account/SupporterManagementPage"))
+            .SupporterManagementPage,
+        }),
+        hydrateFallbackElement: <AppPageLoading message="契約情報を読み込んでいます…" />,
+      },
+      {
         path: "/account/deletion",
         lazy: async () => ({
           Component: (await import("../features/privacy/DeletionPage")).DeletionPage,

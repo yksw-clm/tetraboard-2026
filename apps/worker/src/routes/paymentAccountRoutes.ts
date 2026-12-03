@@ -1,9 +1,33 @@
 import { supporterMembership } from "@tetraboard/context-payments";
 import { Hono } from "hono";
-import { accountIdentity } from "../adapters/account/auth";
+import {
+  supporterCancellationInput,
+  supporterCheckoutInput,
+  type SupporterManagement,
+} from "@tetraboard/protocol";
+import { z } from "zod";
+import { accountIdentity, accountSessionIdentity } from "../adapters/account/auth";
 import { paymentConfig } from "../adapters/payments/config";
 import { readD1SupporterMemberships } from "../adapters/payments/paymentMemberships";
 import { readRecordedStripeAccount } from "../adapters/payments/stripeAccountBinding";
+
+import {
+  connectSupporter,
+  supporterWritesAvailable,
+  validSupporterSession,
+} from "../adapters/payments/supporterAccess";
+import { startSupporterCheckout } from "../adapters/payments/supporterCheckout";
+import { supporterOffer } from "../adapters/payments/supporterOffer";
+import {
+  acceptCancellation,
+  cancellationView,
+  localCancellationView,
+  validPortalToken,
+} from "../adapters/payments/supporterManagement";
+import { managedSubscription, cancellationScope } from "../adapters/payments/supporterContracts";
+import { reconcileCancellation } from "../adapters/payments/supporterCancellation";
+import { openCardUpdate } from "../adapters/payments/supporterPortal";
+import { readBoardJson } from "./boardInput";
 
 export const paymentAccountRoutes = new Hono<{ Bindings: Env }>();
 
@@ -33,4 +57,113 @@ paymentAccountRoutes.get("/account/supporter", async (c) => {
     firstPaidAt:
       membership.firstPaidAt === null ? null : new Date(membership.firstPaidAt).toISOString(),
   });
+});
+
+const supporterBase = "/account/supporter";
+const supporterUnavailable = {
+  code: "unavailable",
+  message: "サポーターの契約を確認できませんでした。",
+};
+const supporterSessionRequired = { code: "unauthorized", message: "ログインしてください。" };
+
+paymentAccountRoutes.use(`${supporterBase}/*`, async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  if (c.req.method === "POST" && c.req.header("Origin") !== c.env.APP_ORIGIN)
+    return c.json({ code: "wrong_origin" }, 403);
+  await next();
+});
+
+async function managementIdentity(request: Request, env: Env) {
+  const identity = await accountSessionIdentity(request, env, { refresh: false });
+  return identity && { accountId: identity.user.id, sessionId: identity.sessionId };
+}
+
+paymentAccountRoutes.get(`${supporterBase}/offer`, async (c) =>
+  c.json(await supporterOffer(c.env, await managementIdentity(c.req.raw, c.env))),
+);
+
+paymentAccountRoutes.post(`${supporterBase}/checkout`, async (c) => {
+  const identity = await managementIdentity(c.req.raw, c.env);
+  if (!identity) return c.json(supporterSessionRequired, 401);
+  const input = supporterCheckoutInput.safeParse(await readBoardJson(c.req.raw, 4096));
+  if (!input.success) return c.json({ code: "invalid_input" }, 400);
+  const result = await startSupporterCheckout(c.env, identity, input.data);
+  if (result.code === "ready") return c.json({ url: result.url });
+  if (result.code === "processing") {
+    c.header("Retry-After", "10");
+    return c.json(result, 202);
+  }
+  return c.json(result, result.code === "unavailable" ? 503 : 409);
+});
+
+paymentAccountRoutes.get(`${supporterBase}/cancel`, async (c) => {
+  const identity = await managementIdentity(c.req.raw, c.env);
+  if (!identity || !(await validSupporterSession(c.env, identity)))
+    return c.json(supporterSessionRequired, 401);
+  const scope = await cancellationScope(c.env);
+  if (!scope) return c.json(supporterUnavailable, 503);
+  let view: SupporterManagement | null = null;
+  try {
+    const connection = await connectSupporter(c.env);
+    if (connection) {
+      const target = await managedSubscription(connection, identity.accountId);
+      view =
+        (target === "review" ? await localCancellationView(scope, identity) : null) ??
+        (await cancellationView(connection, identity, target));
+    }
+  } catch {
+    // Stripe can be unavailable while the site's receipt remains available.
+  }
+  view ??= await localCancellationView(scope, identity);
+  if (!(await validSupporterSession(c.env, identity))) return c.json(supporterSessionRequired, 401);
+  return view ? c.json(view) : c.json(supporterUnavailable, 503);
+});
+
+paymentAccountRoutes.post(`${supporterBase}/cancel`, async (c) => {
+  const identity = await managementIdentity(c.req.raw, c.env);
+  if (!identity || !(await validSupporterSession(c.env, identity)))
+    return c.json(supporterSessionRequired, 401);
+  const input = supporterCancellationInput.safeParse(await readBoardJson(c.req.raw, 4096));
+  if (!input.success) return c.json({ code: "invalid_input" }, 400);
+  if (!(await supporterWritesAvailable(c.env))) return c.json(supporterUnavailable, 503);
+  const scope = await cancellationScope(c.env);
+  if (!scope) return c.json(supporterUnavailable, 503);
+  const receipt = await acceptCancellation(scope, identity, input.data.confirmationToken);
+  if (!receipt) return c.json({ code: "confirmation_required" }, 409);
+
+  let view: SupporterManagement | null = null;
+  try {
+    const connection = await connectSupporter(c.env);
+    if (connection) {
+      await reconcileCancellation(connection, receipt);
+      const current = await managedSubscription(connection, identity.accountId);
+      if (current && current !== "review" && current.subscription.id === receipt.subscription_id)
+        view = await cancellationView(connection, identity, current);
+    }
+  } catch {
+    // A failed provider check cannot undo the committed receipt.
+  }
+  view ??= await localCancellationView(scope, identity);
+  if (!(await validSupporterSession(c.env, identity))) return c.json(supporterSessionRequired, 401);
+  if (!view) return c.json(supporterUnavailable, 503);
+  if (view.state === "pending") c.header("Retry-After", "10");
+  return c.json(view, view.state === "pending" ? 202 : 200);
+});
+
+paymentAccountRoutes.post(`${supporterBase}/portal`, async (c) => {
+  const identity = await managementIdentity(c.req.raw, c.env);
+  if (!identity || !(await validSupporterSession(c.env, identity)))
+    return c.json(supporterSessionRequired, 401);
+  const input = z.strictObject({}).safeParse(await readBoardJson(c.req.raw, 4096));
+  if (!input.success) return c.json({ code: "invalid_input" }, 400);
+  if (!(await supporterWritesAvailable(c.env))) return c.json(supporterUnavailable, 503);
+  const connection = await connectSupporter(c.env);
+  if (!connection) return c.json(supporterUnavailable, 503);
+  const target = await managedSubscription(connection, identity.accountId);
+  if (!target || target === "review") return c.json({ code: "review" }, 409);
+  const token = c.req.header("X-Supporter-Confirmation");
+  if (!token || !(await validPortalToken(connection, identity, target, token)))
+    return c.json({ code: "confirmation_required" }, 409);
+  const url = await openCardUpdate(connection, identity, target);
+  return url ? c.json({ url }) : c.json({ code: "review" }, 409);
 });

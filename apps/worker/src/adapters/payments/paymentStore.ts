@@ -42,6 +42,14 @@ export class D1PaymentStore implements PaymentStore {
             requested_gen=requested_gen+1, updated_at_ms=excluded.updated_at_ms`)
           .bind(subscriptionId, receivedAtMs),
       );
+    if (subscriptionId && eventType === "invoice.paid")
+      statements.push(
+        this.db
+          .prepare(`UPDATE payment_cancellation_requests SET renewal_gen=renewal_gen+1,
+        renewal_checked_at_ms=NULL,renewal_scan_after=NULL,next_attempt_at_ms=0
+        WHERE subscription_id=? AND first_reflected_at_ms IS NOT NULL AND changes()=1`)
+          .bind(subscriptionId),
+      );
     const [inserted] = await this.db.batch(statements);
     return inserted.meta.changes === 1;
   }
@@ -115,6 +123,9 @@ export class D1PaymentStore implements PaymentStore {
       this.db
         .prepare(`UPDATE payment_webhook_events SET processed_at_ms=?1
         WHERE subscription_id=?2 AND processed_at_ms IS NULL
+          AND (checkout_session_id IS NULL OR EXISTS(SELECT 1 FROM payment_checkout_sessions cs
+            WHERE cs.session_id=checkout_session_id AND cs.checked_at_ms IS NOT NULL
+              AND cs.requested_gen=cs.reconciled_gen))
           AND EXISTS(SELECT 1 FROM payment_subscriptions
             WHERE subscription_id=?2 AND requested_gen=reconciled_gen AND reconciled_gen=?3
               AND reconciled_at_ms=?1)`)

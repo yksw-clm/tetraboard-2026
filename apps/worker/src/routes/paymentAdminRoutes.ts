@@ -1,3 +1,5 @@
+import { connectSupporter } from "../adapters/payments/supporterAccess";
+import { reconcileSupporterRecovery } from "../adapters/payments/supporterRecovery";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { adminIdentity } from "../admin/auth";
@@ -126,4 +128,28 @@ paymentAdminRoutes.post("/admin/payments/subscriptions/missing", async (c) => {
   );
   if (!confirmed) return c.json({ message: "契約の消失を確認できませんでした。" }, 409);
   return c.json({ confirmed: true });
+});
+
+const checkoutRecoveryInput = z.strictObject({
+  start: z.literal(true).optional(),
+  expireOpen: z.boolean().optional(),
+  delta: z.boolean().optional(),
+  purpose: z.enum(["restore", "retire"]).optional(),
+});
+
+paymentAdminRoutes.post("/admin/payments/checkout/reconcile", async (c) => {
+  if (c.env.PAYMENT_ACCOUNT_SETUP_ID) return setupInProgress(c);
+  const input = checkoutRecoveryInput.safeParse(await readPaymentAdminBody(c.req.raw));
+  if (
+    !input.success ||
+    (!input.data.start &&
+      (input.data.expireOpen !== undefined ||
+        input.data.delta !== undefined ||
+        input.data.purpose !== undefined))
+  )
+    return invalidInput(c);
+  const connection = await connectSupporter(c.env);
+  if (!connection) return uninitialized(c);
+  const result = await reconcileSupporterRecovery(connection, input.data);
+  return result ? c.json(result) : c.json({ message: "決済復元の状態を確認してください。" }, 409);
 });

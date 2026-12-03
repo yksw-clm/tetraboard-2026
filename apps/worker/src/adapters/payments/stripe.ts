@@ -14,11 +14,12 @@ import {
 } from "@tetraboard/context-payments";
 
 export const paymentCorrelatorMetadataKey = "tb_ref";
+export const stripePaymentApiVersion = "2026-11-18.endive";
 const stripeRequestTimeoutMs = 10_000;
 
 export function createStripeClient(secretKey: string) {
   return new Stripe(secretKey, {
-    apiVersion: "2026-11-18.endive",
+    apiVersion: stripePaymentApiVersion,
     httpClient: Stripe.createFetchHttpClient(),
     maxNetworkRetries: 0,
     timeout: stripeRequestTimeoutMs,
@@ -111,6 +112,7 @@ export class StripePaymentProcessor implements PaymentProcessor {
   constructor(
     private readonly client: Stripe,
     private readonly priceId: string,
+    private readonly checkoutPrice?: (subscriptionId: string) => Promise<string | null>,
   ) {}
 
   async readSubscription(id: string, budget: ReconciliationBudget): Promise<StripeSubscription> {
@@ -119,13 +121,14 @@ export class StripePaymentProcessor implements PaymentProcessor {
       (options) => this.client.subscriptions.retrieve(id, {}, options),
       true,
     );
+    const priceId = (await this.checkoutPrice?.(id)) ?? this.priceId;
     const stripeCustomerId = stripeObjectId(subscription.customer);
     if (!stripeCustomerId) throw new Error("Missing Stripe customer");
     let currentPeriodEndMs: number | null = null;
     let items = subscription.items;
     for (;;) {
       for (const item of items.data) {
-        if (item.price.id === this.priceId) {
+        if (item.price.id === priceId) {
           const endMs = item.current_period_end * 1000;
           currentPeriodEndMs = Math.max(currentPeriodEndMs ?? endMs, endMs);
         }
@@ -142,7 +145,7 @@ export class StripePaymentProcessor implements PaymentProcessor {
     return {
       stripeCustomerId,
       correlator: subscription.metadata[paymentCorrelatorMetadataKey] ?? null,
-      supporterPriceId: this.priceId,
+      supporterPriceId: priceId,
       hasPrice: currentPeriodEndMs !== null,
       status: subscription.status,
       cancelAtPeriodEnd: subscription.cancel_at_period_end,

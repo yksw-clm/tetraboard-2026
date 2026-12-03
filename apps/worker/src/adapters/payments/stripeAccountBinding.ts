@@ -7,12 +7,16 @@ import {
 import type Stripe from "stripe";
 import type { PaymentConfig, StripeAccountConfig } from "./config";
 import { D1PaymentStore } from "./paymentStore";
+import { reconciledCheckoutPrice } from "./subscriptionPrice";
 import { createStripeClient, StripePaymentProcessor } from "./stripe";
 
 const canInitialize = `NOT EXISTS(SELECT 1 FROM payment_stripe_accounts)
   AND NOT EXISTS(SELECT 1 FROM payment_subscriptions)
   AND NOT EXISTS(SELECT 1 FROM payment_accounts)
   AND NOT EXISTS(SELECT 1 FROM payment_webhook_events)
+  AND NOT EXISTS(SELECT 1 FROM payment_checkout_attempts)
+  AND NOT EXISTS(SELECT 1 FROM payment_checkout_sessions)
+  AND NOT EXISTS(SELECT 1 FROM payment_cancellation_requests)
   AND NOT EXISTS(SELECT 1 FROM oauth_write_boundary WHERE id=1 AND phase='restoring')`;
 
 export function readStripeAccountRecord(db: D1Database) {
@@ -78,7 +82,9 @@ export function createPaymentReconciler(binding: MatchedStripeAccountBinding) {
   const { stripe, config } = binding[verifiedStripeConnection];
   const reconciliation = {
     store: new D1PaymentStore(binding.db, config.correlationSecret),
-    processor: new StripePaymentProcessor(stripe, config.priceId),
+    processor: new StripePaymentProcessor(stripe, config.priceId, (id) =>
+      reconciledCheckoutPrice(binding.db, binding.accountId, binding.livemode, id),
+    ),
     now: Date.now,
   };
   return {
