@@ -4,7 +4,7 @@ import { paymentConfig } from "../src/adapters/payments/config";
 import { maintainPayments } from "../src/adapters/payments/reconciliation";
 import {
   advanceScheduledReconciliationRun,
-  readScheduledReconciliationRun,
+  getOrStartScheduledReconciliationRun,
 } from "../src/adapters/payments/reconciliationRuns";
 import {
   adminAccount,
@@ -17,7 +17,7 @@ import {
   line,
   list,
   paymentFixtures,
-  stripeHttp,
+  stripeReconciliationHttp,
   subscription,
   subscriptionEvent,
   subscriptionRow,
@@ -49,11 +49,13 @@ test("日本時間3時台に開始し、途中で一覧の先頭に契約が増�
   expect(fetch).not.toHaveBeenCalled();
   await maintainPayments(db, config, scheduledAt);
   expect(await tableCount("payment_subscriptions")).toBe(100);
-  expect(await readScheduledReconciliationRun(db, scheduledAt + hourMs, scheduledAt)).toEqual({
-    phase: "stripe",
-    after: ids[99],
-    startedAtMs: scheduledAt,
-  });
+  expect(await getOrStartScheduledReconciliationRun(db, scheduledAt + hourMs, scheduledAt)).toEqual(
+    {
+      phase: "stripe",
+      after: ids[99],
+      startedAtMs: scheduledAt,
+    },
+  );
 
   vi.mocked(fetch).mockClear();
   const newId = "sub_daily_new";
@@ -65,9 +67,9 @@ test("日本時間3時台に開始し、途中で一覧の先頭に契約が増�
     .all<{ subscription_id: string }>();
   expect(new Set(results.map((row) => row.subscription_id))).toEqual(new Set(ids));
   expect(await subscriptionRow(newId)).toBeNull();
-  expect(await readScheduledReconciliationRun(db, scheduledAt + hourMs, scheduledAt)).toMatchObject(
-    { phase: "known", after: null },
-  );
+  expect(
+    await getOrStartScheduledReconciliationRun(db, scheduledAt + hourMs, scheduledAt),
+  ).toMatchObject({ phase: "known", after: null });
   expect(
     log.mock.calls
       .filter(([label]) => label === "Full payment reconciliation")
@@ -82,11 +84,11 @@ test("日本時間3時台に開始し、途中で一覧の先頭に契約が増�
   await maintainPayments(db, config, scheduledAt + 2 * hourMs);
   expect(subscriptionListCursors()).toEqual([]);
   expect(
-    await readScheduledReconciliationRun(db, scheduledAt + 2 * hourMs, scheduledAt),
+    await getOrStartScheduledReconciliationRun(db, scheduledAt + 2 * hourMs, scheduledAt),
   ).toMatchObject({ phase: "known", after: [...ids].sort()[99] });
   await maintainPayments(db, config, scheduledAt + 3 * hourMs);
   expect(
-    await readScheduledReconciliationRun(db, scheduledAt + 3 * hourMs, scheduledAt),
+    await getOrStartScheduledReconciliationRun(db, scheduledAt + 3 * hourMs, scheduledAt),
   ).toBeNull();
   vi.mocked(fetch).mockClear();
   installStripe({ [newId]: subscription(newId) }, {});
@@ -96,7 +98,7 @@ test("日本時間3時台に開始し、途中で一覧の先頭に契約が増�
 });
 
 test("進捗更新は取得時のカーソルと開始時刻が一致する場合だけ反映する", async () => {
-  const read = (at: number) => readScheduledReconciliationRun(db, at, at);
+  const read = (at: number) => getOrStartScheduledReconciliationRun(db, at, at);
   const first = (await read(scheduledAt))!;
   const overlapping = (await read(scheduledAt))!;
   expect(first).toEqual(overlapping);
@@ -122,7 +124,7 @@ test("進捗更新は取得時のカーソルと開始時刻が一致する場�
 
 test("Stripe の一覧取得が失敗したら終了扱いにせず、次の毎時実行で同じ位置から再試行する", async () => {
   const log = vi.spyOn(console, "info").mockImplementation(() => {});
-  const initial = (await readScheduledReconciliationRun(db, scheduledAt, scheduledAt))!;
+  const initial = (await getOrStartScheduledReconciliationRun(db, scheduledAt, scheduledAt))!;
   const cursor = "sub_before_failure";
   await advanceScheduledReconciliationRun(
     db,
@@ -130,7 +132,7 @@ test("Stripe の一覧取得が失敗したら終了扱いにせず、次の毎�
     { phase: "stripe", after: cursor },
     scheduledAt,
   );
-  stripeHttp((url) => {
+  stripeReconciliationHttp((url) => {
     expect(url.searchParams.get("starting_after")).toBe(cursor);
     return Response.json({ error: { type: "api_error" } }, { status: 500 });
   });
@@ -221,7 +223,7 @@ test.each([false, true])(
         /^Payment reconciliation failed$/,
       );
       expect(
-        await readScheduledReconciliationRun(db, scheduledAt + hourMs, scheduledAt),
+        await getOrStartScheduledReconciliationRun(db, scheduledAt + hourMs, scheduledAt),
       ).toMatchObject({ phase: "stripe", after: expectedCursor });
       expect(await subscriptionRow(blocked)).toBeNull();
       expect(await subscriptionRow(later)).toBeNull();
@@ -248,7 +250,7 @@ test("要求を保存した契約のStripe照合が失敗しても、再試行�
   vi.spyOn(Date, "now").mockReturnValue(scheduledAt);
   const failed = "sub_full_failure";
   const next = "sub_full_success";
-  stripeHttp((url) => {
+  stripeReconciliationHttp((url) => {
     if (url.pathname === "/v1/subscriptions")
       return Response.json(list([subscription(failed), subscription(next)]));
     if (url.pathname === `/v1/subscriptions/${failed}`)
@@ -267,9 +269,9 @@ test("要求を保存した契約のStripe照合が失敗しても、再試行�
     next_attempt_at_ms: scheduledAt + 60_000,
   });
   expect(await subscriptionRow(next)).toMatchObject({ reconciled_gen: 1 });
-  expect(await readScheduledReconciliationRun(db, scheduledAt + hourMs, scheduledAt)).toMatchObject(
-    { phase: "known", after: null },
-  );
+  expect(
+    await getOrStartScheduledReconciliationRun(db, scheduledAt + hourMs, scheduledAt),
+  ).toMatchObject({ phase: "known", after: null });
   expect(log.mock.calls).toContainEqual([
     "Full payment reconciliation",
     expect.objectContaining({ failed: 1, requestFailed: 0, reconciled: 1 }),
@@ -287,7 +289,7 @@ test.each(["cron", "admin"])(
     vi.spyOn(Date, "now").mockImplementation(() => now);
     const first = "sub_time_first";
     const next = "sub_time_next";
-    stripeHttp((url) => {
+    stripeReconciliationHttp((url) => {
       if (url.pathname === "/v1/subscriptions") {
         now = started + fullReconciliationTimeLimitMs - 1;
         return Response.json(list([subscription(first), subscription(next)]));
@@ -301,7 +303,9 @@ test.each(["cron", "admin"])(
 
     if (entry === "cron") {
       await maintainPayments(db, config, scheduledAt);
-      expect(await readScheduledReconciliationRun(db, scheduledAt + hourMs, now)).toMatchObject({
+      expect(
+        await getOrStartScheduledReconciliationRun(db, scheduledAt + hourMs, now),
+      ).toMatchObject({
         phase: "stripe",
         after: first,
       });

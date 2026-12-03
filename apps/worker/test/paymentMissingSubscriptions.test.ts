@@ -10,12 +10,16 @@ import {
   list,
   paymentFixtures,
   priceId,
+  signedRequest,
   stripeAccountId,
   stripeHttp,
+  stripeReconciliationHttp,
+  stripeRequestPaths,
   subscription,
   subscriptionEvent,
   subscriptionRow,
   supporterPath,
+  webhookPath,
   webRequest,
 } from "./paymentFixtures";
 
@@ -24,7 +28,6 @@ const pendingPath = "/api/admin/payments/pending";
 const missingPath = "/api/admin/payments/subscriptions/missing";
 const id = "sub_missing_recovery";
 type Admin = Awaited<ReturnType<typeof adminAccount>>;
-
 function request(
   admin: Admin,
   path: string,
@@ -86,7 +89,7 @@ async function membership(admin: Admin) {
 test("繰り返す消失エラーは運営者の確認まで pending に残り、復帰すれば再び通常の資格になる", async () => {
   const { admin, contract, paid } = await knownSupporter();
   const log = vi.spyOn(console, "info").mockImplementation(() => {});
-  stripeHttp((url) =>
+  stripeReconciliationHttp((url) =>
     url.pathname === "/v1/subscriptions" ? Response.json(list([])) : missingError(),
   );
   await completeEvent(subscriptionEvent("evt_first_missing", id, "customer.subscription.updated"));
@@ -113,7 +116,7 @@ test("繰り返す消失エラーは運営者の確認まで pending に残り�
   const response = await confirmMissing(admin);
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ confirmed: true });
-  expect(verification.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+  expect(stripeRequestPaths()).toEqual([
     `/v1/subscriptions/${id}`,
     `/v1/prices/${priceId}`,
     "/v1/account",
@@ -139,9 +142,8 @@ test("繰り返す消失エラーは運営者の確認まで pending に残り�
     nextCursor: null,
     summary: { pending: 0, missing: 1 },
   });
-  expect(verification).not.toHaveBeenCalled();
+  expect(stripeRequestPaths()).toEqual([`/v1/prices/${priceId}`, "/v1/account"]);
   expect(await subscriptionRow(id)).toMatchObject({ requested_gen: 2, reconciled_gen: 2 });
-
   installStripe({ [id]: contract }, { [id]: [paid] });
   await completeEvent(
     subscriptionEvent("evt_restored_contract", id, "customer.subscription.updated"),
@@ -340,7 +342,7 @@ test("Stripe 確認中に受付世代が進むと古い確認結果を破棄す�
 });
 
 test("別 sandbox の単体取得が404でも照合待ちに残り、消失確認は拒む", async () => {
-  const { admin, contract } = await confirmedSupporter();
+  const { admin } = await confirmedSupporter();
   const alternatePriceId = "price_other_sandbox";
   const bindings = {
     ...admin.adminEnv,
@@ -351,21 +353,21 @@ test("別 sandbox の単体取得が404でも照合待ちに残り、消失確�
     if (url.pathname === "/v1/account") return Response.json({ id: "acct_other" });
     if (url.pathname === `/v1/prices/${alternatePriceId}`)
       return Response.json({ id: alternatePriceId, livemode: false });
-    if (url.pathname === "/v1/subscriptions") {
-      expect(url.searchParams.get("price")).toBe(alternatePriceId);
-      return Response.json(list([contract]));
-    }
     expect(url.pathname).toBe(`/v1/subscriptions/${id}`);
     return missingError();
   });
-  const reconciliation = await request(
-    admin,
-    "/api/admin/payments/reconcile",
-    {},
-    admin.headers,
+  const { body, signature } = await signedRequest(subscriptionEvent("evt_other_sandbox", id));
+  const webhook = webRequest(
+    webhookPath,
+    {
+      method: "POST",
+      body,
+      headers: { "Stripe-Signature": signature },
+    },
     bindings,
   );
-  expect(await reconciliation.json()).toMatchObject({ failed: 1, summary: { pending: 1 } });
+  expect((await webhook.response).status).toBe(200);
+  await webhook.settled();
   const before = await subscriptionRow(id);
   expect(before).toMatchObject({
     requested_gen: 3,
@@ -374,7 +376,6 @@ test("別 sandbox の単体取得が404でも照合待ちに残り、消失確�
     missing_confirmed_account_id: stripeAccountId,
   });
   network.mockClear();
-
   const response = await request(
     admin,
     missingPath,
@@ -383,7 +384,7 @@ test("別 sandbox の単体取得が404でも照合待ちに残り、消失確�
     bindings,
   );
   expect(response.status).toBe(409);
-  expect(network.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+  expect(stripeRequestPaths()).toEqual([
     `/v1/subscriptions/${id}`,
     `/v1/prices/${alternatePriceId}`,
     "/v1/account",
@@ -394,7 +395,7 @@ test("別 sandbox の単体取得が404でも照合待ちに残り、消失確�
 
 test("再発見後の請求書取得が失敗した契約は pending に戻り、成功時に Stripe の資格を再確定する", async () => {
   const { admin, contract, paid } = await confirmedSupporter();
-  stripeHttp((url) => {
+  stripeReconciliationHttp((url) => {
     if (url.pathname === "/v1/subscriptions") return Response.json(list([contract]));
     if (url.pathname === "/v1/invoices") return stripeError(500, "upstream");
     return Response.json(contract);
@@ -439,7 +440,7 @@ test.each([
   "確認済みの契約が再発見され、単体取得が $status なら照合待ちに残る",
   async ({ status, reason }) => {
     const { admin, contract } = await confirmedSupporter();
-    stripeHttp((url) =>
+    stripeReconciliationHttp((url) =>
       url.pathname === "/v1/subscriptions"
         ? Response.json(list([contract]))
         : stripeError(status, "resource_missing"),

@@ -21,6 +21,7 @@ import {
   postEvent,
   priceId,
   stripeHttp,
+  stripeReconciliationHttp,
   subscription,
   subscriptionEvent,
   subscriptionRow,
@@ -91,7 +92,7 @@ test("Webhook、定期処理、管理照合は占有を共有し、引き継ぎ�
   const started = Promise.withResolvers<void>();
   const release = Promise.withResolvers<Response>();
   let reads = 0;
-  stripeHttp(async (url) => {
+  stripeReconciliationHttp(async (url) => {
     if (url.pathname === "/v1/subscriptions") return Response.json(list([latest]));
     if (url.pathname === "/v1/invoices")
       return Response.json(list([invoice("in_lease", [line(id, start, end)])]));

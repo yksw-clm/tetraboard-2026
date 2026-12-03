@@ -7,10 +7,11 @@ import type { PaymentConfig } from "./config";
 import { D1PaymentStore } from "./paymentStore";
 import {
   advanceScheduledReconciliationRun,
-  readScheduledReconciliationRun,
+  hasScheduledReconciliationWork,
+  getOrStartScheduledReconciliationRun,
 } from "./reconciliationRuns";
 import { createStripeClient, StripePaymentProcessor } from "./stripe";
-import { readRecordedStripeAccount } from "./stripeAccountBinding";
+import { checkStripeAccountBinding, readStripeAccountRecord } from "./stripeAccountBinding";
 
 export function paymentReconciliation(
   db: D1Database,
@@ -41,15 +42,28 @@ export async function maintainPayments(
   config: PaymentConfig,
   scheduledAt = Date.now(),
 ) {
-  if (!(await readRecordedStripeAccount(db, config.livemode))) {
+  const account = await readStripeAccountRecord(db);
+  if (!account) {
     console.info("Payment reconciliation", { uninitialized: 1 });
     return;
   }
-  const reconciliation = paymentReconciliation(db, config);
-  const due = await reconcileDuePayments(reconciliation);
-  console.info("Payment reconciliation", due);
-  const fullFailed = await runScheduledFullReconciliation(db, reconciliation, scheduledAt);
-  if (due.failed > 0 || fullFailed) throw new Error("Payment reconciliation failed");
+  const stripe = createStripeClient(config.secretKey);
+  const reconciliation = paymentReconciliation(db, config, stripe);
+  const modeMatches = account.livemode === Number(config.livemode);
+  let dueFailed = false;
+  if (modeMatches) {
+    const due = await reconcileDuePayments(reconciliation);
+    console.info("Payment reconciliation", due);
+    dueFailed = due.failed > 0;
+  }
+  let fullFailed = false;
+  if (await hasScheduledReconciliationWork(db, scheduledAt)) {
+    const binding = await checkStripeAccountBinding(db, config, stripe);
+    if (binding.status !== "matched") throw new Error("Payment reconciliation failed");
+    fullFailed = await runScheduledFullReconciliation(db, reconciliation, scheduledAt);
+  }
+  if (dueFailed || fullFailed) throw new Error("Payment reconciliation failed");
+  if (!modeMatches) console.info("Payment reconciliation", { uninitialized: 1 });
 }
 
 async function runScheduledFullReconciliation(
@@ -57,7 +71,7 @@ async function runScheduledFullReconciliation(
   reconciliation: PaymentReconciliation,
   scheduledAt: number,
 ) {
-  const run = await readScheduledReconciliationRun(db, scheduledAt, reconciliation.now());
+  const run = await getOrStartScheduledReconciliationRun(db, scheduledAt, reconciliation.now());
   if (!run) return false;
   const { nextCursor, ...counts } = await reconcileAllPayments(reconciliation, {
     phase: run.phase,

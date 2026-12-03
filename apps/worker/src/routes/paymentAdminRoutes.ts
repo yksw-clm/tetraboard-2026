@@ -7,7 +7,9 @@ import { confirmMissingSubscription } from "../adapters/payments/confirmMissingS
 import { readPendingPayments } from "../adapters/payments/paymentRecoveryStore";
 import { readPaymentSummary } from "../adapters/payments/paymentStore";
 import { paymentReconciliation } from "../adapters/payments/reconciliation";
+import { createStripeClient } from "../adapters/payments/stripe";
 import {
+  checkStripeAccountBinding,
   readRecordedStripeAccount,
   recordStripeAccount,
 } from "../adapters/payments/stripeAccountBinding";
@@ -87,7 +89,14 @@ paymentAdminRoutes.post("/admin/payments/reconcile", async (c) => {
   if (!(await readRecordedStripeAccount(c.env.APP_DB, config.livemode))) return uninitialized(c);
   const input = reconciliationInput.safeParse(await readPaymentAdminBody(c.req.raw));
   if (!input.success) return invalidInput(c);
-  const result = await reconcileAllPayments(paymentReconciliation(c.env.APP_DB, config), {
+  const stripe = createStripeClient(config.secretKey);
+  const binding = await checkStripeAccountBinding(c.env.APP_DB, config, stripe);
+  if (binding.status === "mismatch")
+    return c.json({ message: "Stripe の接続先が決済の記録と一致しません。" }, 409);
+  if (binding.status === "unavailable")
+    return c.json({ message: "Stripe の接続先を確認できませんでした。" }, 503);
+
+  const result = await reconcileAllPayments(paymentReconciliation(c.env.APP_DB, config, stripe), {
     phase: input.data.phase,
     after: input.data.after ?? null,
   });

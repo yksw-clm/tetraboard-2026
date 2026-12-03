@@ -3,21 +3,38 @@ import { hourMs, type ReconciliationCursor } from "@tetraboard/context-payments"
 const runName = "daily";
 type ReconciliationRun = ReconciliationCursor & { startedAtMs: number };
 
-export async function readScheduledReconciliationRun(
+function dailyReconciliationStart(scheduledAtMs: number) {
+  return new Date(scheduledAtMs).getUTCHours() === 18
+    ? Math.floor(scheduledAtMs / hourMs) * hourMs
+    : null;
+}
+
+export async function hasScheduledReconciliationWork(db: D1Database, scheduledAtMs: number) {
+  const run = await db
+    .prepare("SELECT started_at_ms, completed_at_ms FROM payment_reconciliation_runs WHERE name=?")
+    .bind(runName)
+    .first<{ started_at_ms: number; completed_at_ms: number | null }>();
+  const startAt = dailyReconciliationStart(scheduledAtMs);
+  return (
+    run?.completed_at_ms === null || (startAt !== null && (!run || run.started_at_ms < startAt))
+  );
+}
+
+export async function getOrStartScheduledReconciliationRun(
   db: D1Database,
   scheduledAtMs: number,
   nowMs: number,
 ) {
-  if (new Date(scheduledAtMs).getUTCHours() === 18) {
+  const startAt = dailyReconciliationStart(scheduledAtMs);
+  if (startAt !== null) {
     // 同じ3時台の再実行で、完了済みの照合を最初から始めないようにします。
-    const startOfHour = Math.floor(scheduledAtMs / hourMs) * hourMs;
     await db
       .prepare(`INSERT INTO payment_reconciliation_runs (name, started_at_ms, updated_at_ms)
         VALUES (?, ?, ?)
         ON CONFLICT(name) DO UPDATE SET phase='stripe', cursor=NULL, started_at_ms=excluded.started_at_ms,
           updated_at_ms=excluded.updated_at_ms, completed_at_ms=NULL
         WHERE completed_at_ms IS NOT NULL AND started_at_ms<excluded.started_at_ms`)
-      .bind(runName, startOfHour, nowMs)
+      .bind(runName, startAt, nowMs)
       .run();
   }
   return db

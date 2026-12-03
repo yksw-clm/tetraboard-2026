@@ -283,7 +283,7 @@ mise exec -- bun run --cwd apps/worker wrangler d1 execute tetraboard-lobby-loca
 
 1. 公開を止めたまま [退会の復元手順](privacy.md#障害復元時の-oauth-再開条件) に従います。決済を照合する前に削除台帳を戻し、`0073_payments.sql` を含む migration を適用します。復元中も復元後も `PAYMENT_ACCOUNT_SETUP_ID` は設定しません。
 2. 復元前にその環境で使っていた `PAYMENT_CORRELATION_SECRET` が設定されていることを、値を記録せずに確認します。復元先の D1 の `payment_stripe_accounts` の `account_id` と `livemode` が復元元の環境で使っていた Stripe アカウントとモードに一致することを確認します。記録がない場合や一致しない場合は消失の確認を行えず、公開を再開しません。復元元の記録を確認し、接続先から記録を作り直さないでください。
-3. 復元先の Worker で Google 管理者セッションを使い、同一 Origin から `POST /api/admin/payments/reconcile` を実行します。先頭は JSON 本文を `{"phase":"stripe","after":null}` にします。応答の `nextCursor` があれば、次のリクエストの JSON 本文にそのまま使います。`stripe` 段の後に `known` 段があり、`nextCursor` が `null` になれば両段の末尾です。
+3. 復元先の Worker で Google 管理者セッションを使い、同一 Origin から `POST /api/admin/payments/reconcile` を実行します。先頭は JSON 本文を `{"phase":"stripe","after":null}` にします。全件照合は各呼び出しで、現在の鍵で取得した Stripe アカウント ID と価格のモードが D1 の記録と環境に一致する場合だけ進みます。不一致で409、接続先を確認できない場合は503を返します。どちらの場合も公開を止めたまま接続先の鍵・価格・モードを確認して設定を直し、カーソルを使わず最初の呼び出しからやり直します。成功した応答に `nextCursor` があれば、次のリクエストの JSON 本文にそのまま使います。`stripe` 段の後に `known` 段があり、`nextCursor` が `null` になれば両段の末尾です。
 4. `summary.pending` が残る場合は、同じ Google 管理者セッションと同一 Origin から `POST /api/admin/payments/pending` で一覧を取得します。続きがあれば、JSON 本文を `{ "after": "<nextCursor>" }` にします。契約 ID をログや URL に載せません。
    - `last_error` が `auth` または `other` の契約は、設定や接続先を直して再照合します。エラーが空の契約は、定期処理による照合の続きと結果を確認します。
    - `last_error` が `missing` の契約は、運営者が Stripe Dashboard で、D1 に記録されたアカウントと同じモード（本番または sandbox）に該当する契約が存在しないことを確認します。以前の世代で確認済みの契約でも、照合待ちに戻った場合は今回の世代を確認します。確認後、`POST /api/admin/payments/subscriptions/missing` に JSON 本文 `{ "subscriptionId": "<契約 ID>", "confirm": true }` を指定し、1件ずつ実行します。

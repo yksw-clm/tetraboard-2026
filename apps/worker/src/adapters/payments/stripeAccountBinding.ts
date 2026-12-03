@@ -8,16 +8,40 @@ const canInitialize = `NOT EXISTS(SELECT 1 FROM payment_stripe_accounts)
   AND NOT EXISTS(SELECT 1 FROM payment_webhook_events)
   AND NOT EXISTS(SELECT 1 FROM oauth_write_boundary WHERE id=1 AND phase='restoring')`;
 
-export function readRecordedStripeAccount(db: D1Database, livemode: boolean) {
+export function readStripeAccountRecord(db: D1Database) {
   return db
-    .prepare("SELECT account_id FROM payment_stripe_accounts WHERE id=1 AND livemode=?")
-    .bind(Number(livemode))
-    .first<string>("account_id");
+    .prepare("SELECT account_id AS accountId, livemode FROM payment_stripe_accounts WHERE id=1")
+    .first<{ accountId: string; livemode: number }>();
 }
 
-export async function stripePriceMatches(stripe: Stripe, config: StripeAccountConfig) {
+export async function readRecordedStripeAccount(db: D1Database, livemode: boolean) {
+  const record = await readStripeAccountRecord(db);
+  return record?.livemode === Number(livemode) ? record.accountId : null;
+}
+
+async function stripePriceMatches(stripe: Stripe, config: StripeAccountConfig) {
   const price = await stripe.prices.retrieve(config.priceId);
   return price.id === config.priceId && price.livemode === config.livemode;
+}
+
+type StripeAccountBinding =
+  | { status: "matched"; accountId: string }
+  | { status: "mismatch" | "unavailable" };
+
+export async function checkStripeAccountBinding(
+  db: D1Database,
+  config: StripeAccountConfig,
+  stripe: Stripe,
+): Promise<StripeAccountBinding> {
+  try {
+    const accountId = await readRecordedStripeAccount(db, config.livemode);
+    if (!accountId || !(await stripePriceMatches(stripe, config))) return { status: "mismatch" };
+
+    const account = await stripe.accounts.retrieve(null);
+    return account.id === accountId ? { status: "matched", accountId } : { status: "mismatch" };
+  } catch {
+    return { status: "unavailable" };
+  }
 }
 
 export async function recordStripeAccount(

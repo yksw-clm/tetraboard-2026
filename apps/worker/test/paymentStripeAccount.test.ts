@@ -16,6 +16,7 @@ import {
   signedRequest,
   stripeAccountId,
   stripeHttp,
+  stripeReconciliationHttp,
   subscriptionEvent,
   supporterPath,
   tableCount,
@@ -123,7 +124,7 @@ test("Stripe アカウントを記録し、有効化用 Secret を外して受�
   await expectPaymentsPaused(admin);
   await completeEvent(unhandledEvent());
   expect(await tableCount("payment_webhook_events")).toBe(1);
-  stripeHttp((url) => {
+  stripeReconciliationHttp((url) => {
     expect(url.pathname).toBe("/v1/subscriptions");
     return Response.json({ object: "list", data: [], has_more: false });
   });

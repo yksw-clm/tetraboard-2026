@@ -249,6 +249,19 @@ export function stripeHttp(handle: (url: URL, init?: RequestInit) => Response | 
   });
 }
 
+export function stripeRequestPaths() {
+  return vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url)).pathname);
+}
+
+export function stripeReconciliationHttp(handle: Parameters<typeof stripeHttp>[0]) {
+  return stripeHttp((url, init) => {
+    if (url.pathname === "/v1/account") return Response.json({ id: stripeAccountId });
+    if (url.pathname === `/v1/prices/${priceId}`)
+      return Response.json({ id: priceId, livemode: false });
+    return handle(url, init);
+  });
+}
+
 function stripePage<T extends { id: string }>(rows: T[], after: string | null, limit: number) {
   const index = after === null ? -1 : rows.findIndex(({ id }) => id === after);
   if (after !== null && index < 0)
@@ -262,7 +275,7 @@ export function installStripe(
   paid: Record<string, ReturnType<typeof invoice>[]>,
   subscriptionPageSize = 2,
 ) {
-  return stripeHttp((url) => {
+  return stripeReconciliationHttp((url) => {
     const after = url.searchParams.get("starting_after");
     if (url.pathname === "/v1/subscriptions") {
       expect(url.searchParams.get("status")).toBe("all");
