@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { accountIdentity } from "../adapters/account/auth";
 import { paymentConfig } from "../adapters/payments/config";
 import { readD1SupporterMemberships } from "../adapters/payments/paymentMemberships";
+import { readRecordedStripeAccount } from "../adapters/payments/stripeAccountBinding";
 
 export const paymentAccountRoutes = new Hono<{ Bindings: Env }>();
 
@@ -17,8 +18,9 @@ paymentAccountRoutes.get("/account/supporter", async (c) => {
   if (!user) return c.json({ message: "ログインしてください。" }, 401);
 
   const now = Date.now();
+  const config = paymentConfig(c.env);
   const membership =
-    user.isAnonymous || !paymentConfig(c.env)
+    user.isAnonymous || !config || !(await readRecordedStripeAccount(c.env.APP_DB, config.livemode))
       ? supporterMembership([], false, now)
       : (await readD1SupporterMemberships(c.env.APP_DB, [user.id], now)).get(user.id)!;
   return c.json({

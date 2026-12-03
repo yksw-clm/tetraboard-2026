@@ -16,6 +16,14 @@ CREATE TABLE `payment_reconciliation_runs` (
 	`completed_at_ms` integer
 );
 --> statement-breakpoint
+CREATE TABLE `payment_stripe_accounts` (
+	`id` integer PRIMARY KEY NOT NULL,
+	`account_id` text NOT NULL,
+	`livemode` integer NOT NULL,
+	`recorded_at_ms` integer NOT NULL,
+	CONSTRAINT "payment_stripe_accounts_singleton" CHECK("payment_stripe_accounts"."id"=1)
+);
+--> statement-breakpoint
 CREATE TABLE `payment_subscriptions` (
 	`subscription_id` text PRIMARY KEY NOT NULL,
 	`account_id` text,
@@ -31,6 +39,7 @@ CREATE TABLE `payment_subscriptions` (
 	`reconciliation_progress` text,
 	`last_error` text,
 	`missing_confirmed_at_ms` integer,
+	`missing_confirmed_gen` integer,
 	`requested_gen` integer DEFAULT 0 NOT NULL,
 	`reconciled_gen` integer DEFAULT 0 NOT NULL,
 	`lease_token` text,

@@ -10,6 +10,7 @@ import {
   list,
   paymentFixtures,
   priceId,
+  stripeAccountId,
   stripeHttp,
   subscription,
   subscriptionEvent,
@@ -26,8 +27,14 @@ const id = "sub_missing_recovery";
 
 type Admin = Awaited<ReturnType<typeof adminAccount>>;
 
-function request(admin: Admin, path: string, body?: unknown, headers = admin.headers) {
-  return webRequest(path, { method: "POST", headers, body: JSON.stringify(body) }, admin.adminEnv)
+function request(
+  admin: Admin,
+  path: string,
+  body?: unknown,
+  headers = admin.headers,
+  bindings = admin.adminEnv,
+) {
+  return webRequest(path, { method: "POST", headers, body: JSON.stringify(body) }, bindings)
     .response;
 }
 
@@ -40,6 +47,28 @@ function stripeError(status: number, code: string) {
 
 function missingError() {
   return stripeError(404, "resource_missing");
+}
+
+function installMissingVerification() {
+  return stripeHttp((url) => {
+    if (url.pathname === "/v1/account") return Response.json({ id: stripeAccountId });
+    if (url.pathname === `/v1/prices/${priceId}`)
+      return Response.json({ id: priceId, livemode: false });
+    expect(url.pathname).toBe(`/v1/subscriptions/${id}`);
+    return missingError();
+  });
+}
+
+async function confirmedSupporter() {
+  const supporter = await knownSupporter();
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  stripeHttp(missingError);
+  await completeEvent(subscriptionEvent("evt_before_confirmation", id));
+  installMissingVerification();
+  expect(
+    (await request(supporter.admin, missingPath, { subscriptionId: id, confirm: true })).status,
+  ).toBe(200);
+  return supporter;
 }
 
 async function knownSupporter() {
@@ -81,12 +110,7 @@ test("繰り返す消失エラーは運営者の確認まで pending に残り�
     /sub_missing_recovery|private upstream details/,
   );
 
-  const verification = stripeHttp((url) => {
-    if (url.pathname === `/v1/prices/${priceId}`)
-      return Response.json({ id: priceId, livemode: false });
-    expect(url.pathname).toBe(`/v1/subscriptions/${id}`);
-    return missingError();
-  });
+  const verification = installMissingVerification();
   verification.mockClear();
   const response = await request(admin, missingPath, { subscriptionId: id, confirm: true });
   expect(response.status).toBe(200);
@@ -94,6 +118,7 @@ test("繰り返す消失エラーは運営者の確認まで pending に残り�
   expect(verification.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
     `/v1/subscriptions/${id}`,
     `/v1/prices/${priceId}`,
+    "/v1/account",
   ]);
   expect(await subscriptionRow(id)).toMatchObject({
     match_state: "missing",
@@ -102,6 +127,7 @@ test("繰り返す消失エラーは運営者の確認まで pending に残り�
     reconciled_gen: 2,
     last_error: null,
     missing_confirmed_at_ms: expect.any(Number),
+    missing_confirmed_gen: 2,
     reconciliation_progress: null,
   });
   expect(await membership(admin)).toMatchObject({ active: false, until: null });
@@ -121,6 +147,7 @@ test("繰り返す消失エラーは運営者の確認まで pending に残り�
     reconciled_gen: 3,
     last_error: null,
     missing_confirmed_at_ms: null,
+    missing_confirmed_gen: null,
   });
   expect(await membership(admin)).toMatchObject({ active: true });
 });
@@ -138,6 +165,10 @@ test.each([
   ["price-500", 503],
   ["price-network", 503],
   ["price-mode", 409],
+  ["account-401", 503],
+  ["account-403", 503],
+  ["account-500", 503],
+  ["account-network", 503],
 ])("%s で確認を拒み、台帳と資格を変えない", async (scenario, expectedStatus) => {
   const { admin, contract } = await knownSupporter();
   vi.spyOn(console, "info").mockImplementation(() => {});
@@ -147,9 +178,16 @@ test.each([
   expect(before).toMatchObject({ last_error: "missing" });
 
   stripeHttp((url) => {
-    const side = url.pathname.startsWith("/v1/prices/") ? "price" : "subscription";
+    const side = url.pathname.startsWith("/v1/prices/")
+      ? "price"
+      : url.pathname === "/v1/account"
+        ? "account"
+        : "subscription";
     const [failingSide, failure] = scenario.split("-");
-    if (side !== failingSide) return missingError();
+    if (side !== failingSide) {
+      if (side === "price") return Response.json({ id: priceId, livemode: false });
+      return missingError();
+    }
     if (failure === "network") throw new Error("private upstream transport");
     if (failure === "mode") return Response.json({ id: priceId, livemode: true });
     if (failure === "exists") return Response.json(contract);
@@ -233,7 +271,7 @@ test("消失確認には confirm と Google 管理者セッション、同一 Or
   expect(await subscriptionRow(id)).toEqual(before);
 });
 
-test("照合待ち一覧は100件で区切り、確認済みを除外してカーソルの次から返す", async () => {
+test("照合待ち一覧は100件で区切り、未確定の世代をカーソルの次から返す", async () => {
   const admin = await adminAccount();
   await db
     .prepare(`WITH RECURSIVE numbers(value) AS (
@@ -243,8 +281,8 @@ test("照合待ち一覧は100件で区切り、確認済みを除外してカ�
   SELECT printf('sub_page%03d',value),1,1 FROM numbers`)
     .run();
   await db
-    .prepare(`INSERT INTO payment_subscriptions (subscription_id, requested_gen, updated_at_ms, match_state)
-    VALUES ('sub_confirmed',2,1,'missing')`)
+    .prepare(`INSERT INTO payment_subscriptions (subscription_id, requested_gen, reconciled_gen, updated_at_ms, match_state, missing_confirmed_gen)
+    VALUES ('sub_confirmed',2,2,1,'missing',2)`)
     .run();
   const first = await (
     await request(admin, pendingPath)
@@ -275,6 +313,7 @@ test("Stripe 確認中に受付世代が進むと古い確認結果を破棄す�
     subscriptionEvent("evt_before_verification", id, "customer.subscription.updated"),
   );
   stripeHttp(async (url) => {
+    if (url.pathname === "/v1/account") return Response.json({ id: stripeAccountId });
     if (url.pathname !== `/v1/prices/${priceId}`) return missingError();
     await db
       .prepare(
@@ -296,4 +335,118 @@ test("Stripe 確認中に受付世代が進むと古い確認結果を破棄す�
     lease_token: null,
   });
   expect(await membership(admin)).toMatchObject({ active: true });
+});
+
+test("別 sandbox の鍵と価格がそろっていても、保存済みの Stripe アカウントと違えば拒む", async () => {
+  const { admin } = await knownSupporter();
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  stripeHttp(missingError);
+  await completeEvent(subscriptionEvent("evt_wrong_stripe_account", id));
+  const before = await subscriptionRow(id);
+  const alternatePriceId = "price_other_sandbox";
+  const network = stripeHttp((url) => {
+    if (url.pathname === "/v1/account") return Response.json({ id: "acct_other" });
+    if (url.pathname === `/v1/prices/${alternatePriceId}`)
+      return Response.json({ id: alternatePriceId, livemode: false });
+    expect(url.pathname).toBe(`/v1/subscriptions/${id}`);
+    return missingError();
+  });
+  network.mockClear();
+  const response = await request(
+    admin,
+    missingPath,
+    { subscriptionId: id, confirm: true },
+    admin.headers,
+    {
+      ...admin.adminEnv,
+      STRIPE_SECRET_KEY: "rk_test_other_fixture",
+      STRIPE_PRICE_ID: alternatePriceId,
+    },
+  );
+  expect(response.status).toBe(409);
+  expect(network.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+    `/v1/subscriptions/${id}`,
+    `/v1/prices/${alternatePriceId}`,
+    "/v1/account",
+  ]);
+  expect(await subscriptionRow(id)).toEqual(before);
+  expect(await membership(admin)).toMatchObject({ active: true });
+});
+
+test("再発見後の請求書取得が失敗した契約は pending に戻り、成功時に Stripe の資格を再確定する", async () => {
+  const { admin, contract, paid } = await confirmedSupporter();
+  stripeHttp((url) => {
+    if (url.pathname === "/v1/subscriptions") return Response.json(list([contract]));
+    if (url.pathname === "/v1/invoices") return stripeError(500, "upstream");
+    return Response.json(contract);
+  });
+  expect(await (await admin.reconcile()).json()).toMatchObject({
+    nextCursor: { phase: "known", after: null },
+    summary: { pending: 1, missing: 1 },
+  });
+  expect(await (await admin.reconcile({ phase: "known", after: null })).json()).toMatchObject({
+    nextCursor: null,
+    failed: 1,
+    summary: { pending: 1, missing: 1 },
+  });
+  expect(await (await request(admin, pendingPath)).json()).toEqual({
+    subscriptions: [{ subscriptionId: id, last_error: "other", attempts: 2 }],
+    nextCursor: null,
+  });
+  expect(await subscriptionRow(id)).toMatchObject({
+    requested_gen: 3,
+    reconciled_gen: 2,
+    missing_confirmed_gen: 2,
+  });
+  expect(await membership(admin)).toMatchObject({ active: false });
+  installStripe({ [id]: contract }, { [id]: [paid] });
+  await completeEvent(subscriptionEvent("evt_reappeared", id));
+  expect(await subscriptionRow(id)).toMatchObject({
+    requested_gen: 4,
+    reconciled_gen: 4,
+    match_state: "matched",
+    last_error: null,
+    missing_confirmed_gen: null,
+  });
+  expect(await membership(admin)).toMatchObject({ active: true });
+});
+
+test.each([
+  { status: 404, reason: null, pending: 0 },
+  { status: 403, reason: "auth", pending: 1 },
+  { status: 500, reason: "other", pending: 1 },
+])("確認済みの契約の $status による再照合を扱う", async ({ status, reason, pending }) => {
+  const { admin } = await confirmedSupporter();
+  stripeHttp(() => stripeError(status, "resource_missing"));
+  expect(await (await admin.reconcile({ phase: "known", after: null })).json()).toMatchObject({
+    nextCursor: null,
+    failed: pending,
+    summary: { pending, missing: 1 },
+  });
+  expect(await subscriptionRow(id)).toMatchObject({
+    requested_gen: 3,
+    reconciled_gen: pending ? 2 : 3,
+    missing_confirmed_gen: 2,
+    match_state: "missing",
+    last_error: reason,
+    member_until_ms: null,
+  });
+  expect(await (await request(admin, pendingPath)).json()).toMatchObject({
+    subscriptions: pending ? [{ subscriptionId: id, last_error: reason }] : [],
+  });
+});
+
+test("記録したモードと環境が異なる場合は Stripe に接続せず消失確認を拒む", async () => {
+  const { admin } = await knownSupporter();
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  const network = stripeHttp(missingError);
+  await completeEvent(subscriptionEvent("evt_wrong_stripe_mode", id));
+  const before = await subscriptionRow(id);
+  await db.prepare("UPDATE payment_stripe_accounts SET livemode=1 WHERE id=1").run();
+  network.mockClear();
+  expect((await request(admin, missingPath, { subscriptionId: id, confirm: true })).status).toBe(
+    409,
+  );
+  expect(network).not.toHaveBeenCalled();
+  expect(await subscriptionRow(id)).toEqual(before);
 });

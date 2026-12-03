@@ -486,17 +486,18 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 ## 決済の入口
 
-`packages/contexts/payments` に会員資格・イベントの振り分け・照合を置きます。Worker の `adapters/payments` が D1 と Stripe SDK を接続します。D1 の4表は `db/schema/payments.ts` と migration `0073_payments.sql` にあります。
+`packages/contexts/payments` に会員資格・イベントの振り分け・照合を置きます。Worker の `adapters/payments` が D1 と Stripe SDK を接続します。D1 の5表は `db/schema/payments.ts` と migration `0073_payments.sql` にあります。
 
-- `POST /api/payments/stripe/webhook` は設定、鍵と環境の一致、1 MiB の上限と生本文の署名、イベントのモードを確認します。本番は `APP_ORIGIN` が `https://tetraboard.net` の環境です。イベント ID の登録と契約の世代更新を同じ D1 batch で行い、受付成功後の `waitUntil` で照合します。
+- `POST /api/payments/stripe/webhook` は設定、鍵と環境の一致、1 MiB の上限と生本文の署名、イベントのモードを確認します。アカウント未記録または記録と環境のモードが異なるときは受付を書き込まず503を返します。本番は `APP_ORIGIN` が `https://tetraboard.net` の環境です。イベント ID の登録と契約の世代更新を同じ D1 batch で行い、受付成功後の `waitUntil` で照合します。
 - 契約の照合では60秒の占有と20秒の作業予算を使います。Stripe の各リクエストのタイムアウトは10秒と残り予算のうち短い方です。支払い済み期間は、[会員資格の仕様](specs/payments.md#サポーターの会員資格) に合う請求書と明細を累積して、最長の期限と最初の開始を求めます。
-- 世代ごとに支払い済み請求書を作成日時の新しい順に全件走査します。`payment_subscriptions.reconciliation_progress` に請求書一覧のカーソル、明細を走査中の請求書 ID・明細カーソル・途中集計、アカウント候補の位置を保存します。候補はアカウント ID 順に1回最大2,000件です。中断時は再試行が可能になる時刻を保存し、占有を外します。途中と確定の保存は占有トークンと期限を条件にします。走査の完了時にだけ確定値を置き換え、通知で新しい世代が残った場合は先頭から照合します。
-- 毎時の `payment-reconcile` は、失敗・期限到達・照合が古い契約を合計25件まで処理し、受信から30日を過ぎたイベントを削除します。日本時間3時台に全件照合を開始し、Stripe の対象価格の一覧を `stripe` 段、D1 に残る契約 ID 順の一覧を `known` 段で照合します。各実行は1段を100件または5分で区切り、次の実行で続きます。照合要求を保存できた契約まで進み、段・カーソル・開始時刻が一致するときだけ進捗を更新します。失敗時は件数を記録し、進捗と再試行情報を保存してからジョブを失敗として扱います。
-- `POST /api/admin/payments/reconcile` は同一 Origin と管理者認証を確認し、同じ全件照合を実行します。JSON 本文は `{ phase, after }` で、省略時は `stripe` 段の先頭です。`nextCursor` は次の本文にそのまま使え、`known` 段を終えると `null` です。応答の `summary` は D1 全体の `pending`、`unmatched`、`unmatchedOpen`、`wrongPrice`、`wrongPriceOpen`、`missing` です。`pending` は消失確認済みを除いた、要求世代が確定世代を超えている数です。`Open` の付く集計は未終了の数です。カーソルの契約 ID はログに出しません。[復元手順](runbooks/deploy.md#d1-復元後の決済の再照合)
+- 世代ごとに支払い済み請求書を作成日時の新しい順に全件走査します。`payment_subscriptions.reconciliation_progress` に請求書一覧のカーソル、明細を走査中の請求書 ID・明細カーソル・途中集計、アカウント候補の位置を保存します。候補はアカウント ID 順に1回最大2,000件です。中断時は再試行が可能になる時刻を保存し、占有を外します。途中と確定の保存は占有トークンと期限を条件にします。走査の前に契約状態による資格の制限を保存し、資格の付与・延長と支払い済み期間は走査の完了時に確定します。通知で新しい世代が残った場合は先頭から照合します。
+- 毎時の `payment-reconcile` は、失敗・期限到達・照合が古い契約を合計25件まで処理し、受信から30日を過ぎたイベントを削除します。日本時間3時台に全件照合を開始し、Stripe の対象価格の一覧を `stripe` 段、D1 に残る契約 ID 順の一覧を `known` 段で照合します。各実行は1段を100件または5分で区切り、次の実行で続きます。照合要求を保存できた契約まで進み、段・カーソル・開始時刻が一致するときだけ進捗を更新します。失敗時は件数を記録し、進捗と再試行情報を保存してからジョブを失敗として扱います。アカウントの記録を確認できないときは照合せず、未初期化の件数をログに出します。
+- `POST /api/admin/payments/reconcile` は同一 Origin と管理者認証を確認し、同じ全件照合を実行します。JSON 本文は `{ phase, after }` で、省略時は `stripe` 段の先頭です。`nextCursor` は次の本文にそのまま使え、`known` 段を終えると `null` です。応答の `summary` は D1 全体の `pending`、`unmatched`、`unmatchedOpen`、`wrongPrice`、`wrongPriceOpen`、`missing` です。`pending` は要求世代が確定世代を超えている数です。`Open` の付く集計は未終了の数です。カーソルの契約 ID はログに出しません。[復元手順](runbooks/deploy.md#d1-復元後の決済の再照合)
 - `POST /api/admin/payments/pending` は照合待ちを契約 ID 順に100件まで返します。続きは `nextCursor` を JSON 本文の `after` に指定します。`last_error` は契約取得の `404 resource_missing` が `missing`、`401`・`403` が `auth`、ほかが `other` です。照合が失敗した契約は定期処理で再試行します。
-- `POST /api/admin/payments/subscriptions/missing` は JSON 本文の `subscriptionId` と `confirm: true` を受けます。管理者の確認を受け、同じ Stripe 鍵で契約の `404 resource_missing` と設定済み価格のモードを再確認してから、占有を取得し、その時点の世代を確定します。受付や照合が先に進んでいた場合は拒みます。会員資格を無効にし、契約行と確認時刻は残します。
+- `POST /api/admin/payments/stripe-account` は JSON 本文の `accountId` と `confirm: true` を受けます。決済データがまだない D1 で、同じ鍵による `GET /v1/account` の ID と価格のモードを照合し、`payment_stripe_accounts` に1行だけ記録します。
+- `POST /api/admin/payments/subscriptions/missing` は JSON 本文の `subscriptionId` と `confirm: true` を受けます。同じ鍵で契約の `404 resource_missing` を再確認し、取得したアカウント ID と価格のモードを D1 の記録および環境と照合します。占有を取得し、その時点の世代を確定します。受付や照合が先に進んでいた場合は拒みます。会員資格を無効にし、契約行と確認時刻・世代を残します。後の要求は再び照合待ちになり、再取得で引き続き消失していれば、確認記録を保ったままその世代を確定します。初期化以外の管理照合はアカウントの記録を確認できないときに409を返します。
 - `readD1SupporterMemberships(db, accountIds, nowMs)` は D1 の退会台帳と現在のアカウントを読み、文脈の `readSupporterMemberships` で判定します。`GET /api/account/supporter` は本人に同じ `active`、`until`、`cancelAtPeriodEnd`、`firstPaidAt` を返します。時刻は文脈で Unix ミリ秒、API で ISO 8601、値がなければ `null` です。期限と詳細は最も長い資格の契約から取ります。
-- Stripe の契約 metadata の `tb_ref` が相関子です。環境ごとの Secret は `STRIPE_SECRET_KEY`、`STRIPE_WEBHOOK_SECRET`、`PAYMENT_CORRELATION_SECRET`、価格の var は `STRIPE_PRICE_ID` です。4つがそろった環境で決済照合を有効にします。秘密と相関子、顧客 ID、イベント本文、Stripe の例外本文はログに含めません。
+- Stripe の契約 metadata の `tb_ref` が相関子です。環境ごとの Secret は `STRIPE_SECRET_KEY`、`STRIPE_WEBHOOK_SECRET`、`PAYMENT_CORRELATION_SECRET`、価格の var は `STRIPE_PRICE_ID` です。4つの設定と Stripe アカウントの記録がそろった環境で決済照合を有効にします。アカウントの初期化は署名用秘密の登録前に行えます。秘密と相関子、Stripe アカウント ID、顧客 ID、イベント本文、Stripe の例外本文はログに含めません。
 
 ## コミュニティの入口
 

@@ -2,11 +2,15 @@ import { reconcileAllPayments } from "@tetraboard/context-payments";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { adminIdentity } from "../admin/auth";
-import { paymentConfig, type PaymentConfig } from "../adapters/payments/config";
+import { paymentConfig, stripeAccountConfig } from "../adapters/payments/config";
 import { confirmMissingSubscription } from "../adapters/payments/confirmMissingSubscription";
 import { readPendingPayments } from "../adapters/payments/paymentRecoveryStore";
 import { readPaymentSummary } from "../adapters/payments/paymentStore";
 import { paymentReconciliation } from "../adapters/payments/reconciliation";
+import {
+  readRecordedStripeAccount,
+  recordStripeAccount,
+} from "../adapters/payments/stripeAccountBinding";
 import { readBoardJson } from "./boardInput";
 
 const subscriptionId = z.string().regex(/^sub_[A-Za-z0-9_]{1,251}$/);
@@ -16,7 +20,12 @@ const reconciliationInput = pendingInput.extend({
 });
 const missingInput = z.strictObject({ subscriptionId, confirm: z.literal(true) });
 
-type PaymentAdminEnv = { Bindings: Env; Variables: { paymentConfig: PaymentConfig } };
+const stripeAccountInput = z.strictObject({
+  accountId: z.string().regex(/^acct_[A-Za-z0-9]{1,250}$/),
+  confirm: z.literal(true),
+});
+
+type PaymentAdminEnv = { Bindings: Env };
 export const paymentAdminRoutes = new Hono<PaymentAdminEnv>();
 
 paymentAdminRoutes.onError((_error, c) => {
@@ -30,15 +39,13 @@ paymentAdminRoutes.use("/admin/payments/*", async (c, next) => {
     return c.json({ message: "操作元を確認できません。" }, 403);
   const identity = await adminIdentity(c.req.raw, c.env);
   if (identity.status !== 200) return c.json(identity.error, identity.status);
-  const config = paymentConfig(c.env);
-  if (!config) return c.notFound();
   if (
     c.req.query("after") !== undefined ||
     c.req.query("offset") !== undefined ||
-    c.req.query("subscriptionId") !== undefined
+    c.req.query("subscriptionId") !== undefined ||
+    c.req.query("accountId") !== undefined
   )
     return invalidInput(c);
-  c.set("paymentConfig", config);
   await next();
 });
 
@@ -50,29 +57,51 @@ function invalidInput(c: Context<PaymentAdminEnv>) {
   return c.json({ message: "照合の入力が正しくありません。" }, 400);
 }
 
+function uninitialized(c: Context<PaymentAdminEnv>) {
+  return c.json({ message: "Stripe アカウントの記録を確認できませんでした。" }, 409);
+}
+
+paymentAdminRoutes.post("/admin/payments/stripe-account", async (c) => {
+  const config = stripeAccountConfig(c.env);
+  if (!config) return c.notFound();
+  const input = stripeAccountInput.safeParse(await readPaymentAdminBody(c.req.raw));
+  if (!input.success) return invalidInput(c);
+  if (!(await recordStripeAccount(c.env.APP_DB, config, input.data.accountId)))
+    return c.json({ message: "Stripe アカウントを記録できませんでした。" }, 409);
+  return c.json({ recorded: true });
+});
+
 paymentAdminRoutes.post("/admin/payments/reconcile", async (c) => {
+  const config = paymentConfig(c.env);
+  if (!config) return c.notFound();
+  if (!(await readRecordedStripeAccount(c.env.APP_DB, config.livemode))) return uninitialized(c);
   const input = reconciliationInput.safeParse(await readPaymentAdminBody(c.req.raw));
   if (!input.success) return invalidInput(c);
-  const result = await reconcileAllPayments(
-    paymentReconciliation(c.env.APP_DB, c.get("paymentConfig")),
-    { phase: input.data.phase, after: input.data.after ?? null },
-  );
+  const result = await reconcileAllPayments(paymentReconciliation(c.env.APP_DB, config), {
+    phase: input.data.phase,
+    after: input.data.after ?? null,
+  });
   const summary = await readPaymentSummary(c.env.APP_DB);
   return c.json({ ...result, summary });
 });
 
 paymentAdminRoutes.post("/admin/payments/pending", async (c) => {
+  const config = paymentConfig(c.env);
+  if (!config) return c.notFound();
+  if (!(await readRecordedStripeAccount(c.env.APP_DB, config.livemode))) return uninitialized(c);
   const input = pendingInput.safeParse(await readPaymentAdminBody(c.req.raw));
   if (!input.success) return invalidInput(c);
   return c.json(await readPendingPayments(c.env.APP_DB, input.data.after ?? null));
 });
 
 paymentAdminRoutes.post("/admin/payments/subscriptions/missing", async (c) => {
+  const config = paymentConfig(c.env);
+  if (!config) return c.notFound();
   const input = missingInput.safeParse(await readPaymentAdminBody(c.req.raw));
   if (!input.success) return invalidInput(c);
   const confirmed = await confirmMissingSubscription(
     c.env.APP_DB,
-    c.get("paymentConfig"),
+    config,
     input.data.subscriptionId,
   );
   if (!confirmed) return c.json({ message: "契約の消失を確認できませんでした。" }, 409);

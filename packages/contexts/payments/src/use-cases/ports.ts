@@ -69,6 +69,17 @@ export interface PaymentStore {
     after: string | null,
     limit: number,
   ): Promise<{ account: PaymentAccount | null; nextAfter: string | null }>;
+  restrictSubscription(
+    id: string,
+    lease: SubscriptionLease,
+    subscription: StripeSubscription,
+    nowMs: number,
+  ): Promise<boolean>;
+  saveConfirmedMissing(
+    id: string,
+    lease: SubscriptionLease,
+    nowMs: number,
+  ): Promise<SavedSubscription | null>;
   saveSubscription(
     id: string,
     lease: SubscriptionLease,

@@ -106,6 +106,7 @@ test("設定と鍵のモードはD1より先に確認し、署名済みのイベ
   expect(await tableCount("payment_webhook_events")).toBe(0);
   expect(await tableCount("payment_subscriptions")).toBe(0);
 
+  await db.prepare("UPDATE payment_stripe_accounts SET livemode=1").run();
   const { body, signature } = await signedRequest({ ...event, livemode: true });
   expect(
     (

@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { paymentConfig } from "../adapters/payments/config";
 import { paymentReconciliation } from "../adapters/payments/reconciliation";
 import { createStripeClient, verifyStripeWebhook } from "../adapters/payments/stripe";
+import { readRecordedStripeAccount } from "../adapters/payments/stripeAccountBinding";
 import { readLimitedBody } from "./readLimitedBody";
 
 const webhookBodyLimitBytes = 1024 * 1024;
@@ -26,6 +27,12 @@ paymentWebhookRoutes.post("/payments/stripe/webhook", async (c) => {
     return c.body(null, 400);
   }
   if (event.livemode !== config.livemode) return c.body(null, 400);
+
+  try {
+    if (!(await readRecordedStripeAccount(c.env.APP_DB, config.livemode))) return c.body(null, 503);
+  } catch {
+    return c.body(null, 503);
+  }
 
   const reconciliation = paymentReconciliation(c.env.APP_DB, config, client);
   let id: string | null;

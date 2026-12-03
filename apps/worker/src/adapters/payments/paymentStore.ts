@@ -2,6 +2,7 @@ import {
   hourMs,
   type MatchState,
   type PaymentStore,
+  type StripeSubscription,
   type PaymentReconciliationErrorKind,
   type SubscriptionLease,
   type SubscriptionProgress,
@@ -9,7 +10,8 @@ import {
   type WebhookReceipt,
 } from "@tetraboard/context-payments";
 import { D1PaymentAccounts } from "./paymentAccounts";
-import { pendingPaymentSql } from "./paymentRecoveryStore";
+import { pendingPaymentSql, saveConfirmedMissingPayment } from "./paymentRecoveryStore";
+import { restrictPaymentMembership } from "./paymentMembershipRestriction";
 
 const openSubscription = "ended_at_ms IS NULL AND status NOT IN ('canceled', 'incomplete_expired')";
 
@@ -75,6 +77,19 @@ export class D1PaymentStore implements PaymentStore {
     return this.accounts.scan(correlator, after, limit);
   }
 
+  restrictSubscription(
+    id: string,
+    lease: SubscriptionLease,
+    subscription: StripeSubscription,
+    nowMs: number,
+  ) {
+    return restrictPaymentMembership(this.db, id, lease, subscription, nowMs);
+  }
+
+  saveConfirmedMissing(id: string, lease: SubscriptionLease, nowMs: number) {
+    return saveConfirmedMissingPayment(this.db, id, lease, nowMs);
+  }
+
   async saveSubscription(
     id: string,
     lease: SubscriptionLease,
@@ -129,7 +144,7 @@ export class D1PaymentStore implements PaymentStore {
       paid_through_ms=?8, first_paid_at_ms=?9,
       member_until_ms=CASE WHEN ${deleted} THEN NULL ELSE ?10 END,
       reconciled_gen=?11, reconciled_at_ms=?12, updated_at_ms=?12, reconciliation_progress=NULL,
-      last_error=NULL, missing_confirmed_at_ms=NULL,
+      last_error=NULL, missing_confirmed_at_ms=NULL, missing_confirmed_gen=NULL,
       lease_token=NULL, lease_expires_at_ms=NULL, attempts=0, next_attempt_at_ms=NULL
       WHERE subscription_id=?13 AND lease_token=?14 AND lease_expires_at_ms>=?12
       RETURNING match_state, account_id, requested_gen>reconciled_gen AS pending,

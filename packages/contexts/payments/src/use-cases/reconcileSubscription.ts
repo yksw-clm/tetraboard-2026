@@ -54,8 +54,8 @@ async function readSnapshot(
   id: string,
   progress: SubscriptionProgress,
   budget: ReconciliationBudget,
+  subscription: Awaited<ReturnType<PaymentProcessor["readSubscription"]>>,
 ) {
-  const subscription = await processor.readSubscription(id, budget);
   const { hasPrice, correlator, supporterPriceId, ...state } = subscription;
   await scanSubscriptionInvoices(
     { processor, subscriptionId: id, priceId: supporterPriceId, budget },
@@ -91,7 +91,10 @@ async function reconcileWithLease(
   const { store, now } = reconciliation;
   const progress = startSubscriptionProgress(lease.progress, lease.generation);
   try {
-    const snapshot = await readSnapshot(reconciliation, id, progress, budget);
+    const subscription = await reconciliation.processor.readSubscription(id, budget);
+    if (!(await store.restrictSubscription(id, lease, subscription, now())))
+      return { saved: null, failed: false };
+    const snapshot = await readSnapshot(reconciliation, id, progress, budget, subscription);
     const saved = await store.saveSubscription(
       id,
       { ...lease, generation: progress.generation },
@@ -112,6 +115,10 @@ async function reconcileWithLease(
       return { saved: null, failed: false };
     }
     const reason = error instanceof PaymentReconciliationError ? error.kind : "other";
+    if (reason === "missing") {
+      const saved = await store.saveConfirmedMissing(id, lease, stoppedAt);
+      if (saved) return { saved, failed: false };
+    }
     await store.failSubscription(
       id,
       lease,

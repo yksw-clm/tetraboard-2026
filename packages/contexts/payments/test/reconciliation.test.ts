@@ -48,6 +48,12 @@ function memoryPaymentStore() {
     async scanPaymentAccounts() {
       return { account: null, nextAfter: null };
     },
+    async restrictSubscription() {
+      return true;
+    },
+    async saveConfirmedMissing() {
+      return null;
+    },
     async saveSubscription(_id, lease, snapshot) {
       progress = null;
       reconciled = lease.generation;

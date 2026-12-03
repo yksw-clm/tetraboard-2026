@@ -262,8 +262,10 @@ mise exec -- bun run --cwd apps/worker wrangler d1 execute tetraboard-lobby-loca
 ## 開発環境の Stripe Webhook
 
 1. `develop` にマージした後の通常の開発配信で、CI が開発 D1 に `0073_payments.sql` を適用したことを確認します。
-2. Stripe の sandbox で snapshot イベントの送信先に `https://tetraboard-dev.chaossi-lab.workers.dev/api/payments/stripe/webhook` を登録し、API 版を `2026-11-18.endive` にします。
-3. 次の7つを購読します。
+2. 開発 Worker にだけ、sandbox の API 鍵を `STRIPE_SECRET_KEY`、開発専用の乱数を `PAYMENT_CORRELATION_SECRET` として登録します。sandbox の価格 ID は `wrangler.jsonc` の `env.development.vars.STRIPE_PRICE_ID` にあります。配信は設定ファイルの `vars` で上書きするので、ダッシュボードでは設定しません。本番の `vars` には販売開始の承認まで入れません。制限付きの API 鍵には、契約・請求書・価格に加え、アカウントの読み取り（`GET /v1/account`）の権限が要ります。Dashboard での権限の正確な名前は未確認です。
+3. 開発 D1 の `payment_subscriptions`、`payment_accounts`、`payment_webhook_events` がすべて空で、鍵・相関子用 Secret・価格がそろっていることを確認します。Webhook エンドポイントを作る前に、Google 管理者セッションを使い、同一 Origin から `POST /api/admin/payments/stripe-account` に JSON 本文 `{ "accountId": "acct_1TbEGhGbboKpoPj5", "confirm": true }` を送ります。API が sandbox のアカウント ID と価格のモードを照合して D1 に記録します。決済設定がそろっても記録がなければ、署名済みの Webhook は再送可能な503を返します。
+4. Stripe の sandbox で snapshot イベントの送信先に `https://tetraboard-dev.chaossi-lab.workers.dev/api/payments/stripe/webhook` を登録し、API 版を `2026-11-18.endive` にします。
+5. 次の7つを購読します。
    - `checkout.session.completed`
    - `customer.subscription.created`
    - `customer.subscription.updated`
@@ -271,13 +273,13 @@ mise exec -- bun run --cwd apps/worker wrangler d1 execute tetraboard-lobby-loca
    - `invoice.paid`
    - `invoice.payment_failed`
    - `invoice.payment_action_required`
-4. 開発 Worker にだけ、sandbox の API 鍵を `STRIPE_SECRET_KEY`、エンドポイントの別の署名用秘密を `STRIPE_WEBHOOK_SECRET`、開発専用の乱数を `PAYMENT_CORRELATION_SECRET` として登録します。sandbox の価格 ID は `wrangler.jsonc` の `env.development.vars.STRIPE_PRICE_ID` にあります。配信は設定ファイルの `vars` で上書きするので、ダッシュボードでは設定しません。本番の `vars` には販売開始の承認まで入れません。制限付きの API 鍵には、契約と請求書に加えて価格の読み取り権限が要ります。価格の読み取りは、消失確認の API が同じアカウント・同じモードへの接続を確かめるのに使います。
-5. Stripe の最終再試行が失敗したときは契約を解約するよう設定します。本番の設定は販売開始の承認時に別に行います。
+6. エンドポイントの署名用秘密を開発 Worker にだけ `STRIPE_WEBHOOK_SECRET` として登録します。これは API 鍵とは別の値です。
+7. Stripe の最終再試行が失敗したときは契約を解約するよう設定します。本番の設定は販売開始の承認時に別に行います。
 
 ## D1 復元後の決済の再照合
 
 1. 公開を止めたまま [退会の復元手順](privacy.md#障害復元時の-oauth-再開条件) に従います。決済を照合する前に削除台帳を戻し、`0073_payments.sql` を含む migration を適用します。
-2. 復元前にその環境で使っていた `PAYMENT_CORRELATION_SECRET` が設定されていることを、値を記録せずに確認します。
+2. 復元前にその環境で使っていた `PAYMENT_CORRELATION_SECRET` が設定されていることを、値を記録せずに確認します。復元先の D1 の `payment_stripe_accounts` の `account_id` と `livemode` が復元元の環境で使っていた Stripe アカウントとモードに一致することを確認します。記録がない場合や一致しない場合は消失の確認を行えず、公開を再開しません。復元元の記録を確認し、接続先から記録を作り直さないでください。
 3. 復元先の Worker で Google 管理者セッションを使い、同一 Origin から `POST /api/admin/payments/reconcile` を実行します。先頭は JSON 本文を `{"phase":"stripe","after":null}` にします。応答の `nextCursor` があれば、次のリクエストの JSON 本文にそのまま使います。`stripe` 段の後に `known` 段があり、`nextCursor` が `null` になれば両段の末尾です。
 4. `summary.pending` が残る場合は、同じ Google 管理者セッションと同一 Origin から `POST /api/admin/payments/pending` で一覧を取得します。続きがあれば、JSON 本文を `{ "after": "<nextCursor>" }` にします。契約 ID をログや URL に載せません。
    - `last_error` が `auth` または `other` の契約は、設定や接続先を直して再照合します。エラーが空の契約は、定期処理による照合の続きと結果を確認します。

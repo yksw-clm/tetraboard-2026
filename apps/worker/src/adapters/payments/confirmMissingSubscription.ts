@@ -1,12 +1,15 @@
 import type { PaymentConfig } from "./config";
 import { confirmMissingPayment, readMissingCandidate } from "./paymentRecoveryStore";
 import { createStripeClient, stripeReconciliationError } from "./stripe";
+import { readRecordedStripeAccount, stripePriceMatches } from "./stripeAccountBinding";
 
 export async function confirmMissingSubscription(
   db: D1Database,
   config: PaymentConfig,
   id: string,
 ) {
+  const recordedAccount = await readRecordedStripeAccount(db, config.livemode);
+  if (!recordedAccount) return false;
   const candidate = await readMissingCandidate(db, id);
   if (!candidate) return false;
 
@@ -19,7 +22,8 @@ export async function confirmMissingSubscription(
       throw new Error("Stripe subscription verification failed");
   }
 
-  const price = await stripe.prices.retrieve(config.priceId);
-  if (price.id !== config.priceId || price.livemode !== config.livemode) return false;
+  if (!(await stripePriceMatches(stripe, config))) return false;
+  const account = await stripe.accounts.retrieve(null);
+  if (account.id !== recordedAccount) return false;
   return confirmMissingPayment(db, id, candidate, Date.now());
 }

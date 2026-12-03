@@ -10,6 +10,7 @@ import {
   readScheduledReconciliationRun,
 } from "./reconciliationRuns";
 import { createStripeClient, StripePaymentProcessor } from "./stripe";
+import { readRecordedStripeAccount } from "./stripeAccountBinding";
 
 export function paymentReconciliation(
   db: D1Database,
@@ -28,6 +29,10 @@ export async function maintainPayments(
   config: PaymentConfig,
   scheduledAt = Date.now(),
 ) {
+  if (!(await readRecordedStripeAccount(db, config.livemode))) {
+    console.info("Payment reconciliation", { uninitialized: 1 });
+    return;
+  }
   const reconciliation = paymentReconciliation(db, config);
   const due = await reconcileDuePayments(reconciliation);
   console.info("Payment reconciliation", due);

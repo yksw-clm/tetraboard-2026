@@ -24,16 +24,24 @@ export const env = {
 };
 export const db = env.APP_DB;
 export const priceId = env.STRIPE_PRICE_ID;
+export const stripeAccountId = "acct_fixture";
 export const customerId = "cus_fixture";
 export const webhookPath = "/api/payments/stripe/webhook";
 export const adminPath = "/api/admin/payments/reconcile";
 export const supporterPath = "/api/account/supporter";
 
-export function paymentFixtures() {
+export function paymentFixtures({ recorded = true } = {}) {
   beforeAll(() => applyD1Migrations(db, testBindings.TEST_MIGRATIONS));
   beforeEach(async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch in payment test"));
     await clearPayments();
+    await db.prepare("DELETE FROM payment_stripe_accounts").run();
+    if (recorded) {
+      await db
+        .prepare("INSERT INTO payment_stripe_accounts VALUES (1, ?, 0, 1)")
+        .bind(stripeAccountId)
+        .run();
+    }
   });
   afterEach(() => vi.restoreAllMocks());
 }
@@ -265,13 +273,9 @@ export function installStripe(
     if (url.pathname === "/v1/invoices") {
       expect(url.searchParams.get("status")).toBe("paid");
       expect(url.searchParams.get("limit")).toBe("100");
-      const createdFrom = Number(url.searchParams.get("created[gte]"));
+      expect(url.searchParams.has("created[gte]")).toBe(false);
       const invoices = paid[url.searchParams.get("subscription") ?? ""] ?? [];
-      return stripePage(
-        invoices.filter(({ created }) => created >= createdFrom),
-        after,
-        2,
-      );
+      return stripePage(invoices, after, 2);
     }
     const id = url.pathname.slice("/v1/subscriptions/".length);
     expect(url.pathname).toBe(`/v1/subscriptions/${id}`);

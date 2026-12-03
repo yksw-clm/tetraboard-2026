@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { check, index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const paymentAccounts = sqliteTable("payment_accounts", {
   accountId: text("account_id").primaryKey().notNull(),
@@ -27,6 +27,7 @@ export const paymentSubscriptions = sqliteTable(
     reconciliationProgress: text("reconciliation_progress"),
     lastError: text("last_error", { enum: ["missing", "auth", "other"] }),
     missingConfirmedAtMs: integer("missing_confirmed_at_ms"),
+    missingConfirmedGen: integer("missing_confirmed_gen"),
     requestedGen: integer("requested_gen").notNull().default(0),
     reconciledGen: integer("reconciled_gen").notNull().default(0),
     leaseToken: text("lease_token"),
@@ -73,3 +74,14 @@ export const paymentReconciliationRuns = sqliteTable("payment_reconciliation_run
   updatedAtMs: integer("updated_at_ms").notNull(),
   completedAtMs: integer("completed_at_ms"),
 });
+
+export const paymentStripeAccounts = sqliteTable(
+  "payment_stripe_accounts",
+  {
+    id: integer("id").primaryKey().notNull(),
+    accountId: text("account_id").notNull(),
+    livemode: integer("livemode", { mode: "boolean" }).notNull(),
+    recordedAtMs: integer("recorded_at_ms").notNull(),
+  },
+  (t) => [check("payment_stripe_accounts_singleton", sql`${t.id}=1`)],
+);

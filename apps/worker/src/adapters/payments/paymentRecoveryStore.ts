@@ -1,6 +1,9 @@
-import type { PaymentReconciliationErrorKind } from "@tetraboard/context-payments";
+import type {
+  PaymentReconciliationErrorKind,
+  SubscriptionLease,
+} from "@tetraboard/context-payments";
 
-export const pendingPaymentSql = "requested_gen>reconciled_gen AND match_state IS NOT 'missing'";
+export const pendingPaymentSql = "requested_gen>reconciled_gen";
 const pendingPageSize = 100;
 
 export async function readPendingPayments(db: D1Database, after: string | null) {
@@ -62,7 +65,7 @@ export async function confirmMissingPayment(
     db
       .prepare(`UPDATE payment_subscriptions SET match_state='missing', member_until_ms=NULL,
       reconciled_gen=requested_gen, reconciled_at_ms=?1, updated_at_ms=?1,
-      last_error=NULL, missing_confirmed_at_ms=?1, reconciliation_progress=NULL,
+      last_error=NULL, missing_confirmed_at_ms=?1, missing_confirmed_gen=requested_gen, reconciliation_progress=NULL,
       attempts=0, next_attempt_at_ms=NULL, lease_token=NULL, lease_expires_at_ms=NULL
       WHERE subscription_id=?2 AND lease_token=?3 AND lease_expires_at_ms>=?1`)
       .bind(nowMs, id, token),
@@ -72,4 +75,38 @@ export async function confirmMissingPayment(
       .bind(nowMs, id),
   ]);
   return claimed.meta.changes === 1 && confirmed.meta.changes === 1;
+}
+
+export async function saveConfirmedMissingPayment(
+  db: D1Database,
+  id: string,
+  lease: SubscriptionLease,
+  nowMs: number,
+) {
+  const [updated] = await db.batch<{ pending: number }>([
+    db
+      .prepare(`UPDATE payment_subscriptions SET member_until_ms=NULL,
+      reconciled_gen=?1, reconciled_at_ms=?2, updated_at_ms=?2,
+      last_error=NULL, reconciliation_progress=NULL,
+      attempts=0, next_attempt_at_ms=NULL, lease_token=NULL, lease_expires_at_ms=NULL
+      WHERE subscription_id=?3 AND lease_token=?4 AND lease_expires_at_ms>=?2
+        AND match_state='missing' AND missing_confirmed_gen IS NOT NULL
+      RETURNING requested_gen>reconciled_gen AS pending`)
+      .bind(lease.generation, nowMs, id, lease.token),
+    db
+      .prepare(`UPDATE payment_webhook_events SET processed_at_ms=?1
+      WHERE subscription_id=?2 AND processed_at_ms IS NULL AND changes()=1
+        AND EXISTS(SELECT 1 FROM payment_subscriptions WHERE subscription_id=?2 AND requested_gen=reconciled_gen)`)
+      .bind(nowMs, id),
+  ]);
+  const row = updated.results[0];
+  return row
+    ? {
+        pending: Boolean(row.pending),
+        matchState: "missing" as const,
+        accountId: null,
+        open: false,
+        openMatchedCount: 0,
+      }
+    : null;
 }
