@@ -486,7 +486,7 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 ## 決済の入口
 
-`packages/contexts/payments` に会員資格・イベントの振り分け・照合を置きます。Worker の `adapters/payments` が D1 と Stripe SDK を接続します。D1 は `db/schema/payments.ts` と migration `0073_payments.sql` から `0075_payment_review_evidence.sql` にあります。
+`packages/contexts/payments` に会員資格・イベントの振り分け・照合を置きます。Worker の `adapters/payments` が D1 と Stripe SDK を接続します。D1 は `db/schema/payments.ts` と migration `0073_payments.sql` から `0076_checkout_consent_and_renewal_evidence.sql` にあります。
 
 - Stripe API の応答を根拠にした決済状態の書き込みは、同じ実行で `checkStripeAccountBinding` が一致を返した後に行います。照合器の作成と消失確認の保存には、一致を示す型が必要です。
 - `POST /api/payments/stripe/webhook` は設定、鍵と環境の一致、1 MiB の上限と生本文の署名、イベントのモードを確認します。初回登録を有効にしている間は D1 にアクセスせず503を返します。アカウント未記録または記録と環境のモードが異なるときも、受付を書き込まず503を返します。本番は `APP_ORIGIN` が `https://tetraboard.net` の環境です。署名を検証した受付は、Stripe の API を呼ばずにイベント ID の登録と要求世代の更新を同じ D1 batch で行い、200を返します。受付成功後の `waitUntil` で接続先を1回確認し、一致した場合に照合します。不一致や確認不能のときは受付の世代を照合待ちに残し、接続先を直した後の定期処理が拾います。
@@ -508,7 +508,7 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 - 申込と退会受付は同じ APP_DB で排他します。送信を許可した操作は、応答を失った後も `payment_operation_dispatches` と元の申込・解約受付に残ります。退会後の外部結果は `payment_deletion_handoff` の要求世代を進め、停止担当が同じ本人の全操作と支払を見直せるようにします。Stripe の Session 全件と既知 ID の復元照合は[運営手順](runbooks/deploy.md#d1-復元後の決済の再照合)に従います。
 
 - 新規申込の保留は契約や受付枠の終了後にも残します。保留中は `offer.action` が `review` になり、同時に `managementAvailable` が真のときはマイページから契約管理に進めます。重複を確認したときと運営が是正を確認したときの世代を照合する手順は[配信の手順](runbooks/deploy.md#重複した申込支払いの個別是正)にあります。
-- 支払履歴で退会済み本人の対象請求を初めて確認したら、請求を `payment_withdrawal_invoices` に保存し、同じ D1 batch で `payment_deletion_handoff.requested_gen` を進めます。TB-269 は元の退会受付・環境・請求 ID から実際の支払いを再照合し、開始時の要求世代と一致する場合に限りその世代を完了できます。通常解約の更新調査と同じ請求が両方に載る場合も、退会受付後の決済の返金判断は TB-269 が担当します。
+- 支払履歴で退会済み本人の対象請求を初めて確認したら、請求を `payment_withdrawal_invoices` に保存し、同じ D1 batch で `payment_deletion_handoff.requested_gen` を進めます。TB-269 は元の退会受付・環境・請求 ID から実際の支払いを再照合し、開始時の要求世代と一致する場合に限りその世代を完了できます。通常解約の受付後に支払われた定期更新は、定期・管理の支払履歴照合でも `payment_cancellation_renewals` に取り込みます。同じ請求を再取得しても調査は1件です。退会受付後の決済の返金判断は TB-269 が担当します。
 
 ## コミュニティの入口
 

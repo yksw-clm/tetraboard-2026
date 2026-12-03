@@ -165,8 +165,8 @@ export class D1PaymentStore implements PaymentStore {
       member_until_ms=CASE WHEN ${deleted} THEN NULL ELSE ?10 END,
       reconciled_gen=?11, reconciled_at_ms=?12, updated_at_ms=?12, reconciliation_progress=NULL,
       last_error=NULL, missing_confirmed_at_ms=NULL, missing_confirmed_gen=NULL, missing_confirmed_account_id=NULL,
-      lease_token=NULL, lease_expires_at_ms=NULL, attempts=0, next_attempt_at_ms=CASE WHEN ?16 IN ('pending','unverified') THEN ?12+300000 ELSE NULL END,
-      reconciled_price_id=?15,checkout_consent=COALESCE(?16,checkout_consent)
+      lease_token=NULL, lease_expires_at_ms=NULL, attempts=0, next_attempt_at_ms=CASE WHEN ?16 IN ('pending','unverified') OR ?17=1 THEN ?12+300000 ELSE NULL END,
+      reconciled_price_id=?15,checkout_consent=COALESCE(?16,checkout_consent),checkout_retry=?17
       WHERE subscription_id=?13 AND lease_token=?14 AND lease_expires_at_ms>=?12 AND requested_gen=?11
       RETURNING match_state, account_id, requested_gen>reconciled_gen AS pending,
         CASE WHEN ${openSubscription} THEN 1 ELSE 0 END AS is_open,
@@ -192,6 +192,7 @@ export class D1PaymentStore implements PaymentStore {
         lease.token,
         s.supporterPriceId ?? null,
         s.checkoutConsent ?? null,
+        Number(s.checkoutRetry ?? false),
       );
   }
 
@@ -262,6 +263,7 @@ export class D1PaymentStore implements PaymentStore {
         AND (
           requested_gen>reconciled_gen
           OR (checkout_consent IN ('pending','unverified') AND ${openSubscription})
+          OR checkout_retry=1
           OR (member_until_ms BETWEEN ?2 AND ?1 AND reconciled_at_ms<=member_until_ms)
           OR (match_state IS NOT 'missing' AND ${openSubscription} AND reconciled_at_ms<=?3)
         )

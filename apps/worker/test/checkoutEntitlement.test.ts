@@ -1,3 +1,4 @@
+import { readD1SupporterMemberships } from "../src/adapters/payments/paymentMemberships";
 import { expect, test } from "vitest";
 import {
   completeEvent,
@@ -36,6 +37,12 @@ test.each([true, false])(
     let session: Record<string, unknown> = {};
     let metadata: Record<string, string> = {};
     let remote: "empty" | "unavailable" | "no_terms" | "accepted" = "empty";
+    let sessionOutage = false;
+    let linesOutage = false;
+    let stripAssociation = false;
+    let otherSubscription = false;
+    let oldVersion = false;
+    let holdNextRead: { entered: () => void; release: Promise<void> } | undefined;
     const paid = {
       ...invoice("in_first_entitlement", [line(id, now - 5, now + 5000)]),
       billing_reason: "subscription_create",
@@ -63,20 +70,31 @@ test.each([true, false])(
         return Response.json(session);
       }
       if (url.pathname.endsWith("/line_items"))
-        return Response.json(list([{ price: { id: priceId }, quantity: 1 }]));
+        return linesOutage
+          ? Response.json({}, { status: 503 })
+          : Response.json(list([{ price: { id: priceId }, quantity: 1 }]));
       const complete = {
         ...session,
         status: "complete",
         customer: customerId,
-        subscription: id,
+        subscription: otherSubscription ? "sub_unrelated_checkout_proof" : id,
+        ...(stripAssociation ? { metadata: {}, client_reference_id: null } : {}),
         consent: { terms_of_service: remote === "accepted" ? "accepted" : null },
       };
-      if (url.pathname.endsWith(checkoutSession))
+      if (url.pathname.endsWith(checkoutSession)) {
+        if (sessionOutage) return Response.json({}, { status: 503 });
+        const hold = holdNextRead;
+        holdNextRead = undefined;
+        if (hold) {
+          hold.entered();
+          return hold.release.then(() => Response.json(complete));
+        }
         return Response.json(
           remote === "empty"
             ? { ...session, status: "open", url: "https://checkout.stripe.com/c/pay/fixture" }
             : complete,
         );
+      }
       if (url.pathname === "/v1/checkout/sessions") {
         expect(url.searchParams.get("subscription")).toBe(id);
         if (remote === "unavailable")
@@ -103,7 +121,7 @@ test.each([true, false])(
         const sub = subscription(id, account.ref);
         return Response.json({
           ...sub,
-          metadata,
+          metadata: oldVersion ? { ...metadata, tb_offer_version: "another-version" } : metadata,
           created: now,
           livemode: false,
           items: list([{ ...sub.items.data[0], quantity: 1 }]),
@@ -161,6 +179,124 @@ test.each([true, false])(
     remote = "accepted";
     await (await verifiedPaymentReconciler()).reconcileSubscription(id);
     expect((await currentMembership()).active).toBe(true);
+    const evidence = () =>
+      db
+        .prepare(`SELECT account_id,subscription_id,customer_id,price_id,terms_consent,
+      consent_offer_version,issue FROM payment_checkout_sessions WHERE session_id=?`)
+        .bind(checkoutSession)
+        .first();
+    expect(await evidence()).toEqual({
+      account_id: account.id,
+      subscription_id: id,
+      customer_id: customerId,
+      price_id: priceId,
+      consent_offer_version: input.offerVersion,
+      terms_consent: "accepted",
+      issue: null,
+    });
+    const reconcile = await verifiedPaymentReconciler();
+    sessionOutage = true;
+    await reconcile.reconcileSubscription(id);
+    expect((await currentMembership()).active).toBe(true);
+    expect(
+      await db
+        .prepare("SELECT checkout_retry FROM payment_subscriptions WHERE subscription_id=?")
+        .bind(id)
+        .first(),
+    ).toEqual({ checkout_retry: 1 });
+    expect(
+      (await readD1SupporterMemberships(db, [account.id], (now + 5000 + 86400) * 1000)).get(
+        account.id,
+      )?.active,
+    ).toBe(false);
+    sessionOutage = false;
+    linesOutage = true;
+    await reconcile.reconcileSubscription(id);
+    expect((await currentMembership()).active).toBe(true);
+    remote = "no_terms";
+    await reconcile.reconcileSubscription(id);
+    expect(await evidence()).toMatchObject({
+      issue: "missing_stripe_terms",
+      consent_offer_version: null,
+    });
+    expect((await currentMembership()).active).toBe(false);
+
+    linesOutage = false;
+    remote = "accepted";
+    await reconcile.reconcileSubscription(id);
+    expect((await currentMembership()).active).toBe(true);
+    otherSubscription = true;
+    await reconcile.reconcileSubscription(id);
+    expect(await evidence()).toMatchObject({
+      subscription_id: id,
+      issue: "ownership",
+      consent_offer_version: null,
+    });
+    expect((await currentMembership()).active).toBe(false);
+    otherSubscription = false;
+    await reconcile.reconcileSubscription(id);
+    expect((await currentMembership()).active).toBe(true);
+
+    if (modern) {
+      oldVersion = true;
+      sessionOutage = true;
+      await reconcile.reconcileSubscription(id);
+      expect((await currentMembership()).active).toBe(false);
+      expect(await evidence()).toMatchObject({ consent_offer_version: null });
+      sessionOutage = false;
+      oldVersion = false;
+      await reconcile.reconcileSubscription(id);
+      expect((await currentMembership()).active).toBe(true);
+    }
+
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    holdNextRead = { entered: entered.resolve, release: release.promise };
+    const stale = reconcile.reconcileSubscription(id);
+    await entered.promise;
+    stripAssociation = true;
+    await completeEvent({
+      id: "evt_checkout_new_conflict",
+      type: "checkout.session.completed",
+      livemode: false,
+      data: { object: { id: checkoutSession, subscription: id } },
+    });
+    expect(await evidence()).toMatchObject({ issue: "ownership", consent_offer_version: null });
+    release.resolve();
+    await stale;
+    expect((await currentMembership()).active).toBe(false);
+    stripAssociation = false;
+    await reconcile.reconcileSubscription(id);
+    expect((await currentMembership()).active).toBe(true);
+
+    const oldNegativeEntered = Promise.withResolvers<void>();
+    const oldNegativeRelease = Promise.withResolvers<void>();
+    remote = "no_terms";
+    holdNextRead = { entered: oldNegativeEntered.resolve, release: oldNegativeRelease.promise };
+    const staleNegative = reconcile.reconcileSubscription(id);
+    await oldNegativeEntered.promise;
+    remote = "accepted";
+    await completeEvent({
+      id: "evt_checkout_new_confirmation",
+      type: "checkout.session.completed",
+      livemode: false,
+      data: { object: { id: checkoutSession, subscription: id } },
+    });
+    oldNegativeRelease.resolve();
+    await staleNegative;
+    expect(await evidence()).toMatchObject({
+      terms_consent: "accepted",
+      consent_offer_version: input.offerVersion,
+    });
+    expect((await currentMembership()).active).toBe(true);
+
+    await db
+      .prepare("UPDATE payment_accounts SET stripe_customer_id=? WHERE account_id=?")
+      .bind("cus_wrong", account.id)
+      .run();
+    await reconcile.reconcileSubscription(id);
+    expect(await evidence()).toMatchObject({ issue: "ownership", consent_offer_version: null });
+    expect((await currentMembership()).active).toBe(false);
   },
 );
 

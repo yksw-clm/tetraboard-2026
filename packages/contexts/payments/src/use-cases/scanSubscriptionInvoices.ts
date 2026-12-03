@@ -36,7 +36,8 @@ async function finishInvoice(
     includeLines(scan, invoice, page.items);
     invoice.after = page.nextAfter;
   }
-  const { paidThroughMs, firstPaidAtMs, paidAtMs, amountPaid } = invoice;
+  const { paidThroughMs, firstPaidAtMs, paidAtMs, amountPaid, billingReason, finalizedAtMs } =
+    invoice;
   if (
     paidThroughMs !== null &&
     firstPaidAtMs !== null &&
@@ -49,6 +50,11 @@ async function finishInvoice(
       paidAtMs,
       periodStartMs: firstPaidAtMs,
       periodEndMs: paidThroughMs,
+      billingReason,
+      finalizedAtMs,
+      customerId: invoice.customerId,
+      subscriptionId: invoice.subscriptionId,
+      livemode: invoice.livemode,
     });
   if (paidThroughMs !== null)
     progress.paidThroughMs = Math.max(progress.paidThroughMs ?? paidThroughMs, paidThroughMs);
@@ -78,6 +84,11 @@ export async function scanSubscriptionInvoices(scan: InvoiceScan, progress: Subs
           firstPaidAtMs: null,
           paidAtMs: invoice.paidAt! * 1000,
           amountPaid: invoice.amountPaid,
+          billingReason: invoice.billingReason ?? undefined,
+          finalizedAtMs: invoice.finalizedAt == null ? null : invoice.finalizedAt * 1000,
+          customerId: invoice.customerId,
+          subscriptionId: invoice.subscriptionId,
+          livemode: invoice.livemode,
         };
         progress.invoice = lineProgress;
         includeLines(scan, lineProgress, invoice.lines);

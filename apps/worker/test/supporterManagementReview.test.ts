@@ -1,3 +1,5 @@
+import { maintainConfiguredPayments } from "../src/adapters/payments/reconciliation";
+import { paymentConfig } from "../src/adapters/payments/config";
 import { expect, test } from "vitest";
 import { maintainSupporterOperations } from "../src/adapters/payments/supporterRecovery";
 import {
@@ -10,6 +12,7 @@ import {
   priceId,
   stripeAccountId,
   subscription,
+  verifiedPaymentReconciler,
 } from "./paymentFixtures";
 import {
   activeContract,
@@ -93,70 +96,124 @@ test("オフライン表示後に別の契約が判明すると古い確認で�
   expect(await db.prepare("SELECT id FROM payment_cancellation_requests").first()).toBeNull();
 });
 
-test("受付前に確定し Stripe の解約予約確認後に支払われた更新を一度だけ調査に残す", async () => {
-  const account = await registered();
-  const id = "sub_dunning_after_cancel";
-  const at = Math.floor(Date.now() / 1000);
-  await activeContract(account, id, (at - 300) * 1000);
-  let reflected = false;
-  let paid = false;
-  let updates = 0;
-  stripeOperationFixture((url, init) => {
-    const remote = subscription(id, account.ref);
-    const contract = {
-      ...remote,
-      livemode: false,
-      cancel_at_period_end: reflected,
-      collection_method: "charge_automatically",
-      default_source: null,
-      default_payment_method: null,
-      items: list([{ ...remote.items.data[0], quantity: 1 }]),
-    };
-    if (url.pathname === "/v1/subscriptions") return Response.json(list([contract]));
-    if (url.pathname === `/v1/subscriptions/${id}`) {
-      if (init?.method === "POST") {
-        updates++;
-        reflected = true;
+test.each(["webhook", "admin", "cron"] as const)(
+  "受付前に確定した後払い更新を一度だけ調査に残す %s",
+  async (source) => {
+    const account = await registered();
+    const id = "sub_dunning_after_cancel";
+    const at = Math.floor(Date.now() / 1000);
+    await activeContract(account, id, (at - 300) * 1000);
+    let reflected = false;
+    let paid = false;
+    let updates = 0;
+    stripeOperationFixture((url, init) => {
+      const remote = subscription(id, account.ref);
+      const contract = {
+        ...remote,
+        livemode: false,
+        cancel_at_period_end: reflected,
+        collection_method: "charge_automatically",
+        default_source: null,
+        default_payment_method: null,
+        items: list([{ ...remote.items.data[0], quantity: 1 }]),
+      };
+      if (url.pathname === "/v1/subscriptions") return Response.json(list([contract]));
+      if (url.pathname === `/v1/subscriptions/${id}`) {
+        if (init?.method === "POST") {
+          updates++;
+          reflected = true;
+        }
+        return Response.json({ ...contract, cancel_at_period_end: reflected });
       }
-      return Response.json({ ...contract, cancel_at_period_end: reflected });
-    }
-    if (url.pathname === "/v1/checkout/sessions") return Response.json(list([]));
-    if (url.pathname === "/v1/invoices") {
-      const renewal = invoice("in_dunning", [line(id, at - 300, at + 10000)]);
-      return Response.json(
-        list([
+      if (url.pathname === "/v1/checkout/sessions") return Response.json(list([]));
+      if (url.pathname === "/v1/invoices") {
+        const renewal = invoice("in_dunning", [line(id, at - 300, at + 10000)]);
+        const invoices = [
           {
             ...renewal,
             status: paid ? "paid" : "open",
-            status_transitions: { finalized_at: at - 300, paid_at: paid ? at + 300 : null },
+            status_transitions: { finalized_at: at - 300, paid_at: paid ? at - 5 : null },
           },
-        ]),
-      );
-    }
-    throw new Error("Unexpected Stripe call");
-  });
-  const view = await management(account);
-  expect(
-    (await post(account, "cancel", { confirmationToken: view.confirmationToken })).status,
-  ).toBe(200);
-  expect(
-    await db.prepare("SELECT invoice_id FROM payment_cancellation_renewals").first(),
-  ).toBeNull();
-  paid = true;
-  for (const idSuffix of ["first", "second"]) {
-    await completeEvent({
-      id: `evt_dunning_${idSuffix}`,
-      type: "invoice.paid",
-      livemode: false,
-      data: {
-        object: { id: "in_dunning", parent: { subscription_details: { subscription: id } } },
-      },
+          ...(paid
+            ? [
+                {
+                  ...renewal,
+                  id: "in_wrong_price",
+                  lines: list([line(id, at - 5, at + 10000, { price: "price_other" })]),
+                },
+                { ...renewal, id: "in_no_charge", amount_paid: 0 },
+                {
+                  ...renewal,
+                  id: "in_initial_irrelevant",
+                  billing_reason: "subscription_create",
+                },
+                { ...renewal, id: "in_wrong_owner", customer: "cus_other" },
+                {
+                  ...renewal,
+                  id: "in_wrong_subscription",
+                  parent: { subscription_details: { subscription: "sub_other" } },
+                },
+              ]
+            : []),
+        ];
+        if (paid && url.searchParams.get("status") === "paid") {
+          if (!url.searchParams.has("starting_after"))
+            return Response.json(list([invoices[1]], true));
+          expect(url.searchParams.get("starting_after")).toBe("in_wrong_price");
+          return Response.json(list([invoices[0], ...invoices.slice(2)]));
+        }
+        return Response.json(list(invoices));
+      }
+      throw new Error("Unexpected Stripe call");
     });
-    await maintainSupporterOperations(env);
-  }
-  expect(
-    (await db.prepare("SELECT invoice_id,paid_at_ms FROM payment_cancellation_renewals").all())
-      .results,
-  ).toEqual([{ invoice_id: "in_dunning", paid_at_ms: (at + 300) * 1000 }]);
-  expect(updates).toBe(1);
-});
+    const view = await management(account);
+    expect(
+      (await post(account, "cancel", { confirmationToken: view.confirmationToken })).status,
+    ).toBe(200);
+    expect(
+      await db.prepare("SELECT invoice_id FROM payment_cancellation_renewals").first(),
+    ).toBeNull();
+    await db
+      .prepare(
+        "UPDATE payment_cancellation_requests SET accepted_at_ms=?,first_reflected_at_ms=? WHERE subscription_id=?",
+      )
+      .bind((at - 120) * 1000, (at - 60) * 1000, id)
+      .run();
+    paid = true;
+    if (source === "admin")
+      await (
+        await verifiedPaymentReconciler()
+      ).reconcileAllPayments({ phase: "known", after: null });
+    if (source === "cron") {
+      await db
+        .prepare("UPDATE payment_subscriptions SET reconciled_at_ms=0 WHERE subscription_id=?")
+        .bind(id)
+        .run();
+      await maintainConfiguredPayments(env, paymentConfig(env));
+    }
+    if (source !== "webhook") {
+      expect(
+        (await db.prepare("SELECT event_id FROM payment_webhook_events").all()).results,
+      ).toHaveLength(0);
+      expect(
+        await db.prepare("SELECT paid_at_ms FROM payment_cancellation_renewals").first(),
+      ).toEqual({ paid_at_ms: (at - 5) * 1000 });
+    }
+    for (const idSuffix of ["first", "second"]) {
+      await completeEvent({
+        id: `evt_dunning_${idSuffix}`,
+        type: "invoice.paid",
+        livemode: false,
+        data: {
+          object: { id: "in_dunning", parent: { subscription_details: { subscription: id } } },
+        },
+      });
+      await maintainSupporterOperations(env);
+    }
+    expect(
+      (await db.prepare("SELECT invoice_id,paid_at_ms FROM payment_cancellation_renewals").all())
+        .results,
+    ).toEqual([{ invoice_id: "in_dunning", paid_at_ms: (at - 5) * 1000 }]);
+    expect(updates).toBe(1);
+  },
+);

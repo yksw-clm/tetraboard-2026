@@ -258,6 +258,13 @@ export function invoice(id: string, data: FixtureLine[], hasMore = false) {
     object: "invoice",
     status: "paid",
     amount_paid: 480,
+    customer: customerId,
+    livemode: false,
+    parent: {
+      subscription_details: {
+        subscription: data[0]?.parent?.subscription_item_details?.subscription,
+      },
+    },
     created,
     billing_reason: "subscription_cycle",
     status_transitions: { paid_at: created as number | null },

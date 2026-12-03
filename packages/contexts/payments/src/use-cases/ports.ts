@@ -15,6 +15,7 @@ export type StripeSubscription = SubscriptionState & {
   supporterPriceId: string;
   currentPeriodEndMs: number | null;
   checkoutConsent?: CheckoutConsent;
+  checkoutRetry?: boolean;
 };
 
 export type SubscriptionSnapshot = SubscriptionState &
@@ -27,6 +28,7 @@ export type SubscriptionSnapshot = SubscriptionState &
     paidThroughMs: number | null;
     supporterPriceId?: string | null;
     checkoutConsent?: CheckoutConsent;
+    checkoutRetry?: boolean;
   };
 
 export type SubscriptionLease = {
@@ -40,6 +42,10 @@ export type PaymentInvoice = InvoiceEvidence & {
   id: string;
   lines: InvoiceLineEvidence[];
   linesAfter: string | null;
+  finalizedAt?: number | null;
+  customerId?: string | null;
+  subscriptionId?: string | null;
+  livemode?: boolean;
 };
 export type PaidSubscriptionInvoice = {
   id: string;
@@ -47,6 +53,11 @@ export type PaidSubscriptionInvoice = {
   paidAtMs: number;
   periodStartMs: number;
   periodEndMs: number;
+  billingReason?: string;
+  finalizedAtMs?: number | null;
+  customerId?: string | null;
+  subscriptionId?: string | null;
+  livemode?: boolean;
 };
 
 export type SavedSubscription = {
@@ -58,7 +69,11 @@ export type SavedSubscription = {
 };
 
 export interface PaymentProcessor {
-  readSubscription(id: string, budget: ReconciliationBudget): Promise<StripeSubscription>;
+  readSubscription(
+    id: string,
+    budget: ReconciliationBudget,
+    lease: SubscriptionLease,
+  ): Promise<StripeSubscription>;
   listPaidInvoices(
     id: string,
     after: string | null,

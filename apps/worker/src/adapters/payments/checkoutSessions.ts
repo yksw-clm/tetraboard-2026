@@ -1,21 +1,20 @@
+import { stripeReadResponse } from "./stripe";
 import { checkoutLinePrice } from "./checkoutParameters";
-import { recordDuplicateCheckout } from "./purchaseReview";
 import {
-  requestSubscriptionFromOperation,
-  settleCheckoutReceipts,
-  restrictObservedCheckout,
-} from "./paymentOperationReceipts";
+  readCheckoutObservation,
+  saveCheckoutObservation,
+  withoutCheckoutConsent,
+} from "./checkoutObservation";
+import { matchesCheckoutSubscription, recordedCheckoutAttempt } from "./checkoutAttemptEvidence";
 import { stripeObjectId } from "@tetraboard/context-payments";
 import type Stripe from "stripe";
 import { checkoutAttempt, type CheckoutAttempt } from "./checkoutStore";
 import { D1PaymentAccounts } from "./paymentAccounts";
 import { createPaymentCorrelator } from "./correlator";
-import { queueDeletedSupporter } from "./supporterHandoff";
 import {
   isSupporterSubscription,
   readPaymentOwner,
   stripeCustomer,
-  stripeScope,
   type SupporterConnection,
 } from "./supporterAccess";
 import { createPaymentReconciler } from "./stripeAccountBinding";
@@ -24,28 +23,7 @@ export const checkoutSessionId = /^cs_(?:test|live)_[a-zA-Z0-9_]{1,240}$/;
 const attemptIdPattern = /^[0-9a-f-]{36}$/;
 const correlatorPattern = /^v1_[a-zA-Z0-9_-]{43}$/;
 
-type SessionRow = {
-  requested_gen: number;
-  reconciled_gen: number;
-  checked_at_ms: number | null;
-  account_id: string | null;
-  status: string | null;
-  customer_id: string | null;
-  subscription_id: string | null;
-  verified: number;
-  owner_scan_after: string | null;
-  issue: string | null;
-};
-
-function readQueuedSession(connection: SupporterConnection, sessionId: string) {
-  return connection.db
-    .prepare(`SELECT requested_gen,reconciled_gen,checked_at_ms,account_id,status,
-    customer_id,subscription_id,verified,owner_scan_after,issue FROM payment_checkout_sessions
-    WHERE session_id=? AND stripe_account_id=? AND livemode=?`)
-    .bind(sessionId, ...stripeScope(connection))
-    .first<SessionRow>();
-}
-
+type SessionRow = NonNullable<Awaited<ReturnType<typeof readCheckoutObservation>>>;
 async function findLegacyAccount(
   connection: SupporterConnection,
   id: string,
@@ -65,8 +43,14 @@ async function findLegacyAccount(
   if (account || !nextAfter) return { accountId: account?.id ?? null };
   await connection.db
     .prepare(`UPDATE payment_checkout_sessions SET owner_scan_after=?1
-    WHERE session_id=?2 AND requested_gen=?3 AND owner_scan_after IS ?4`)
-    .bind(nextAfter, id, previous.requested_gen, previous.owner_scan_after)
+    WHERE session_id=?2 AND requested_gen=?3 AND owner_scan_after IS ?4 AND observation_revision=?5`)
+    .bind(
+      nextAfter,
+      id,
+      previous.requested_gen,
+      previous.owner_scan_after,
+      previous.observation_revision,
+    )
     .run();
   return null;
 }
@@ -85,12 +69,73 @@ function matchesAttempt(
 }
 
 export async function readCheckoutSession(connection: SupporterConnection, id: string) {
-  const { db, stripe } = connection;
-  const previous = await readQueuedSession(connection, id);
+  const { stripe } = connection;
+  const previous = await readCheckoutObservation(connection, id);
   if (!previous) return null;
-  const stripeSession = await stripe.checkout.sessions.retrieve(id);
-  if (stripeSession.id !== id || stripeSession.livemode !== connection.livemode) return null;
+  const stripeSession = stripeReadResponse(await stripe.checkout.sessions.retrieve(id));
+  if (stripeSession.id !== id || stripeSession.livemode !== connection.livemode)
+    return invalidateCheckoutResponse(connection, previous);
+  const contradiction = observedCheckoutConflict(previous, stripeSession);
+  if (contradiction) {
+    const result = await saveCheckoutObservation(
+      connection,
+      previous,
+      withoutCheckoutConsent(previous, contradiction),
+      true,
+    );
+    if (result?.needsSubscription && previous.subscription_id)
+      await createPaymentReconciler(connection).reconcileSubscription(previous.subscription_id);
+    return null;
+  }
+  const { attempt, appSession, evidence } = await observeCheckoutResponse(
+    connection,
+    previous,
+    stripeSession,
+  );
+  if (!evidence) return null;
+  const observation = await saveCheckoutObservation(connection, previous, evidence, appSession);
+  const subscriptionId = observation?.observed.subscription_id;
+  if (observation?.needsSubscription && subscriptionId)
+    await createPaymentReconciler(connection).reconcileSubscription(subscriptionId);
+  return observation
+    ? {
+        stripeSession,
+        attempt,
+        appSession,
+        verified: Boolean(observation.observed.verified),
+        issue: observation.observed.issue,
+      }
+    : null;
+}
 
+function observedCheckoutConflict(before: SessionRow, session: Stripe.Checkout.Session) {
+  if (!before.consent_offer_version) return null;
+  if (
+    session.status !== "complete" ||
+    session.mode !== "subscription" ||
+    stripeObjectId(session.subscription) !== before.subscription_id ||
+    stripeObjectId(session.customer) !== before.customer_id ||
+    session.metadata?.tb_attempt !== before.attempt_id ||
+    session.client_reference_id !== before.correlator ||
+    session.expires_at * 1000 !== before.expires_at_ms
+  )
+    return "ownership";
+  return session.consent?.terms_of_service !== "accepted" ? "missing_stripe_terms" : null;
+}
+
+async function invalidateCheckoutResponse(connection: SupporterConnection, previous: SessionRow) {
+  if (previous.subscription_id)
+    await saveCheckoutObservation(connection, previous, withoutCheckoutConsent(previous), true);
+  return null;
+}
+
+async function observeCheckoutResponse(
+  connection: SupporterConnection,
+  previous: SessionRow,
+  stripeSession: Stripe.Checkout.Session,
+) {
+  const { db } = connection;
+  const id = stripeSession.id;
   const correlator = stripeSession.client_reference_id;
   const rawAttempt = stripeSession.metadata?.tb_attempt;
   const attemptId = rawAttempt && attemptIdPattern.test(rawAttempt) ? rawAttempt : null;
@@ -98,9 +143,6 @@ export async function readCheckoutSession(connection: SupporterConnection, id: s
   const status = stripeSession.status;
   const appSession = Boolean((correlator && correlatorPattern.test(correlator)) || attemptId);
   let accountId: string | null = null;
-  let priceId: string | null = null;
-  let verified = false;
-  let issue: string | null = appSession ? "ownership" : "unrelated";
   const hasAttempt = attempt !== null && matchesAttempt(connection, attempt, stripeSession);
   const attemptOwner =
     hasAttempt &&
@@ -110,33 +152,40 @@ export async function readCheckoutSession(connection: SupporterConnection, id: s
     const owner = attemptOwner
       ? { accountId: attempt.account_id }
       : await findLegacyAccount(connection, id, correlator, previous);
-    if (!owner) return null;
+    if (!owner) return { attempt, appSession, evidence: null };
     accountId = owner.accountId;
   }
 
-  if (appSession && correlator && stripeSession.mode === "subscription") {
-    ({ priceId, verified } = await verifyCheckoutSession(connection, stripeSession, {
-      accountId,
-      attempt,
-      correlator,
-      hasAttempt,
-    }));
-    if (verified)
-      issue = !attempt
-        ? "missing_confirmation"
-        : status === "complete" && stripeSession.consent?.terms_of_service !== "accepted"
-          ? "missing_stripe_terms"
-          : null;
-  }
-  return saveCheckoutObservation(connection, previous, stripeSession, {
-    attemptId,
+  const { verified, priceId, issue } =
+    appSession && correlator && stripeSession.mode === "subscription"
+      ? await inspectCheckoutSession(connection, stripeSession, {
+          accountId,
+          attempt,
+          correlator,
+          hasAttempt,
+        })
+      : { verified: false, priceId: null, issue: appSession ? "ownership" : "unrelated" };
+  const consentOffer =
+    status === "complete" && verified && !issue ? (attempt?.offer_version ?? null) : null;
+  return {
     attempt,
-    accountId,
-    priceId,
-    verified,
-    issue,
     appSession,
-  });
+    evidence: {
+      session_id: id,
+      attempt_id: attemptId,
+      account_id: accountId,
+      correlator: correlator && correlatorPattern.test(correlator) ? correlator : null,
+      customer_id: stripeObjectId(stripeSession.customer),
+      subscription_id: stripeObjectId(stripeSession.subscription),
+      price_id: priceId,
+      status,
+      expires_at_ms: stripeSession.expires_at * 1000,
+      terms_consent: stripeSession.consent?.terms_of_service ?? null,
+      verified: Number(verified),
+      issue,
+      consent_offer_version: consentOffer,
+    },
+  };
 }
 
 type SessionOwner = {
@@ -145,6 +194,33 @@ type SessionOwner = {
   correlator: string;
   hasAttempt: boolean;
 };
+
+async function inspectCheckoutSession(
+  connection: SupporterConnection,
+  session: Stripe.Checkout.Session,
+  owner: SessionOwner,
+) {
+  const missingTerms =
+    session.status === "complete" && session.consent?.terms_of_service !== "accepted";
+  try {
+    const result = await verifyCheckoutSession(connection, session, owner);
+    const issue = missingTerms
+      ? "missing_stripe_terms"
+      : !result.verified
+        ? "ownership"
+        : owner.attempt
+          ? null
+          : "missing_confirmation";
+    return { ...result, issue };
+  } catch (error) {
+    if (!missingTerms) throw error;
+    return {
+      priceId: owner.attempt?.price_id ?? null,
+      verified: false,
+      issue: "missing_stripe_terms",
+    };
+  }
+}
 
 async function verifyCheckoutSession(
   connection: SupporterConnection,
@@ -178,13 +254,15 @@ async function verifyCheckoutSession(
           customerId &&
           priceId &&
           priceMatches &&
-          isSupporterSubscription(
-            await stripe.subscriptions.retrieve(subscriptionId),
+          (await checkoutContractMatches(
             connection,
+            await stripe.subscriptions.retrieve(subscriptionId),
+            subscriptionId,
             customerId,
             correlator,
             priceId,
-          ),
+            attempt,
+          )),
         )
       : !subscriptionId;
   const verified = Boolean(
@@ -200,88 +278,23 @@ async function verifyCheckoutSession(
   return { priceId, verified };
 }
 
-type SessionObservation = {
-  attemptId: string | null;
-  attempt: CheckoutAttempt | null;
-  accountId: string | null;
-  priceId: string | null;
-  verified: boolean;
-  issue: string | null;
-  appSession: boolean;
-};
-
-async function saveCheckoutObservation(
+async function checkoutContractMatches(
   connection: SupporterConnection,
-  previous: SessionRow,
-  stripeSession: Stripe.Checkout.Session,
-  observation: SessionObservation,
+  subscription: Stripe.Subscription,
+  subscriptionId: string,
+  customer: string,
+  correlator: string,
+  priceId: string,
+  attempt: CheckoutAttempt | null,
 ) {
-  const { db } = connection;
-  const { attemptId, attempt, accountId, priceId, verified, issue, appSession } = observation;
-  const { id, status, client_reference_id: correlator } = stripeSession;
-  const customerId = stripeObjectId(stripeSession.customer);
-  const subscriptionId = stripeObjectId(stripeSession.subscription);
-  const now = Date.now();
-  const newFacts = sessionFactsChanged(previous, observation, status, customerId, subscriptionId);
-  const statements = [
-    db
-      .prepare(`UPDATE payment_checkout_sessions SET attempt_id=COALESCE(?1,attempt_id),
-      account_id=COALESCE(?2,account_id),correlator=COALESCE(?3,correlator),
-      customer_id=COALESCE(?4,customer_id),subscription_id=COALESCE(?5,subscription_id),price_id=COALESCE(?6,price_id),
-      status=?7,expires_at_ms=?8,terms_consent=?9,verified=?10,issue=?11,
-      checked_at_ms=?12,reconciled_gen=?13,next_attempt_at_ms=?12,owner_scan_after=NULL
-      WHERE session_id=?14 AND requested_gen=?13 AND checked_at_ms IS ?15
-        AND (status IS NULL OR status='open' OR status=?7)`)
-      .bind(
-        attemptId,
-        accountId,
-        correlator && correlatorPattern.test(correlator) ? correlator : null,
-        customerId,
-        subscriptionId,
-        priceId,
-        status,
-        stripeSession.expires_at * 1000,
-        stripeSession.consent?.terms_of_service ?? null,
-        Number(verified),
-        issue,
-        now,
-        previous.requested_gen,
-        id,
-        previous.checked_at_ms,
-      ),
-  ];
-  const needsSubscription =
-    appSession &&
-    status === "complete" &&
-    (newFacts || previous.reconciled_gen < previous.requested_gen);
-  if (needsSubscription && subscriptionId)
-    statements.push(requestSubscriptionFromOperation(db, subscriptionId, now, true));
-  if (accountId && newFacts) statements.push(...queueDeletedSupporter(db, accountId, now));
-  if (needsSubscription && subscriptionId && issue)
-    statements.push(restrictObservedCheckout(connection, subscriptionId, id));
-  if (attemptId) statements.push(recordDuplicateCheckout(connection, attemptId, now));
-  statements.push(settleCheckoutReceipts(db, id, now));
-  const [saved] = await db.batch(statements);
-
-  if (needsSubscription && subscriptionId && saved.meta.changes === 1)
-    await createPaymentReconciler(connection).reconcileSubscription(subscriptionId);
-  return saved.meta.changes === 1 ? { stripeSession, verified, attempt, issue, appSession } : null;
-}
-
-function sessionFactsChanged(
-  previous: SessionRow,
-  observation: SessionObservation,
-  status: string | null,
-  customerId: string | null,
-  subscriptionId: string | null,
-) {
+  if (
+    subscription.id !== subscriptionId ||
+    !isSupporterSubscription(subscription, connection, customer, correlator, priceId)
+  )
+    return false;
+  if (!attempt) return true;
+  const recorded = await recordedCheckoutAttempt(connection, attempt.id);
   return (
-    previous.checked_at_ms === null ||
-    previous.status !== status ||
-    previous.customer_id !== customerId ||
-    previous.subscription_id !== subscriptionId ||
-    previous.account_id !== observation.accountId ||
-    previous.verified !== Number(observation.verified) ||
-    previous.issue !== observation.issue
+    recorded !== null && (await matchesCheckoutSubscription(connection, subscription, recorded))
   );
 }

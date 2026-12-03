@@ -7,6 +7,7 @@ import {
   requireReconciliationBudget,
   type InvoiceLineEvidence,
   type CheckoutConsent,
+  type SubscriptionLease,
   type PaymentInvoice,
   type PaymentPage,
   type ReconciliationBudget,
@@ -63,6 +64,21 @@ export function stripeReconciliationError(
   return "other";
 }
 
+export function stripeReadResponse<T>(response: T): T {
+  if (response && typeof response === "object" && "lastResponse" in response) {
+    const metadata = response.lastResponse;
+    if (
+      metadata &&
+      typeof metadata === "object" &&
+      "statusCode" in metadata &&
+      typeof metadata.statusCode === "number" &&
+      metadata.statusCode >= 400
+    )
+      throw new PaymentReconciliationError("other");
+  }
+  return response;
+}
+
 export async function budgetedStripeRequest<T>(
   budget: ReconciliationBudget,
   request: (options: Stripe.RequestOptions) => PromiseLike<T>,
@@ -70,7 +86,9 @@ export async function budgetedStripeRequest<T>(
 ): Promise<T> {
   const remaining = requireReconciliationBudget(budget);
   try {
-    return await request({ timeout: Math.min(stripeRequestTimeoutMs, remaining) });
+    return stripeReadResponse(
+      await request({ timeout: Math.min(stripeRequestTimeoutMs, remaining) }),
+    );
   } catch (error) {
     // 予算で短くしたタイムアウトでは、直前までの進捗を保存します。
     if (
@@ -92,7 +110,7 @@ function nextPageAfter<T extends { id: string }>(page: { data: T[]; has_more: bo
   return last.id;
 }
 
-function invoiceLineEvidence(line: Stripe.InvoiceLineItem): InvoiceLineEvidence {
+export function invoiceLineEvidence(line: Stripe.InvoiceLineItem): InvoiceLineEvidence {
   const item = line.parent?.subscription_item_details;
   return {
     amount: line.amount,
@@ -112,6 +130,10 @@ function paymentInvoice(invoice: Stripe.Invoice): PaymentInvoice {
     amountPaid: invoice.amount_paid,
     paidAt: invoice.status_transitions?.paid_at ?? null,
     billingReason: invoice.billing_reason,
+    finalizedAt: invoice.status_transitions?.finalized_at ?? null,
+    customerId: stripeObjectId(invoice.customer),
+    subscriptionId: stripeObjectId(invoice.parent?.subscription_details?.subscription),
+    livemode: invoice.livemode,
     lines: invoice.lines.data.map(invoiceLineEvidence),
     linesAfter: nextPageAfter(invoice.lines),
   };
@@ -124,17 +146,22 @@ export class StripePaymentProcessor implements PaymentProcessor {
     private readonly checkoutEntitlement?: (
       subscription: Stripe.Subscription,
       budget: ReconciliationBudget,
-    ) => Promise<{ checkoutConsent: CheckoutConsent; priceId?: string }>,
+      lease: SubscriptionLease,
+    ) => Promise<{ checkoutConsent: CheckoutConsent; priceId?: string; checkoutRetry?: boolean }>,
   ) {}
 
-  async readSubscription(id: string, budget: ReconciliationBudget): Promise<StripeSubscription> {
+  async readSubscription(
+    id: string,
+    budget: ReconciliationBudget,
+    lease: SubscriptionLease,
+  ): Promise<StripeSubscription> {
     const subscription = await budgetedStripeRequest(
       budget,
       (options) => this.client.subscriptions.retrieve(id, {}, options),
       true,
     );
     if (subscription.id !== id) throw new Error("Unexpected Stripe subscription");
-    const entitlement = await this.checkoutEntitlement?.(subscription, budget);
+    const entitlement = await this.checkoutEntitlement?.(subscription, budget, lease);
     const priceId = entitlement?.priceId ?? this.priceId;
     const stripeCustomerId = stripeObjectId(subscription.customer);
     if (!stripeCustomerId) throw new Error("Missing Stripe customer");
@@ -159,6 +186,7 @@ export class StripePaymentProcessor implements PaymentProcessor {
     return {
       stripeCustomerId,
       checkoutConsent: entitlement?.checkoutConsent,
+      checkoutRetry: entitlement?.checkoutRetry,
       correlator: subscription.metadata[paymentCorrelatorMetadataKey] ?? null,
       supporterPriceId: priceId,
       hasPrice: currentPeriodEndMs !== null,

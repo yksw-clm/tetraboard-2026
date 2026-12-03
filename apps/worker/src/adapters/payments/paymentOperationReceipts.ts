@@ -1,4 +1,4 @@
-import type { MatchedStripeAccountBinding } from "./stripeAccountBinding";
+import type { CheckoutObservationScope } from "./checkoutObservation";
 import { webhookSubscriptionId, type WebhookReceipt } from "@tetraboard/context-payments";
 import type Stripe from "stripe";
 
@@ -98,7 +98,7 @@ export async function recordPaymentWebhook(
 }
 
 export function restrictObservedCheckout(
-  scope: MatchedStripeAccountBinding,
+  scope: CheckoutObservationScope,
   subscriptionId: string,
   sessionId: string,
 ) {

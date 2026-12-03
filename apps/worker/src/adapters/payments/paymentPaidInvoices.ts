@@ -5,6 +5,7 @@ import type {
   SubscriptionSnapshot,
 } from "@tetraboard/context-payments";
 import type { MatchedStripeAccountBinding } from "./stripeAccountBinding";
+import { mergeCancellationRenewalSql } from "./cancellationRenewalEvidence";
 import { queueDeletedSupporter } from "./supporterHandoff";
 
 type StripeScope = Pick<MatchedStripeAccountBinding, "db" | "accountId" | "livemode">;
@@ -21,8 +22,8 @@ export async function recordPaidInvoice(
   await scope.db
     .prepare(`INSERT INTO payment_invoice_observations
       (subscription_id,generation,stripe_account_id,livemode,invoice_id,customer_id,correlator,
-        price_id,paid_at_ms,amount_paid,period_start_ms,period_end_ms)
-    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12 WHERE EXISTS(
+        price_id,paid_at_ms,amount_paid,period_start_ms,period_end_ms,billing_reason,finalized_at_ms)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?15,?16 WHERE EXISTS(
       SELECT 1 FROM payment_subscriptions WHERE subscription_id=?1 AND requested_gen=?2
         AND lease_token=?13 AND lease_expires_at_ms>=?14)
     AND EXISTS(SELECT 1 FROM payment_stripe_accounts WHERE id=1 AND account_id=?3 AND livemode=?4)
@@ -42,6 +43,12 @@ export async function recordPaidInvoice(
       invoice.periodEndMs,
       lease.token,
       now,
+      invoice.customerId === subscription.stripeCustomerId &&
+        invoice.subscriptionId === id &&
+        invoice.livemode === scope.livemode
+        ? (invoice.billingReason ?? null)
+        : null,
+      invoice.finalizedAtMs ?? null,
     )
     .run();
 }
@@ -96,6 +103,21 @@ export function linkPaidInvoices(
         AND q.period_start_ms<MIN(s.paid_through_ms,COALESCE(s.ended_at_ms,s.paid_through_ms))
       ON CONFLICT DO NOTHING`)
       .bind(...values, snapshot.endedAtMs),
+    linkCancellationRenewals(db, linked, values),
     cleanup,
   ];
+}
+
+function linkCancellationRenewals(db: D1Database, linked: string, values: readonly unknown[]) {
+  return db
+    .prepare(`INSERT INTO payment_cancellation_renewals
+      (request_id,invoice_id,finalized_at_ms,paid_at_ms,recorded_at_ms)
+      SELECT c.id,q.invoice_id,q.finalized_at_ms,q.paid_at_ms,?5
+      FROM payment_invoice_observations q JOIN payment_cancellation_requests c
+      ON c.subscription_id=?1 AND c.stripe_account_id=?3 AND c.livemode=?4 AND c.account_id=?6
+        AND c.correlator=?7 AND c.customer_id=?8 AND c.price_id=?9 AND c.status<>'withdrawn'
+      WHERE ${linked} AND q.billing_reason='subscription_cycle' AND q.amount_paid>0
+        AND q.paid_at_ms >= c.accepted_at_ms - (c.accepted_at_ms%1000)
+      ${mergeCancellationRenewalSql}`)
+    .bind(...values);
 }

@@ -1,3 +1,4 @@
+import { scanCancellationRenewals } from "./cancellationRenewalEvidence";
 import { operationLeaseMs, operationRetryMs, finishDispatch } from "./checkoutStore";
 import { requestSubscriptionFromOperation } from "./paymentOperationReceipts";
 import { queueDeletedSupporter } from "./supporterHandoff";
@@ -60,50 +61,6 @@ async function sendCancellation(
   ]);
 }
 
-async function recordOverlappingRenewal(
-  connection: SupporterConnection,
-  request: Cancellation,
-  observedAt: number,
-) {
-  const { db, stripe } = connection;
-  const floor = Math.floor(request.accepted_at_ms / 1000) * 1000;
-  const page = await stripe.invoices.list({
-    subscription: request.subscription_id,
-    limit: 100,
-    starting_after: request.renewal_scan_after ?? undefined,
-  });
-  for (const invoice of page.data) {
-    const finalizedAt = invoice.status_transitions?.finalized_at;
-    const paidAt = invoice.status_transitions?.paid_at;
-    const finalizedMs = finalizedAt == null ? null : finalizedAt * 1000;
-    const paidMs = paidAt == null ? null : paidAt * 1000;
-    const overlaps =
-      (finalizedMs !== null && finalizedMs >= floor && finalizedMs <= observedAt) ||
-      (paidMs !== null && paidMs >= floor);
-    if (invoice.billing_reason !== "subscription_cycle" || !overlaps) continue;
-    await db
-      .prepare(`INSERT INTO payment_cancellation_renewals
-      (request_id,invoice_id,finalized_at_ms,paid_at_ms,recorded_at_ms)
-      VALUES (?,?,?,?,?) ON CONFLICT(request_id,invoice_id) DO UPDATE SET
-        finalized_at_ms=COALESCE(excluded.finalized_at_ms,finalized_at_ms),paid_at_ms=COALESCE(excluded.paid_at_ms,paid_at_ms)`)
-      .bind(request.id, invoice.id, finalizedMs, paidMs, Date.now())
-      .run();
-  }
-  const cursor = page.has_more ? page.data.at(-1)?.id : null;
-  if (page.has_more && !cursor) throw new Error("Cancellation renewal page missing cursor");
-  await db
-    .prepare(`UPDATE payment_cancellation_requests SET renewal_scan_after=?1,renewal_checked_at_ms=?2
-    WHERE id=?3 AND renewal_gen=?4 AND renewal_scan_after IS ?5`)
-    .bind(
-      cursor ?? null,
-      cursor ? null : Date.now(),
-      request.id,
-      request.renewal_gen,
-      request.renewal_scan_after,
-    )
-    .run();
-}
-
 async function reflectCancellation(
   connection: SupporterConnection,
   request: Cancellation,
@@ -160,7 +117,7 @@ export async function reconcileCancellation(
   if (acquired.meta.changes !== 1) return;
   try {
     if (request.status !== "pending" && request.first_reflected_at_ms !== null) {
-      await recordOverlappingRenewal(connection, request, request.first_reflected_at_ms);
+      await scanCancellationRenewals(connection, request, lease, request.first_reflected_at_ms);
       return;
     }
     const current = await reflectCancellation(connection, request, lease);
@@ -177,7 +134,7 @@ export async function reconcileCancellation(
     if (observed.meta.changes === 1)
       await createPaymentReconciler(connection).reconcileSubscription(request.subscription_id);
     const reflectedAt = request.first_reflected_at_ms ?? now;
-    await recordOverlappingRenewal(connection, request, reflectedAt);
+    await scanCancellationRenewals(connection, request, lease, reflectedAt);
     await db
       .prepare(`UPDATE payment_cancellation_requests SET status=?1,confirmed_at_ms=?2
       WHERE id=?3 AND lease=?4 AND lease_until_ms>=?2 AND first_reflected_at_ms IS NOT NULL`)

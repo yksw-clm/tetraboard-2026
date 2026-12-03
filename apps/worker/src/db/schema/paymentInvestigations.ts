@@ -90,6 +90,8 @@ export const paymentInvoiceObservations = sqliteTable(
     amountPaid: integer("amount_paid").notNull(),
     periodStartMs: integer("period_start_ms").notNull(),
     periodEndMs: integer("period_end_ms").notNull(),
+    billingReason: text("billing_reason"),
+    finalizedAtMs: integer("finalized_at_ms"),
   },
   (t) => [
     primaryKey({

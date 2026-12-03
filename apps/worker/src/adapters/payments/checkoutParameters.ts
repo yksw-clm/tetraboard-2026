@@ -1,3 +1,4 @@
+import { stripeReadResponse } from "./stripe";
 import type { CheckoutAttempt } from "./checkoutStore";
 import type Stripe from "stripe";
 import type { SupporterConnection } from "./supporterAccess";
@@ -75,7 +76,9 @@ export async function checkoutLinePrice(
 ) {
   const { stripe } = connection;
   const { status } = stripeSession;
-  const items = await stripe.checkout.sessions.listLineItems(stripeSession.id, { limit: 2 });
+  const items = stripeReadResponse(
+    await stripe.checkout.sessions.listLineItems(stripeSession.id, { limit: 2 }),
+  );
   const [item] = items.data;
   const priceId = item?.price?.id ?? null;
   const priceMatches =

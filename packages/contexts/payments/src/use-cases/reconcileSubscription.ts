@@ -106,7 +106,7 @@ async function reconcileWithLease(
   const { store, now } = reconciliation;
   const progress = startSubscriptionProgress(lease.progress, lease.generation);
   try {
-    const subscription = await reconciliation.processor.readSubscription(id, budget);
+    const subscription = await reconciliation.processor.readSubscription(id, budget, lease);
     if (!(await store.restrictSubscription(id, lease, subscription, now()))) return null;
     const snapshot = await readSnapshot(reconciliation, id, progress, budget, subscription, lease);
     return await store.saveSubscription(id, lease, snapshot, now());

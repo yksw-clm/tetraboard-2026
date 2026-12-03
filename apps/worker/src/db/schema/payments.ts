@@ -50,6 +50,7 @@ export const paymentSubscriptions = sqliteTable(
       enum: ["legacy", "accepted", "pending", "unverified"],
     }),
     managementConflictAtMs: integer("management_conflict_at_ms"),
+    checkoutRetry: integer("checkout_retry").notNull().default(0),
   },
   (t) => [
     index("payment_subscriptions_account_idx").on(t.accountId),
@@ -176,6 +177,8 @@ export const paymentCheckoutSessions = sqliteTable(
     nextAttemptAtMs: integer("next_attempt_at_ms").notNull().default(0),
     issue: text("issue"),
     ownerScanAfter: text("owner_scan_after"),
+    observationRevision: integer("observation_revision").notNull().default(0),
+    consentOfferVersion: text("consent_offer_version"),
   },
   (t) => [
     index("payment_checkout_sessions_attempt").on(t.attemptId),

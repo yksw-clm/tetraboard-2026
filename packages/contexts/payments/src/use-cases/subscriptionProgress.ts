@@ -5,6 +5,11 @@ export type InvoiceProgress = PaidCoverage & {
   after: string | null;
   paidAtMs?: number;
   amountPaid?: number;
+  billingReason?: string;
+  finalizedAtMs?: number | null;
+  customerId?: string | null;
+  subscriptionId?: string | null;
+  livemode?: boolean;
 };
 
 export type SubscriptionProgress = PaidCoverage & {

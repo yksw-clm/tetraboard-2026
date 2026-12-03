@@ -87,25 +87,30 @@ export function createPaymentReconciler(binding: MatchedStripeAccountBinding) {
   const { stripe, config } = binding[verifiedStripeConnection];
   const reconciliation = {
     store: new D1PaymentStore(binding.db, config.correlationSecret, binding),
-    processor: new StripePaymentProcessor(stripe, config.priceId, async (subscription, budget) => {
-      const decision = await subscriptionCheckoutEntitlement(
-        { ...binding, stripe, config },
-        subscription,
-        budget,
-      );
-      return {
-        ...decision,
-        priceId:
-          decision.priceId ??
-          (await reconciledCheckoutPrice(
-            binding.db,
-            binding.accountId,
-            binding.livemode,
-            subscription.id,
-          )) ??
-          undefined,
-      };
-    }),
+    processor: new StripePaymentProcessor(
+      stripe,
+      config.priceId,
+      async (subscription, budget, lease) => {
+        const decision = await subscriptionCheckoutEntitlement(
+          { ...binding, stripe, config },
+          subscription,
+          budget,
+          lease,
+        );
+        return {
+          ...decision,
+          priceId:
+            decision.priceId ??
+            (await reconciledCheckoutPrice(
+              binding.db,
+              binding.accountId,
+              binding.livemode,
+              subscription.id,
+            )) ??
+            undefined,
+        };
+      },
+    ),
     now: Date.now,
   };
   return {
