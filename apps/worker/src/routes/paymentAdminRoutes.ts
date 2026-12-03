@@ -2,11 +2,13 @@ import { reconcileAllPayments } from "@tetraboard/context-payments";
 import { Hono } from "hono";
 import { z } from "zod";
 import { adminIdentity } from "../admin/auth";
+import { readPaymentSummary } from "../adapters/payments/paymentStore";
 import { paymentConfig } from "../adapters/payments/config";
 import { paymentReconciliation } from "../adapters/payments/reconciliation";
 import { readBoardJson } from "./boardInput";
 
 const reconciliationInput = z.strictObject({
+  phase: z.enum(["stripe", "known"]).default("stripe"),
   after: z
     .string()
     .regex(/^sub_[A-Za-z0-9_]{1,251}$/)
@@ -35,7 +37,10 @@ paymentAdminRoutes.post("/admin/payments/reconcile", async (c) => {
     request.body ? await readBoardJson(request, 4096) : {},
   );
   if (!input.success) return c.json({ message: "照合の開始位置が正しくありません。" }, 400);
-  return c.json(
-    await reconcileAllPayments(paymentReconciliation(c.env.APP_DB, config), input.data.after),
-  );
+  const result = await reconcileAllPayments(paymentReconciliation(c.env.APP_DB, config), {
+    phase: input.data.phase,
+    after: input.data.after ?? null,
+  });
+  const summary = await readPaymentSummary(c.env.APP_DB);
+  return c.json({ ...result, summary });
 });

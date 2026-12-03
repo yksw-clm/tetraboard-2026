@@ -9,6 +9,7 @@ CREATE UNIQUE INDEX `payment_accounts_correlator_unique` ON `payment_accounts` (
 CREATE UNIQUE INDEX `payment_accounts_stripe_customer_id_unique` ON `payment_accounts` (`stripe_customer_id`);--> statement-breakpoint
 CREATE TABLE `payment_reconciliation_runs` (
 	`name` text PRIMARY KEY NOT NULL,
+	`phase` text DEFAULT 'stripe' NOT NULL,
 	`cursor` text,
 	`started_at_ms` integer NOT NULL,
 	`updated_at_ms` integer NOT NULL,
@@ -27,6 +28,7 @@ CREATE TABLE `payment_subscriptions` (
 	`paid_through_ms` integer,
 	`first_paid_at_ms` integer,
 	`member_until_ms` integer,
+	`reconciliation_progress` text,
 	`requested_gen` integer DEFAULT 0 NOT NULL,
 	`reconciled_gen` integer DEFAULT 0 NOT NULL,
 	`lease_token` text,

@@ -6,6 +6,11 @@ import {
   type ReconciliationResult,
 } from "./reconcileSubscription";
 
+export type ReconciliationCursor = {
+  phase: "stripe" | "known";
+  after: string | null;
+};
+
 export const fullReconciliationLimit = 100;
 export const fullReconciliationTimeLimitMs = 5 * 60_000;
 
@@ -73,28 +78,35 @@ export async function reconcileDuePayments(reconciliation: PaymentReconciliation
 
 export async function reconcileAllPayments(
   reconciliation: PaymentReconciliation,
-  after: string | null = null,
+  cursor: ReconciliationCursor = { phase: "stripe", after: null },
   limit = fullReconciliationLimit,
 ) {
   const counts = { ...reconciliationCounts(), listFailed: 0, requestFailed: 0 };
   const duplicateAccounts = new Set<string>();
   const deadline = reconciliation.now() + fullReconciliationTimeLimitMs;
+  const { phase, after } = cursor;
   let lastId = after;
+  const ids =
+    phase === "stripe"
+      ? reconciliation.processor.listSubscriptionIds(after)
+      : reconciliation.store.listKnownSubscriptionIds(after);
   try {
-    for await (const id of reconciliation.processor.listSubscriptionIds(after)) {
+    for await (const id of ids) {
       if (counts.scanned >= limit || reconciliation.now() >= deadline)
-        return { ...counts, limitReached: 1, nextCursor: lastId };
+        return { ...counts, limitReached: 1, nextCursor: { phase, after: lastId } };
 
       const result = await requestAndReconcile(reconciliation, id);
       countResult(counts, duplicateAccounts, result);
-      if (!result) return { ...counts, requestFailed: 1, nextCursor: lastId };
+      if (!result) return { ...counts, requestFailed: 1, nextCursor: { phase, after: lastId } };
       lastId = id;
       // 次のページを Stripe から要求する前に、経過時間を確認します。
       if (reconciliation.now() >= deadline)
-        return { ...counts, limitReached: 1, nextCursor: lastId };
+        return { ...counts, limitReached: 1, nextCursor: { phase, after: lastId } };
     }
   } catch {
-    return { ...counts, failed: counts.failed + 1, listFailed: 1, nextCursor: after };
+    return { ...counts, failed: counts.failed + 1, listFailed: 1, nextCursor: cursor };
   }
-  return { ...counts, nextCursor: null };
+  const nextCursor: ReconciliationCursor | null =
+    phase === "stripe" ? { phase: "known", after: null } : null;
+  return { ...counts, nextCursor };
 }

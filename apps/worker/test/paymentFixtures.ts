@@ -1,3 +1,4 @@
+import type { ReconciliationCursor } from "@tetraboard/context-payments";
 import { applyD1Migrations, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env as bindings } from "cloudflare:workers";
 import Stripe from "stripe";
@@ -68,13 +69,16 @@ export async function adminAccount() {
   const adminEnv = { ...env, ADMIN_ACCOUNT_IDS: JSON.stringify([account.id]) };
   return {
     ...account,
-    async reconcile(after?: string | null) {
+    async reconcile(after?: string | null | ReconciliationCursor) {
       return webRequest(
         adminPath,
         {
           method: "POST",
           headers: account.headers,
-          body: after === undefined ? undefined : JSON.stringify({ after }),
+          body:
+            after === undefined
+              ? undefined
+              : JSON.stringify(after && typeof after === "object" ? after : { after }),
         },
         adminEnv,
       ).response;
@@ -176,16 +180,17 @@ export function subscription(id: string, ref?: string, price = priceId): Fixture
   };
 }
 
-type FixtureLine = Pick<Stripe.InvoiceLineItem, "id" | "parent" | "period" | "pricing">;
+type FixtureLine = Pick<Stripe.InvoiceLineItem, "id" | "parent" | "period" | "pricing" | "amount">;
 
 export function line(
   sub: string,
   start: number,
   end: number,
-  { price = priceId, id = "il_fixture" } = {},
+  { price = priceId, id = "il_fixture", proration = false, amount = 480 } = {},
 ): FixtureLine {
   return {
     id,
+    amount,
     parent: {
       type: "subscription_item_details",
       invoice_item_details: null,
@@ -193,7 +198,7 @@ export function line(
         subscription: sub,
         subscription_item: "si_fixture",
         invoice_item: null,
-        proration: false,
+        proration,
         proration_details: null,
       },
     },
@@ -211,15 +216,25 @@ export function list<T>(data: T[], has_more = false) {
 }
 
 export function invoice(id: string, data: FixtureLine[], hasMore = false) {
-  return { id, object: "invoice", status: "paid", lines: list(data, hasMore) };
+  const created = data[0]?.period.start ?? 1;
+  return {
+    id,
+    object: "invoice",
+    status: "paid",
+    amount_paid: 480,
+    created,
+    billing_reason: "subscription_cycle",
+    status_transitions: { paid_at: created as number | null },
+    lines: list(data, hasMore),
+  };
 }
 
-export function stripeHttp(handle: (url: URL) => Response | Promise<Response>) {
+export function stripeHttp(handle: (url: URL, init?: RequestInit) => Response | Promise<Response>) {
   return vi.mocked(fetch).mockImplementation(async (request, init) => {
     const url = new URL(request instanceof Request ? request.url : request);
     expect(url.origin).toBe("https://api.stripe.com");
     expect(new Headers(init?.headers).get("Stripe-Version")).toBe("2026-11-18.endive");
-    return handle(url);
+    return handle(url, init);
   });
 }
 
@@ -242,12 +257,21 @@ export function installStripe(
       expect(url.searchParams.get("status")).toBe("all");
       expect(url.searchParams.get("price")).toBe(priceId);
       expect(url.searchParams.get("limit")).toBe("100");
-      return stripePage(Object.values(subscriptions), after, subscriptionPageSize);
+      const matching = Object.values(subscriptions).filter(({ items }) =>
+        items.data.some((item) => item.price.id === priceId),
+      );
+      return stripePage(matching, after, subscriptionPageSize);
     }
     if (url.pathname === "/v1/invoices") {
       expect(url.searchParams.get("status")).toBe("paid");
       expect(url.searchParams.get("limit")).toBe("100");
-      return stripePage(paid[url.searchParams.get("subscription") ?? ""] ?? [], after, 2);
+      const createdFrom = Number(url.searchParams.get("created[gte]"));
+      const invoices = paid[url.searchParams.get("subscription") ?? ""] ?? [];
+      return stripePage(
+        invoices.filter(({ created }) => created >= createdFrom),
+        after,
+        2,
+      );
     }
     const id = url.pathname.slice("/v1/subscriptions/".length);
     expect(url.pathname).toBe(`/v1/subscriptions/${id}`);

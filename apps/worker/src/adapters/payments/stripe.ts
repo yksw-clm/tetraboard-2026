@@ -1,19 +1,25 @@
 import Stripe from "stripe";
 import {
   stripeObjectId,
-  type PaidPeriod,
+  ReconciliationBudgetExceeded,
+  requireReconciliationBudget,
+  type InvoiceLineEvidence,
+  type PaymentInvoice,
+  type PaymentPage,
+  type ReconciliationBudget,
   type PaymentProcessor,
   type StripeSubscription,
 } from "@tetraboard/context-payments";
 
 export const paymentCorrelatorMetadataKey = "tb_ref";
+const stripeRequestTimeoutMs = 10_000;
 
 export function createStripeClient(secretKey: string) {
   return new Stripe(secretKey, {
     apiVersion: "2026-11-18.endive",
     httpClient: Stripe.createFetchHttpClient(),
     maxNetworkRetries: 0,
-    timeout: 10_000,
+    timeout: stripeRequestTimeoutMs,
     telemetry: false,
   });
 }
@@ -33,29 +39,94 @@ export function verifyStripeWebhook(
   );
 }
 
+async function budgetedStripeRequest<T>(
+  budget: ReconciliationBudget,
+  request: (options: Stripe.RequestOptions) => PromiseLike<T>,
+): Promise<T> {
+  const remaining = requireReconciliationBudget(budget);
+  try {
+    return await request({ timeout: Math.min(stripeRequestTimeoutMs, remaining) });
+  } catch (error) {
+    // 予算で短くしたタイムアウトでは、直前までの進捗を保存します。
+    if (
+      remaining <= stripeRequestTimeoutMs &&
+      error instanceof Stripe.errors.StripeConnectionError &&
+      error.detail instanceof Error &&
+      "code" in error.detail &&
+      error.detail.code === "ETIMEDOUT"
+    )
+      throw new ReconciliationBudgetExceeded();
+    throw error;
+  }
+}
+
+function nextPageAfter<T extends { id: string }>(page: { data: T[]; has_more: boolean }) {
+  if (!page.has_more) return null;
+  const last = page.data.at(-1);
+  if (!last) throw new Error("Invalid Stripe page");
+  return last.id;
+}
+
+function invoiceLineEvidence(line: Stripe.InvoiceLineItem): InvoiceLineEvidence {
+  const item = line.parent?.subscription_item_details;
+  return {
+    amount: line.amount,
+    priceId: stripeObjectId(line.pricing?.price_details?.price),
+    subscriptionItem: item
+      ? { subscriptionId: item.subscription, proration: item.proration }
+      : null,
+    startMs: line.period.start * 1000,
+    endMs: line.period.end * 1000,
+  };
+}
+
+function paymentInvoice(invoice: Stripe.Invoice): PaymentInvoice {
+  return {
+    id: invoice.id,
+    created: invoice.created,
+    status: invoice.status,
+    amountPaid: invoice.amount_paid,
+    paidAt: invoice.status_transitions?.paid_at ?? null,
+    billingReason: invoice.billing_reason,
+    lines: invoice.lines.data.map(invoiceLineEvidence),
+    linesAfter: nextPageAfter(invoice.lines),
+  };
+}
+
 export class StripePaymentProcessor implements PaymentProcessor {
   constructor(
     private readonly client: Stripe,
     private readonly priceId: string,
   ) {}
 
-  async readSubscription(id: string): Promise<StripeSubscription> {
-    const subscription = await this.client.subscriptions.retrieve(id);
-    const items = subscription.items.has_more
-      ? this.client.subscriptionItems.list({ subscription: id, limit: 100 })
-      : subscription.items.data;
+  async readSubscription(id: string, budget: ReconciliationBudget): Promise<StripeSubscription> {
+    const subscription = await budgetedStripeRequest(budget, (options) =>
+      this.client.subscriptions.retrieve(id, {}, options),
+    );
     const stripeCustomerId = stripeObjectId(subscription.customer);
     if (!stripeCustomerId) throw new Error("Missing Stripe customer");
     let currentPeriodEndMs: number | null = null;
-    for await (const item of items) {
-      if (item.price.id === this.priceId) {
-        const endMs = item.current_period_end * 1000;
-        currentPeriodEndMs = Math.max(currentPeriodEndMs ?? endMs, endMs);
+    let items = subscription.items;
+    for (;;) {
+      for (const item of items.data) {
+        if (item.price.id === this.priceId) {
+          const endMs = item.current_period_end * 1000;
+          currentPeriodEndMs = Math.max(currentPeriodEndMs ?? endMs, endMs);
+        }
       }
+      const after = nextPageAfter(items);
+      if (after === null) break;
+      items = await budgetedStripeRequest(budget, (options) =>
+        this.client.subscriptionItems.list(
+          { subscription: id, limit: 100, starting_after: after },
+          options,
+        ),
+      );
     }
     return {
       stripeCustomerId,
       correlator: subscription.metadata[paymentCorrelatorMetadataKey] ?? null,
+      supporterPriceId: this.priceId,
       hasPrice: currentPeriodEndMs !== null,
       status: subscription.status,
       cancelAtPeriodEnd: subscription.cancel_at_period_end,
@@ -64,36 +135,32 @@ export class StripePaymentProcessor implements PaymentProcessor {
     };
   }
 
-  async readPaidPeriods(id: string): Promise<PaidPeriod[]> {
-    const invoices = this.client.invoices.list({
-      subscription: id,
-      status: "paid",
-      limit: 100,
-    });
-    const periods: PaidPeriod[] = [];
-    for await (const invoice of invoices) {
-      if (invoice.status !== "paid") continue;
-      for await (const line of this.invoiceLines(invoice)) {
-        const lineSubscription =
-          line.parent?.subscription_item_details?.subscription ??
-          line.parent?.invoice_item_details?.subscription;
-        if (
-          lineSubscription === id &&
-          stripeObjectId(line.pricing?.price_details?.price) === this.priceId
-        ) {
-          periods.push({ startMs: line.period.start * 1000, endMs: line.period.end * 1000 });
-        }
-      }
-    }
-    return periods;
+  async listPaidInvoices(
+    id: string,
+    after: string | null,
+    createdFrom: number | null,
+    budget: ReconciliationBudget,
+  ): Promise<PaymentPage<PaymentInvoice>> {
+    const page = await budgetedStripeRequest(budget, (options) =>
+      this.client.invoices.list(
+        {
+          subscription: id,
+          status: "paid",
+          limit: 100,
+          starting_after: after ?? undefined,
+          created: createdFrom === null ? undefined : { gte: createdFrom },
+        },
+        options,
+      ),
+    );
+    return { items: page.data.map(paymentInvoice), nextAfter: nextPageAfter(page) };
   }
 
-  private async *invoiceLines(invoice: Stripe.Invoice): AsyncIterable<Stripe.InvoiceLineItem> {
-    if (invoice.lines.has_more) {
-      yield* this.client.invoices.listLineItems(invoice.id, { limit: 100 });
-    } else {
-      yield* invoice.lines.data;
-    }
+  async listInvoiceLines(invoiceId: string, after: string, budget: ReconciliationBudget) {
+    const page = await budgetedStripeRequest(budget, (options) =>
+      this.client.invoices.listLineItems(invoiceId, { limit: 100, starting_after: after }, options),
+    );
+    return { items: page.data.map(invoiceLineEvidence), nextAfter: nextPageAfter(page) };
   }
 
   async *listSubscriptionIds(after: string | null): AsyncIterable<string> {

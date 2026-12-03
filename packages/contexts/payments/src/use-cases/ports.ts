@@ -1,11 +1,15 @@
+import type { InvoiceEvidence, InvoiceLineEvidence } from "../domain/paymentEvidence";
 import type { MatchState, MembershipTerm, SubscriptionState } from "../domain/membership";
-import type { PaidPeriod, PaymentAccount } from "../domain/subscription";
+import type { PaidCoverage, PaymentAccount } from "../domain/subscription";
 import type { WebhookReceipt } from "../domain/webhook";
+import type { ReconciliationBudget } from "./reconciliationBudget";
+import type { SubscriptionProgress } from "./subscriptionProgress";
 
 export type StripeSubscription = SubscriptionState & {
   stripeCustomerId: string;
   correlator: string | null;
   hasPrice: boolean;
+  supporterPriceId: string;
   currentPeriodEndMs: number | null;
 };
 
@@ -19,7 +23,19 @@ export type SubscriptionSnapshot = SubscriptionState &
     paidThroughMs: number | null;
   };
 
-export type SubscriptionLease = { token: string; generation: number; attempts: number };
+export type SubscriptionLease = PaidCoverage & {
+  token: string;
+  generation: number;
+  attempts: number;
+  progress: SubscriptionProgress | null;
+};
+export type PaymentPage<T> = { items: T[]; nextAfter: string | null };
+export type PaymentInvoice = InvoiceEvidence & {
+  id: string;
+  created: number;
+  lines: InvoiceLineEvidence[];
+  linesAfter: string | null;
+};
 export type SavedSubscription = {
   pending: boolean;
   matchState: MatchState;
@@ -29,8 +45,18 @@ export type SavedSubscription = {
 };
 
 export interface PaymentProcessor {
-  readSubscription(id: string): Promise<StripeSubscription>;
-  readPaidPeriods(id: string): Promise<PaidPeriod[]>;
+  readSubscription(id: string, budget: ReconciliationBudget): Promise<StripeSubscription>;
+  listPaidInvoices(
+    id: string,
+    after: string | null,
+    createdFrom: number | null,
+    budget: ReconciliationBudget,
+  ): Promise<PaymentPage<PaymentInvoice>>;
+  listInvoiceLines(
+    invoiceId: string,
+    after: string,
+    budget: ReconciliationBudget,
+  ): Promise<PaymentPage<InvoiceLineEvidence>>;
   listSubscriptionIds(after: string | null): AsyncIterable<string>;
 }
 
@@ -39,18 +65,32 @@ export interface PaymentStore {
   requestReconciliation(id: string, nowMs: number): Promise<void>;
   claimSubscription(id: string, nowMs: number): Promise<SubscriptionLease | null>;
   findPaymentAccount(correlator: string): Promise<PaymentAccount | null>;
+  scanPaymentAccounts(
+    correlator: string,
+    after: string | null,
+    limit: number,
+  ): Promise<{ account: PaymentAccount | null; nextAfter: string | null }>;
   saveSubscription(
     id: string,
     lease: SubscriptionLease,
     snapshot: SubscriptionSnapshot,
+    progress: SubscriptionProgress,
     nowMs: number,
   ): Promise<SavedSubscription | null>;
+  checkpointSubscription(
+    id: string,
+    lease: SubscriptionLease,
+    progress: SubscriptionProgress,
+    nowMs: number,
+    nextAttemptAtMs: number,
+  ): Promise<void>;
   failSubscription(
     id: string,
     lease: SubscriptionLease,
     nowMs: number,
     nextAttemptAtMs: number,
   ): Promise<void>;
+  listKnownSubscriptionIds(after: string | null): AsyncIterable<string>;
   listDueSubscriptions(nowMs: number, limit: number): Promise<string[]>;
   purgeWebhookEvents(beforeMs: number): Promise<number>;
 }

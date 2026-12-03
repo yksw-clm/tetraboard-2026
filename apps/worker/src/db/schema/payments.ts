@@ -24,6 +24,7 @@ export const paymentSubscriptions = sqliteTable(
     paidThroughMs: integer("paid_through_ms"),
     firstPaidAtMs: integer("first_paid_at_ms"),
     memberUntilMs: integer("member_until_ms"),
+    reconciliationProgress: text("reconciliation_progress"),
     requestedGen: integer("requested_gen").notNull().default(0),
     reconciledGen: integer("reconciled_gen").notNull().default(0),
     leaseToken: text("lease_token"),
@@ -62,6 +63,9 @@ export const paymentWebhookEvents = sqliteTable(
 
 export const paymentReconciliationRuns = sqliteTable("payment_reconciliation_runs", {
   name: text("name").primaryKey().notNull(),
+  phase: text("phase", { enum: ["stripe", "known"] })
+    .notNull()
+    .default("stripe"),
   cursor: text("cursor"),
   startedAtMs: integer("started_at_ms").notNull(),
   updatedAtMs: integer("updated_at_ms").notNull(),

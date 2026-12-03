@@ -5,7 +5,9 @@ import {
   reconcileAllPayments,
   reconcileDuePayments,
   reconcileSubscription,
+  type PaymentProcessor,
   type PaymentStore,
+  type SubscriptionProgress,
   type StripeSubscription,
   type SubscriptionSnapshot,
   type WebhookReceipt,
@@ -17,6 +19,7 @@ function memoryPaymentStore() {
   let attempts = 0;
   let retryAt = 0;
   let leased = false;
+  let progress: SubscriptionProgress | null = null;
   const receipts = new Set<string>();
   const snapshots: SubscriptionSnapshot[] = [];
   const store: PaymentStore = {
@@ -32,12 +35,23 @@ function memoryPaymentStore() {
     async claimSubscription() {
       if (leased) return null;
       leased = true;
-      return { token: "lease", generation: requested, attempts };
+      return {
+        token: "lease",
+        generation: requested,
+        attempts,
+        paidThroughMs: snapshots.at(-1)?.paidThroughMs ?? null,
+        firstPaidAtMs: snapshots.at(-1)?.firstPaidAtMs ?? null,
+        progress: progress && structuredClone(progress),
+      };
     },
     async findPaymentAccount() {
       return { id: "player", deleted: false };
     },
-    async saveSubscription(_id, lease, snapshot) {
+    async scanPaymentAccounts() {
+      return { account: null, nextAfter: null };
+    },
+    async saveSubscription(_id, lease, snapshot, state) {
+      progress = { ...state, generation: null };
       reconciled = lease.generation;
       leased = false;
       attempts = 0;
@@ -50,6 +64,11 @@ function memoryPaymentStore() {
         openMatchedCount: 1,
       };
     },
+    async checkpointSubscription(_id, _lease, state) {
+      progress = structuredClone(state);
+      leased = false;
+    },
+    async *listKnownSubscriptionIds() {},
     async failSubscription(_id, _lease, _now, next) {
       leased = false;
       attempts++;
@@ -72,6 +91,7 @@ const event = {
 };
 const active: StripeSubscription = {
   hasPrice: true,
+  supporterPriceId: "price",
   stripeCustomerId: "customer",
   correlator: "v1_" + "a".repeat(43),
   status: "active",
@@ -79,6 +99,39 @@ const active: StripeSubscription = {
   currentPeriodEndMs: 1000,
   endedAtMs: null,
 };
+
+function invoicePage(startMs: number, endMs: number) {
+  return {
+    items: [
+      {
+        id: "invoice",
+        created: 1,
+        status: "paid",
+        amountPaid: 480,
+        paidAt: 1,
+        billingReason: "subscription_cycle",
+        linesAfter: null,
+        lines: [
+          {
+            amount: 480,
+            priceId: "price",
+            subscriptionItem: { subscriptionId: "sub", proration: false },
+            startMs,
+            endMs,
+          },
+        ],
+      },
+    ],
+    nextAfter: null,
+  };
+}
+
+const emptyPages = {
+  async listInvoiceLines() {
+    return { items: [], nextAfter: null };
+  },
+  async *listSubscriptionIds() {},
+} satisfies Pick<PaymentProcessor, "listInvoiceLines" | "listSubscriptionIds">;
 
 test("新しい受付の世代を取り直し、同じイベントは世代を増やさない", async () => {
   const { store, snapshots } = memoryPaymentStore();
@@ -90,10 +143,10 @@ test("新しい受付の世代を取り直し、同じイベントは世代を�
       if (++reads === 1) await receivePaymentWebhook(store, { ...event, id: "two" }, 12);
       return { ...active, cancelAtPeriodEnd: reads > 1 };
     },
-    async readPaidPeriods() {
-      return [{ startMs: 100, endMs: 200 }];
+    ...emptyPages,
+    async listPaidInvoices() {
+      return invoicePage(100, 200);
     },
-    async *listSubscriptionIds() {},
   };
   expect((await reconcileSubscription({ store, processor, now: () => 20 }, "sub")).failed).toBe(
     false,
@@ -118,10 +171,10 @@ test("再試行の指数バックオフは1時間までで、成功すると支�
         if (!online) throw new Error("Unavailable");
         return active;
       },
-      async readPaidPeriods() {
-        return [{ startMs: 10, endMs }];
+      ...emptyPages,
+      async listPaidInvoices() {
+        return invoicePage(10, endMs);
       },
-      async *listSubscriptionIds() {},
     },
   };
   await receivePaymentWebhook(store, event, now);
@@ -145,8 +198,8 @@ test("再試行の指数バックオフは1時間までで、成功すると支�
 });
 
 test.each([
-  { limit: 1, nextCursor: "first", limitReached: 1 },
-  { limit: 2, nextCursor: null, limitReached: 0 },
+  { limit: 1, nextCursor: { phase: "stripe", after: "first" }, limitReached: 1 },
+  { limit: 2, nextCursor: { phase: "known", after: null }, limitReached: 0 },
 ])(
   "全件照合は上限が $limit 件のとき一覧の続きと照合結果を返す",
   async ({ limit, nextCursor, limitReached }) => {
@@ -159,8 +212,9 @@ test.each([
           async readSubscription() {
             return { ...active, correlator: null };
           },
-          async readPaidPeriods() {
-            return [];
+          ...emptyPages,
+          async listPaidInvoices() {
+            return { items: [], nextAfter: null };
           },
           async *listSubscriptionIds(after) {
             expect(after).toBe("before_first");
@@ -169,7 +223,7 @@ test.each([
           },
         },
       },
-      "before_first",
+      { phase: "stripe", after: "before_first" },
       limit,
     );
     expect(result).toMatchObject({

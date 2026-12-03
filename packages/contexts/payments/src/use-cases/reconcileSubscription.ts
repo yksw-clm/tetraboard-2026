@@ -1,6 +1,14 @@
 import { hourMs, memberUntilMs } from "../domain/membership";
-import { isCorrelator, matchSubscription, paidCoverage } from "../domain/subscription";
-import type { PaymentProcessor, PaymentStore, SavedSubscription } from "./ports";
+import { isCorrelator, matchSubscription } from "../domain/subscription";
+import type { PaymentProcessor, PaymentStore, SavedSubscription, SubscriptionLease } from "./ports";
+import {
+  ReconciliationBudgetExceeded,
+  requireReconciliationBudget,
+  subscriptionReconciliationBudgetMs,
+  type ReconciliationBudget,
+} from "./reconciliationBudget";
+import { scanSubscriptionInvoices } from "./scanSubscriptionInvoices";
+import { startSubscriptionProgress, type SubscriptionProgress } from "./subscriptionProgress";
 
 export type PaymentReconciliation = {
   store: PaymentStore;
@@ -10,21 +18,63 @@ export type PaymentReconciliation = {
 
 export type ReconciliationResult = { saved: SavedSubscription | null; failed: boolean };
 
-async function readSnapshot({ store, processor }: PaymentReconciliation, id: string) {
-  const subscription = await processor.readSubscription(id);
-  const periods = await processor.readPaidPeriods(id);
-  const { hasPrice, correlator, ...state } = subscription;
+const accountPageSize = 500;
+const accountScanLimit = 2000;
+const continuationDelayMs = 60_000;
+
+async function findAccount(
+  store: PaymentStore,
+  correlator: string,
+  progress: SubscriptionProgress,
+  budget: ReconciliationBudget,
+) {
+  requireReconciliationBudget(budget);
+  const direct = await store.findPaymentAccount(correlator);
+  if (direct) return direct;
+  if (progress.accountCorrelator !== correlator) {
+    progress.accountCorrelator = correlator;
+    progress.accountAfter = null;
+  }
+  for (let scanned = 0; scanned < accountScanLimit; scanned += accountPageSize) {
+    requireReconciliationBudget(budget);
+    const page = await store.scanPaymentAccounts(
+      correlator,
+      progress.accountAfter,
+      accountPageSize,
+    );
+    if (page.account || page.nextAfter === null) return page.account;
+    progress.accountAfter = page.nextAfter;
+  }
+  throw new ReconciliationBudgetExceeded();
+}
+
+async function readSnapshot(
+  { store, processor }: PaymentReconciliation,
+  id: string,
+  progress: SubscriptionProgress,
+  budget: ReconciliationBudget,
+) {
+  const subscription = await processor.readSubscription(id, budget);
+  const { hasPrice, correlator, supporterPriceId, ...state } = subscription;
+  if (hasPrice)
+    await scanSubscriptionInvoices(
+      { processor, subscriptionId: id, priceId: supporterPriceId, budget },
+      progress,
+    );
   const account =
-    hasPrice && isCorrelator(correlator) ? await store.findPaymentAccount(correlator) : null;
+    hasPrice && isCorrelator(correlator)
+      ? await findAccount(store, correlator, progress, budget)
+      : null;
   const matchState = matchSubscription(hasPrice, account);
-  const coverage = paidCoverage(periods);
+  const { paidThroughMs, firstPaidAtMs } = progress;
   return {
     ...state,
-    ...coverage,
+    paidThroughMs,
+    firstPaidAtMs,
     accountId: account?.id ?? null,
     correlator: account ? correlator : null,
     matchState,
-    memberUntilMs: memberUntilMs({ ...state, ...coverage, matchState }),
+    memberUntilMs: memberUntilMs({ ...state, paidThroughMs, matchState }),
   };
 }
 
@@ -32,27 +82,59 @@ function retryDelayMs(attempts: number): number {
   return Math.min(hourMs, 60_000 * 2 ** Math.min(attempts, 6));
 }
 
+async function reconcileWithLease(
+  reconciliation: PaymentReconciliation,
+  id: string,
+  lease: SubscriptionLease,
+  budget: ReconciliationBudget,
+): Promise<ReconciliationResult> {
+  const { store, now } = reconciliation;
+  const progress = startSubscriptionProgress(lease.progress, lease.generation, lease);
+  try {
+    const snapshot = await readSnapshot(reconciliation, id, progress, budget);
+    const generation = progress.generation ?? lease.generation;
+    const saved = await store.saveSubscription(
+      id,
+      { ...lease, generation },
+      snapshot,
+      progress,
+      now(),
+    );
+    return { saved, failed: false };
+  } catch (error) {
+    const stoppedAt = now();
+    if (error instanceof ReconciliationBudgetExceeded) {
+      await store.checkpointSubscription(
+        id,
+        lease,
+        progress,
+        stoppedAt,
+        stoppedAt + continuationDelayMs,
+      );
+      return { saved: null, failed: false };
+    }
+    await store.failSubscription(id, lease, stoppedAt, stoppedAt + retryDelayMs(lease.attempts));
+    return { saved: null, failed: true };
+  }
+}
+
 export async function reconcileSubscription(
   reconciliation: PaymentReconciliation,
   id: string,
 ): Promise<ReconciliationResult> {
   const { store, now } = reconciliation;
+  const deadline = now() + subscriptionReconciliationBudgetMs;
+  const budget = { remainingMs: () => deadline - now() };
   let saved: SavedSubscription | null = null;
   try {
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 3 && budget.remainingMs() > 0; attempt++) {
       const lease = await store.claimSubscription(id, now());
       if (!lease) break;
-      try {
-        const snapshot = await readSnapshot(reconciliation, id);
-        const result = await store.saveSubscription(id, lease, snapshot, now());
-        if (!result) break;
-        saved = result;
-        if (!saved.pending) break;
-      } catch {
-        const failedAt = now();
-        await store.failSubscription(id, lease, failedAt, failedAt + retryDelayMs(lease.attempts));
-        return { saved, failed: true };
-      }
+      const result = await reconcileWithLease(reconciliation, id, lease, budget);
+      if (result.failed) return { saved, failed: true };
+      if (!result.saved) break;
+      saved = result.saved;
+      if (!saved.pending) break;
     }
     return { saved, failed: false };
   } catch {

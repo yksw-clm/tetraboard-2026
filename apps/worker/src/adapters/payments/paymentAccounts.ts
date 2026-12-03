@@ -1,8 +1,13 @@
 import type { PaymentAccount } from "@tetraboard/context-payments";
 import { createPaymentCorrelator } from "./correlator";
 
+type AccountRow = { id: string; deleted: number };
+
+function paymentAccount(row: AccountRow): PaymentAccount {
+  return { id: row.id, deleted: Boolean(row.deleted) };
+}
+
 export class D1PaymentAccounts {
-  private candidates?: Promise<Map<string, string>>;
   private readonly correlate: ReturnType<typeof createPaymentCorrelator>;
 
   constructor(
@@ -13,37 +18,33 @@ export class D1PaymentAccounts {
   }
 
   async find(correlator: string): Promise<PaymentAccount | null> {
-    const existing = await this.db
-      .prepare("SELECT account_id FROM payment_accounts WHERE correlator=?")
+    const row = await this.db
+      .prepare(`SELECT account_id AS id, EXISTS(SELECT 1 FROM deleted_accounts d WHERE d.id=p.account_id) AS deleted
+        FROM payment_accounts p WHERE correlator=?
+        AND (EXISTS(SELECT 1 FROM deleted_accounts d WHERE d.id=p.account_id)
+          OR EXISTS(SELECT 1 FROM user u WHERE u.id=p.account_id AND COALESCE(u.isAnonymous, 0)=0))`)
       .bind(correlator)
-      .first<string>("account_id");
-    const id = existing ?? (await (this.candidates ??= this.readCandidates())).get(correlator);
-    if (!id) return null;
-    return this.db
-      .prepare(`SELECT ?1 AS id, EXISTS(SELECT 1 FROM deleted_accounts WHERE id=?1) AS deleted
-        WHERE EXISTS(SELECT 1 FROM deleted_accounts WHERE id=?1)
-           OR EXISTS(SELECT 1 FROM user WHERE id=?1 AND COALESCE(isAnonymous, 0)=0)`)
-      .bind(id)
-      .first<{ id: string; deleted: number }>()
-      .then((row) => row && { id: row.id, deleted: Boolean(row.deleted) });
+      .first<AccountRow>();
+    return row && paymentAccount(row);
   }
 
-  private async readCandidates(): Promise<Map<string, string>> {
-    const candidates = new Map<string, string>();
-    const pageSize = 500;
-    let after = "";
-    for (;;) {
-      const { results } = await this.db
-        .prepare(`SELECT id FROM user WHERE id>?1 AND COALESCE(isAnonymous, 0)=0
+  async scan(correlator: string, after: string | null, limit: number) {
+    const { results } = await this.db
+      .prepare(`SELECT id, EXISTS(SELECT 1 FROM deleted_accounts d WHERE d.id=candidate.id) AS deleted
+        FROM (
+          SELECT id FROM user WHERE id>?1 AND COALESCE(isAnonymous, 0)=0
           UNION SELECT id FROM deleted_accounts WHERE id>?1
-          ORDER BY id LIMIT ?2`)
-        .bind(after, pageSize)
-        .all<{ id: string }>();
-      await Promise.all(
-        results.map(async ({ id }) => candidates.set(await this.correlate(id), id)),
-      );
-      if (results.length < pageSize) return candidates;
-      after = results[pageSize - 1].id;
-    }
+          ORDER BY id LIMIT ?2
+        ) candidate`)
+      .bind(after ?? "", limit)
+      .all<AccountRow>();
+    const matches = await Promise.all(
+      results.map(async (row) => (await this.correlate(row.id)) === correlator),
+    );
+    const match = matches.indexOf(true);
+    return {
+      account: match === -1 ? null : paymentAccount(results[match]),
+      nextAfter: results.length === limit ? results[limit - 1].id : null,
+    };
   }
 }

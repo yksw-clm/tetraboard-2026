@@ -26,7 +26,8 @@ AI_SERVICE_LEVEL2_LIMITS=""
 # Rust Service接続後にランダムマッチを有効にします。
 MATCHMAKING_ENABLED="false"
 
-# Stripe sandbox（STRIPE_PRICE_ID は wrangler.jsonc の vars）
+# Stripe sandbox。開発環境の STRIPE_PRICE_ID は wrangler.jsonc の vars にあります。
 STRIPE_SECRET_KEY=replace-with-sandbox-api-key
 STRIPE_WEBHOOK_SECRET=replace-with-sandbox-webhook-signing-secret
 PAYMENT_CORRELATION_SECRET=replace-with-development-only-random-secret
+STRIPE_PRICE_ID=replace-with-sandbox-price-id

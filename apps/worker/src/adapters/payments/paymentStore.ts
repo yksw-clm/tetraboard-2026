@@ -3,6 +3,7 @@ import {
   type MatchState,
   type PaymentStore,
   type SubscriptionLease,
+  type SubscriptionProgress,
   type SubscriptionSnapshot,
   type WebhookReceipt,
 } from "@tetraboard/context-payments";
@@ -52,25 +53,43 @@ export class D1PaymentStore implements PaymentStore {
   }
 
   async claimSubscription(id: string, nowMs: number): Promise<SubscriptionLease | null> {
-    return this.db
+    const row = await this.db
       .prepare(`UPDATE payment_subscriptions SET lease_token=?, lease_expires_at_ms=?
         WHERE subscription_id=? AND (lease_expires_at_ms IS NULL OR lease_expires_at_ms<?)
-        RETURNING lease_token AS token, requested_gen AS generation, attempts`)
+        RETURNING lease_token AS token, requested_gen AS generation, attempts,
+          paid_through_ms AS paidThroughMs, first_paid_at_ms AS firstPaidAtMs,
+          reconciliation_progress AS progressJson`)
       .bind(crypto.randomUUID(), nowMs + 60_000, id, nowMs)
-      .first<SubscriptionLease>();
+      .first<Omit<SubscriptionLease, "progress"> & { progressJson: string | null }>();
+    if (!row) return null;
+    const { progressJson, ...lease } = row;
+    return { ...lease, progress: progressJson === null ? null : JSON.parse(progressJson) };
   }
 
   findPaymentAccount(correlator: string) {
     return this.accounts.find(correlator);
   }
 
+  scanPaymentAccounts(correlator: string, after: string | null, limit: number) {
+    return this.accounts.scan(correlator, after, limit);
+  }
+
   async saveSubscription(
     id: string,
     lease: SubscriptionLease,
     snapshot: SubscriptionSnapshot,
+    progress: SubscriptionProgress,
     nowMs: number,
   ) {
-    const statements = [this.updateSubscription(id, lease, snapshot, nowMs)];
+    const completed = {
+      ...progress,
+      generation: null,
+      accountAfter: null,
+      accountCorrelator: null,
+      recentAfter: null,
+      recentNewestCreated: null,
+    };
+    const statements = [this.updateSubscription(id, lease, snapshot, completed, nowMs)];
     // 占有を失って UPDATE できなかった取得結果は、対応表にも書き込みません。
     if (snapshot.accountId && snapshot.correlator)
       statements.push(this.saveAccountMapping(snapshot, nowMs));
@@ -107,6 +126,7 @@ export class D1PaymentStore implements PaymentStore {
     id: string,
     lease: SubscriptionLease,
     s: SubscriptionSnapshot,
+    progress: SubscriptionProgress,
     nowMs: number,
   ) {
     const deleted = "EXISTS(SELECT 1 FROM deleted_accounts WHERE id=?1)";
@@ -117,7 +137,7 @@ export class D1PaymentStore implements PaymentStore {
       status=?4, cancel_at_period_end=?5, current_period_end_ms=?6, ended_at_ms=?7,
       paid_through_ms=?8, first_paid_at_ms=?9,
       member_until_ms=CASE WHEN ${deleted} THEN NULL ELSE ?10 END,
-      reconciled_gen=?11, reconciled_at_ms=?12, updated_at_ms=?12,
+      reconciled_gen=?11, reconciled_at_ms=?12, updated_at_ms=?12, reconciliation_progress=?15,
       lease_token=NULL, lease_expires_at_ms=NULL, attempts=0, next_attempt_at_ms=NULL
       WHERE subscription_id=?13 AND lease_token=?14 AND lease_expires_at_ms>=?12
       RETURNING match_state, account_id, requested_gen>reconciled_gen AS pending,
@@ -142,6 +162,7 @@ export class D1PaymentStore implements PaymentStore {
         nowMs,
         id,
         lease.token,
+        JSON.stringify(progress),
       );
   }
 
@@ -157,6 +178,21 @@ export class D1PaymentStore implements PaymentStore {
       .bind(s.accountId, s.correlator, s.stripeCustomerId, nowMs);
   }
 
+  async checkpointSubscription(
+    id: string,
+    lease: SubscriptionLease,
+    progress: SubscriptionProgress,
+    nowMs: number,
+    nextAttemptAtMs: number,
+  ) {
+    await this.db
+      .prepare(`UPDATE payment_subscriptions SET reconciliation_progress=?1,
+        lease_token=NULL, lease_expires_at_ms=NULL, next_attempt_at_ms=?2, updated_at_ms=?3
+        WHERE subscription_id=?4 AND lease_token=?5 AND lease_expires_at_ms>=?3`)
+      .bind(JSON.stringify(progress), nextAttemptAtMs, nowMs, id, lease.token)
+      .run();
+  }
+
   async failSubscription(
     id: string,
     lease: SubscriptionLease,
@@ -165,10 +201,25 @@ export class D1PaymentStore implements PaymentStore {
   ) {
     await this.db
       .prepare(`UPDATE payment_subscriptions SET lease_token=NULL, lease_expires_at_ms=NULL,
-      attempts=attempts+1, next_attempt_at_ms=?, updated_at_ms=?
-      WHERE subscription_id=? AND lease_token=?`)
+      attempts=attempts+1, next_attempt_at_ms=?1, updated_at_ms=?2
+      WHERE subscription_id=?3 AND lease_token=?4 AND lease_expires_at_ms>=?2`)
       .bind(nextAttemptAtMs, nowMs, id, lease.token)
       .run();
+  }
+
+  async *listKnownSubscriptionIds(after: string | null): AsyncIterable<string> {
+    const pageSize = 100;
+    for (;;) {
+      const { results } = await this.db
+        .prepare(
+          "SELECT subscription_id FROM payment_subscriptions WHERE subscription_id>? ORDER BY subscription_id LIMIT ?",
+        )
+        .bind(after ?? "", pageSize)
+        .all<{ subscription_id: string }>();
+      for (const { subscription_id } of results) yield subscription_id;
+      if (results.length < pageSize) return;
+      after = results[pageSize - 1].subscription_id;
+    }
   }
 
   async listDueSubscriptions(nowMs: number, limit: number) {
@@ -194,4 +245,22 @@ export class D1PaymentStore implements PaymentStore {
       .run();
     return result.meta.changes;
   }
+}
+
+export function readPaymentSummary(db: D1Database) {
+  return db
+    .prepare(`SELECT
+    COUNT(*) FILTER (WHERE requested_gen>reconciled_gen) AS pending,
+    COUNT(*) FILTER (WHERE match_state='unmatched') AS unmatched,
+    COUNT(*) FILTER (WHERE match_state='unmatched' AND ${openSubscription}) AS unmatchedOpen,
+    COUNT(*) FILTER (WHERE match_state='wrong_price') AS wrongPrice,
+    COUNT(*) FILTER (WHERE match_state='wrong_price' AND ${openSubscription}) AS wrongPriceOpen
+    FROM payment_subscriptions`)
+    .first<{
+      pending: number;
+      unmatched: number;
+      unmatchedOpen: number;
+      wrongPrice: number;
+      wrongPriceOpen: number;
+    }>();
 }

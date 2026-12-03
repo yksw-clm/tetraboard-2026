@@ -42,10 +42,12 @@ async function runScheduledFullReconciliation(
 ) {
   const run = await readScheduledReconciliationRun(db, scheduledAt, reconciliation.now());
   if (!run) return false;
-  const { nextCursor, ...counts } = await reconcileAllPayments(reconciliation, run.cursor);
+  const { nextCursor, ...counts } = await reconcileAllPayments(reconciliation, {
+    phase: run.phase,
+    after: run.after,
+  });
   console.info("Full payment reconciliation", counts);
-  const finished = !counts.limitReached && !counts.requestFailed && !counts.listFailed;
-  if (!counts.listFailed && (nextCursor !== null || finished))
+  if (!counts.listFailed)
     await advanceScheduledReconciliationRun(db, run, nextCursor, reconciliation.now());
   return counts.failed > 0 || counts.listFailed > 0;
 }

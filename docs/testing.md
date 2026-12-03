@@ -877,5 +877,5 @@ Webの `notificationCenter.test.tsx` はベルの配置と赤丸、更新アイ�
 ## 決済の確認
 
 - `mise exec -- bun run --cwd packages/contexts/payments check` で資格の期限境界、複数契約、照合要求と再試行を確認します。
-- `mise exec -- bun run --cwd apps/worker test test/paymentWebhook.test.ts test/paymentReconciliation.test.ts test/paymentReconciliationRuns.test.ts test/paymentMemberships.test.ts` で署名と本文サイズ、設定とモード、重複受付とロールバック、順不同・占有・再照合、管理者認証、全件復元と復元対象の件数、件数・時間の上限、保存失敗時のカーソルと競合、請求書の複数ページ、本人の読み取りと退会、ログに個人情報が出ないことを確認します。テスト専用 D1 と stripe-node の HTTP スタブを使います。
+- `mise exec -- bun run --cwd apps/worker test test/paymentWebhook.test.ts test/paymentReconciliation.test.ts test/paymentReconciliationRuns.test.ts test/paymentMemberships.test.ts test/paymentEvidence.test.ts test/paymentSubscriptionProgress.test.ts` で署名と本文サイズ、設定とモード、重複受付とロールバック、順不同・占有・再照合、管理者認証、2段の全件復元と D1 全体の件数、保存失敗時のカーソルと競合、支払い証跡の正負例、20秒の予算で中断した請求書・明細・アカウント候補の再開と占有失効、本人の読み取りと退会、ログに個人情報が出ないことを確認します。テスト専用 D1 と stripe-node の HTTP スタブを使います。
 - `mise exec -- bun run --cwd apps/worker test:db` で決済4表と索引が schema と一致することを確認します。Checkout からの通し試験は TB-268 で行います。

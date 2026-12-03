@@ -173,7 +173,8 @@
         "AI_WARMUP_ENABLED": "true",
         "AI_SERVICE_TIMEOUT_MS": "5000",
         "AI_FOUR_REVERSI_TIMEOUT_MS": "10000",
-        "AI_RATED_ONLY": "false"
+        "AI_RATED_ONLY": "false",
+        "STRIPE_PRICE_ID": "price_1TbVrKGbboKpoPj5kwsjx69j"
       },
       "services": [{ "binding": "AI_GATEWAY", "service": "tetraboard-ai-dev" }],
       "routes": [],

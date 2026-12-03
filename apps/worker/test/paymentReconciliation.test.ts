@@ -291,7 +291,7 @@ test("期限から48時間を過ぎても、失敗した期限照合は再試行
   });
 });
 
-test("全件照合は空の3表から復元し、複数ページ、照合不可、打ち切り、再開を扱う", async () => {
+test("全件照合は空のD1から復元し、複数ページ、照合不可、打ち切り、再開を扱う", async () => {
   const admin = await adminAccount();
   const deleted = await paymentAccount();
   await markDeleted(deleted.id);
@@ -323,9 +323,13 @@ test("全件照合は空の3表から復元し、複数ページ、照合不可�
     deleted_account: 1,
     duplicates: 1,
     limitReached: 0,
-    nextCursor: null,
+    nextCursor: { phase: "known", after: null },
   });
-  const { nextCursor: _nextCursor, ...counts } = result as Record<string, unknown>;
+  const {
+    nextCursor: _nextCursor,
+    summary: _summary,
+    ...counts
+  } = result as Record<string, unknown>;
   expect(Object.values(counts).every((value) => typeof value === "number")).toBe(true);
   expect(await subscriptionRow(a)).toMatchObject({
     match_state: "matched",
@@ -338,15 +342,28 @@ test("全件照合は空の3表から復元し、複数ページ、照合不可�
   expect(await tableCount("payment_webhook_events")).toBe(0);
 
   await clearPayments();
-  const truncated = await reconcileAllPayments(paymentReconciliation(db, config), null, 2);
-  expect(truncated).toMatchObject({ scanned: 2, limitReached: 1, nextCursor: b });
+  const truncated = await reconcileAllPayments(
+    paymentReconciliation(db, config),
+    { phase: "stripe", after: null },
+    2,
+  );
+  expect(truncated).toMatchObject({
+    scanned: 2,
+    limitReached: 1,
+    nextCursor: { phase: "stripe", after: b },
+  });
   expect(await subscriptionRow(c)).toBeNull();
   const continued = await (await admin.reconcile(truncated.nextCursor!)).json();
   expect(continued).toMatchObject({
     scanned: 2,
     limitReached: 0,
-    nextCursor: null,
+    nextCursor: { phase: "known", after: null },
     deleted_account: 1,
+  });
+  expect(await (await admin.reconcile({ phase: "known", after: null })).json()).toMatchObject({
+    scanned: 4,
+    nextCursor: null,
+    summary: { pending: 0, unmatched: 1, unmatchedOpen: 1 },
   });
   expect(await subscriptionRow(d)).toMatchObject({ member_until_ms: (end + 20) * 1000 + day });
 });

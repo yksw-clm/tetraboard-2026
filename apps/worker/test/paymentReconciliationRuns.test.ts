@@ -9,14 +9,19 @@ import {
 import {
   adminAccount,
   adminPath,
+  completeEvent,
   db,
   env,
   installStripe,
+  invoice,
+  line,
   list,
   paymentFixtures,
   stripeHttp,
   subscription,
+  subscriptionEvent,
   subscriptionRow,
+  supporterPath,
   tableCount,
   webRequest,
 } from "./paymentFixtures";
@@ -45,7 +50,8 @@ test("日本時間3時台に開始し、途中で一覧の先頭に契約が増�
   await maintainPayments(db, config, scheduledAt);
   expect(await tableCount("payment_subscriptions")).toBe(100);
   expect(await readScheduledReconciliationRun(db, scheduledAt + hourMs, scheduledAt)).toEqual({
-    cursor: ids[99],
+    phase: "stripe",
+    after: ids[99],
     startedAtMs: scheduledAt,
   });
 
@@ -59,8 +65,9 @@ test("日本時間3時台に開始し、途中で一覧の先頭に契約が増�
     .all<{ subscription_id: string }>();
   expect(new Set(results.map((row) => row.subscription_id))).toEqual(new Set(ids));
   expect(await subscriptionRow(newId)).toBeNull();
-  expect(await readScheduledReconciliationRun(db, scheduledAt + hourMs, scheduledAt)).toBeNull();
-  expect(await readScheduledReconciliationRun(db, scheduledAt, scheduledAt)).toBeNull();
+  expect(await readScheduledReconciliationRun(db, scheduledAt + hourMs, scheduledAt)).toMatchObject(
+    { phase: "known", after: null },
+  );
   expect(
     log.mock.calls
       .filter(([label]) => label === "Full payment reconciliation")
@@ -73,7 +80,15 @@ test("日本時間3時台に開始し、途中で一覧の先頭に契約が増�
 
   vi.mocked(fetch).mockClear();
   await maintainPayments(db, config, scheduledAt + 2 * hourMs);
-  expect(fetch).not.toHaveBeenCalled();
+  expect(subscriptionListCursors()).toEqual([]);
+  expect(
+    await readScheduledReconciliationRun(db, scheduledAt + 2 * hourMs, scheduledAt),
+  ).toMatchObject({ phase: "known", after: [...ids].sort()[99] });
+  await maintainPayments(db, config, scheduledAt + 3 * hourMs);
+  expect(
+    await readScheduledReconciliationRun(db, scheduledAt + 3 * hourMs, scheduledAt),
+  ).toBeNull();
+  vi.mocked(fetch).mockClear();
   installStripe({ [newId]: subscription(newId) }, {});
   await maintainPayments(db, config, scheduledAt + dayMs);
   expect(subscriptionListCursors()).toEqual([null]);
@@ -85,22 +100,36 @@ test("進捗更新は取得時のカーソルと開始時刻が一致する場�
   const first = (await read(scheduledAt))!;
   const overlapping = (await read(scheduledAt))!;
   expect(first).toEqual(overlapping);
-  await advanceScheduledReconciliationRun(db, first, "sub_next", scheduledAt);
-  await advanceScheduledReconciliationRun(db, overlapping, "sub_stale", scheduledAt + 1);
+  await advanceScheduledReconciliationRun(db, first, { phase: "known", after: null }, scheduledAt);
+  await advanceScheduledReconciliationRun(
+    db,
+    overlapping,
+    { phase: "stripe", after: "sub_stale" },
+    scheduledAt + 1,
+  );
   const second = (await read(scheduledAt + hourMs))!;
-  expect(second.cursor).toBe("sub_next");
+  expect(second).toMatchObject({ phase: "known", after: null });
   await advanceScheduledReconciliationRun(db, second, null, scheduledAt + hourMs);
   const nextDay = scheduledAt + dayMs;
-  expect(await read(nextDay)).toEqual({ cursor: null, startedAtMs: nextDay });
+  expect(await read(nextDay)).toEqual({ phase: "stripe", after: null, startedAtMs: nextDay });
   await advanceScheduledReconciliationRun(db, overlapping, null, nextDay);
-  expect(await read(nextDay + hourMs)).toEqual({ cursor: null, startedAtMs: nextDay });
+  expect(await read(nextDay + hourMs)).toEqual({
+    phase: "stripe",
+    after: null,
+    startedAtMs: nextDay,
+  });
 });
 
 test("Stripe の一覧取得が失敗したら終了扱いにせず、次の毎時実行で同じ位置から再試行する", async () => {
   const log = vi.spyOn(console, "info").mockImplementation(() => {});
   const initial = (await readScheduledReconciliationRun(db, scheduledAt, scheduledAt))!;
   const cursor = "sub_before_failure";
-  await advanceScheduledReconciliationRun(db, initial, cursor, scheduledAt);
+  await advanceScheduledReconciliationRun(
+    db,
+    initial,
+    { phase: "stripe", after: cursor },
+    scheduledAt,
+  );
   stripeHttp((url) => {
     expect(url.searchParams.get("starting_after")).toBe(cursor);
     return Response.json({ error: { type: "api_error" } }, { status: 500 });
@@ -161,7 +190,10 @@ test("管理 API は after の形式と長さを検証し、Stripe の開始位�
   installStripe({ [cursor]: subscription(cursor), [id]: subscription(id) }, {});
   const response = await admin.reconcile(cursor);
   expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ scanned: 1, nextCursor: null });
+  expect(await response.json()).toMatchObject({
+    scanned: 1,
+    nextCursor: { phase: "known", after: null },
+  });
   expect(subscriptionListCursors()).toEqual([cursor]);
   expect(await subscriptionRow(cursor)).toBeNull();
   expect(await subscriptionRow(id)).toMatchObject({ reconciled_gen: 1 });
@@ -190,7 +222,7 @@ test.each([false, true])(
       );
       expect(
         await readScheduledReconciliationRun(db, scheduledAt + hourMs, scheduledAt),
-      ).toMatchObject({ cursor: expectedCursor });
+      ).toMatchObject({ phase: "stripe", after: expectedCursor });
       expect(await subscriptionRow(blocked)).toBeNull();
       expect(await subscriptionRow(later)).toBeNull();
       if (!failsFirst)
@@ -235,7 +267,9 @@ test("要求を保存した契約のStripe照合が失敗しても、再試行�
     next_attempt_at_ms: scheduledAt + 60_000,
   });
   expect(await subscriptionRow(next)).toMatchObject({ reconciled_gen: 1 });
-  expect(await readScheduledReconciliationRun(db, scheduledAt + hourMs, scheduledAt)).toBeNull();
+  expect(await readScheduledReconciliationRun(db, scheduledAt + hourMs, scheduledAt)).toMatchObject(
+    { phase: "known", after: null },
+  );
   expect(log.mock.calls).toContainEqual([
     "Full payment reconciliation",
     expect.objectContaining({ failed: 1, requestFailed: 0, reconciled: 1 }),
@@ -268,11 +302,12 @@ test.each(["cron", "admin"])(
     if (entry === "cron") {
       await maintainPayments(db, config, scheduledAt);
       expect(await readScheduledReconciliationRun(db, scheduledAt + hourMs, now)).toMatchObject({
-        cursor: first,
+        phase: "stripe",
+        after: first,
       });
     } else {
       expect(await (await admin.reconcile()).json()).toMatchObject({
-        nextCursor: first,
+        nextCursor: { phase: "stripe", after: first },
         scanned: 1,
         limitReached: 1,
         failed: 0,
@@ -283,7 +318,10 @@ test.each(["cron", "admin"])(
 
     installStripe({ [first]: subscription(first), [next]: subscription(next) }, {});
     if (entry === "cron") await maintainPayments(db, config, scheduledAt + hourMs);
-    else expect(await (await admin.reconcile(first)).json()).toMatchObject({ nextCursor: null });
+    else
+      expect(await (await admin.reconcile(first)).json()).toMatchObject({
+        nextCursor: { phase: "known", after: null },
+      });
     expect(await subscriptionRow(next)).toMatchObject({ reconciled_gen: 1 });
   },
 );
@@ -302,6 +340,81 @@ test("未対応の総数と終了していない未対応の件数を別々に�
 
   const response = await admin.reconcile(null);
   expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ unmatched: 4, unmatchedOpen: 1, reconciled: 5 });
+  expect(await response.json()).toMatchObject({
+    unmatched: 4,
+    unmatchedOpen: 1,
+    reconciled: 5,
+    summary: { pending: 0, unmatched: 4, unmatchedOpen: 1, wrongPriceOpen: 0 },
+  });
   expect(subscriptionListCursors()[0]).toBeNull();
+});
+
+test("Stripe 一覧から外れた既知の契約を known 段で照合し、資格を無効にする", async () => {
+  const admin = await adminAccount();
+  const id = "sub_changed_price";
+  const start = Math.floor(Date.now() / 1000) - 100;
+  const current = subscription(id, admin.ref);
+  const read = async () =>
+    (await webRequest(supporterPath, { headers: { Cookie: admin.cookie } }).response).json();
+  installStripe(
+    { [id]: current },
+    { [id]: [invoice("in_changed_price", [line(id, start, start + 1000)])] },
+  );
+  await completeEvent(subscriptionEvent("evt_changed_price", id));
+  expect(await read()).toMatchObject({ active: true });
+
+  const changed = subscription(id, admin.ref, "price_other");
+  installStripe({ [id]: changed }, {});
+  await db
+    .prepare(
+      "UPDATE payment_subscriptions SET requested_gen=requested_gen+1 WHERE subscription_id=?",
+    )
+    .bind(id)
+    .run();
+  expect(await (await admin.reconcile()).json()).toMatchObject({
+    scanned: 0,
+    nextCursor: { phase: "known", after: null },
+    summary: { pending: 1, unmatched: 0, unmatchedOpen: 0, wrongPriceOpen: 0 },
+  });
+  expect(await read()).toMatchObject({ active: true });
+
+  expect(await (await admin.reconcile({ phase: "known", after: null })).json()).toMatchObject({
+    scanned: 1,
+    nextCursor: null,
+    summary: { pending: 0, unmatched: 0, unmatchedOpen: 0, wrongPrice: 1, wrongPriceOpen: 1 },
+  });
+  expect(await read()).toMatchObject({ active: false, until: null });
+});
+
+test("known 段で照合要求の保存に失敗した位置はその段で再開する", async () => {
+  const admin = await adminAccount();
+  const ids = ["sub_known_a", "sub_known_b", "sub_known_c"];
+  const network = installStripe(Object.fromEntries(ids.map((id) => [id, subscription(id)])), {});
+  for (const id of ids)
+    await db
+      .prepare("INSERT INTO payment_subscriptions(subscription_id,updated_at_ms) VALUES(?,?)")
+      .bind(id, scheduledAt)
+      .run();
+  await db.exec(
+    "CREATE TRIGGER fail_known_request BEFORE INSERT ON payment_subscriptions WHEN NEW.subscription_id='sub_known_b' BEGIN SELECT RAISE(ABORT, 'blocked'); END;",
+  );
+  const cursor = { phase: "known", after: ids[0] } as const;
+  try {
+    expect(await (await admin.reconcile({ phase: "known", after: null })).json()).toMatchObject({
+      nextCursor: cursor,
+      requestFailed: 1,
+    });
+    expect(await subscriptionRow(ids[0])).toMatchObject({ reconciled_gen: 1 });
+    expect(await subscriptionRow(ids[1])).toMatchObject({ requested_gen: 0 });
+    expect(await subscriptionRow(ids[2])).toMatchObject({ requested_gen: 0 });
+  } finally {
+    await db.exec("DROP TRIGGER fail_known_request;");
+  }
+  network.mockClear();
+  expect(await (await admin.reconcile(cursor)).json()).toMatchObject({
+    scanned: 2,
+    nextCursor: null,
+    summary: { pending: 0, unmatched: 3, unmatchedOpen: 3 },
+  });
+  expect(subscriptionListCursors()).toEqual([]);
 });

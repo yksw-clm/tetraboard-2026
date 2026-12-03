@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "07771387-0707-42cb-a681-b2777f09b126",
+  "id": "377d2adb-9e0a-427a-85a8-a6908cb6c11a",
   "prevId": "7830e240-086e-41c4-a350-80a8f66723b6",
   "tables": {
     "account": {
@@ -4163,6 +4163,14 @@
           "notNull": true,
           "autoincrement": false
         },
+        "phase": {
+          "name": "phase",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'stripe'"
+        },
         "cursor": {
           "name": "cursor",
           "type": "text",
@@ -4275,6 +4283,13 @@
         "member_until_ms": {
           "name": "member_until_ms",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reconciliation_progress": {
+          "name": "reconciliation_progress",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
