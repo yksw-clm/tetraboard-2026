@@ -76,7 +76,7 @@ export async function scanSubscriptionInvoices(scan: InvoiceScan, progress: Subs
     );
     for (const invoice of page.items) {
       requireReconciliationBudget(scan.budget);
-      if (isPaidSubscriptionInvoice(invoice)) {
+      if (invoice.subscriptionId === scan.subscriptionId && isPaidSubscriptionInvoice(invoice)) {
         const lineProgress = {
           id: invoice.id,
           after: invoice.linesAfter,

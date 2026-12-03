@@ -2,6 +2,7 @@ import { isPaidSubscriptionLine, stripeObjectId } from "@tetraboard/context-paym
 import type Stripe from "stripe";
 import { invoiceLineEvidence } from "./stripe";
 import {
+  invoiceSubscriptionId,
   nextPageAfter,
   stripeInvoice,
   stripeInvoiceLine,
@@ -58,7 +59,7 @@ async function recordRenewal(
     invoice.billing_reason !== "subscription_cycle" ||
     invoice.livemode !== connection.livemode ||
     stripeObjectId(invoice.customer) !== request.customer_id ||
-    stripeObjectId(invoice.parent?.subscription_details?.subscription) !== request.subscription_id
+    invoiceSubscriptionId(invoice) !== request.subscription_id
   )
     return;
   const floor = Math.floor(request.accepted_at_ms / 1000) * 1000;

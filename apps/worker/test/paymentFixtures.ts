@@ -264,6 +264,7 @@ export function invoice(id: string, data: FixtureLine[], hasMore = false) {
     livemode: false,
     parent: data[0]?.parent?.subscription_item_details?.subscription
       ? {
+          type: "subscription_details",
           subscription_details: {
             subscription: data[0].parent.subscription_item_details.subscription,
           },

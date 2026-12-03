@@ -44,7 +44,7 @@ export type PaymentInvoice = InvoiceEvidence & {
   linesAfter: string | null;
   finalizedAt?: number | null;
   customerId?: string | null;
-  subscriptionId?: string | null;
+  subscriptionId: string | null;
   livemode?: boolean;
 };
 export type PaidSubscriptionInvoice = {

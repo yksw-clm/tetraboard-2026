@@ -196,7 +196,10 @@ test.each(["webhook", "admin", "cron"] as const)(
                 {
                   ...renewal,
                   id: "in_wrong_subscription",
-                  parent: { subscription_details: { subscription: "sub_other" } },
+                  parent: {
+                    type: "subscription_details",
+                    subscription_details: { subscription: "sub_other" },
+                  },
                 },
               ]
             : []),

@@ -15,6 +15,9 @@ import {
   type StripeSubscription,
 } from "@tetraboard/context-payments";
 import {
+  invoiceLinePriceId,
+  invoiceLineSubscriptionItem,
+  invoiceSubscriptionId,
   nextPageAfter,
   stripeInvoice,
   stripeInvoiceLine,
@@ -116,13 +119,10 @@ export async function budgetedStripeRequest<T>(
 }
 
 export function invoiceLineEvidence(line: Stripe.InvoiceLineItem): InvoiceLineEvidence {
-  const item = line.parent?.subscription_item_details;
   return {
     amount: line.amount,
-    priceId: stripeObjectId(line.pricing?.price_details?.price),
-    subscriptionItem: item
-      ? { subscriptionId: item.subscription, proration: item.proration }
-      : null,
+    priceId: invoiceLinePriceId(line) ?? null,
+    subscriptionItem: invoiceLineSubscriptionItem(line) ?? null,
     startMs: line.period.start * 1000,
     endMs: line.period.end * 1000,
   };
@@ -137,7 +137,7 @@ function paymentInvoice(invoice: Stripe.Invoice): PaymentInvoice {
     billingReason: invoice.billing_reason,
     finalizedAt: invoice.status_transitions?.finalized_at ?? null,
     customerId: stripeObjectId(invoice.customer),
-    subscriptionId: stripeObjectId(invoice.parent?.subscription_details?.subscription),
+    subscriptionId: invoiceSubscriptionId(invoice) ?? null,
     livemode: invoice.livemode,
     lines: invoice.lines.data.map(invoiceLineEvidence),
     linesAfter: nextPageAfter(invoice.lines),

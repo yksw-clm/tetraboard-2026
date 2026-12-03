@@ -117,6 +117,7 @@ function invoicePage(startMs: number, endMs: number) {
     items: [
       {
         id: "invoice",
+        subscriptionId: "sub",
         status: "paid",
         amountPaid: 480,
         paidAt: 1,

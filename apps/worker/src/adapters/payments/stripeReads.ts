@@ -21,7 +21,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 export function stripeResource(value: unknown): value is Record<string, unknown> & { id: string } {
-  return record(value) && typeof value.id === "string" && value.id.length > 0;
+  return record(value) && nonemptyId(value.id);
 }
 
 export function stripeModeResource(value: unknown): boolean {
@@ -119,7 +119,7 @@ export function stripeCustomerResponse(customer: Stripe.Customer | Stripe.Delete
 export function stripeSubscriptionItem(item: Stripe.SubscriptionItem) {
   return (
     stripeResource(item.price) &&
-    (item.quantity === undefined || Number.isSafeInteger(item.quantity)) &&
+    (item.quantity == null || Number.isSafeInteger(item.quantity)) &&
     seconds(item.current_period_end)
   );
 }
@@ -145,28 +145,66 @@ export function stripeSubscription(subscription: Stripe.Subscription) {
   );
 }
 
+export function invoiceSubscriptionId(invoice: Stripe.Invoice) {
+  const { parent } = invoice;
+  if (parent === null) return null;
+  if (!record(parent)) return undefined;
+  if (parent.type === "subscription_details")
+    return stripeObjectId(parent.subscription_details?.subscription) ?? undefined;
+  if (parent.type === "quote_details" && nonemptyId(parent.quote_details?.quote)) return null;
+  return undefined;
+}
+
+function nonemptyId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+export function invoiceLineSubscriptionItem(line: Stripe.InvoiceLineItem) {
+  const { parent } = line;
+  if (parent === null) return null;
+  if (!record(parent)) return undefined;
+  if (parent.type === "invoice_item_details") {
+    const item = parent.invoice_item_details;
+    return record(item) &&
+      nonemptyId(item.invoice_item) &&
+      (item.subscription === null || nonemptyId(item.subscription)) &&
+      typeof item.proration === "boolean"
+      ? null
+      : undefined;
+  }
+  if (parent.type !== "subscription_item_details") return undefined;
+  const item = parent.subscription_item_details;
+  if (
+    !record(item) ||
+    !nonemptyId(item.subscription_item) ||
+    (item.subscription !== null && !nonemptyId(item.subscription)) ||
+    typeof item.proration !== "boolean"
+  )
+    return undefined;
+  return { subscriptionId: item.subscription, proration: item.proration };
+}
+
+export function invoiceLinePriceId(line: Stripe.InvoiceLineItem) {
+  const { pricing } = line;
+  if (pricing === null) return null;
+  if (!record(pricing) || pricing.type !== "price_details") return undefined;
+  const { price_details } = pricing;
+  if (price_details === undefined) return null;
+  return record(price_details) ? (stripeObjectId(price_details.price) ?? undefined) : undefined;
+}
+
 export function stripeInvoiceLine(line: Stripe.InvoiceLineItem) {
-  const item = line.parent?.subscription_item_details;
-  const price = line.pricing?.price_details;
   return (
     Number.isSafeInteger(line.amount) &&
     record(line.period) &&
     seconds(line.period.start) &&
     seconds(line.period.end) &&
-    (line.parent === null ||
-      (record(line.parent) &&
-        (item === null ||
-          (record(item) &&
-            resourceReference(item.subscription) &&
-            typeof item.proration === "boolean")))) &&
-    (line.pricing === null ||
-      (record(line.pricing) &&
-        (price === undefined || (record(price) && stripeObjectId(price.price) !== null))))
+    invoiceLineSubscriptionItem(line) !== undefined &&
+    invoiceLinePriceId(line) !== undefined
   );
 }
 
 export function stripeInvoice(invoice: Stripe.Invoice) {
-  const details = invoice.parent?.subscription_details;
   return (
     stripeModeResource(invoice) &&
     (invoice.status === null ||
@@ -178,10 +216,7 @@ export function stripeInvoice(invoice: Stripe.Invoice) {
     (invoice.status_transitions.paid_at === null || seconds(invoice.status_transitions.paid_at)) &&
     (invoice.status_transitions.finalized_at === null ||
       seconds(invoice.status_transitions.finalized_at)) &&
-    (invoice.parent === null ||
-      (record(invoice.parent) &&
-        (details === null ||
-          (record(details) && stripeObjectId(details.subscription) !== null)))) &&
+    invoiceSubscriptionId(invoice) !== undefined &&
     stripePage(stripeInvoiceLine)(invoice.lines)
   );
 }
