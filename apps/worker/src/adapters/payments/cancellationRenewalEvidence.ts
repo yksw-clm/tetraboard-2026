@@ -1,6 +1,13 @@
 import { isPaidSubscriptionLine, stripeObjectId } from "@tetraboard/context-payments";
 import type Stripe from "stripe";
 import { invoiceLineEvidence } from "./stripe";
+import {
+  nextPageAfter,
+  stripeInvoice,
+  stripeInvoiceLine,
+  stripePage,
+  stripeReadResponse,
+} from "./stripeReads";
 import type { Cancellation } from "./supporterContracts";
 import { stripeScope, type SupporterConnection } from "./supporterAccess";
 
@@ -14,20 +21,22 @@ export async function scanCancellationRenewals(
   lease: string,
   observedAt: number,
 ) {
-  const page = await connection.stripe.invoices.list({
-    subscription: request.subscription_id,
-    limit: 100,
-    starting_after: request.renewal_scan_after ?? undefined,
-  });
+  const page = stripeReadResponse(
+    await connection.stripe.invoices.list({
+      subscription: request.subscription_id,
+      limit: 100,
+      starting_after: request.renewal_scan_after ?? undefined,
+    }),
+    stripePage(stripeInvoice),
+  );
   for (const invoice of page.data)
     await recordRenewal(connection, request, invoice, lease, observedAt);
-  const cursor = page.has_more ? page.data.at(-1)?.id : null;
-  if (page.has_more && !cursor) throw new Error("Cancellation renewal page missing cursor");
+  const cursor = nextPageAfter(page);
   await connection.db
     .prepare(`UPDATE payment_cancellation_requests SET renewal_scan_after=?1,renewal_checked_at_ms=?2
     WHERE id=?3 AND renewal_gen=?4 AND renewal_scan_after IS ?5 AND lease=?6 AND lease_until_ms>=?7`)
     .bind(
-      cursor ?? null,
+      cursor,
       cursor ? null : Date.now(),
       request.id,
       request.renewal_gen,
@@ -105,12 +114,14 @@ async function hasRenewalPrice(
       )
     )
       return true;
-    if (!page.has_more) return false;
-    const after = page.data.at(-1)?.id;
-    if (!after) throw new Error("Cancellation renewal line page missing cursor");
-    page = await connection.stripe.invoices.listLineItems(invoice.id, {
-      limit: 100,
-      starting_after: after,
-    });
+    const after = nextPageAfter(page);
+    if (!after) return false;
+    page = stripeReadResponse(
+      await connection.stripe.invoices.listLineItems(invoice.id, {
+        limit: 100,
+        starting_after: after,
+      }),
+      stripePage(stripeInvoiceLine),
+    );
   }
 }

@@ -2,6 +2,12 @@ import { queueCheckoutSession } from "./paymentOperationReceipts";
 import { databaseIdPattern } from "../account/oauthWriteBoundary";
 import { configuredCheckoutOffer } from "./supporterOfferVersions";
 import { checkoutSessionId, readCheckoutSession } from "./checkoutSessions";
+import {
+  nextPageAfter,
+  stripeCheckoutAssociation,
+  stripePage,
+  stripeReadResponse,
+} from "./stripeReads";
 import { operationRetryMs, type CheckoutAttempt } from "./checkoutStore";
 import { recoverCheckoutAttempt } from "./checkoutAttemptRecovery";
 import { maintainSupporterCancellations } from "./supporterCancellation";
@@ -162,13 +168,15 @@ export async function reconcileSupporterRecovery(
 
 async function queueRecoveryPage(connection: SupporterConnection, run: RecoveryRun) {
   const { db, stripe } = connection;
-  const page = await stripe.checkout.sessions.list({
-    created: { gte: run.lower_bound, lte: run.upper_bound },
-    limit: 100,
-    starting_after: run.cursor ?? undefined,
-  });
-  const last = page.data.at(-1)?.id;
-  if (page.has_more && !last) throw new Error("Stripe recovery page missing cursor");
+  const page = stripeReadResponse(
+    await stripe.checkout.sessions.list({
+      created: { gte: run.lower_bound, lte: run.upper_bound },
+      limit: 100,
+      starting_after: run.cursor ?? undefined,
+    }),
+    stripePage(stripeCheckoutAssociation),
+  );
+  const after = nextPageAfter(page);
   const statements = page.data
     .filter(
       (session) =>
@@ -183,12 +191,7 @@ async function queueRecoveryPage(connection: SupporterConnection, run: RecoveryR
     db
       .prepare(`UPDATE payment_checkout_recovery SET cursor=?1,phase=?2
       WHERE id=1 AND phase='stripe' AND upper_bound=?3 AND cursor IS ?4 AND completed_at_ms IS NULL`)
-      .bind(
-        page.has_more ? last : null,
-        page.has_more ? "stripe" : "known",
-        run.upper_bound,
-        run.cursor,
-      ),
+      .bind(after, after ? "stripe" : "known", run.upper_bound, run.cursor),
   ]);
 }
 

@@ -10,6 +10,12 @@ import { createPaymentCorrelator } from "./correlator";
 import { paymentConfig, type PaymentConfig } from "./config";
 import { createStripeClient, paymentCorrelatorMetadataKey } from "./stripe";
 import {
+  stripeCustomerResponse,
+  stripeReadResponse,
+  stripeRows,
+  stripeSubscription,
+} from "./stripeReads";
+import {
   checkStripeAccountBinding,
   type MatchedStripeAccountBinding,
 } from "./stripeAccountBinding";
@@ -132,7 +138,10 @@ export async function readPaymentOwner(db: D1Database, accountId: string, secret
 }
 
 export async function stripeCustomer(connection: SupporterConnection, customerId: string) {
-  const customer = await connection.stripe.customers.retrieve(customerId);
+  const customer = stripeReadResponse(
+    await connection.stripe.customers.retrieve(customerId),
+    stripeCustomerResponse,
+  );
   return !customer.deleted &&
     customer.id === customerId &&
     customer.livemode === connection.livemode
@@ -160,11 +169,17 @@ export async function customerSubscriptions(
   correlator: string,
 ) {
   const subscriptions: Stripe.Subscription[] = [];
-  const pages = connection.stripe.subscriptions.list({
-    customer: customerId,
-    status: "all",
-    limit: 100,
-  });
+  const pages = stripeRows(
+    (starting_after) =>
+      connection.stripe.subscriptions.list({
+        customer: customerId,
+        status: "all",
+        limit: 100,
+        starting_after,
+      }),
+    undefined,
+    stripeSubscription,
+  );
   for await (const subscription of pages) {
     if (
       subscriptions.length >= 300 ||

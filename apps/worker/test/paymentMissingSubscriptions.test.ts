@@ -164,6 +164,9 @@ test.each([
   ["subscription-500", 503],
   ["subscription-network", 503],
   ["subscription-other-404", 503],
+  ["subscription-json404", 503],
+  ["subscription-json503", 503],
+  ["subscription-incomplete", 503],
   ["subscription-exists", 409],
   ["price-401", 503],
   ["price-403", 503],
@@ -197,6 +200,9 @@ test.each([
     if (failure === "network") throw new Error("private upstream transport");
     if (failure === "mode") return Response.json({ id: priceId, livemode: true });
     if (failure === "exists") return Response.json(contract);
+    if (failure === "incomplete") return Response.json({ id, livemode: false });
+    if (failure === "json404") return Response.json({}, { status: 404 });
+    if (failure === "json503") return Response.json({}, { status: 503 });
     if (failure === "other") return stripeError(404, "other_resource_error");
     return stripeError(Number(failure), "resource_missing");
   });

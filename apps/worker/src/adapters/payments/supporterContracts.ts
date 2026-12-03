@@ -1,5 +1,6 @@
 import type Stripe from "stripe";
 import { stripeReadUnavailable } from "./stripe";
+import { stripeReadResponse, stripeSubscription } from "./stripeReads";
 import { paymentConfig } from "./config";
 import { readRecordedStripeAccount } from "./stripeAccountBinding";
 import {
@@ -84,7 +85,10 @@ export async function readOwnedSubscription(
     connection.config.correlationSecret,
   );
   if (!owner.valid || !owner.customerId) return null;
-  const subscription = await connection.stripe.subscriptions.retrieve(id);
+  const subscription = stripeReadResponse(
+    await connection.stripe.subscriptions.retrieve(id),
+    stripeSubscription,
+  );
   const priceId = await supporterSubscriptionPrice(connection, id);
   if (
     subscription.id !== id ||

@@ -4,6 +4,12 @@ import { attemptSessionIds, operationRetryMs, type CheckoutAttempt } from "./che
 import { checkoutSessionId, readCheckoutSession } from "./checkoutSessions";
 import { databaseNow, type SupporterConnection } from "./supporterAccess";
 import { sameAttemptEnvironment } from "./supporterCheckout";
+import {
+  nextPageAfter,
+  stripeCheckoutAssociation,
+  stripePage,
+  stripeReadResponse,
+} from "./stripeReads";
 
 export async function recoverCheckoutAttempt(
   connection: SupporterConnection,
@@ -33,13 +39,15 @@ export async function recoverCheckoutAttempt(
 
 async function scanAttemptSessions(connection: SupporterConnection, attempt: CheckoutAttempt) {
   const upper = attempt.scan_until ?? Math.ceil(Date.now() / 1000);
-  const sessions = await connection.stripe.checkout.sessions.list({
-    created: { gte: Math.max(0, Math.floor(attempt.accepted_at_ms / 1000) - 300), lte: upper },
-    starting_after: attempt.scan_after ?? undefined,
-    limit: 100,
-  });
-  const nextAfter = sessions.has_more ? sessions.data.at(-1)?.id : null;
-  if (sessions.has_more && !nextAfter) throw new Error("Stripe Checkout page missing cursor");
+  const sessions = stripeReadResponse(
+    await connection.stripe.checkout.sessions.list({
+      created: { gte: Math.max(0, Math.floor(attempt.accepted_at_ms / 1000) - 300), lte: upper },
+      starting_after: attempt.scan_after ?? undefined,
+      limit: 100,
+    }),
+    stripePage(stripeCheckoutAssociation),
+  );
+  const nextAfter = nextPageAfter(sessions);
   const statements = sessions.data
     .filter(
       (session) =>
@@ -63,7 +71,7 @@ async function scanAttemptSessions(connection: SupporterConnection, attempt: Che
       .prepare(`UPDATE payment_checkout_attempts SET
       scan_after=?1,scan_until=?2,next_attempt_at_ms=?3 WHERE id=?4 AND scan_after IS ?5 AND scan_until IS ?6`)
       .bind(
-        nextAfter ?? null,
+        nextAfter,
         nextAfter ? upper : null,
         Date.now() + operationRetryMs,
         attempt.id,

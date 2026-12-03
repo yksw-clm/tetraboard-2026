@@ -49,6 +49,10 @@ test("Checkout は明示確認・本人・同一 Origin と版を検査し、開
       expect(body.get("success_url")).toBe(`${env.APP_ORIGIN}/account?supporter=return`);
       session = {
         id: checkoutSession,
+
+        consent: null,
+        customer: null,
+        subscription: null,
         status: "open",
         livemode: false,
         mode: "subscription",
@@ -63,7 +67,7 @@ test("Checkout は明示確認・本人・同一 Origin と版を検査し、開
       return Response.json(session);
     }
     if (url.pathname.endsWith("/line_items"))
-      return Response.json(list([{ price: { id: priceId }, quantity: 1 }]));
+      return Response.json(list([{ id: "li_fixture", price: { id: priceId }, quantity: 1 }]));
     if (url.pathname.endsWith(checkoutSession)) return Response.json(session);
     throw new Error("Unexpected Stripe call");
   });
@@ -359,6 +363,10 @@ test("Checkout の復帰は資格を付与せず、署名イベントから初�
       const body = new URLSearchParams(String(init.body));
       session = {
         id: checkoutSession,
+
+        consent: null,
+        customer: null,
+        subscription: null,
         livemode: false,
         mode: "subscription",
         currency: "jpy",
@@ -383,7 +391,7 @@ test("Checkout の復帰は資格を付与せず、署名イベントから初�
           : { ...session, status: "open", url: "https://checkout.stripe.com/c/pay/fixture" },
       );
     if (url.pathname.endsWith("/line_items"))
-      return Response.json(list([{ price: { id: priceId }, quantity: 1 }]));
+      return Response.json(list([{ id: "li_fixture", price: { id: priceId }, quantity: 1 }]));
     if (url.pathname === `/v1/subscriptions/${id}`) {
       const sub = subscription(id, account.ref);
       return Response.json({

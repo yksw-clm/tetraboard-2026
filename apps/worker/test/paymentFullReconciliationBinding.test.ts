@@ -16,6 +16,7 @@ import {
   priceId,
   stripeAccountId,
   stripeHttp,
+  stripeReconciliationHttp,
   stripeRequestPaths,
   subscription,
   subscriptionRow,
@@ -61,6 +62,38 @@ async function expectRestoredTablesStillEmpty() {
   for (const table of ["payment_subscriptions", "payment_accounts", "payment_reconciliation_runs"])
     expect(await tableCount(table)).toBe(0);
 }
+
+test("全件照合の2ページ目が空のJSONを伴う503なら同じカーソルから再開する", async () => {
+  const admin = await adminAccount();
+  const a = subscription("sub_first_page");
+  const b = subscription("sub_second_page");
+  let unavailable = true;
+  stripeReconciliationHttp((url) => {
+    if (url.pathname === "/v1/subscriptions")
+      return url.searchParams.get("starting_after") === a.id
+        ? unavailable
+          ? Response.json(list([]), { status: 503 })
+          : Response.json(list([b]))
+        : Response.json(list([a], true));
+    if (url.pathname === "/v1/invoices") return Response.json(list([]));
+    return Response.json(url.pathname.endsWith(a.id) ? a : b);
+  });
+  const start = { phase: "stripe", after: null } as const;
+  expect(await (await reconcile(admin, start)).json()).toMatchObject({
+    scanned: 1,
+    failed: 1,
+    listFailed: 1,
+    nextCursor: start,
+  });
+  expect(await subscriptionRow(b.id)).toBeNull();
+  unavailable = false;
+  expect(await (await reconcile(admin, start)).json()).toMatchObject({
+    scanned: 2,
+    listFailed: 0,
+    nextCursor: { phase: "known", after: null },
+  });
+  expect(await subscriptionRow(b.id)).toMatchObject({ requested_gen: 1, reconciled_gen: 1 });
+});
 
 test("別 sandbox の空一覧では復元を進めず、元の設定に戻すと支払い済み契約が復元される", async () => {
   const admin = await adminAccount();

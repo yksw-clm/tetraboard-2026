@@ -19,6 +19,7 @@ import {
   markDeleted,
   priceId,
   stripeAccountId,
+  stripeReconciliationHttp,
   subscription,
   verifiedPaymentReconciler,
   webRequest,
@@ -26,7 +27,6 @@ import {
 import {
   activeContract,
   checkoutInput,
-  checkoutSession,
   fixtureEnv,
   offer,
   post,
@@ -74,7 +74,7 @@ test("解放済みの申込に後着した完了を保留し、古い世代で�
       .run();
   stripeOperationFixture((url) => {
     if (url.pathname.endsWith("/line_items"))
-      return Response.json(list([{ price: { id: priceId }, quantity: 1 }]));
+      return Response.json(list([{ id: "li_fixture", price: { id: priceId }, quantity: 1 }]));
     if (url.pathname === "/v1/invoices") return Response.json(list([]));
     const suffix = url.pathname.split("_").at(-1);
     if (url.pathname.startsWith("/v1/subscriptions/")) {
@@ -183,7 +183,11 @@ test.each([true, false])(
       invoice("in_after_withdrawal_a", [line(id, now, now + 10000)]),
       invoice("in_after_withdrawal_b", [line(id, now + 10000, now + 20000)]),
     ];
-    installStripe({ [id]: subscription(id, account.ref) }, { [id]: paid });
+    // The SDK permits unrelated lines that have no price details.
+    paid[0].lines.data.push({
+      ...line(id, now + 20000, now + 30000, { id: "il_no_price_details" }),
+      pricing: { type: "price_details", unit_amount_decimal: null },
+    });
     const hook = (name: string) =>
       completeEvent({
         id: name,
@@ -196,6 +200,26 @@ test.each([true, false])(
           },
         },
       });
+    const contract = subscription(id, account.ref);
+    const handoff = () =>
+      db
+        .prepare(
+          "SELECT requested_gen,completed_gen FROM payment_deletion_handoff WHERE account_id=?",
+        )
+        .bind(account.id)
+        .first();
+    stripeReconciliationHttp((url) =>
+      url.pathname === "/v1/invoices"
+        ? Response.json(list(paid), { status: 503 })
+        : Response.json(contract),
+    );
+    const before = await handoff();
+    await hook("evt_withdrawal_bad_history");
+    expect(
+      await db.prepare("SELECT invoice_id FROM payment_withdrawal_invoices").first(),
+    ).toBeNull();
+    expect(await handoff()).toEqual(before);
+    installStripe({ [id]: contract }, { [id]: paid });
     if (known) await hook("evt_after_withdrawal_first");
     else {
       // 新しい環境では通知なしの全件照合で初めて所有者を解決できます。
@@ -228,14 +252,7 @@ test.each([true, false])(
     expect(await completePaymentDeletionHandoff(db, account.id, receipt!, generation)).toBe(true);
     await hook("evt_after_withdrawal_distinct");
     await hook("evt_after_withdrawal_distinct");
-    expect(
-      await db
-        .prepare(
-          "SELECT requested_gen,completed_gen FROM payment_deletion_handoff WHERE account_id=?",
-        )
-        .bind(account.id)
-        .first(),
-    ).toEqual({ requested_gen: generation, completed_gen: generation });
+    expect(await handoff()).toEqual({ requested_gen: generation, completed_gen: generation });
     expect(
       await db
         .prepare(

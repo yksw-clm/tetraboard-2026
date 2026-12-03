@@ -97,12 +97,13 @@ export async function management(account: Account, settings = env as Env) {
 
 export function stripeOperationFixture(
   handle: (url: URL, init?: RequestInit) => Response | Promise<Response>,
+  readCustomer = () =>
+    Response.json({ id: customerId, livemode: false, balance: 0, invoice_settings: {} }),
 ) {
   return stripeHttp((url, init) => {
     if (url.pathname === "/v1/account") return Response.json({ id: stripeAccountId });
     if (url.pathname === `/v1/prices/${priceId}`) return Response.json(price);
-    if (url.pathname === `/v1/customers/${customerId}`)
-      return Response.json({ id: customerId, livemode: false, balance: 0, invoice_settings: {} });
+    if (url.pathname === `/v1/customers/${customerId}`) return readCustomer();
     return handle(url, init);
   });
 }

@@ -25,6 +25,48 @@ import {
 
 supporterOperationFixtures();
 
+test("Customer の契約一覧の2ページ目の503を所有関係の判定に使わない", async () => {
+  const account = await registered();
+  const id = "sub_customer_list_first";
+  await activeContract(account, id, Date.now() + 100_000);
+  const sub = subscription(id, account.ref);
+  const current = { ...sub, items: list([{ ...sub.items.data[0], quantity: 1 }]) };
+  let unavailable = true;
+  let writes = 0;
+  stripeOperationFixture((url, init) => {
+    if (init?.method === "POST") writes++;
+    if (url.pathname === `/v1/subscriptions/${id}`) return Response.json(current);
+    if (url.pathname === "/v1/subscriptions") {
+      if (!url.searchParams.has("starting_after")) return Response.json(list([current], true));
+      const another = { ...current, id: "sub_customer_list_second" };
+      return unavailable
+        ? Response.json(list([]), { status: 503 })
+        : Response.json(list([another]));
+    }
+    throw new Error("Unexpected Stripe call");
+  });
+  const page = await management(account);
+  expect(page.state).toBe("ready");
+  expect(page.cardUpdateToken).toBeUndefined();
+  const reply = await post(account, "cancel", { confirmationToken: page.confirmationToken });
+  expect(reply.status).toBe(202);
+  expect(await reply.json()).toMatchObject({ state: "pending", stripeConfirmedAt: null });
+  expect(writes).toBe(0);
+  unavailable = false;
+  const conflict = await management(account);
+  expect(conflict.state).toBe("pending");
+  expect(conflict.confirmationToken).toBeUndefined();
+  expect(
+    await db
+      .prepare(
+        "SELECT management_conflict_at_ms FROM payment_subscriptions WHERE subscription_id=?",
+      )
+      .bind(id)
+      .first(),
+  ).toEqual({ management_conflict_at_ms: expect.any(Number) });
+  expect(writes).toBe(0);
+});
+
 test.each([priceId, "price_retired_review"])(
   "Stripe 障害中も一意な既存契約の初回解約を受付する %s",
   async (purchasedPrice) => {
@@ -106,6 +148,7 @@ test.each(["webhook", "admin", "cron"] as const)(
     let reflected = false;
     let paid = false;
     let updates = 0;
+    let renewalUnavailable = source === "cron";
     stripeOperationFixture((url, init) => {
       const remote = subscription(id, account.ref);
       const contract = {
@@ -127,6 +170,8 @@ test.each(["webhook", "admin", "cron"] as const)(
       }
       if (url.pathname === "/v1/checkout/sessions") return Response.json(list([]));
       if (url.pathname === "/v1/invoices") {
+        if (renewalUnavailable && !url.searchParams.has("status"))
+          return Response.json(list([]), { status: 503 });
         const renewal = invoice("in_dunning", [line(id, at - 300, at + 10000)]);
         const invoices = [
           {
@@ -167,9 +212,28 @@ test.each(["webhook", "admin", "cron"] as const)(
       throw new Error("Unexpected Stripe call");
     });
     const view = await management(account);
-    expect(
-      (await post(account, "cancel", { confirmationToken: view.confirmationToken })).status,
-    ).toBe(200);
+    const accepted = await post(account, "cancel", { confirmationToken: view.confirmationToken });
+    expect(accepted.status).toBe(renewalUnavailable ? 202 : 200);
+    if (renewalUnavailable) {
+      const renewal = () =>
+        db
+          .prepare(`SELECT status,first_reflected_at_ms,renewal_checked_at_ms
+      FROM payment_cancellation_requests WHERE subscription_id=?`)
+          .bind(id)
+          .first();
+      expect(await renewal()).toEqual({
+        status: "pending",
+        first_reflected_at_ms: expect.any(Number),
+        renewal_checked_at_ms: null,
+      });
+      renewalUnavailable = false;
+      await db.prepare("UPDATE payment_cancellation_requests SET next_attempt_at_ms=0").run();
+      await maintainSupporterOperations(env);
+      expect(await renewal()).toMatchObject({
+        status: "scheduled",
+        renewal_checked_at_ms: expect.any(Number),
+      });
+    }
     expect(
       await db.prepare("SELECT invoice_id FROM payment_cancellation_renewals").first(),
     ).toBeNull();

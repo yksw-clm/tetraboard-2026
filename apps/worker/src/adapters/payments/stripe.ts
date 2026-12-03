@@ -14,6 +14,17 @@ import {
   type PaymentProcessor,
   type StripeSubscription,
 } from "@tetraboard/context-payments";
+import {
+  nextPageAfter,
+  stripeInvoice,
+  stripeInvoiceLine,
+  stripePage,
+  stripeReadResponse,
+  StripeReadResponseError,
+  stripeRows,
+  stripeSubscription,
+  stripeSubscriptionItem,
+} from "./stripeReads";
 
 export const paymentCorrelatorMetadataKey = "tb_ref";
 export const stripePaymentApiVersion = "2026-11-18.endive";
@@ -45,49 +56,50 @@ export function verifyStripeWebhook(
 }
 
 export function stripeReadUnavailable(error: unknown) {
+  if (error instanceof Stripe.errors.StripeConnectionError) return true;
+  if (error instanceof StripeReadResponseError)
+    return error.statusCode !== 401 && error.statusCode !== 403;
+  const status = stripeErrorStatus(error);
   return (
-    error instanceof Stripe.errors.StripeConnectionError ||
-    (error instanceof Stripe.errors.StripeError &&
-      (error.statusCode === 429 || (error.statusCode ?? 0) >= 500))
+    status === 429 ||
+    (status ?? 0) >= 500 ||
+    (status === undefined && error instanceof Stripe.errors.StripeAPIError)
   );
+}
+
+function stripeErrorStatus(error: unknown) {
+  return error instanceof Stripe.errors.StripeError || error instanceof StripeReadResponseError
+    ? error.statusCode
+    : undefined;
 }
 
 export function stripeReconciliationError(
   error: unknown,
   readingSubscription: boolean,
 ): PaymentReconciliationErrorKind {
-  if (error instanceof Stripe.errors.StripeError) {
-    if (error.statusCode === 401 || error.statusCode === 403) return "auth";
-    if (readingSubscription && error.statusCode === 404 && error.code === "resource_missing")
-      return "missing";
-  }
+  const status = stripeErrorStatus(error);
+  if (status === 401 || status === 403) return "auth";
+  if (
+    readingSubscription &&
+    status === 404 &&
+    error instanceof Stripe.errors.StripeError &&
+    error.code === "resource_missing"
+  )
+    return "missing";
   return "other";
-}
-
-export function stripeReadResponse<T>(response: T): T {
-  if (response && typeof response === "object" && "lastResponse" in response) {
-    const metadata = response.lastResponse;
-    if (
-      metadata &&
-      typeof metadata === "object" &&
-      "statusCode" in metadata &&
-      typeof metadata.statusCode === "number" &&
-      metadata.statusCode >= 400
-    )
-      throw new PaymentReconciliationError("other");
-  }
-  return response;
 }
 
 export async function budgetedStripeRequest<T>(
   budget: ReconciliationBudget,
   request: (options: Stripe.RequestOptions) => PromiseLike<T>,
+  valid: (value: T) => boolean,
   readingSubscription = false,
 ): Promise<T> {
   const remaining = requireReconciliationBudget(budget);
   try {
     return stripeReadResponse(
       await request({ timeout: Math.min(stripeRequestTimeoutMs, remaining) }),
+      valid,
     );
   } catch (error) {
     // 予算で短くしたタイムアウトでは、直前までの進捗を保存します。
@@ -101,13 +113,6 @@ export async function budgetedStripeRequest<T>(
       throw new ReconciliationBudgetExceeded();
     throw new PaymentReconciliationError(stripeReconciliationError(error, readingSubscription));
   }
-}
-
-function nextPageAfter<T extends { id: string }>(page: { data: T[]; has_more: boolean }) {
-  if (!page.has_more) return null;
-  const last = page.data.at(-1);
-  if (!last) throw new Error("Invalid Stripe page");
-  return last.id;
 }
 
 export function invoiceLineEvidence(line: Stripe.InvoiceLineItem): InvoiceLineEvidence {
@@ -158,6 +163,7 @@ export class StripePaymentProcessor implements PaymentProcessor {
     const subscription = await budgetedStripeRequest(
       budget,
       (options) => this.client.subscriptions.retrieve(id, {}, options),
+      stripeSubscription,
       true,
     );
     if (subscription.id !== id) throw new Error("Unexpected Stripe subscription");
@@ -176,11 +182,14 @@ export class StripePaymentProcessor implements PaymentProcessor {
       }
       const after = nextPageAfter(items);
       if (after === null) break;
-      items = await budgetedStripeRequest(budget, (options) =>
-        this.client.subscriptionItems.list(
-          { subscription: id, limit: 100, starting_after: after },
-          options,
-        ),
+      items = await budgetedStripeRequest(
+        budget,
+        (options) =>
+          this.client.subscriptionItems.list(
+            { subscription: id, limit: 100, starting_after: after },
+            options,
+          ),
+        stripePage(stripeSubscriptionItem),
       );
     }
     return {
@@ -202,34 +211,48 @@ export class StripePaymentProcessor implements PaymentProcessor {
     after: string | null,
     budget: ReconciliationBudget,
   ): Promise<PaymentPage<PaymentInvoice>> {
-    const page = await budgetedStripeRequest(budget, (options) =>
-      this.client.invoices.list(
-        {
-          subscription: id,
-          status: "paid",
-          limit: 100,
-          starting_after: after ?? undefined,
-        },
-        options,
-      ),
+    const page = await budgetedStripeRequest(
+      budget,
+      (options) =>
+        this.client.invoices.list(
+          {
+            subscription: id,
+            status: "paid",
+            limit: 100,
+            starting_after: after ?? undefined,
+          },
+          options,
+        ),
+      stripePage(stripeInvoice),
     );
     return { items: page.data.map(paymentInvoice), nextAfter: nextPageAfter(page) };
   }
 
   async listInvoiceLines(invoiceId: string, after: string, budget: ReconciliationBudget) {
-    const page = await budgetedStripeRequest(budget, (options) =>
-      this.client.invoices.listLineItems(invoiceId, { limit: 100, starting_after: after }, options),
+    const page = await budgetedStripeRequest(
+      budget,
+      (options) =>
+        this.client.invoices.listLineItems(
+          invoiceId,
+          { limit: 100, starting_after: after },
+          options,
+        ),
+      stripePage(stripeInvoiceLine),
     );
     return { items: page.data.map(invoiceLineEvidence), nextAfter: nextPageAfter(page) };
   }
 
   async *listSubscriptionIds(after: string | null): AsyncIterable<string> {
-    const subscriptions = this.client.subscriptions.list({
-      status: "all",
-      price: this.priceId,
-      limit: 100,
-      starting_after: after ?? undefined,
-    });
+    const subscriptions = stripeRows(
+      (starting_after) =>
+        this.client.subscriptions.list({
+          status: "all",
+          price: this.priceId,
+          limit: 100,
+          starting_after,
+        }),
+      after ?? undefined,
+    );
     for await (const subscription of subscriptions) yield subscription.id;
   }
 }

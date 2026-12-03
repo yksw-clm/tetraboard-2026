@@ -10,6 +10,7 @@ import { D1PaymentStore } from "./paymentStore";
 import { subscriptionCheckoutEntitlement } from "./checkoutEntitlement";
 import { reconciledCheckoutPrice } from "./subscriptionPrice";
 import { createStripeClient, stripeReadUnavailable, StripePaymentProcessor } from "./stripe";
+import { stripeModeResource, stripeReadResponse, stripeResource } from "./stripeReads";
 
 const canInitialize = `NOT EXISTS(SELECT 1 FROM payment_stripe_accounts)
   AND NOT EXISTS(SELECT 1 FROM payment_subscriptions)
@@ -34,7 +35,10 @@ export async function readRecordedStripeAccount(db: D1Database, livemode: boolea
 }
 
 async function stripePriceMatches(stripe: Stripe, config: StripeAccountConfig) {
-  const price = await stripe.prices.retrieve(config.priceId);
+  const price = stripeReadResponse(
+    await stripe.prices.retrieve(config.priceId),
+    stripeModeResource,
+  );
   return price.id === config.priceId && price.livemode === config.livemode;
 }
 
@@ -65,7 +69,7 @@ export async function checkStripeAccountBinding(
     const accountId = await readRecordedStripeAccount(db, config.livemode);
     if (!accountId || !(await stripePriceMatches(stripe, config))) return { status: "mismatch" };
 
-    const account = await stripe.accounts.retrieve(null);
+    const account = stripeReadResponse(await stripe.accounts.retrieve(null), stripeResource);
     if (account.id !== accountId) return { status: "mismatch" };
     return {
       status: "matched",
@@ -128,7 +132,7 @@ export async function recordStripeAccount(
 ) {
   if (!(await db.prepare(`SELECT 1 WHERE ${canInitialize}`).first())) return false;
   const stripe = createStripeClient(config.secretKey);
-  const account = await stripe.accounts.retrieve(null);
+  const account = stripeReadResponse(await stripe.accounts.retrieve(null), stripeResource);
   if (account.id !== accountId || !(await stripePriceMatches(stripe, config))) return false;
 
   // 検証中に別の初期化や復元が進んだときも、同じ条件で拒みます。

@@ -80,6 +80,10 @@ test("結果未取得は全 status から探し、空の一覧と送信期限切
       const body = new URLSearchParams(String(init.body));
       session = {
         id: checkoutSession,
+
+        consent: null,
+        customer: null,
+        subscription: null,
         status: "expired",
         livemode: false,
         mode: "subscription",
@@ -93,13 +97,18 @@ test("結果未取得は全 status から探し、空の一覧と送信期限切
       expect(url.searchParams.has("status")).toBe(false);
       if (!url.searchParams.has("starting_after")) {
         scanPages++;
-        return Response.json(list([{ id: "cs_test_other" }], true));
+        return Response.json(
+          list(
+            [{ id: "cs_test_other", livemode: false, metadata: null, client_reference_id: null }],
+            true,
+          ),
+        );
       }
       scanPages++;
       return Response.json(list(found ? [session] : []));
     }
     if (url.pathname.endsWith("/line_items"))
-      return Response.json(list([{ price: { id: priceId }, quantity: 1 }]));
+      return Response.json(list([{ id: "li_fixture", price: { id: priceId }, quantity: 1 }]));
     if (url.pathname.endsWith(checkoutSession)) return Response.json(session);
     throw new Error("Unexpected Stripe call");
   });
@@ -152,10 +161,18 @@ test("復元時は同じ DB の復元中だけ旧 open を失効し、承認記�
   const id = "cs_test_recovered";
   let status: "open" | "expired" = "open";
   let expirations = 0;
+  let unavailable = true;
+  let sessionIncomplete = true;
   stripeOperationFixture((url, init) => {
     const session = {
       id,
       status,
+      consent: null,
+      customer: null,
+      subscription: null,
+      payment_method_types: ["card"],
+      currency: "jpy",
+      amount_total: 480,
       mode: "subscription",
       livemode: false,
       client_reference_id: account.ref,
@@ -164,16 +181,18 @@ test("復元時は同じ DB の復元中だけ旧 open を失効し、承認記�
     };
     if (url.pathname === "/v1/checkout/sessions") {
       expect(url.searchParams.has("status")).toBe(false);
+      if (unavailable) return Response.json(list([]), { status: 503 });
       return Response.json(list([session]));
     }
     if (url.pathname.endsWith("/line_items"))
-      return Response.json(list([{ price: { id: priceId }, quantity: 1 }]));
+      return Response.json(list([{ id: "li_fixture", price: { id: priceId }, quantity: 1 }]));
     if (url.pathname.endsWith("/expire") && init?.method === "POST") {
       expirations++;
       status = "expired";
       return Response.json({ ...session, status });
     }
-    if (url.pathname.endsWith(id)) return Response.json(session);
+    if (url.pathname.endsWith(id))
+      return Response.json(sessionIncomplete ? { id, livemode: false } : session);
     throw new Error("Unexpected Stripe call");
   });
   const connection = await connectSupporter(settings);
@@ -193,9 +212,25 @@ test("復元時は同じ DB の復元中だけ旧 open を失効し、承認記�
     .prepare("UPDATE oauth_write_boundary SET database_id=? WHERE id=1")
     .bind(settings.OAUTH_WRITE_DB_ID)
     .run();
+  await expect(
+    reconcileSupporterRecovery(connection!, { start: true, expireOpen: true }),
+  ).rejects.toThrow();
+  expect(await db.prepare("SELECT phase,cursor FROM payment_checkout_recovery").first()).toEqual({
+    phase: "stripe",
+    cursor: null,
+  });
+  expect(expirations).toBe(0);
+  unavailable = false;
   expect(
     await reconcileSupporterRecovery(connection!, { start: true, expireOpen: true }),
   ).toMatchObject({ phase: "known" });
+  await expect(reconcileSupporterRecovery(connection!, {})).rejects.toThrow();
+  expect(await db.prepare("SELECT phase,cursor FROM payment_checkout_recovery").first()).toEqual({
+    phase: "known",
+    cursor: null,
+  });
+  expect(expirations).toBe(0);
+  sessionIncomplete = false;
   expect(await reconcileSupporterRecovery(connection!, {})).toMatchObject({ phase: "known" });
   expect(await reconcileSupporterRecovery(connection!, {})).toMatchObject({
     phase: "done",

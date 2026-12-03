@@ -1,4 +1,9 @@
-import { stripeReadResponse } from "./stripe";
+import {
+  stripeCheckoutLine,
+  stripeModeResource,
+  stripePage,
+  stripeReadResponse,
+} from "./stripeReads";
 import type { CheckoutAttempt } from "./checkoutStore";
 import type Stripe from "stripe";
 import type { SupporterConnection } from "./supporterAccess";
@@ -44,9 +49,10 @@ export function checkoutParams(
 }
 
 export async function priceIsValid(connection: SupporterConnection) {
-  const price = await connection.stripe.prices.retrieve(connection.config.priceId, {
-    expand: ["product"],
-  });
+  const price = stripeReadResponse(
+    await connection.stripe.prices.retrieve(connection.config.priceId, { expand: ["product"] }),
+    stripeModeResource,
+  );
   return (
     price.id === connection.config.priceId &&
     price.livemode === connection.livemode &&
@@ -78,6 +84,7 @@ export async function checkoutLinePrice(
   const { status } = stripeSession;
   const items = stripeReadResponse(
     await stripe.checkout.sessions.listLineItems(stripeSession.id, { limit: 2 }),
+    stripePage(stripeCheckoutLine),
   );
   const [item] = items.data;
   const priceId = item?.price?.id ?? null;

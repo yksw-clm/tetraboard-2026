@@ -1,6 +1,7 @@
 import type { PaymentConfig } from "./config";
 import { confirmMissingPayment, readMissingCandidate } from "./paymentRecoveryStore";
 import { createStripeClient, stripeReconciliationError } from "./stripe";
+import { stripeReadResponse, stripeSubscription } from "./stripeReads";
 import { checkStripeAccountBinding, readRecordedStripeAccount } from "./stripeAccountBinding";
 
 export async function confirmMissingSubscription(
@@ -15,7 +16,7 @@ export async function confirmMissingSubscription(
 
   const stripe = createStripeClient(config.secretKey);
   try {
-    await stripe.subscriptions.retrieve(id);
+    stripeReadResponse(await stripe.subscriptions.retrieve(id), stripeSubscription);
     return false;
   } catch (error) {
     if (stripeReconciliationError(error, true) !== "missing")

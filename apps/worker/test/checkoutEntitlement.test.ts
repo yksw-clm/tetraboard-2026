@@ -1,4 +1,5 @@
 import { readD1SupporterMemberships } from "../src/adapters/payments/paymentMemberships";
+import { maintainSupporterOperations } from "../src/adapters/payments/supporterRecovery";
 import { expect, test } from "vitest";
 import {
   completeEvent,
@@ -39,6 +40,8 @@ test.each([true, false])(
     let remote: "empty" | "unavailable" | "no_terms" | "accepted" = "empty";
     let sessionOutage = false;
     let linesOutage = false;
+    let customerOutage = false;
+    let subscriptionOutage: "json" | "incomplete" | "stripe" | null = null;
     let stripAssociation = false;
     let otherSubscription = false;
     let oldVersion = false;
@@ -47,7 +50,7 @@ test.each([true, false])(
       ...invoice("in_first_entitlement", [line(id, now - 5, now + 5000)]),
       billing_reason: "subscription_create",
     };
-    stripeOperationFixture((url, init) => {
+    const stripeReply: Parameters<typeof stripeOperationFixture>[0] = (url, init) => {
       if (url.pathname === "/v1/checkout/sessions" && init?.method === "POST") {
         const body = new URLSearchParams(String(init.body));
         const attempt = body.get("metadata[tb_attempt]")!;
@@ -58,6 +61,10 @@ test.each([true, false])(
           : { tb_ref: account.ref };
         session = {
           id: checkoutSession,
+
+          consent: null,
+          customer: null,
+          subscription: null,
           livemode: false,
           mode: "subscription",
           currency: "jpy",
@@ -72,7 +79,7 @@ test.each([true, false])(
       if (url.pathname.endsWith("/line_items"))
         return linesOutage
           ? Response.json({}, { status: 503 })
-          : Response.json(list([{ price: { id: priceId }, quantity: 1 }]));
+          : Response.json(list([{ id: "li_fixture", price: { id: priceId }, quantity: 1 }]));
       const complete = {
         ...session,
         status: "complete",
@@ -108,6 +115,7 @@ test.each([true, false])(
                 [
                   {
                     id: "cs_test_irrelevant",
+                    metadata: null,
                     subscription: id,
                     livemode: false,
                     client_reference_id: null,
@@ -118,6 +126,11 @@ test.each([true, false])(
             );
       }
       if (url.pathname === `/v1/subscriptions/${id}`) {
+        if (subscriptionOutage === "json") return Response.json({}, { status: 503 });
+        if (subscriptionOutage === "stripe")
+          return Response.json({ error: { type: "api_error" } }, { status: 503 });
+        if (subscriptionOutage === "incomplete")
+          return Response.json({ id, object: "subscription", livemode: false });
         const sub = subscription(id, account.ref);
         return Response.json({
           ...sub,
@@ -129,7 +142,12 @@ test.each([true, false])(
       }
       if (url.pathname === "/v1/invoices") return Response.json(list([paid]));
       throw new Error("Unexpected Stripe call");
-    });
+    };
+    stripeOperationFixture(stripeReply, () =>
+      customerOutage
+        ? Response.json({ id: customerId }, { status: 503 })
+        : Response.json({ id: customerId, livemode: false, balance: 0, invoice_settings: {} }),
+    );
     const currentMembership = async () =>
       (await webRequest(supporterPath, { headers: account.headers }, settings).response).json<{
         active: boolean;
@@ -177,7 +195,25 @@ test.each([true, false])(
     }
     expect((await currentMembership()).active).toBe(false);
     remote = "accepted";
-    await (await verifiedPaymentReconciler()).reconcileSubscription(id);
+    const hook = (name: string) =>
+      completeEvent({
+        id: name,
+        type: "checkout.session.completed",
+        livemode: false,
+        data: { object: { id: checkoutSession, subscription: id } },
+      });
+    subscriptionOutage = "json";
+    await hook("evt_checkout_first_outage");
+    expect((await currentMembership()).active).toBe(false);
+    const outstanding = () =>
+      db
+        .prepare(`SELECT requested_gen>reconciled_gen AS pending,consent_offer_version
+      FROM payment_checkout_sessions WHERE session_id=?`)
+        .bind(checkoutSession)
+        .first();
+    expect(await outstanding()).toEqual({ pending: 1, consent_offer_version: null });
+    subscriptionOutage = null;
+    await maintainSupporterOperations(settings);
     expect((await currentMembership()).active).toBe(true);
     const evidence = () =>
       db
@@ -195,6 +231,39 @@ test.each([true, false])(
       issue: null,
     });
     const reconcile = await verifiedPaymentReconciler();
+    for (const failure of ["json", "incomplete", "stripe"] as const) {
+      const eventId = `evt_checkout_subscription_outage_${failure}`;
+      subscriptionOutage = failure;
+      await hook(eventId);
+      expect(await outstanding()).toEqual({
+        pending: 1,
+        consent_offer_version: input.offerVersion,
+      });
+      expect(await evidence()).toMatchObject({ issue: null, terms_consent: "accepted" });
+      expect((await currentMembership()).active).toBe(true);
+      const receipt = () =>
+        db
+          .prepare("SELECT processed_at_ms FROM payment_webhook_events WHERE event_id=?")
+          .bind(eventId)
+          .first();
+      expect(await receipt()).toEqual({ processed_at_ms: null });
+      subscriptionOutage = null;
+      await maintainSupporterOperations(settings);
+      expect(await outstanding()).toMatchObject({ pending: 0 });
+      expect(await receipt()).toEqual({ processed_at_ms: expect.any(Number) });
+    }
+    customerOutage = true;
+    await completeEvent({
+      id: "evt_checkout_customer_outage",
+      type: "checkout.session.completed",
+      livemode: false,
+      data: { object: { id: checkoutSession } },
+    });
+    expect(await outstanding()).toEqual({ pending: 1, consent_offer_version: input.offerVersion });
+    expect((await currentMembership()).active).toBe(true);
+    customerOutage = false;
+    await maintainSupporterOperations(settings);
+    expect(await outstanding()).toMatchObject({ pending: 0 });
     sessionOutage = true;
     await reconcile.reconcileSubscription(id);
     expect((await currentMembership()).active).toBe(true);

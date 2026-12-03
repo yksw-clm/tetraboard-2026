@@ -1,3 +1,4 @@
+import { stripePage, stripeReadResponse, stripeModeResource } from "./stripeReads";
 import type Stripe from "stripe";
 import {
   hostedStripeUrl,
@@ -35,7 +36,10 @@ async function portalIsCardOnly(
   settings: NonNullable<ReturnType<typeof portalSettings>>,
 ) {
   const { stripe, livemode } = connection;
-  const config = await stripe.billingPortal.configurations.retrieve(settings.id);
+  const config = stripeReadResponse(
+    await stripe.billingPortal.configurations.retrieve(settings.id),
+    stripeModeResource,
+  );
   const features = config.features;
   if (
     config.id !== settings.id ||
@@ -53,7 +57,10 @@ async function portalIsCardOnly(
     features.subscription_cancel?.enabled !== false
   )
     return false;
-  const methods = await stripe.paymentMethodConfigurations.retrieve(settings.methods);
+  const methods = stripeReadResponse(
+    await stripe.paymentMethodConfigurations.retrieve(settings.methods),
+    stripeModeResource,
+  );
   return (
     methods.id === settings.methods &&
     methods.active === true &&
@@ -81,18 +88,20 @@ async function invoiceDefaultsAllowCardUpdate(
   connection: SupporterConnection,
   subscriptionId: string,
 ) {
-  const [open, draft] = await Promise.all([
-    connection.stripe.invoices.list({ subscription: subscriptionId, status: "open", limit: 20 }),
-    connection.stripe.invoices.list({ subscription: subscriptionId, status: "draft", limit: 20 }),
-  ]);
+  const [open, draft] = (
+    await Promise.all([
+      connection.stripe.invoices.list({ subscription: subscriptionId, status: "open", limit: 20 }),
+      connection.stripe.invoices.list({ subscription: subscriptionId, status: "draft", limit: 20 }),
+    ])
+  ).map((page) => stripeReadResponse(page, stripePage()));
   return (
     !open.has_more &&
     !draft.has_more &&
     [...open.data, ...draft.data].every(
       (invoice) =>
         invoice.collection_method === "charge_automatically" &&
-        !invoice.default_payment_method &&
-        !invoice.default_source,
+        invoice.default_payment_method === null &&
+        invoice.default_source === null,
     )
   );
 }

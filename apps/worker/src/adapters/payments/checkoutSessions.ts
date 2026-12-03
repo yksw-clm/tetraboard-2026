@@ -1,4 +1,4 @@
-import { stripeReadResponse } from "./stripe";
+import { stripeCheckoutSession, stripeReadResponse, stripeSubscription } from "./stripeReads";
 import { checkoutLinePrice } from "./checkoutParameters";
 import {
   readCheckoutObservation,
@@ -72,7 +72,10 @@ export async function readCheckoutSession(connection: SupporterConnection, id: s
   const { stripe } = connection;
   const previous = await readCheckoutObservation(connection, id);
   if (!previous) return null;
-  const stripeSession = stripeReadResponse(await stripe.checkout.sessions.retrieve(id));
+  const stripeSession = stripeReadResponse(
+    await stripe.checkout.sessions.retrieve(id),
+    stripeCheckoutSession,
+  );
   if (stripeSession.id !== id || stripeSession.livemode !== connection.livemode)
     return invalidateCheckoutResponse(connection, previous);
   const contradiction = observedCheckoutConflict(previous, stripeSession);
@@ -232,49 +235,43 @@ async function verifyCheckoutSession(
   const customerId = stripeObjectId(stripeSession.customer);
   const subscriptionId = stripeObjectId(stripeSession.subscription);
   const status = stripeSession.status;
-  const { priceId, priceMatches } = await checkoutLinePrice(connection, stripeSession, attempt);
   const owner = accountId
     ? await readPaymentOwner(db, accountId, connection.config.correlationSecret)
     : null;
-  const customerMatches =
-    (!attempt?.customer_id || attempt.customer_id === customerId) &&
-    (!owner?.customerId || owner.customerId === customerId) &&
-    (!customerId ||
-      (!(await db
+  if (
+    !owner?.valid ||
+    correlator !== owner.correlator ||
+    (attempt && (!hasAttempt || stripeSession.expires_at * 1000 !== attempt.expires_at_ms)) ||
+    (attempt?.customer_id && attempt.customer_id !== customerId) ||
+    (owner.customerId && owner.customerId !== customerId) ||
+    (status === "complete" ? !subscriptionId || !customerId : Boolean(subscriptionId)) ||
+    (customerId &&
+      (await db
         .prepare(
           "SELECT 1 FROM payment_accounts WHERE stripe_customer_id=? AND account_id IS NOT ?",
         )
         .bind(customerId, accountId)
-        .first()) &&
-        Boolean(await stripeCustomer(connection, customerId))));
-  const subscriptionMatches =
-    status === "complete"
-      ? Boolean(
-          subscriptionId &&
-          customerId &&
-          priceId &&
-          priceMatches &&
-          (await checkoutContractMatches(
-            connection,
+        .first()))
+  )
+    return { priceId: null, verified: false };
+  const { priceId, priceMatches } = await checkoutLinePrice(connection, stripeSession, attempt);
+  if (!priceId || !priceMatches || (customerId && !(await stripeCustomer(connection, customerId))))
+    return { priceId, verified: false };
+  const verified =
+    subscriptionId && customerId
+      ? await checkoutContractMatches(
+          connection,
+          stripeReadResponse(
             await stripe.subscriptions.retrieve(subscriptionId),
-            subscriptionId,
-            customerId,
-            correlator,
-            priceId,
-            attempt,
-          )),
+            stripeSubscription,
+          ),
+          subscriptionId,
+          customerId,
+          correlator,
+          priceId,
+          attempt,
         )
-      : !subscriptionId;
-  const verified = Boolean(
-    accountId &&
-    owner?.valid &&
-    correlator === owner.correlator &&
-    priceMatches &&
-    customerMatches &&
-    subscriptionMatches &&
-    (status === "open" || status === "expired" || status === "complete") &&
-    (!attempt || (hasAttempt && stripeSession.expires_at * 1000 === attempt.expires_at_ms)),
-  );
+      : status === "open" || status === "expired";
   return { priceId, verified };
 }
 

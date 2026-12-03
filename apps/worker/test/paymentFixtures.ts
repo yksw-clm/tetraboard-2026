@@ -192,6 +192,7 @@ export async function completeEvent(event: FixtureEvent) {
 type FixtureSubscription = {
   id: string;
   customer: string;
+  livemode: boolean;
   status: Stripe.Subscription["status"];
   metadata: Stripe.Subscription["metadata"];
   cancel_at_period_end: boolean;
@@ -209,6 +210,7 @@ export function subscription(id: string, ref?: string, price = priceId): Fixture
     id,
     status: "active",
     customer: customerId,
+    livemode: false,
     metadata: ref ? { tb_ref: ref } : {},
     cancel_at_period_end: false,
     ended_at: null,
@@ -260,14 +262,16 @@ export function invoice(id: string, data: FixtureLine[], hasMore = false) {
     amount_paid: 480,
     customer: customerId,
     livemode: false,
-    parent: {
-      subscription_details: {
-        subscription: data[0]?.parent?.subscription_item_details?.subscription,
-      },
-    },
+    parent: data[0]?.parent?.subscription_item_details?.subscription
+      ? {
+          subscription_details: {
+            subscription: data[0].parent.subscription_item_details.subscription,
+          },
+        }
+      : null,
     created,
     billing_reason: "subscription_cycle",
-    status_transitions: { paid_at: created as number | null },
+    status_transitions: { paid_at: created as number | null, finalized_at: null as number | null },
     lines: list(data, hasMore),
   };
 }

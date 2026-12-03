@@ -9,6 +9,13 @@ import {
 import type Stripe from "stripe";
 import { budgetedStripeRequest } from "./stripe";
 import {
+  nextPageAfter,
+  stripeCheckoutLine,
+  stripeCheckoutSession,
+  stripePage,
+  stripeSubscriptionCheckout,
+} from "./stripeReads";
+import {
   readCheckoutObservation,
   saveCheckoutObservation,
   withoutCheckoutConsent,
@@ -168,6 +175,7 @@ async function searchSubscriptionCheckout(
           { subscription: subscription.id, limit: 100, starting_after: after },
           options,
         ),
+      stripePage(stripeSubscriptionCheckout),
     );
     for (const session of page.data) {
       if (
@@ -179,8 +187,7 @@ async function searchSubscriptionCheckout(
       if (found && found !== session.id) return "ambiguous";
       found = session.id;
     }
-    after = page.has_more ? page.data.at(-1)?.id : undefined;
-    if (page.has_more && !after) return "ambiguous";
+    after = nextPageAfter(page) ?? undefined;
   } while (after);
   return found;
 }
@@ -206,6 +213,7 @@ async function checkCheckoutSession(
   const session = await budgetedStripeRequest(
     budget,
     (options) => scope.stripe.checkout.sessions.retrieve(sessionId, {}, options),
+    stripeCheckoutSession,
     true,
   );
   if (
@@ -237,6 +245,7 @@ async function checkCheckoutSession(
   const items = await budgetedStripeRequest(
     budget,
     (options) => scope.stripe.checkout.sessions.listLineItems(sessionId, { limit: 2 }, options),
+    stripePage(stripeCheckoutLine),
     true,
   );
   if (

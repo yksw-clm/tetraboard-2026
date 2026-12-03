@@ -17,6 +17,7 @@ import {
   type CheckoutAttempt,
 } from "./checkoutStore";
 import { checkoutSessionId, readCheckoutSession } from "./checkoutSessions";
+import { stripeCheckoutAssociation, stripePage, stripeReadResponse } from "./stripeReads";
 import {
   connectSupporter,
   customerSubscriptions,
@@ -71,11 +72,14 @@ async function checkCustomerForCheckout(
   if (!customer || customer.balance !== 0 || (customer.discount ?? null) !== null) return false;
   const subscriptions = await customerSubscriptions(connection, customerId, attempt.correlator);
   if (!subscriptions || subscriptions.some((subscription) => !isEnded(subscription))) return false;
-  const sessions = await connection.stripe.checkout.sessions.list({
-    customer: customerId,
-    status: "open",
-    limit: 2,
-  });
+  const sessions = stripeReadResponse(
+    await connection.stripe.checkout.sessions.list({
+      customer: customerId,
+      status: "open",
+      limit: 2,
+    }),
+    stripePage(stripeCheckoutAssociation),
+  );
   return (
     !sessions.has_more &&
     sessions.data.length <= 1 &&
