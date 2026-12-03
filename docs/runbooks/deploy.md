@@ -258,3 +258,25 @@ mise exec -- bun run --cwd apps/worker wrangler d1 execute tetraboard-lobby-loca
 ### 追加連携を停止する場合
 
 追加連携を止める場合は、対象環境の Worker 変数 `LOGIN_PROVIDER_LINKING_ENABLED` を文字列 `"false"` に設定した版を配信します。既定は有効です。停止時は追加の開始に503を返し、進行中の追加は同じ callback から `/account?linkResult=unavailable` へ戻します。Google／Discordの登録URIは残します。両方の通常ログインと一覧取得、同じ callback で受ける退会用の再認可、受付済みの退会ジョブの継続を開発環境で確認します。連携済みの資格、両社解除に対応する退会ジョブ、Google 認証を確認する管理認可を保つ版で修正・再配信します。複数連携が一度でも成立した環境では、単一資格を前提にした旧 Worker が管理権限と退会を正しく扱えません。まだ複数連携がない場合も、新版が受け付けた退会は単一プロバイダー分を含めて新しい解除台帳に記録されます。旧 Worker はその台帳を読めず、未解除のまま完了扱いにするため、新版で退会受付を始めた後は旧 Worker へ戻しません。D1 を巻き戻してアカウントや記録を失う操作は行いません。
+
+## 開発環境の Stripe Webhook
+
+1. `develop` にマージした後の通常の開発配信で、CI が開発 D1 に `0073_payments.sql` を適用したことを確認します。
+2. Stripe の sandbox で snapshot イベントの送信先に `https://tetraboard-dev.chaossi-lab.workers.dev/api/payments/stripe/webhook` を登録し、API 版を `2026-11-18.endive` にします。
+3. 次の7つを購読します。
+   - `checkout.session.completed`
+   - `customer.subscription.created`
+   - `customer.subscription.updated`
+   - `customer.subscription.deleted`
+   - `invoice.paid`
+   - `invoice.payment_failed`
+   - `invoice.payment_action_required`
+4. 開発 Worker にだけ、sandbox の API 鍵を `STRIPE_SECRET_KEY`、エンドポイントの別の署名用秘密を `STRIPE_WEBHOOK_SECRET`、開発専用の乱数を `PAYMENT_CORRELATION_SECRET` として登録します。開発環境の `vars` に sandbox の `STRIPE_PRICE_ID` を設定します。
+5. Stripe の最終再試行が失敗したときは契約を解約するよう設定します。本番の設定は販売開始の承認時に別に行います。
+
+## D1 復元後の決済の再照合
+
+1. 公開を止めたまま [退会の復元手順](privacy.md#障害復元時の-oauth-再開条件) に従います。決済を照合する前に削除台帳を戻し、`0073_payments.sql` を含む migration を適用します。
+2. 復元前にその環境で使っていた `PAYMENT_CORRELATION_SECRET` が設定されていることを、値を記録せずに確認します。
+3. 復元先の Worker で Google 管理者セッションを使い、同一 Origin から `POST /api/admin/payments/reconcile` を実行します。先頭から始めるときは JSON 本文の `after` を省略するか `null` にします。`listFailed` が1、または `failed` や `deferred` があれば、同じリクエストを再実行して完了を確認します。続きがあれば、次のリクエストの JSON 本文を `{ "after": "<nextCursor>" }` にします。`nextCursor` が `null` で `limitReached` が1なら、同じリクエストを再実行します。中断や失敗がなく `nextCursor` が `null` なら一覧の末尾です。
+4. 全範囲の `unmatchedOpen` が0件になるまで公開を再開しません。終了済みを含むすべての `unmatched` について、開発者が返金の要否を1件ずつ確認します。未完了 Checkout の扱いは TB-268／TB-269 で確かめます。

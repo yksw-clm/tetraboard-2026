@@ -37,13 +37,14 @@ test("contexts がないリポジトリでも既存の workspace を列挙する
   expect(readWorkspaces(fixture)).toEqual(["apps/worker", "packages/gomoku"]);
 });
 
-test("9 文脈が CI の workspace に含まれ、型検査とテストの入口を持つ", async () => {
+test("10 文脈が CI の workspace に含まれ、型検査とテストの入口を持つ", async () => {
   const contexts = readWorkspaces().filter((path) => path.startsWith("packages/contexts/"));
   expect(contexts).toEqual(
     [
       "account",
       "community",
       "matchmaking",
+      "payments",
       "privacy",
       "rating",
       "record",

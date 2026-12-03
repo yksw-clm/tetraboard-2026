@@ -1,0 +1,257 @@
+import { applyD1Migrations, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { env as bindings } from "cloudflare:workers";
+import Stripe from "stripe";
+import { afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
+import { createPaymentCorrelator } from "../src/adapters/payments/correlator";
+import worker from "../src/worker";
+import { accountFixture, markGoogleSession, origin } from "./accountFixtures";
+
+const testBindings = bindings as typeof bindings & {
+  PAYMENT_TEST_DB: D1Database;
+  TEST_PAYMENT_CONFIG: {
+    STRIPE_SECRET_KEY: string;
+    STRIPE_WEBHOOK_SECRET: string;
+    PAYMENT_CORRELATION_SECRET: string;
+    STRIPE_PRICE_ID: string;
+  };
+  TEST_MIGRATIONS: Parameters<typeof applyD1Migrations>[1];
+};
+export const env = {
+  ...bindings,
+  ...testBindings.TEST_PAYMENT_CONFIG,
+  APP_DB: testBindings.PAYMENT_TEST_DB,
+};
+export const db = env.APP_DB;
+export const priceId = env.STRIPE_PRICE_ID;
+export const customerId = "cus_fixture";
+export const webhookPath = "/api/payments/stripe/webhook";
+export const adminPath = "/api/admin/payments/reconcile";
+export const supporterPath = "/api/account/supporter";
+
+export function paymentFixtures() {
+  beforeAll(() => applyD1Migrations(db, testBindings.TEST_MIGRATIONS));
+  beforeEach(async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch in payment test"));
+    await clearPayments();
+  });
+  afterEach(() => vi.restoreAllMocks());
+}
+
+export async function clearPayments() {
+  await db.batch([
+    db.prepare("DELETE FROM payment_webhook_events"),
+    db.prepare("DELETE FROM payment_subscriptions"),
+    db.prepare("DELETE FROM payment_accounts"),
+    db.prepare("DELETE FROM payment_reconciliation_runs"),
+  ]);
+}
+
+export function webRequest(
+  path: string,
+  init?: RequestInit,
+  bindings: Env & { STRIPE_PRICE_ID?: string } = env,
+) {
+  const context = createExecutionContext();
+  const response = worker.fetch(new Request(origin + path, init), bindings, context);
+  return { response, settled: () => waitOnExecutionContext(context) };
+}
+
+export async function paymentAccount() {
+  const account = await accountFixture(true, undefined, db);
+  const ref = await createPaymentCorrelator(env.PAYMENT_CORRELATION_SECRET)(account.id);
+  return { ...account, ref };
+}
+
+export async function adminAccount() {
+  const account = await paymentAccount();
+  await markGoogleSession(account.token, db);
+  const adminEnv = { ...env, ADMIN_ACCOUNT_IDS: JSON.stringify([account.id]) };
+  return {
+    ...account,
+    async reconcile(after?: string | null) {
+      return webRequest(
+        adminPath,
+        {
+          method: "POST",
+          headers: account.headers,
+          body: after === undefined ? undefined : JSON.stringify({ after }),
+        },
+        adminEnv,
+      ).response;
+    },
+    adminEnv,
+  };
+}
+
+export async function markDeleted(id: string) {
+  await db
+    .prepare(`INSERT INTO deleted_accounts
+    (id, requested_at_ms, completed_at_ms, receipt_hash) VALUES (?, ?, ?, ?)`)
+    .bind(id, Date.now(), Date.now(), `receipt-${id}`)
+    .run();
+}
+
+export function subscriptionRow(id: string) {
+  return db.prepare("SELECT * FROM payment_subscriptions WHERE subscription_id=?").bind(id).first();
+}
+
+export async function tableCount(table: string) {
+  return db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).first<number>("count");
+}
+
+type FixtureEvent = {
+  id: string;
+  type: string;
+  livemode: boolean;
+  data: { object: Record<string, unknown> };
+};
+
+export function subscriptionEvent(
+  id: string,
+  subscription: string,
+  type = "customer.subscription.created",
+) {
+  return {
+    id,
+    type,
+    livemode: false,
+    data: { object: { id: subscription, status: "incomplete" } },
+  };
+}
+
+export async function signedRequest(
+  event: FixtureEvent,
+  { secret = env.STRIPE_WEBHOOK_SECRET, timestamp = Math.floor(Date.now() / 1000) } = {},
+) {
+  const body = JSON.stringify(event);
+  const client = new Stripe(env.STRIPE_SECRET_KEY);
+  const signature = await client.webhooks.generateTestHeaderStringAsync({
+    payload: body,
+    secret,
+    timestamp,
+    cryptoProvider: Stripe.createSubtleCryptoProvider(),
+  });
+  return { body, signature };
+}
+
+export async function postEvent(event: FixtureEvent) {
+  const { body, signature } = await signedRequest(event);
+  return webRequest(webhookPath, {
+    method: "POST",
+    body,
+    headers: { "Stripe-Signature": signature },
+  });
+}
+
+export async function completeEvent(event: FixtureEvent) {
+  const request = await postEvent(event);
+  expect((await request.response).status).toBe(200);
+  await request.settled();
+}
+
+type FixtureSubscription = {
+  id: string;
+  customer: string;
+  status: Stripe.Subscription["status"];
+  metadata: Stripe.Subscription["metadata"];
+  cancel_at_period_end: boolean;
+  ended_at: number | null;
+  items: {
+    data: (Pick<Stripe.SubscriptionItem, "id" | "current_period_end"> & {
+      price: Pick<Stripe.Price, "id">;
+    })[];
+    has_more: boolean;
+  };
+};
+
+export function subscription(id: string, ref?: string, price = priceId): FixtureSubscription {
+  return {
+    id,
+    status: "active",
+    customer: customerId,
+    metadata: ref ? { tb_ref: ref } : {},
+    cancel_at_period_end: false,
+    ended_at: null,
+    items: list([{ id: "si_fixture", price: { id: price }, current_period_end: 2_900_000_000 }]),
+  };
+}
+
+type FixtureLine = Pick<Stripe.InvoiceLineItem, "id" | "parent" | "period" | "pricing">;
+
+export function line(
+  sub: string,
+  start: number,
+  end: number,
+  { price = priceId, id = "il_fixture" } = {},
+): FixtureLine {
+  return {
+    id,
+    parent: {
+      type: "subscription_item_details",
+      invoice_item_details: null,
+      subscription_item_details: {
+        subscription: sub,
+        subscription_item: "si_fixture",
+        invoice_item: null,
+        proration: false,
+        proration_details: null,
+      },
+    },
+    pricing: {
+      type: "price_details",
+      price_details: { price, product: "prod_fixture" },
+      unit_amount_decimal: null,
+    },
+    period: { start, end },
+  };
+}
+
+export function list<T>(data: T[], has_more = false) {
+  return { object: "list", data, has_more };
+}
+
+export function invoice(id: string, data: FixtureLine[], hasMore = false) {
+  return { id, object: "invoice", status: "paid", lines: list(data, hasMore) };
+}
+
+export function stripeHttp(handle: (url: URL) => Response | Promise<Response>) {
+  return vi.mocked(fetch).mockImplementation(async (request, init) => {
+    const url = new URL(request instanceof Request ? request.url : request);
+    expect(url.origin).toBe("https://api.stripe.com");
+    expect(new Headers(init?.headers).get("Stripe-Version")).toBe("2026-11-18.endive");
+    return handle(url);
+  });
+}
+
+function stripePage<T extends { id: string }>(rows: T[], after: string | null, limit: number) {
+  const index = after === null ? -1 : rows.findIndex(({ id }) => id === after);
+  if (after !== null && index < 0)
+    return Response.json({ error: { type: "invalid_request_error" } }, { status: 400 });
+  const start = index + 1;
+  return Response.json(list(rows.slice(start, start + limit), start + limit < rows.length));
+}
+
+export function installStripe(
+  subscriptions: Record<string, FixtureSubscription>,
+  paid: Record<string, ReturnType<typeof invoice>[]>,
+  subscriptionPageSize = 2,
+) {
+  return stripeHttp((url) => {
+    const after = url.searchParams.get("starting_after");
+    if (url.pathname === "/v1/subscriptions") {
+      expect(url.searchParams.get("status")).toBe("all");
+      expect(url.searchParams.get("price")).toBe(priceId);
+      expect(url.searchParams.get("limit")).toBe("100");
+      return stripePage(Object.values(subscriptions), after, subscriptionPageSize);
+    }
+    if (url.pathname === "/v1/invoices") {
+      expect(url.searchParams.get("status")).toBe("paid");
+      expect(url.searchParams.get("limit")).toBe("100");
+      return stripePage(paid[url.searchParams.get("subscription") ?? ""] ?? [], after, 2);
+    }
+    const id = url.pathname.slice("/v1/subscriptions/".length);
+    expect(url.pathname).toBe(`/v1/subscriptions/${id}`);
+    expect(subscriptions[id]).toBeDefined();
+    return Response.json(subscriptions[id]);
+  });
+}

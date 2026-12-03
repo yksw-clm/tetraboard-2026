@@ -14,6 +14,8 @@ import { recoverTournaments } from "./adapters/tournament/recovery";
 import { matchmakingQueueKeys } from "@tetraboard/protocol";
 import { savePreviousMonthKpi } from "./kpi/monthly";
 import { runRoomIndexRetention } from "./adapters/room/roomIndexRetention";
+import { paymentConfig } from "./adapters/payments/config";
+import { maintainPayments } from "./adapters/payments/reconciliation";
 
 const roomIndexRetentionEnabled = true;
 const roomIndexRetentionInspectionEnabled = true;
@@ -42,7 +44,8 @@ export async function runMaintenanceTasks(tasks: readonly MaintenanceTask[]): Pr
   if (failures.length) throw new Error(`Scheduled maintenance failed: ${failures.join(", ")}`);
 }
 
-export async function runScheduledMaintenance(env: Env): Promise<void> {
+export async function runScheduledMaintenance(env: Env, scheduledAt?: number): Promise<void> {
+  const payments = paymentConfig(env);
   await runMaintenanceTasks([
     { name: "account-deletions", run: () => processDeletions(env) },
     { name: "lobby-chat", run: () => cleanupLobbyChat(env.APP_DB) },
@@ -73,6 +76,14 @@ export async function runScheduledMaintenance(env: Env): Promise<void> {
         if (stats.failures) throw new Error("Room index retention failed");
       },
     },
+    ...(payments
+      ? [
+          {
+            name: "payment-reconcile",
+            run: () => maintainPayments(env.APP_DB, payments, scheduledAt),
+          },
+        ]
+      : []),
   ]);
 }
 
