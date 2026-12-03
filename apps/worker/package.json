@@ -33,6 +33,7 @@
     "@tetraboard/context-account": "workspace:*",
     "@tetraboard/context-community": "workspace:*",
     "@tetraboard/context-matchmaking": "workspace:*",
+    "@tetraboard/context-payments": "workspace:*",
     "@tetraboard/context-privacy": "workspace:*",
     "@tetraboard/context-rating": "workspace:*",
     "@tetraboard/context-record": "workspace:*",
@@ -49,6 +50,7 @@
     "better-auth": "1.7.5",
     "drizzle-orm": "0.45.4",
     "hono": "^4.13.10",
+    "stripe": "23.2.0",
     "zod": "^4.0.0"
   }
 }

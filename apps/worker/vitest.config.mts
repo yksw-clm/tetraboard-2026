@@ -62,6 +62,7 @@ export function workerTestConfig(extraBindings: Record<string, string> = {}) {
           r2Buckets: ["OBJECT_STORAGE"],
           d1Databases: {
             APP_DB: "app-tests",
+            PAYMENT_TEST_DB: "payment-tests",
             ADMIN_USERS_TEST_DB: "admin-users-tests",
             OAUTH_CUTOVER_TEST_DB: "oauth-cutover-tests",
             OAUTH_SEAL_SOURCE_DB: "oauth-seal-source-tests",
@@ -97,6 +98,13 @@ export function workerTestConfig(extraBindings: Record<string, string> = {}) {
             GOOGLE_CLIENT_SECRET: "test-google-secret",
             DISCORD_CLIENT_ID: "test-discord",
             DISCORD_CLIENT_SECRET: "test-discord-secret",
+            TEST_PAYMENT_CONFIG: {
+              STRIPE_SECRET_KEY: "sk_test_worker_fixture",
+              STRIPE_WEBHOOK_SECRET: "whsec_worker_fixture",
+              PAYMENT_CORRELATION_SECRET: "payment-correlation-worker-fixture",
+              STRIPE_PRICE_ID: "price_worker_fixture",
+              PAYMENT_ACCOUNT_SETUP_ID: "acct_fixture",
+            },
             ...extraBindings,
             TEST_MIGRATIONS: await testMigrations(),
             OAUTH_CUTOVER_MIGRATIONS: await readD1Migrations(

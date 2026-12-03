@@ -13,3 +13,4 @@ export * from "./feedback";
 export * from "./insights";
 export * from "./tournaments";
 export * from "./board";
+export * from "./payments";

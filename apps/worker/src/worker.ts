@@ -20,6 +20,9 @@ import { clientErrorRoutes } from "./usageEvents/clientErrors";
 import { boardPreviewViewRoutes } from "./usageEvents/boardPreviewViews";
 import { visitRoutes } from "./usageEvents/visit";
 import { healthzContract } from "@tetraboard/protocol";
+import { paymentWebhookRoutes } from "./routes/paymentWebhookRoutes";
+import { paymentAdminRoutes } from "./routes/paymentAdminRoutes";
+import { paymentAccountRoutes } from "./routes/paymentAccountRoutes";
 import { accountRoutes } from "./routes/accountRoutes";
 import { withAccountSessionCookies } from "./adapters/account/auth";
 import { registrationRoutes } from "./routes/registrationRoutes";
@@ -81,6 +84,9 @@ api.route("/", legalRoutes);
 api.route("/", registrationRoutes);
 api.route("/", guestRoutes);
 api.route("/", guestLinkRoutes);
+api.route("/", paymentWebhookRoutes);
+api.route("/", paymentAdminRoutes);
+api.route("/", paymentAccountRoutes);
 api.route("/", accountRoutes);
 api.route("/", roomRoutes);
 
@@ -142,8 +148,8 @@ const worker = {
     }
     return app.fetch(request, env, context);
   },
-  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
-    await runScheduledMaintenance(env);
+  async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+    await runScheduledMaintenance(env, controller.scheduledTime);
   },
 };
 

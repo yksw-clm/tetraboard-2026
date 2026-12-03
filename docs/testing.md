@@ -873,3 +873,10 @@ Webの `notificationCenter.test.tsx` はベルの配置と赤丸、更新アイ�
 部分実行は `bun run --cwd apps/worker test test/notifications.test.ts test/announcements.test.ts test/badgeNotifications.test.ts test/tournamentResults.test.ts` と `bun test --cwd apps/web --preload ../../test-support/dom.ts ./test-dom/notificationCenter.test.tsx ./test-dom/announcements.test.tsx ./test-dom/badgeNotifications.test.tsx` です。
 
 320px・PCでのヘッダーと大会入口、ベルの赤丸、長い本文のスクロール中もダイアログのヘッダー・戻るボタンが残ること、一覧のスクロール位置の復帰、実バッジ画像、実際のキーボード・読み上げ・フォーカス復帰は手動確認対象です。ブラウザ起動型の自動テストは追加せず、PRで手動確認の実施範囲と未確認事項を明記します。
+
+## 決済の確認
+
+- `mise exec -- bun run --cwd packages/contexts/payments check` で資格の期限境界、複数契約、照合要求と再試行を確認します。
+- `mise exec -- bun run --cwd apps/worker test test/paymentWebhook.test.ts test/paymentReconciliation.test.ts test/paymentReconciliationRuns.test.ts test/paymentMemberships.test.ts test/paymentEvidence.test.ts test/paymentSubscriptionProgress.test.ts test/paymentLateInvoices.test.ts test/paymentMissingSubscriptions.test.ts test/paymentStripeAccount.test.ts test/paymentMembershipRestriction.test.ts test/paymentFullReconciliationBinding.test.ts test/paymentReconciliationBinding.test.ts` で署名と本文サイズ、設定とモード、重複受付とロールバック、順不同・占有・再照合、管理者認証、2段の全件復元と D1 全体の件数、誤った sandbox や Stripe 障害による個別・全件照合の停止と書き込み抑止、署名済み Webhook の受付と後続の再試行、定期処理と Webhook の接続先確認の回数、元の接続先での復元、定期処理の開始時刻・カーソルと書き込み競合、支払い証跡の正負例と遅延入金の全履歴照合、20秒の予算で中断した請求書・明細・アカウント候補の再開と占有失効、初回登録用 Secret の照合と設定中の停止、消失確認の認証・誤った sandbox への接続・確認済みのスキップ・再発見後の同じアカウントでの再確認、走査前の資格制限と世代・占有の競合、本人の読み取りと退会、ログに個人情報が出ないことを確認します。テスト専用 D1 と stripe-node の HTTP スタブを使います。
+- 復元時に全件照合が409または503を返した場合は、接続先の設定を直して `stripe` 段の先頭から再試行します。[復元手順](runbooks/deploy.md#d1-復元後の決済の再照合)
+- `mise exec -- bun run --cwd apps/worker test:db` で決済5表と索引が schema と一致することと、Stripe の応答を根拠に書き込む入口が接続先確認を行うアダプターに限られていることを確認します。Checkout からの通し試験は TB-268 で行います。

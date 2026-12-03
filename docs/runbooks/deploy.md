@@ -258,3 +258,33 @@ mise exec -- bun run --cwd apps/worker wrangler d1 execute tetraboard-lobby-loca
 ### 追加連携を停止する場合
 
 追加連携を止める場合は、対象環境の Worker 変数 `LOGIN_PROVIDER_LINKING_ENABLED` を文字列 `"false"` に設定した版を配信します。既定は有効です。停止時は追加の開始に503を返し、進行中の追加は同じ callback から `/account?linkResult=unavailable` へ戻します。Google／Discordの登録URIは残します。両方の通常ログインと一覧取得、同じ callback で受ける退会用の再認可、受付済みの退会ジョブの継続を開発環境で確認します。連携済みの資格、両社解除に対応する退会ジョブ、Google 認証を確認する管理認可を保つ版で修正・再配信します。複数連携が一度でも成立した環境では、単一資格を前提にした旧 Worker が管理権限と退会を正しく扱えません。まだ複数連携がない場合も、新版が受け付けた退会は単一プロバイダー分を含めて新しい解除台帳に記録されます。旧 Worker はその台帳を読めず、未解除のまま完了扱いにするため、新版で退会受付を始めた後は旧 Worker へ戻しません。D1 を巻き戻してアカウントや記録を失う操作は行いません。
+
+## 開発環境の Stripe Webhook
+
+1. `develop` にマージした後の通常の開発配信で、CI が開発 D1 に `0073_payments.sql` を適用したことを確認します。
+2. 開発 Worker にだけ、sandbox の API 鍵を `STRIPE_SECRET_KEY`、開発専用の乱数を `PAYMENT_CORRELATION_SECRET` として登録します。sandbox の価格 ID は `wrangler.jsonc` の `env.development.vars.STRIPE_PRICE_ID` にあります。配信は設定ファイルの `vars` で上書きするので、ダッシュボードでは設定しません。本番の `vars` には販売開始の承認まで入れません。制限付きの API 鍵には、契約・請求書・価格に加え、アカウントの読み取り（`GET /v1/account`）の権限が要ります。Dashboard での権限の正確な名前は未確認です。
+3. 運営者が、対象の Worker 名・D1・Stripe アカウントをそれぞれ確認し、開発環境の組み合わせであることを確かめます。開発 D1 の `payment_subscriptions`、`payment_accounts`、`payment_webhook_events` がすべて空であることも確認します。開発者の承認を受け、開発 Worker の `PAYMENT_ACCOUNT_SETUP_ID` に sandbox のアカウント ID `acct_1TbEGhGbboKpoPj5` を登録します。
+4. Google 管理者セッションを使い、同一 Origin から `POST /api/admin/payments/stripe-account` に JSON 本文 `{ "accountId": "acct_1TbEGhGbboKpoPj5", "confirm": true }` を送ります。API がアカウント ID と価格のモードを照合して D1 に記録します。
+5. 成功したら直ちに `mise exec -- bun run --cwd apps/worker wrangler secret delete PAYMENT_ACCOUNT_SETUP_ID --env development` で削除し、`mise exec -- bun run --cwd apps/worker wrangler secret list --env development` に名前が残っていないことを確かめます。Secret が残っている間は Webhook が503を返し、定期・管理照合も停止します。記録がない環境でも、設定済みの Webhook は受付を書き込まず503を返します。[Wrangler の Secret コマンド](https://developers.cloudflare.com/workers/wrangler/commands/workers/#secret-delete)
+6. Stripe の sandbox で snapshot イベントの送信先に `https://tetraboard-dev.chaossi-lab.workers.dev/api/payments/stripe/webhook` を登録し、API 版を `2026-11-18.endive` にします。次の7つを購読します。
+   - `checkout.session.completed`
+   - `customer.subscription.created`
+   - `customer.subscription.updated`
+   - `customer.subscription.deleted`
+   - `invoice.paid`
+   - `invoice.payment_failed`
+   - `invoice.payment_action_required`
+
+   エンドポイントの署名用秘密を開発 Worker にだけ `STRIPE_WEBHOOK_SECRET` として登録します。これは API 鍵とは別の値です。
+
+7. Stripe の最終再試行が失敗したときは契約を解約するよう設定します。本番の設定は販売開始の承認時に別に行います。
+
+## D1 復元後の決済の再照合
+
+1. 公開を止めたまま [退会の復元手順](privacy.md#障害復元時の-oauth-再開条件) に従います。決済を照合する前に削除台帳を戻し、`0073_payments.sql` を含む migration を適用します。復元中も復元後も `PAYMENT_ACCOUNT_SETUP_ID` は設定しません。
+2. 復元前にその環境で使っていた `PAYMENT_CORRELATION_SECRET` が設定されていることを、値を記録せずに確認します。復元先の D1 の `payment_stripe_accounts` の `account_id` と `livemode` が復元元の環境で使っていた Stripe アカウントとモードに一致することを確認します。記録がない場合や一致しない場合は消失の確認を行えず、公開を再開しません。復元元の記録を確認し、接続先から記録を作り直さないでください。
+3. 復元先の Worker で Google 管理者セッションを使い、同一 Origin から `POST /api/admin/payments/reconcile` を実行します。先頭は JSON 本文を `{"phase":"stripe","after":null}` にします。全件照合は各呼び出しで、現在の鍵で取得した Stripe アカウント ID と価格のモードが D1 の記録と環境に一致する場合だけ進みます。不一致で409、接続先を確認できない場合は503を返します。どちらの場合も公開を止めたまま接続先の鍵・価格・モードを確認して設定を直し、カーソルを使わず最初の呼び出しからやり直します。成功した応答に `nextCursor` があれば、次のリクエストの JSON 本文にそのまま使います。`stripe` 段の後に `known` 段があり、`nextCursor` が `null` になれば両段の末尾です。
+4. `summary.pending` が残る場合は、同じ Google 管理者セッションと同一 Origin から `POST /api/admin/payments/pending` で一覧を取得します。続きがあれば、JSON 本文を `{ "after": "<nextCursor>" }` にします。契約 ID をログや URL に載せません。
+   - `last_error` が `auth` または `other` の契約は、設定や接続先を直して再照合します。エラーが空の契約は、定期処理による照合の続きと結果を確認します。定期処理の件数ログが `bindingMismatch` または `bindingUnavailable` を示す場合は Stripe の接続先を直します。接続先の確認に失敗した実行では、Webhook の受付済みの要求や定期照合のカーソルがそのまま残ります。
+   - `last_error` が `missing` の契約は、運営者が Stripe Dashboard で、D1 に記録されたアカウントと同じモード（本番または sandbox）に該当する契約が存在しないことを確認します。以前の世代で確認済みの契約でも、照合待ちに戻った場合は今回の世代を確認します。確認後、`POST /api/admin/payments/subscriptions/missing` に JSON 本文 `{ "subscriptionId": "<契約 ID>", "confirm": true }` を指定し、1件ずつ実行します。
+5. 全件照合の `nextCursor` が `null` で、D1 全体の `summary.pending` と `summary.unmatchedOpen` がともに0になるまで公開を再開しません。再試行や消失確認の後は照合と集計を確認します。終了済みを含むすべての `summary.unmatched` と消失確認済みの契約について、開発者が返金の要否を1件ずつ判断します。未完了 Checkout の扱いは TB-268／TB-269 で確かめます。

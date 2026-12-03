@@ -1,0 +1,78 @@
+import {
+  isPaidSubscriptionInvoice,
+  isPaidSubscriptionLine,
+  type InvoiceLineEvidence,
+} from "../domain/paymentEvidence";
+import { paidCoverage } from "../domain/subscription";
+import type { PaymentProcessor } from "./ports";
+import { requireReconciliationBudget, type ReconciliationBudget } from "./reconciliationBudget";
+import type { InvoiceProgress, SubscriptionProgress } from "./subscriptionProgress";
+
+type InvoiceScan = {
+  processor: PaymentProcessor;
+  subscriptionId: string;
+  priceId: string;
+  budget: ReconciliationBudget;
+};
+
+function includeLines(scan: InvoiceScan, invoice: InvoiceProgress, lines: InvoiceLineEvidence[]) {
+  const coverage = paidCoverage(
+    lines.filter((line) => isPaidSubscriptionLine(line, scan.subscriptionId, scan.priceId)),
+    invoice,
+  );
+  invoice.paidThroughMs = coverage.paidThroughMs;
+  invoice.firstPaidAtMs = coverage.firstPaidAtMs;
+}
+
+async function finishInvoice(
+  scan: InvoiceScan,
+  progress: SubscriptionProgress,
+  invoice: InvoiceProgress,
+) {
+  while (invoice.after !== null) {
+    requireReconciliationBudget(scan.budget);
+    const page = await scan.processor.listInvoiceLines(invoice.id, invoice.after, scan.budget);
+    includeLines(scan, invoice, page.items);
+    invoice.after = page.nextAfter;
+  }
+  const { paidThroughMs, firstPaidAtMs } = invoice;
+  if (paidThroughMs !== null)
+    progress.paidThroughMs = Math.max(progress.paidThroughMs ?? paidThroughMs, paidThroughMs);
+  if (firstPaidAtMs !== null)
+    progress.firstPaidAtMs = Math.min(progress.firstPaidAtMs ?? firstPaidAtMs, firstPaidAtMs);
+  progress.invoiceAfter = invoice.id;
+  progress.invoice = null;
+}
+
+export async function scanSubscriptionInvoices(scan: InvoiceScan, progress: SubscriptionProgress) {
+  if (progress.invoicesComplete) return;
+  if (progress.invoice) await finishInvoice(scan, progress, progress.invoice);
+  for (;;) {
+    requireReconciliationBudget(scan.budget);
+    const page = await scan.processor.listPaidInvoices(
+      scan.subscriptionId,
+      progress.invoiceAfter,
+      scan.budget,
+    );
+    for (const invoice of page.items) {
+      requireReconciliationBudget(scan.budget);
+      if (isPaidSubscriptionInvoice(invoice)) {
+        const lineProgress = {
+          id: invoice.id,
+          after: invoice.linesAfter,
+          paidThroughMs: null,
+          firstPaidAtMs: null,
+        };
+        progress.invoice = lineProgress;
+        includeLines(scan, lineProgress, invoice.lines);
+        await finishInvoice(scan, progress, lineProgress);
+      } else {
+        progress.invoiceAfter = invoice.id;
+      }
+    }
+    if (page.nextAfter === null) {
+      progress.invoicesComplete = true;
+      return;
+    }
+  }
+}
