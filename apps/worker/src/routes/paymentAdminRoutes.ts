@@ -1,4 +1,3 @@
-import { reconcileAllPayments } from "@tetraboard/context-payments";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { adminIdentity } from "../admin/auth";
@@ -6,10 +5,10 @@ import { paymentConfig, stripeAccountConfig } from "../adapters/payments/config"
 import { confirmMissingSubscription } from "../adapters/payments/confirmMissingSubscription";
 import { readPendingPayments } from "../adapters/payments/paymentRecoveryStore";
 import { readPaymentSummary } from "../adapters/payments/paymentStore";
-import { paymentReconciliation } from "../adapters/payments/reconciliation";
 import { createStripeClient } from "../adapters/payments/stripe";
 import {
   checkStripeAccountBinding,
+  createPaymentReconciler,
   readRecordedStripeAccount,
   recordStripeAccount,
 } from "../adapters/payments/stripeAccountBinding";
@@ -91,12 +90,12 @@ paymentAdminRoutes.post("/admin/payments/reconcile", async (c) => {
   if (!input.success) return invalidInput(c);
   const stripe = createStripeClient(config.secretKey);
   const binding = await checkStripeAccountBinding(c.env.APP_DB, config, stripe);
-  if (binding.status === "mismatch")
-    return c.json({ message: "Stripe の接続先が決済の記録と一致しません。" }, 409);
-  if (binding.status === "unavailable")
-    return c.json({ message: "Stripe の接続先を確認できませんでした。" }, 503);
+  if (binding.status !== "matched")
+    return binding.status === "mismatch"
+      ? c.json({ message: "Stripe の接続先が決済の記録と一致しません。" }, 409)
+      : c.json({ message: "Stripe の接続先を確認できませんでした。" }, 503);
 
-  const result = await reconcileAllPayments(paymentReconciliation(c.env.APP_DB, config, stripe), {
+  const result = await createPaymentReconciler(binding).reconcileAllPayments({
     phase: input.data.phase,
     after: input.data.after ?? null,
   });

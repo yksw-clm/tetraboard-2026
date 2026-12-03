@@ -2,6 +2,7 @@ import type {
   PaymentReconciliationErrorKind,
   SubscriptionLease,
 } from "@tetraboard/context-payments";
+import type { MatchedStripeAccountBinding } from "./stripeAccountBinding";
 
 export const pendingPaymentSql = "requested_gen>reconciled_gen";
 const pendingPageSize = 100;
@@ -39,12 +40,12 @@ export function readMissingCandidate(db: D1Database, id: string) {
 }
 
 export async function confirmMissingPayment(
-  db: D1Database,
+  binding: MatchedStripeAccountBinding,
   id: string,
   candidate: MissingCandidate,
-  account: { id: string; livemode: boolean },
   nowMs: number,
 ) {
+  const { db, accountId, livemode } = binding;
   const token = crypto.randomUUID();
   // Stripe の確認中に照合や受付が進んでいた場合は、その結果で確認済みにしません。
   const [claimed, confirmed] = await db.batch([
@@ -63,8 +64,8 @@ export async function confirmMissingPayment(
         candidate.attempts,
         candidate.leaseToken,
         nowMs,
-        account.id,
-        Number(account.livemode),
+        accountId,
+        Number(livemode),
       ),
     db
       .prepare(`UPDATE payment_subscriptions SET match_state='missing', member_until_ms=NULL,
@@ -72,7 +73,7 @@ export async function confirmMissingPayment(
       last_error=NULL, missing_confirmed_at_ms=?1, missing_confirmed_gen=requested_gen, missing_confirmed_account_id=?4, reconciliation_progress=NULL,
       attempts=0, next_attempt_at_ms=NULL, lease_token=NULL, lease_expires_at_ms=NULL
       WHERE subscription_id=?2 AND lease_token=?3 AND lease_expires_at_ms>=?1`)
-      .bind(nowMs, id, token, account.id),
+      .bind(nowMs, id, token, accountId),
     db
       .prepare(`UPDATE payment_webhook_events SET processed_at_ms=?
       WHERE subscription_id=? AND processed_at_ms IS NULL AND changes()=1`)

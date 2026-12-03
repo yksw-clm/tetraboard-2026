@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  dueReconciliationLimit,
   hourMs,
   receivePaymentWebhook,
   reconcileAllPayments,
@@ -90,9 +91,6 @@ function memoryPaymentStore() {
     },
     async listDueSubscriptions(now) {
       return requested > reconciled && retryAt <= now ? ["sub"] : [];
-    },
-    async purgeWebhookEvents() {
-      return 0;
     },
   };
   return { store, snapshots, nextAttemptAt: () => retryAt };
@@ -189,20 +187,25 @@ test("再試行の指数バックオフは1時間までで、成功すると支�
       },
     },
   };
+  const runDue = async () =>
+    reconcileDuePayments(
+      reconciliation,
+      await store.listDueSubscriptions(now, dueReconciliationLimit),
+    );
   await receivePaymentWebhook(store, event, now);
   await reconcileSubscription(reconciliation, "sub");
   online = false;
   await receivePaymentWebhook(store, { ...event, id: "two" }, now);
   for (const delay of [60_000, 120_000, 240_000, 480_000, 960_000, 1_920_000, hourMs, hourMs]) {
-    expect((await reconcileDuePayments(reconciliation)).failed).toBe(1);
+    expect((await runDue()).failed).toBe(1);
     expect(nextAttemptAt()).toBe(now + delay);
     now = nextAttemptAt() - 1;
-    expect((await reconcileDuePayments(reconciliation)).scanned).toBe(0);
+    expect((await runDue()).scanned).toBe(0);
     now++;
   }
   online = true;
   endMs = 400;
-  expect((await reconcileDuePayments(reconciliation)).reconciled).toBe(1);
+  expect((await runDue()).reconciled).toBe(1);
   expect(snapshots.map((snapshot) => snapshot.memberUntilMs)).toEqual([
     200 + 24 * hourMs,
     400 + 24 * hourMs,

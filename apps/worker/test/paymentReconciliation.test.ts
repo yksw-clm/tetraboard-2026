@@ -1,7 +1,7 @@
-import { hourMs, reconcileAllPayments } from "@tetraboard/context-payments";
+import { hourMs } from "@tetraboard/context-payments";
 import { expect, test, vi } from "vitest";
 import { paymentConfig } from "../src/adapters/payments/config";
-import { maintainPayments, paymentReconciliation } from "../src/adapters/payments/reconciliation";
+import { maintainPayments } from "../src/adapters/payments/reconciliation";
 import * as monthlyKpi from "../src/kpi/monthly";
 import worker from "../src/worker";
 import {
@@ -20,8 +20,8 @@ import {
   paymentFixtures,
   postEvent,
   priceId,
-  stripeHttp,
   stripeReconciliationHttp,
+  verifiedPaymentReconciler,
   subscription,
   subscriptionEvent,
   subscriptionRow,
@@ -42,7 +42,7 @@ test("解約予約後の古い作成イベントもStripeの最新状態で照�
   const account = await paymentAccount();
   const id = "sub_unordered";
   const current = { ...subscription(id, account.ref), cancel_at_period_end: true };
-  const network = stripeHttp((url) => {
+  const network = stripeReconciliationHttp((url) => {
     if (url.pathname === "/v1/invoices")
       return Response.json(
         list([
@@ -137,7 +137,7 @@ test("照合中に別IDのWebhookが届くと新しい世代を再取得する",
   const firstRead = Promise.withResolvers<void>();
   const release = Promise.withResolvers<Response>();
   let reads = 0;
-  stripeHttp((url) => {
+  stripeReconciliationHttp((url) => {
     if (url.pathname === "/v1/invoices")
       return Response.json(list([invoice("in_repeat", [line(id, start, end)])]));
     if (++reads === 1) {
@@ -187,7 +187,7 @@ test("毎時処理は再試行時刻まで待ち、成功で期限を延ばし�
   installStripe({ [id]: current }, { [id]: [invoice("in_before", [line(id, start, end)])] });
   await completeEvent(subscriptionEvent("evt_initial_paid", id));
 
-  stripeHttp(() => Response.json({ error: { type: "api_error" } }, { status: 500 }));
+  stripeReconciliationHttp(() => Response.json({ error: { type: "api_error" } }, { status: 500 }));
   await completeEvent(subscriptionEvent("evt_retry", id));
   expect(await subscriptionRow(id)).toMatchObject({
     requested_gen: 2,
@@ -241,7 +241,7 @@ test("定期処理は期限到達、24時間照合なし、30日経過の受付�
     .run();
   installStripe({ [expiring]: subscription(expiring), [stale]: subscription(stale) }, {});
   await maintainPayments(db, config, base);
-  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(fetch).toHaveBeenCalledTimes(6);
   expect(await subscriptionRow(expiring)).toMatchObject({ reconciled_at_ms: base });
   expect(await subscriptionRow(stale)).toMatchObject({ reconciled_at_ms: base });
   expect(await subscriptionRow(recent)).toMatchObject({ reconciled_at_ms: base - day + 1 });
@@ -262,7 +262,7 @@ test("期限から48時間を過ぎても、失敗した期限照合は再試行
     VALUES (?,'canceled',?,?,?,?)`)
     .bind(id, expires, expires, expires - 1, expires - 1)
     .run();
-  stripeHttp(() => Response.json({ error: { type: "api_error" } }, { status: 500 }));
+  stripeReconciliationHttp(() => Response.json({ error: { type: "api_error" } }, { status: 500 }));
   vi.spyOn(monthlyKpi, "savePreviousMonthKpi").mockResolvedValue();
   await expect(worker.scheduled(cron, env)).rejects.toThrow(
     /^Scheduled maintenance failed: payment-reconcile$/,
@@ -343,11 +343,9 @@ test("全件照合は空のD1から復元し、複数ページ、照合不可、
   expect(await tableCount("payment_webhook_events")).toBe(0);
 
   await clearPayments();
-  const truncated = await reconcileAllPayments(
-    paymentReconciliation(db, config),
-    { phase: "stripe", after: null },
-    2,
-  );
+  const truncated = await (
+    await verifiedPaymentReconciler()
+  ).reconcileAllPayments({ phase: "stripe", after: null }, 2);
   expect(truncated).toMatchObject({
     scanned: 2,
     limitReached: 1,

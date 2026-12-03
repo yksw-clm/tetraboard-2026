@@ -1,7 +1,8 @@
-import { receivePaymentWebhook, reconcileSubscription } from "@tetraboard/context-payments";
+import { receivePaymentWebhook } from "@tetraboard/context-payments";
 import { Hono } from "hono";
 import { paymentConfig } from "../adapters/payments/config";
-import { paymentReconciliation } from "../adapters/payments/reconciliation";
+import { D1PaymentStore } from "../adapters/payments/paymentStore";
+import { reconcileReceivedPaymentWebhook } from "../adapters/payments/reconciliation";
 import { createStripeClient, verifyStripeWebhook } from "../adapters/payments/stripe";
 import { readRecordedStripeAccount } from "../adapters/payments/stripeAccountBinding";
 import { readLimitedBody } from "./readLimitedBody";
@@ -35,20 +36,15 @@ paymentWebhookRoutes.post("/payments/stripe/webhook", async (c) => {
     return c.body(null, 503);
   }
 
-  const reconciliation = paymentReconciliation(c.env.APP_DB, config, client);
   let id: string | null;
   try {
-    id = await receivePaymentWebhook(reconciliation.store, event, Date.now());
+    const receipts = new D1PaymentStore(c.env.APP_DB, config.correlationSecret);
+    id = await receivePaymentWebhook(receipts, event, Date.now());
   } catch {
     console.info("Payment webhook receipt", { failed: 1 });
     return c.body(null, 500);
   }
-  if (id) {
-    c.executionCtx.waitUntil(
-      reconcileSubscription(reconciliation, id).then(({ failed }) => {
-        if (failed) console.info("Payment webhook reconciliation", { failed: 1 });
-      }),
-    );
-  }
+  if (id)
+    c.executionCtx.waitUntil(reconcileReceivedPaymentWebhook(c.env.APP_DB, config, client, id));
   return c.body(null, 200);
 });

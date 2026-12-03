@@ -10,7 +10,6 @@ import {
   list,
   paymentFixtures,
   priceId,
-  signedRequest,
   stripeAccountId,
   stripeHttp,
   stripeReconciliationHttp,
@@ -19,7 +18,6 @@ import {
   subscriptionEvent,
   subscriptionRow,
   supporterPath,
-  webhookPath,
   webRequest,
 } from "./paymentFixtures";
 
@@ -65,7 +63,7 @@ function installMissingVerification() {
 async function confirmedSupporter() {
   const supporter = await knownSupporter();
   vi.spyOn(console, "info").mockImplementation(() => {});
-  stripeHttp(missingError);
+  stripeReconciliationHttp(missingError);
   await completeEvent(subscriptionEvent("evt_before_confirmation", id));
   installMissingVerification();
   expect((await confirmMissing(supporter.admin)).status).toBe(200);
@@ -180,7 +178,7 @@ test.each([
 ])("%s で確認を拒み、台帳と資格を変えない", async (scenario, expectedStatus) => {
   const { admin, contract } = await knownSupporter();
   vi.spyOn(console, "info").mockImplementation(() => {});
-  stripeHttp(missingError);
+  stripeReconciliationHttp(missingError);
   await completeEvent(subscriptionEvent("evt_review_missing", id, "customer.subscription.updated"));
   const before = await subscriptionRow(id);
   expect(before).toMatchObject({ last_error: "missing" });
@@ -220,7 +218,7 @@ test.each([
   async ({ status, reason, endpoint }) => {
     const { admin, contract } = await knownSupporter();
     vi.spyOn(console, "info").mockImplementation(() => {});
-    const network = stripeHttp((url) => {
+    const network = stripeReconciliationHttp((url) => {
       if (endpoint === "invoices" && url.pathname !== "/v1/invoices")
         return Response.json(contract);
       return stripeError(status, "resource_missing");
@@ -243,7 +241,7 @@ test.each([
 test("消失確認には confirm と Google 管理者セッション、同一 Origin が必要", async () => {
   const { admin } = await knownSupporter();
   vi.spyOn(console, "info").mockImplementation(() => {});
-  const network = stripeHttp(missingError);
+  const network = stripeReconciliationHttp(missingError);
   await completeEvent(
     subscriptionEvent("evt_needs_confirmation", id, "customer.subscription.updated"),
   );
@@ -314,7 +312,7 @@ test("照合待ち一覧は100件で区切り、未確定の世代をカーソ�
 test("Stripe 確認中に受付世代が進むと古い確認結果を破棄する", async () => {
   const { admin } = await knownSupporter();
   vi.spyOn(console, "info").mockImplementation(() => {});
-  stripeHttp(missingError);
+  stripeReconciliationHttp(missingError);
   await completeEvent(
     subscriptionEvent("evt_before_verification", id, "customer.subscription.updated"),
   );
@@ -341,7 +339,7 @@ test("Stripe 確認中に受付世代が進むと古い確認結果を破棄す�
   expect(await membership(admin)).toMatchObject({ active: true });
 });
 
-test("別 sandbox の単体取得が404でも照合待ちに残り、消失確認は拒む", async () => {
+test("別 sandbox で単体取得が404でも、既存の消失待ちを誤って確認しない", async () => {
   const { admin } = await confirmedSupporter();
   const alternatePriceId = "price_other_sandbox";
   const bindings = {
@@ -349,6 +347,8 @@ test("別 sandbox の単体取得が404でも照合待ちに残り、消失確�
     STRIPE_SECRET_KEY: "rk_test_other_fixture",
     STRIPE_PRICE_ID: alternatePriceId,
   };
+  stripeReconciliationHttp(missingError);
+  await completeEvent(subscriptionEvent("evt_missing_again", id));
   const network = stripeHttp((url) => {
     if (url.pathname === "/v1/account") return Response.json({ id: "acct_other" });
     if (url.pathname === `/v1/prices/${alternatePriceId}`)
@@ -356,18 +356,6 @@ test("別 sandbox の単体取得が404でも照合待ちに残り、消失確�
     expect(url.pathname).toBe(`/v1/subscriptions/${id}`);
     return missingError();
   });
-  const { body, signature } = await signedRequest(subscriptionEvent("evt_other_sandbox", id));
-  const webhook = webRequest(
-    webhookPath,
-    {
-      method: "POST",
-      body,
-      headers: { "Stripe-Signature": signature },
-    },
-    bindings,
-  );
-  expect((await webhook.response).status).toBe(200);
-  await webhook.settled();
   const before = await subscriptionRow(id);
   expect(before).toMatchObject({
     requested_gen: 3,
@@ -489,7 +477,7 @@ test.each([
 test("記録したモードと環境が異なる場合は Stripe に接続せず消失確認を拒む", async () => {
   const { admin } = await knownSupporter();
   vi.spyOn(console, "info").mockImplementation(() => {});
-  const network = stripeHttp(missingError);
+  const network = stripeReconciliationHttp(missingError);
   await completeEvent(subscriptionEvent("evt_wrong_stripe_mode", id));
   const before = await subscriptionRow(id);
   await db.prepare("UPDATE payment_stripe_accounts SET livemode=1 WHERE id=1").run();

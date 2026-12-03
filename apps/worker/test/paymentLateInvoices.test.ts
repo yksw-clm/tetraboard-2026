@@ -14,7 +14,7 @@ import {
   paymentAccount,
   paymentFixtures,
   postEvent,
-  stripeHttp,
+  stripeReconciliationHttp,
   subscription,
   subscriptionEvent,
   subscriptionRow,
@@ -121,7 +121,7 @@ test("一覧走査中に支払われた古い請求書は通知の次の世代�
   const reached = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   let listingStarts = 0;
-  stripeHttp(async (url) => {
+  stripeReconciliationHttp(async (url) => {
     if (url.pathname !== "/v1/invoices") return Response.json(contract);
     const after = url.searchParams.get("starting_after");
     if (after === null) {

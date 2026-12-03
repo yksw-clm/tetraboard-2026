@@ -1,4 +1,3 @@
-import { hourMs } from "../domain/membership";
 import { hasDuplicateSubscriptions } from "../domain/subscription";
 import {
   reconcileSubscription,
@@ -11,6 +10,7 @@ export type ReconciliationCursor = {
   after: string | null;
 };
 
+export const dueReconciliationLimit = 25;
 export const fullReconciliationLimit = 100;
 export const fullReconciliationTimeLimitMs = 5 * 60_000;
 
@@ -76,15 +76,15 @@ async function requestAndReconcile(
   return reconcileSubscription(reconciliation, id);
 }
 
-export async function reconcileDuePayments(reconciliation: PaymentReconciliation) {
+export async function reconcileDuePayments(
+  reconciliation: PaymentReconciliation,
+  ids: readonly string[],
+) {
   const counts = reconciliationCounts();
   const duplicateAccounts = new Set<string>();
-  const nowMs = reconciliation.now();
-  const ids = await reconciliation.store.listDueSubscriptions(nowMs, 25);
   for (const id of ids)
     countResult(counts, duplicateAccounts, await requestAndReconcile(reconciliation, id));
-  const purged = await reconciliation.store.purgeWebhookEvents(nowMs - 30 * 24 * hourMs);
-  return { ...counts, purged };
+  return counts;
 }
 
 export async function reconcileAllPayments(

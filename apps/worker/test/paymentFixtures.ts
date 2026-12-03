@@ -3,6 +3,12 @@ import { applyD1Migrations, createExecutionContext, waitOnExecutionContext } fro
 import { env as bindings } from "cloudflare:workers";
 import Stripe from "stripe";
 import { afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
+import { paymentConfig } from "../src/adapters/payments/config";
+import { createStripeClient } from "../src/adapters/payments/stripe";
+import {
+  checkStripeAccountBinding,
+  createPaymentReconciler,
+} from "../src/adapters/payments/stripeAccountBinding";
 import { createPaymentCorrelator } from "../src/adapters/payments/correlator";
 import worker from "../src/worker";
 import { accountFixture, markGoogleSession, origin } from "./accountFixtures";
@@ -47,6 +53,13 @@ export function paymentFixtures({ recorded = true } = {}) {
     }
   });
   afterEach(() => vi.restoreAllMocks());
+}
+
+export async function verifiedPaymentReconciler() {
+  const config = paymentConfig(env)!;
+  const binding = await checkStripeAccountBinding(db, config, createStripeClient(config.secretKey));
+  if (binding.status !== "matched") throw new Error("Stripe fixture account did not match");
+  return createPaymentReconciler(binding);
 }
 
 export async function clearPayments() {

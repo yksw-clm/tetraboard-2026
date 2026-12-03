@@ -102,7 +102,6 @@ export interface PaymentStore {
   ): Promise<boolean>;
   listKnownSubscriptionIds(after: string | null): AsyncIterable<string>;
   listDueSubscriptions(nowMs: number, limit: number): Promise<string[]>;
-  purgeWebhookEvents(beforeMs: number): Promise<number>;
 }
 
 export interface MembershipReader {

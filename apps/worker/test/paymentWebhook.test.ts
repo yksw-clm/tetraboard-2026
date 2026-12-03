@@ -9,7 +9,7 @@ import {
   paymentFixtures,
   postEvent,
   signedRequest,
-  stripeHttp,
+  stripeReconciliationHttp,
   subscription,
   subscriptionEvent,
   subscriptionRow,
@@ -141,7 +141,7 @@ test.each([false, true])("再送で受付世代を一度だけ進める（並行
     await completeEvent(event);
     await completeEvent(event);
   }
-  expect(network).toHaveBeenCalledTimes(2);
+  expect(network).toHaveBeenCalledTimes(4);
   expect(await subscriptionRow(id)).toMatchObject({
     requested_gen: 1,
     reconciled_gen: 1,
@@ -177,7 +177,7 @@ test("照合失敗は200の受付を維持し、ログは固定の種別と件�
   const logs = ["info", "warn", "error", "log"].map((level) =>
     vi.spyOn(console, level as "info" | "warn" | "error" | "log").mockImplementation(() => {}),
   );
-  stripeHttp(() =>
+  stripeReconciliationHttp(() =>
     Response.json(
       {
         error: {

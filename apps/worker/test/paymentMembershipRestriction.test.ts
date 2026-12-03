@@ -1,7 +1,8 @@
-import { hourMs, reconcileSubscription } from "@tetraboard/context-payments";
+import { hourMs } from "@tetraboard/context-payments";
 import { expect, test, vi } from "vitest";
 import { paymentConfig } from "../src/adapters/payments/config";
-import { paymentReconciliation } from "../src/adapters/payments/reconciliation";
+import { D1PaymentStore } from "../src/adapters/payments/paymentStore";
+
 import {
   completeEvent,
   db,
@@ -13,7 +14,8 @@ import {
   markDeleted,
   paymentAccount,
   paymentFixtures,
-  stripeHttp,
+  stripeReconciliationHttp,
+  verifiedPaymentReconciler,
   subscription,
   subscriptionEvent,
   subscriptionRow,
@@ -53,7 +55,7 @@ function slowHistory(contract: Contract, paid: Paid, spend: (ms: number) => void
   const invoices = Object.fromEntries(
     [0, 1, 2, 3, 4].map((i) => [i === 0 ? "" : `in_older_${i - 1}`, i]),
   );
-  return stripeHttp((url) => {
+  return stripeReconciliationHttp((url) => {
     if (url.pathname === `/v1/subscriptions/${id}`) return Response.json(contract);
     expect(url.pathname).toBe("/v1/invoices");
     const page = invoices[url.searchParams.get("starting_after") ?? ""];
@@ -115,10 +117,10 @@ test.each([
 test("走査中の通知は世代を残し、解約予約の取り消しによる延長は完了時に確定する", async () => {
   const { clock, contract, now, first, through, paid, membership } = await paidSupporter();
   const reserved = { ...contract, cancel_at_period_end: true };
-  const reconciliation = paymentReconciliation(db, config);
+  const reconciliation = await verifiedPaymentReconciler();
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  stripeHttp(async (url) => {
+  stripeReconciliationHttp(async (url) => {
     if (url.pathname === `/v1/subscriptions/${id}`) return Response.json(reserved);
     expect(url.pathname).toBe("/v1/invoices");
     entered.resolve();
@@ -145,7 +147,7 @@ test("走査中の通知は世代を残し、解約予約の取り消しによ�
   const newThrough = now + 1_000_000;
   const renewed = invoice("in_restriction_renewed", [line(id, through / 1000, newThrough / 1000)]);
   installStripe({ [id]: contract }, { [id]: [renewed, paid] });
-  expect(await reconcileSubscription(reconciliation, id)).toMatchObject({
+  expect(await reconciliation.reconcileSubscription(id)).toMatchObject({
     failed: false,
     saved: { pending: false },
   });
@@ -170,21 +172,21 @@ test.each(["ended", "active"])(
     const fresh = staleStatus === "ended" ? contract : ended;
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    stripeHttp(async (url) => {
+    stripeReconciliationHttp(async (url) => {
       expect(url.pathname).toBe(`/v1/subscriptions/${id}`);
       entered.resolve();
       await release.promise;
       return Response.json(stale);
     });
-    const reconciliation = paymentReconciliation(db, config);
-    await reconciliation.store.requestReconciliation(id, now);
-    const old = reconcileSubscription(reconciliation, id);
+    const reconciliation = await verifiedPaymentReconciler();
+    await new D1PaymentStore(db, config.correlationSecret).requestReconciliation(id, now);
+    const old = reconciliation.reconcileSubscription(id);
     let saved;
     try {
       await entered.promise;
       clock.mockReturnValue(now + 60_001);
       installStripe({ [id]: fresh }, { [id]: [paid] });
-      expect(await reconcileSubscription(reconciliation, id)).toMatchObject({
+      expect(await reconciliation.reconcileSubscription(id)).toMatchObject({
         failed: false,
         saved: { pending: false },
       });
@@ -206,7 +208,7 @@ test.each(["ended", "active"])(
 
 test("引き継ぐ照合がまだなくても、期限切れの占有では資格を制限できない", async () => {
   const { now, through } = await paidSupporter();
-  const { store } = paymentReconciliation(db, config);
+  const store = new D1PaymentStore(db, config.correlationSecret);
   await store.requestReconciliation(id, now);
   const lease = (await store.claimSubscription(id, now))!;
   expect(
@@ -244,7 +246,7 @@ test("削除通知より古い照合が完走しても、次の取得が失敗�
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   let retrieved = false;
-  stripeHttp(async (url) => {
+  stripeReconciliationHttp(async (url) => {
     if (url.pathname === "/v1/invoices") {
       entered.resolve();
       await release.promise;
@@ -256,9 +258,9 @@ test("削除通知より古い照合が完走しても、次の取得が失敗�
     return Response.json(contract);
   });
 
-  const reconciliation = paymentReconciliation(db, config);
+  const reconciliation = await verifiedPaymentReconciler();
   // 受付後の待機処理が遅れて、すでに確定した世代を取り直す場合です。
-  const replay = reconcileSubscription(reconciliation, id);
+  const replay = reconciliation.reconcileSubscription(id);
   try {
     await entered.promise;
     await completeEvent(
@@ -281,7 +283,7 @@ test("削除通知より古い照合が完走しても、次の取得が失敗�
 
   const ended = { ...contract, status: "canceled" as const, ended_at: (now - 200_000) / 1000 };
   installStripe({ [id]: ended }, { [id]: [paid] });
-  await reconcileSubscription(reconciliation, id);
+  await reconciliation.reconcileSubscription(id);
   expect(await subscriptionRow(id)).toMatchObject({
     requested_gen: 3,
     reconciled_gen: 3,
@@ -296,7 +298,7 @@ test("新しい世代を受け付けた後は、古い応答による先行制�
   const { clock, contract, now, through, membership } = await paidSupporter();
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  stripeHttp(async (url) => {
+  stripeReconciliationHttp(async (url) => {
     expect(url.pathname).toBe(`/v1/subscriptions/${id}`);
     entered.resolve();
     await release.promise;

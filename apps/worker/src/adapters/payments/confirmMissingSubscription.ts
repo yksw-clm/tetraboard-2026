@@ -25,11 +25,5 @@ export async function confirmMissingSubscription(
   const binding = await checkStripeAccountBinding(db, config, stripe);
   if (binding.status === "unavailable") throw new Error("Stripe account verification failed");
   if (binding.status !== "matched" || binding.accountId !== recordedAccount) return false;
-  return confirmMissingPayment(
-    db,
-    id,
-    candidate,
-    { id: recordedAccount, livemode: config.livemode },
-    Date.now(),
-  );
+  return confirmMissingPayment(binding, id, candidate, Date.now());
 }

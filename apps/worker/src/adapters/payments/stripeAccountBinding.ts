@@ -1,6 +1,13 @@
+import {
+  reconcileAllPayments,
+  reconcileDuePayments,
+  reconcileSubscription,
+  type ReconciliationCursor,
+} from "@tetraboard/context-payments";
 import type Stripe from "stripe";
-import type { StripeAccountConfig } from "./config";
-import { createStripeClient } from "./stripe";
+import type { PaymentConfig, StripeAccountConfig } from "./config";
+import { D1PaymentStore } from "./paymentStore";
+import { createStripeClient, StripePaymentProcessor } from "./stripe";
 
 const canInitialize = `NOT EXISTS(SELECT 1 FROM payment_stripe_accounts)
   AND NOT EXISTS(SELECT 1 FROM payment_subscriptions)
@@ -24,13 +31,25 @@ async function stripePriceMatches(stripe: Stripe, config: StripeAccountConfig) {
   return price.id === config.priceId && price.livemode === config.livemode;
 }
 
-type StripeAccountBinding =
-  | { status: "matched"; accountId: string }
-  | { status: "mismatch" | "unavailable" };
+const verifiedStripeConnection = Symbol();
+
+export type MatchedStripeAccountBinding = {
+  readonly status: "matched";
+  readonly accountId: string;
+  readonly livemode: boolean;
+  readonly db: D1Database;
+  readonly [verifiedStripeConnection]: {
+    readonly stripe: Stripe;
+    readonly config: PaymentConfig;
+  };
+};
+
+type StripeAccountBindingFailure = { status: "mismatch" | "unavailable" };
+type StripeAccountBinding = MatchedStripeAccountBinding | StripeAccountBindingFailure;
 
 export async function checkStripeAccountBinding(
   db: D1Database,
-  config: StripeAccountConfig,
+  config: PaymentConfig,
   stripe: Stripe,
 ): Promise<StripeAccountBinding> {
   try {
@@ -38,10 +57,36 @@ export async function checkStripeAccountBinding(
     if (!accountId || !(await stripePriceMatches(stripe, config))) return { status: "mismatch" };
 
     const account = await stripe.accounts.retrieve(null);
-    return account.id === accountId ? { status: "matched", accountId } : { status: "mismatch" };
+    if (account.id !== accountId) return { status: "mismatch" };
+    return {
+      status: "matched",
+      accountId,
+      livemode: config.livemode,
+      db,
+      [verifiedStripeConnection]: { stripe, config },
+    };
   } catch {
     return { status: "unavailable" };
   }
+}
+
+export function stripeAccountBindingFailureCounts({ status }: StripeAccountBindingFailure) {
+  return status === "mismatch" ? { bindingMismatch: 1 } : { bindingUnavailable: 1 };
+}
+
+export function createPaymentReconciler(binding: MatchedStripeAccountBinding) {
+  const { stripe, config } = binding[verifiedStripeConnection];
+  const reconciliation = {
+    store: new D1PaymentStore(binding.db, config.correlationSecret),
+    processor: new StripePaymentProcessor(stripe, config.priceId),
+    now: Date.now,
+  };
+  return {
+    reconcileSubscription: (id: string) => reconcileSubscription(reconciliation, id),
+    reconcileDuePayments: (ids: readonly string[]) => reconcileDuePayments(reconciliation, ids),
+    reconcileAllPayments: (cursor: ReconciliationCursor, limit?: number) =>
+      reconcileAllPayments(reconciliation, cursor, limit),
+  };
 }
 
 export async function recordStripeAccount(
