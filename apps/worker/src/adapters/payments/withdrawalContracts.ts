@@ -7,10 +7,15 @@ import type Stripe from "stripe";
 import { matchesCheckoutSubscription, recordedCheckoutAttempt } from "./checkoutAttemptEvidence";
 import { isSupporterSubscription, stripeCustomer } from "./supporterAccess";
 import { budgetedStripeRequest } from "./stripe";
-import { nextPageAfter, stripeInvoice, stripePage, stripeSubscription } from "./stripeReads";
+import {
+  nextPageAfter,
+  stripeInvoice,
+  stripePage,
+  stripeSubscription,
+  subscriptionIdPattern,
+} from "./stripeReads";
 import type { WithdrawalOutcome, WithdrawalStore, WithdrawalWork } from "./withdrawalStore";
 
-const subscriptionId = /^sub_[A-Za-z0-9_]{1,251}$/;
 const customerId = /^cus_[A-Za-z0-9_]{1,251}$/;
 
 import { stopOperation } from "./withdrawalDispatch";
@@ -106,7 +111,7 @@ export async function readWithdrawalContract(
   correlator: string,
   budget: ReconciliationBudget,
 ) {
-  if (!subscriptionId.test(id)) return null;
+  if (!subscriptionIdPattern.test(id)) return null;
   const { connection, lease } = store;
   const subscription = await budgetedStripeRequest(
     budget,

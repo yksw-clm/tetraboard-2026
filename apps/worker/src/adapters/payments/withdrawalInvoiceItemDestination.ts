@@ -16,7 +16,13 @@ import {
   retrieveWithdrawalInvoice,
   stripeInvoicePayment,
 } from "./withdrawalInvoices";
-import { invoiceSubscriptionId, nextPageAfter, stripeInvoiceLine, stripePage } from "./stripeReads";
+import {
+  invoiceLineItemReference,
+  invoiceSubscriptionId,
+  nextPageAfter,
+  stripeInvoiceLine,
+  stripePage,
+} from "./stripeReads";
 
 async function invoiceItemLineContracts(
   store: WithdrawalStore,
@@ -28,14 +34,12 @@ async function invoiceItemLineContracts(
   const seenLines = new Set<string>();
   let page = invoice.lines;
   for (;;) {
-    for (const { id: lineId, parent } of page.data) {
-      if (seenLines.has(lineId)) throw new PaymentReconciliationError("other");
-      seenLines.add(lineId);
-      if (
-        parent?.type === "invoice_item_details" &&
-        parent.invoice_item_details?.invoice_item === id
-      )
-        contracts.add(stripeObjectId(parent.invoice_item_details.subscription));
+    for (const line of page.data) {
+      const reference = invoiceLineItemReference(line);
+      if (reference === undefined || seenLines.has(line.id))
+        throw new PaymentReconciliationError("other");
+      seenLines.add(line.id);
+      if (reference?.id === id) contracts.add(reference.subscriptionId);
     }
     const next = nextPageAfter(page);
     if (!next) return [...contracts];

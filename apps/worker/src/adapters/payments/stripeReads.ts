@@ -160,29 +160,48 @@ function nonemptyId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
 }
 
-export function invoiceLineSubscriptionItem(line: Stripe.InvoiceLineItem) {
+export const invoiceItemIdPattern = /^ii_[A-Za-z0-9_]{1,252}$/;
+export const subscriptionIdPattern = /^sub_[A-Za-z0-9_]{1,251}$/;
+
+function invoiceLineParent(line: Stripe.InvoiceLineItem) {
   const { parent } = line;
   if (parent === null) return null;
   if (!record(parent)) return undefined;
-  if (parent.type === "invoice_item_details") {
-    const item = parent.invoice_item_details;
-    return record(item) &&
-      nonemptyId(item.invoice_item) &&
-      (item.subscription === null || nonemptyId(item.subscription)) &&
-      typeof item.proration === "boolean"
-      ? null
-      : undefined;
-  }
-  if (parent.type !== "subscription_item_details") return undefined;
-  const item = parent.subscription_item_details;
+  const { type } = parent;
+  if (type !== "invoice_item_details" && type !== "subscription_item_details") return undefined;
+  const item = parent[type];
   if (
     !record(item) ||
-    !nonemptyId(item.subscription_item) ||
+    !(type === "invoice_item_details"
+      ? nonemptyId(item.invoice_item)
+      : nonemptyId(item.subscription_item)) ||
     (item.subscription !== null && !nonemptyId(item.subscription)) ||
     typeof item.proration !== "boolean"
   )
     return undefined;
-  return { subscriptionId: item.subscription, proration: item.proration };
+  return {
+    type,
+    invoiceItem: item.invoice_item,
+    subscriptionId: item.subscription,
+    proration: item.proration,
+  };
+}
+
+export function invoiceLineSubscriptionItem(line: Stripe.InvoiceLineItem) {
+  const parent = invoiceLineParent(line);
+  if (parent?.type !== "subscription_item_details") return parent === undefined ? undefined : null;
+  return { subscriptionId: parent.subscriptionId, proration: parent.proration };
+}
+
+// The withdrawal scan needs affirmative absence. A missing field cannot prove detachment.
+export function invoiceLineItemReference(line: Stripe.InvoiceLineItem) {
+  const parent = invoiceLineParent(line);
+  if (!parent) return parent;
+  const { invoiceItem, subscriptionId } = parent;
+  if (subscriptionId !== null && !subscriptionIdPattern.test(subscriptionId)) return undefined;
+  if (invoiceItem === null) return null;
+  if (!nonemptyId(invoiceItem) || !invoiceItemIdPattern.test(invoiceItem)) return undefined;
+  return { id: invoiceItem, subscriptionId };
 }
 
 export function invoiceLinePriceId(line: Stripe.InvoiceLineItem) {

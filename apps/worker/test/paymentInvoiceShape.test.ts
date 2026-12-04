@@ -129,7 +129,20 @@ test.each([true, false])(
       if (url.pathname === `/v1/invoices/${renewalId}/lines`) {
         expect(url.searchParams.get("starting_after")).toBe(standalone.id);
         continued++;
-        return Response.json(list([recurring]));
+        const details = recurring.parent.subscription_item_details;
+        return Response.json(
+          list([
+            omit
+              ? {
+                  ...recurring,
+                  parent: {
+                    ...recurring.parent,
+                    subscription_item_details: { ...details, invoice_item: undefined },
+                  },
+                }
+              : recurring,
+          ]),
+        );
       }
       expect(url.pathname).toBe(`/v1/subscriptions/${id}`);
       return Response.json(contract);

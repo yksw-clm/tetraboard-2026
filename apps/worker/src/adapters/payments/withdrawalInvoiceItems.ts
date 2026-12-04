@@ -7,9 +7,9 @@ import {
 } from "@tetraboard/context-payments";
 import type Stripe from "stripe";
 import { budgetedStripeRequest } from "./stripe";
-import { nextPageAfter, stripeModeResource, stripePage } from "./stripeReads";
+import { invoiceItemIdPattern, nextPageAfter, stripeModeResource, stripePage } from "./stripeReads";
 import { readWithdrawalContract } from "./withdrawalContracts";
-import { invoiceItemId, readWithdrawalDeletion } from "./withdrawalDeletionEvidence";
+import { readWithdrawalDeletion } from "./withdrawalDeletionEvidence";
 import {
   checkDestination,
   checkPriorDestinations,
@@ -31,7 +31,7 @@ function stripeInvoiceItem(item: Stripe.InvoiceItem) {
   return (
     stripeModeResource(item) &&
     item.object === "invoiceitem" &&
-    invoiceItemId.test(item.id) &&
+    invoiceItemIdPattern.test(item.id) &&
     Number.isSafeInteger(item.amount) &&
     stripeObjectId(item.customer) !== null &&
     (item.invoice === null || (destination !== null && invoiceId.test(destination)))
@@ -85,7 +85,7 @@ export async function reconcileWithdrawalInvoiceItem(
 ): Promise<WithdrawalOutcome> {
   const evidence = readItemEvidence(work);
   const contracts = candidateContractIds(work, evidence);
-  if (!work.parent_id || !invoiceItemId.test(work.target_id))
+  if (!work.parent_id || !invoiceItemIdPattern.test(work.target_id))
     return { issue: "invoice_item_ownership" };
   const owner = await readWithdrawalContract(store, work.parent_id, correlator, budget);
   if (!owner) return { issue: "invoice_item_ownership" };

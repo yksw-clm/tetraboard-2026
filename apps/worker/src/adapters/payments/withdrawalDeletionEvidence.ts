@@ -1,9 +1,8 @@
 import { stripeObjectId } from "@tetraboard/context-payments";
 import type Stripe from "stripe";
-import { nonnegativeInteger } from "./stripeReads";
+import { invoiceItemIdPattern, nonnegativeInteger } from "./stripeReads";
 import type { WithdrawalStore } from "./withdrawalStore";
 
-export const invoiceItemId = /^ii_[A-Za-z0-9_]{1,252}$/;
 type Scope = { db: D1Database; stripeAccountId: string; livemode: boolean };
 
 export function recordWithdrawalDeletion(scope: Scope, event: Stripe.Event, now: number) {
@@ -13,7 +12,7 @@ export function recordWithdrawalDeletion(scope: Scope, event: Stripe.Event, now:
     !item ||
     item.object !== "invoiceitem" ||
     item.livemode !== event.livemode ||
-    !invoiceItemId.test(item.id)
+    !invoiceItemIdPattern.test(item.id)
   )
     return [];
   const customer = stripeObjectId(item.customer);
