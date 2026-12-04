@@ -79,6 +79,8 @@ test("Checkout は明示確認・本人・同一 Origin と版を検査し、開
     data: { object: { id: "sub_unrelated" } },
   });
   const input = await checkoutInput(account, settings);
+  const { viewerRef } = await offer(account, settings);
+  expect(viewerRef).toMatch(/^[A-Za-z0-9_-]{22}$/);
   expect((await post(account, "checkout", input, settings, "https://other.example")).status).toBe(
     403,
   );
@@ -92,9 +94,10 @@ test("Checkout は明示確認・本人・同一 Origin と版を検査し、開
   expect(creates).toBe(0);
   const first = await post(account, "checkout", input, settings);
   expect(first.status).toBe(200);
-  expect((await first.json<{ url: string }>()).url).toBe(
-    "https://checkout.stripe.com/c/pay/fixture",
-  );
+  expect(await first.json()).toEqual({
+    url: "https://checkout.stripe.com/c/pay/fixture",
+    viewerRef,
+  });
   expect((await post(account, "checkout", input, settings)).status).toBe(200);
   expect(creates).toBe(1);
   await db
@@ -102,7 +105,10 @@ test("Checkout は明示確認・本人・同一 Origin と版を検査し、開
     VALUES ('sub_discovered',?,'matched','active',0)`)
     .bind(account.id)
     .run();
-  expect((await post(account, "checkout", input, settings)).status).toBe(202);
+  const processing = await post(account, "checkout", input, settings);
+  expect(processing.status).toBe(202);
+  expect(processing.headers.get("Retry-After")).toBe("10");
+  expect(await processing.json()).toEqual({ code: "processing", viewerRef });
   expect(creates).toBe(1);
 });
 

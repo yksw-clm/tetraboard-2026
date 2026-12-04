@@ -37,9 +37,11 @@ import { readBoardJson } from "./boardInput";
 
 export const paymentAccountRoutes = new Hono<{ Bindings: Env }>();
 
+const supporterStateUnavailable = { message: "サポーターの状態を確認できませんでした。" };
+
 paymentAccountRoutes.onError((_error, c) => {
   c.header("Cache-Control", "no-store");
-  return c.json({ message: "サポーターの状態を確認できませんでした。" }, 503);
+  return c.json(supporterStateUnavailable, 503);
 });
 
 paymentAccountRoutes.get("/account/supporter", async (c) => {
@@ -104,15 +106,20 @@ paymentAccountRoutes.get(`${supporterBase}/offer`, async (c) => {
 paymentAccountRoutes.post(`${supporterBase}/checkout`, async (c) => {
   const identity = await managementIdentity(c.req.raw, c.env);
   if (!identity) return c.json(supporterSessionRequired, 401);
-  const input = supporterCheckoutInput.safeParse(await readBoardJson(c.req.raw, 4096));
-  if (!input.success) return c.json({ code: "invalid_input" }, 400);
-  const result = await startSupporterCheckout(c.env, identity, input.data);
-  if (result.code === "ready") return c.json({ url: result.url });
-  if (result.code === "processing") {
-    c.header("Retry-After", "10");
-    return c.json(result, 202);
+  const viewerRef = await supporterViewerRef(c.env, identity.accountId, identity.sessionId);
+  try {
+    const input = supporterCheckoutInput.safeParse(await readBoardJson(c.req.raw, 4096));
+    if (!input.success) return c.json({ code: "invalid_input", viewerRef }, 400);
+    const result = await startSupporterCheckout(c.env, identity, input.data);
+    if (result.code === "ready") return c.json({ url: result.url, viewerRef });
+    if (result.code === "processing") {
+      c.header("Retry-After", "10");
+      return c.json({ ...result, viewerRef }, 202);
+    }
+    return c.json({ ...result, viewerRef }, result.code === "unavailable" ? 503 : 409);
+  } catch {
+    return c.json({ ...supporterStateUnavailable, viewerRef }, 503);
   }
-  return c.json(result, result.code === "unavailable" ? 503 : 409);
 });
 
 paymentAccountRoutes.get(`${supporterBase}/cancel`, async (c) => {

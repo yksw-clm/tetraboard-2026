@@ -43,7 +43,9 @@ function SupporterPurchase() {
   const account = useAccount();
   const navigate = useNavigate();
   const [storedOffer, setOffer] = useState<SupporterOffer>();
-  const [readState, setReadState] = useState<"loading" | "ready" | "error">("loading");
+  const [readState, setReadState] = useState<"loading" | "rechecking" | "ready" | "error">(
+    "loading",
+  );
   const [reload, setReload] = useState({ afterProcessing: false });
   const [confirming, setConfirming] = useState(false);
   const [consent, setConsent] = useState({ termsAccepted: false, transferAccepted: false });
@@ -199,11 +201,33 @@ function SupporterPurchase() {
         failCheckout(uncertainCheckout, true);
         return;
       }
+      const data =
+        response.status === 401
+          ? null
+          : ((await response.json().catch(() => null)) as {
+              viewerRef?: unknown;
+              url?: unknown;
+              code?: unknown;
+            } | null);
+      if (!current()) return;
+      if (
+        response.status !== 401 &&
+        (typeof data?.viewerRef !== "string" ||
+          data.viewerRef !== sessionViewerRef ||
+          data.viewerRef !== offer.viewerRef)
+      ) {
+        refreshOffer();
+        setOffer(undefined);
+        setReadState(
+          recheckSupporterSession?.() || isConfirmedSession?.(user) === false
+            ? "rechecking"
+            : "error",
+        );
+        return;
+      }
       switch (response.status) {
         case 200: {
-          const data = (await response.json()) as { url?: unknown };
-          if (!current()) return;
-          const url = typeof data.url === "string" ? URL.parse(data.url) : null;
+          const url = typeof data?.url === "string" ? URL.parse(data.url) : null;
           if (url?.origin !== "https://checkout.stripe.com" || url.protocol !== "https:") {
             failCheckout();
             return;
@@ -227,8 +251,7 @@ function SupporterPurchase() {
           return;
         }
         case 409: {
-          const { code } = (await response.json()) as { code?: string };
-          if (!current()) return;
+          const code = data?.code;
           if (code === "closed") {
             refreshOffer({ role: "alert", message: "申込みの受付が終了しました。" });
             return;
@@ -348,6 +371,8 @@ function SupporterPurchase() {
                 再試行
               </AppButton>
             </>
+          ) : readState === "rechecking" ? (
+            <p role="status">アカウントを確認しています。</p>
           ) : !ready || readState === "loading" ? (
             <p role="status">サポーターの状態を確認しています…</p>
           ) : uncertain ? (

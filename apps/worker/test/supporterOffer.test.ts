@@ -7,12 +7,15 @@ import {
 import { expect, test } from "vitest";
 import { configuredCheckoutOffer } from "../src/adapters/payments/supporterOfferVersions";
 import { guestFenceFixture } from "./guestFenceFixtures";
-import { db, supporterPath, webRequest } from "./paymentFixtures";
+import { db, stripeAccountId, supporterPath, webRequest } from "./paymentFixtures";
 import {
   activeContract,
+  checkoutInput,
   fixtureEnv,
   offer,
+  post,
   registered,
+  stripeOperationFixture,
   supporterOperationFixtures,
 } from "./supporterOperationFixtures";
 
@@ -25,6 +28,57 @@ async function readOffer(settings: Env, headers?: HeadersInit) {
 }
 
 const inactive = { active: false, until: null, cancelAtPeriodEnd: false, firstPaidAt: null };
+
+test("Checkout の拒否と一時停止は認証したセッションの viewerRef を返す", async () => {
+  const account = await registered();
+  const other = await registered();
+  const settings = fixtureEnv(account);
+  stripeOperationFixture(() => {
+    throw new Error("Unexpected Stripe call");
+  });
+  const input = await checkoutInput(account, settings);
+  const { viewerRef } = await offer(account, settings);
+  const otherViewerRef = (await offer(other, settings)).viewerRef;
+  expect(viewerRef).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  expect(otherViewerRef).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  expect(otherViewerRef).not.toBe(viewerRef);
+
+  const signedOut = await webRequest(
+    `${supporterPath}/checkout`,
+    { method: "POST", headers: { Origin: settings.APP_ORIGIN }, body: "{}" },
+    settings,
+  ).response;
+  expect(signedOut.status).toBe(401);
+  expect(await signedOut.json()).not.toHaveProperty("viewerRef");
+
+  const wrongAccount = await post(other, "checkout", input, settings);
+  expect(wrongAccount.status).toBe(409);
+  expect(await wrongAccount.json()).toEqual({ code: "closed", viewerRef: otherViewerRef });
+  const invalid = await post(account, "checkout", {}, settings);
+  expect(invalid.status).toBe(400);
+  expect(await invalid.json()).toEqual({ code: "invalid_input", viewerRef });
+  const expired = await post(account, "checkout", { ...input, offerVersion: "old" }, settings);
+  expect(expired.status).toBe(409);
+  expect(await expired.json()).toEqual({ code: "confirmation_required", viewerRef });
+
+  await db
+    .prepare(`INSERT INTO payment_purchase_review_evidence
+      (stripe_account_id,livemode,account_id,kind,reference,counterpart,observed_at_ms)
+      VALUES (?,0,?,'paid_contracts','sub_first','sub_second',0)`)
+    .bind(stripeAccountId, account.id)
+    .run();
+  const review = await post(account, "checkout", input, settings);
+  expect(review.status).toBe(409);
+  expect(await review.json()).toEqual({ code: "review", viewerRef });
+
+  await db
+    .prepare("UPDATE oauth_write_boundary SET database_id=? WHERE id=1")
+    .bind("other-database")
+    .run();
+  const unavailable = await post(account, "checkout", input, settings);
+  expect(unavailable.status).toBe(503);
+  expect(await unavailable.json()).toEqual({ code: "unavailable", viewerRef });
+});
 
 test("同じ認証セッションの本人確認ヘッダー、offer、資格に同じ viewerRef を返す", async () => {
   const account = await registered();

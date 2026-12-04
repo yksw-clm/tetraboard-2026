@@ -29,6 +29,7 @@ const checkoutPath = "/api/account/supporter/checkout";
 const storageKey = "tetraboard:supporter-checkout";
 const setupKey = "tetraboard:supporter-setup-return";
 const viewerRef = "abcdefghijklmnopqrstuv";
+const otherViewerRef = "ABCDEFGHIJKLMNOPQRSTUV";
 const firstUser = { ...profile, profileId: "10000000-0000-4000-8000-000000000001" };
 const otherUser = { ...profile, profileId: "10000000-0000-4000-8000-000000000002" };
 const confirm: SupporterOffer = {
@@ -111,11 +112,15 @@ async function showOffer(data: SupporterOffer = confirm) {
   return view;
 }
 
-async function startCheckout(data: SupporterOffer = confirm) {
-  const view = await showOffer(data);
+function submitCheckout(view: HTMLElement) {
   press(view, "申込内容を確認する");
   for (const checkbox of checkboxes(view)) click(checkbox);
   press(view, "Stripe で支払いへ進む");
+}
+
+async function startCheckout(data: SupporterOffer = confirm) {
+  const view = await showOffer(data);
+  submitCheckout(view);
   return view;
 }
 
@@ -286,7 +291,7 @@ test.each([
   });
   try {
     const view = await startCheckout();
-    posts()[0]!.respond({ url });
+    posts()[0]!.respond({ url, viewerRef });
     await flush();
     if (allowed) {
       expect(assign).toHaveBeenCalledWith(url);
@@ -313,7 +318,7 @@ test("復帰の記録を保存できなくても Stripe へ進む", async () => 
   try {
     await startCheckout();
     const url = "https://checkout.stripe.com/c/pay/test";
-    posts()[0]!.respond({ url });
+    posts()[0]!.respond({ url, viewerRef });
     await flush();
     expect(assign).toHaveBeenCalledWith(url);
     expect(sessionStorage.getItem(storageKey)).toBeNull();
@@ -345,7 +350,7 @@ test.each([
   ["tomorrow", 10_000],
 ] as const)("202 は Retry-After %s を待って offer を1回読み、再送しない", async (header, delay) => {
   const view = await startCheckout();
-  posts()[0]!.respond({ code: "processing" }, 202, { "Retry-After": header });
+  posts()[0]!.respond({ code: "processing", viewerRef }, 202, { "Retry-After": header });
   await flush();
   expect(view.querySelector('[role="status"]')?.textContent).toBe("決済画面を準備しています。");
   clock.advance(delay - 1);
@@ -369,7 +374,7 @@ test.each([
   ],
 ] as const)("409 %s は説明へ戻って offer を取り直す", async (code, message) => {
   const view = await startCheckout();
-  posts()[0]!.respond({ code }, 409);
+  posts()[0]!.respond({ code, viewerRef }, 409);
   await flush();
   expect(view.querySelector('[role="alert"]')?.textContent).toBe(message);
   expect(confirmationVisible(view)).toBe(false);
@@ -385,7 +390,7 @@ test.each([
 
 test("409 review では最新の offer から利用可能な契約管理を表示する", async () => {
   const view = await startCheckout();
-  posts()[0]!.respond({ code: "review" }, 409);
+  posts()[0]!.respond({ code: "review", viewerRef }, 409);
   await flush();
   expect(confirmationVisible(view)).toBe(false);
   expect(view.querySelector('a[href="/account/supporter"]')).toBeNull();
@@ -400,7 +405,7 @@ test("409 review では最新の offer から利用可能な契約管理を表�
 
 test("503 は最終確認と同意を保持する", async () => {
   const view = await startCheckout({ ...confirm, transferConsent: transfer });
-  posts()[0]!.respond({}, 503);
+  posts()[0]!.respond({ viewerRef }, 503);
   await flush();
   expect(view.querySelector('[role="alert"]')?.textContent).toBe(
     "いまは申込みを開始できません。時間をおいてお試しください。",
@@ -412,7 +417,7 @@ test("503 は最終確認と同意を保持する", async () => {
 
 test.each([400, 403, 500])("%d はエラーを出し説明へ戻る", async (status) => {
   const view = await startCheckout();
-  posts()[0]!.respond({}, status);
+  posts()[0]!.respond({ viewerRef }, status);
   await flush();
   expect(view.querySelector('[role="alert"]')?.textContent).toBe("申込みを開始できませんでした。");
   expect(confirmationVisible(view)).toBe(false);
@@ -464,7 +469,151 @@ test("通信断の確認ボタンは POST せず offer を取り直す", async (
   expect(posts()).toHaveLength(1);
 });
 
-test("アカウント切替前の遅い POST 応答で画面遷移や記録をしない", async () => {
+test.each([
+  [
+    "別セッションの 409 closed と offer の 503",
+    409,
+    { code: "closed", viewerRef: otherViewerRef },
+    "503",
+  ],
+  [
+    "別セッションの 200",
+    200,
+    { url: "https://checkout.stripe.com/c/pay/other", viewerRef: otherViewerRef },
+    "resume",
+  ],
+  ["別セッションの 202", 202, { code: "processing", viewerRef: otherViewerRef }, "resume"],
+  ["旧形式の 409", 409, { code: "closed" }, "resume"],
+  ["旧形式の 200", 200, { url: "https://checkout.stripe.com/c/pay/legacy" }, "resume"],
+  [
+    "再取得した offer も別セッション",
+    409,
+    { code: "review", viewerRef: otherViewerRef },
+    "mismatch",
+  ],
+] as const)(
+  "%s は Checkout の結果を保留して本人確認を一度行う",
+  async (_label, status, body, nextOffer) => {
+    const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+    try {
+      const view = sessionPage();
+      respondSession(0, firstUser);
+      await flush();
+      reads()[0]!.respond(confirm);
+      await flush();
+      submitCheckout(view);
+      posts()[0]!.respond(body, status, { "Retry-After": "2" });
+      await flush();
+      expect(confirmationVisible(view)).toBe(false);
+      expect(
+        [...view.querySelectorAll('main [role="status"]')].map((status) => status.textContent),
+      ).toEqual(["アカウントを確認しています。"]);
+      expect(view.querySelector('[role="alert"]')).toBeNull();
+      expect(sessions()).toHaveLength(2);
+      expect(reads()).toHaveLength(1);
+      clock.advance(2_000);
+      await flush();
+      expect(reads()).toHaveLength(1);
+      expect(assign).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem(storageKey)).toBeNull();
+
+      respondSession(1, otherUser, otherViewerRef);
+      await flush();
+      expect(reads()).toHaveLength(2);
+      if (nextOffer === "resume")
+        reads()[1]!.respond({ ...confirm, action: nextOffer, viewerRef: otherViewerRef });
+      else if (nextOffer === "503") reads()[1]!.respond({}, 503);
+      else reads()[1]!.respond(confirm);
+      await flush();
+      const alerts = [...view.querySelectorAll('main [role="alert"]')].map(
+        (alert) => alert.textContent,
+      );
+      if (nextOffer === "resume") {
+        expect(view.textContent).toContain("前回の申込を再開できます。");
+        expect(alerts).toEqual([]);
+      } else {
+        expect(alerts).toEqual(["状態を確認できませんでした。"]);
+        expect(view.textContent).toContain("再試行");
+        expect(view.textContent).not.toContain("申込内容を確認する");
+      }
+      expect(view.textContent).not.toContain("申込みの受付が終了しました。");
+      expect(view.textContent).not.toContain("申込みの内容を運営が確認しています。");
+      expect(sessions()).toHaveLength(2);
+      expect(posts()).toHaveLength(1);
+    } finally {
+      assign.mockRestore();
+    }
+  },
+);
+
+test("本人確認の参照値がないときに旧形式の 409 と 200 が届いても、理由を表示せず遷移しない", async () => {
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  try {
+    for (const [status, body] of [
+      [409, { code: "closed" }],
+      [200, { url: "https://checkout.stripe.com/c/pay/legacy" }],
+    ] as const) {
+      const view = sessionPage();
+      respondSession(-1, firstUser);
+      await flush();
+      reads().at(-1)!.respond(confirm);
+      await flush();
+      submitCheckout(view);
+
+      // フォーカスで再確認が始まると、現在の本人確認の参照値は消えます。
+      act(() => window.dispatchEvent(new Event("focus")));
+      await flush();
+      posts().at(-1)!.respond(body, status);
+      await flush();
+      expect(view.querySelector('main [role="status"]')?.textContent).toBe(
+        "アカウントを確認しています。",
+      );
+      expect(view.querySelector('main [role="alert"]')).toBeNull();
+      expect(assign).not.toHaveBeenCalled();
+
+      sessions().at(-1)!.respond({ user: firstUser });
+      await flush();
+      sessions().at(-1)!.respond({ user: firstUser });
+      await flush();
+      expect(view.querySelector('main [role="alert"]')?.textContent).toBe(
+        "状態を確認できませんでした。",
+      );
+      expect(view.textContent).not.toContain("申込みの受付が終了しました。");
+      expect(assign).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem(storageKey)).toBeNull();
+      rerender(view, null);
+    }
+    expect(posts()).toHaveLength(2);
+  } finally {
+    assign.mockRestore();
+  }
+});
+
+test("Checkout 応答を照合できず同じ本人に再確認しても、offer を取り直す", async () => {
+  const view = sessionPage();
+  respondSession(0, firstUser);
+  await flush();
+  reads()[0]!.respond(confirm);
+  await flush();
+  submitCheckout(view);
+  posts()[0]!.respond({ code: "confirmation_required" }, 409);
+  await flush();
+  respondSession(1, firstUser);
+  await flush();
+  expect(reads()).toHaveLength(2);
+  expect(view.textContent).not.toContain("申込内容を確認する");
+  reads()[1]!.respond({ ...confirm, action: "manage" });
+  await flush();
+  expect(view.textContent).toContain("サポーターとして登録されています。");
+  expect(view.querySelector('main [role="alert"]')).toBeNull();
+  expect(sessions()).toHaveLength(2);
+  expect(posts()).toHaveLength(1);
+});
+
+test.each([
+  [200, { url: "https://checkout.stripe.com/c/pay/old", viewerRef }],
+  [409, { code: "closed", viewerRef }],
+] as const)("アカウント切替前の遅い %d で通知・画面遷移・記録をしない", async (status, body) => {
   const assign = spyOn(window.location, "assign").mockImplementation(() => {});
   try {
     const view = await startCheckout();
@@ -472,10 +621,11 @@ test("アカウント切替前の遅い POST 応答で画面遷移や記録を�
     rerender(view, page(otherUser, 2));
     expect(posts()[0]!.init.signal?.aborted).toBe(true);
     reads()[1]!.respond({ ...confirm, action: "closed" });
-    posts()[0]!.respond({ url: "https://checkout.stripe.com/c/pay/old" });
+    posts()[0]!.respond(body, status);
     await flush();
     expect(confirmationVisible(view)).toBe(false);
     expect(view.textContent).toContain("現在、サポーターの申込みを受け付けていません。");
+    expect(view.querySelector('main [role="alert"]')).toBeNull();
     expect(assign).not.toHaveBeenCalled();
     expect(sessionStorage.getItem(storageKey)).toBeNull();
   } finally {
@@ -716,7 +866,10 @@ test.each([otherUser, null, firstUser])(
       press(view, "Stripe で支払いへ進む");
       act(() => window.dispatchEvent(new Event("focus")));
       expect(sessions()).toHaveLength(2);
-      posts()[0]!.respond({ url: "https://checkout.stripe.com/c/pay/during-verification" });
+      posts()[0]!.respond({
+        url: "https://checkout.stripe.com/c/pay/during-verification",
+        viewerRef,
+      });
       await flush();
       expect(assign).not.toHaveBeenCalled();
       expect(sessionStorage.getItem(storageKey)).toBeNull();
