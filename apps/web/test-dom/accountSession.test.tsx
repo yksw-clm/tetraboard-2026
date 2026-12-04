@@ -10,7 +10,10 @@ import {
 } from "../src/features/account/registrationReturn";
 import { profile } from "../test/fixtures/account";
 import { AccountMenu } from "../src/features/account/AccountMenu";
-import { saveSupporterCheckoutReturn } from "../src/features/account/supporterCheckoutReturn";
+import {
+  saveSupporterCheckoutReturn,
+  saveSupporterSetupReturn,
+} from "../src/features/account/supporterCheckoutReturn";
 import { act, flush, render, requests, wrap, rerender } from "./harness";
 
 test("focusで認証を再確認し、失敗時にアカウントをゲストへ降格せず、遅い旧応答を破棄", async () => {
@@ -108,12 +111,14 @@ test("アカウントメニューはプロフィール・マイページとロ�
   const replace = spyOn(window.location, "replace").mockImplementation(() => {});
   try {
     saveRegistrationReturn({ path: "/games/four-shogi" }, false);
-    saveSupporterCheckoutReturn("profile-a");
+    saveSupporterCheckoutReturn("profile-a", "abcdefghijklmnopqrstuv");
+    saveSupporterSetupReturn("abcdefghijklmnopqrstuv");
     choose("ログアウト");
     requests.at(-1)!.respond({}, 200);
     await flush();
     expect(readRegistrationReturn()).toBeNull();
     expect(sessionStorage.getItem("tetraboard:supporter-checkout")).toBeNull();
+    expect(sessionStorage.getItem("tetraboard:supporter-setup-return")).toBeNull();
     expect(replace).toHaveBeenCalledWith("/games/four-reversi");
   } finally {
     replace.mockRestore();

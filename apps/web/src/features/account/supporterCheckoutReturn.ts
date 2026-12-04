@@ -1,39 +1,101 @@
-const storageKey = "tetraboard:supporter-checkout";
-const lifetimeMs = 70 * 60 * 1000;
+const checkoutKey = "tetraboard:supporter-checkout";
+const setupKey = "tetraboard:supporter-setup-return";
 
-export function saveSupporterCheckoutReturn(profileId: string) {
+type SetupReturn = { viewerRef: string; startedAt: number };
+type CheckoutReturn = SetupReturn & { profileId: string };
+
+function saveReturn(key: string, viewerRef: string | undefined, profileId?: string) {
+  clearReturn(key);
+  if (!validViewerRef(viewerRef)) return;
   try {
-    sessionStorage.setItem(storageKey, JSON.stringify({ profileId, startedAt: Date.now() }));
+    sessionStorage.setItem(
+      key,
+      JSON.stringify({
+        ...(profileId === undefined ? {} : { profileId }),
+        viewerRef,
+        startedAt: Date.now(),
+      }),
+    );
   } catch {
-    // 復帰の記録を保存できない場合も、決済画面へ進みます。
+    // 保存領域を利用できない場合も、現在の手続きは続けます。
   }
 }
 
-export function clearSupporterCheckoutReturn() {
+function clearReturn(key: string) {
   try {
-    sessionStorage.removeItem(storageKey);
+    sessionStorage.removeItem(key);
   } catch {
     // 保存領域を利用できない場合は記録なしとして扱います。
   }
 }
 
-export function consumeSupporterCheckoutReturn(): string | null {
+function validViewerRef(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{22}$/.test(value);
+}
+
+function readReturn(key: string, consume: boolean): Record<string, unknown> | null {
   try {
-    const saved = sessionStorage.getItem(storageKey);
+    const saved = sessionStorage.getItem(key);
     if (saved === null) return null;
-    sessionStorage.removeItem(storageKey);
+    if (consume) sessionStorage.removeItem(key);
     const value: unknown = JSON.parse(saved);
-    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-    const { profileId, startedAt } = value as Record<string, unknown>;
-    const age = typeof startedAt === "number" ? Date.now() - startedAt : NaN;
-    return Object.keys(value).length === 2 &&
-      typeof profileId === "string" &&
-      profileId.length > 0 &&
-      age >= 0 &&
-      age < lifetimeMs
-      ? profileId
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
       : null;
   } catch {
     return null;
   }
+}
+
+function parseReturn(
+  value: Record<string, unknown> | null,
+  minutes: number,
+  keys: number,
+): SetupReturn | null {
+  if (!value || Object.keys(value).length !== keys) return null;
+  const { viewerRef, startedAt } = value;
+  if (!validViewerRef(viewerRef) || typeof startedAt !== "number") return null;
+  const age = Date.now() - startedAt;
+  return age >= 0 && age < minutes * 60_000 ? { viewerRef, startedAt } : null;
+}
+
+export function saveSupporterCheckoutReturn(profileId: string, viewerRef: string | undefined) {
+  saveReturn(checkoutKey, viewerRef, profileId);
+}
+
+export function clearSupporterCheckoutReturn() {
+  clearReturn(checkoutKey);
+}
+
+export function consumeSupporterCheckoutReturn(): CheckoutReturn | null {
+  const value = readReturn(checkoutKey, true);
+  const record = parseReturn(value, 70, 3);
+  const profileId = value?.profileId;
+  return record && typeof profileId === "string" && profileId.length > 0
+    ? { ...record, profileId }
+    : null;
+}
+
+export function saveSupporterSetupReturn(viewerRef: string | undefined) {
+  saveReturn(setupKey, viewerRef);
+}
+
+export function clearSupporterSetupReturn() {
+  clearReturn(setupKey);
+}
+
+export function hasSupporterSetupReturn() {
+  try {
+    return sessionStorage.getItem(setupKey) !== null;
+  } catch {
+    return false;
+  }
+}
+
+export function consumeSupporterSetupReturn(): SetupReturn | null {
+  return parseReturn(readReturn(setupKey, true), 60, 2);
+}
+
+export function readSupporterSetupReturn(): SetupReturn | null {
+  return parseReturn(readReturn(setupKey, false), 60, 2);
 }

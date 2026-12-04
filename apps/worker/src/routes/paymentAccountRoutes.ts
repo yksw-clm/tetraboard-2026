@@ -4,9 +4,10 @@ import {
   supporterCancellationInput,
   supporterCheckoutInput,
   type SupporterManagement,
+  type SupporterMembership,
 } from "@tetraboard/protocol";
 import { z } from "zod";
-import { accountIdentity, accountSessionIdentity } from "../adapters/account/auth";
+import { accountIdentityWithSession, accountSessionIdentity } from "../adapters/account/auth";
 import { paymentConfig } from "../adapters/payments/config";
 import { readD1SupporterMemberships } from "../adapters/payments/paymentMemberships";
 import { readRecordedStripeAccount } from "../adapters/payments/stripeAccountBinding";
@@ -18,6 +19,7 @@ import {
 } from "../adapters/payments/supporterAccess";
 import { startSupporterCheckout } from "../adapters/payments/supporterCheckout";
 import { supporterOffer } from "../adapters/payments/supporterOffer";
+import { supporterViewerRef } from "../adapters/payments/supporterViewerRef";
 import {
   acceptCancellation,
   cancellationView,
@@ -42,8 +44,9 @@ paymentAccountRoutes.onError((_error, c) => {
 
 paymentAccountRoutes.get("/account/supporter", async (c) => {
   c.header("Cache-Control", "no-store");
-  const user = await accountIdentity(c.req.raw, c.env);
-  if (!user) return c.json({ message: "ログインしてください。" }, 401);
+  const identity = await accountIdentityWithSession(c.req.raw, c.env);
+  if (!identity) return c.json({ message: "ログインしてください。" }, 401);
+  const { user, sessionId } = identity;
 
   const now = Date.now();
   const config = paymentConfig(c.env);
@@ -60,7 +63,10 @@ paymentAccountRoutes.get("/account/supporter", async (c) => {
     cancelAtPeriodEnd: membership.cancelAtPeriodEnd,
     firstPaidAt:
       membership.firstPaidAt === null ? null : new Date(membership.firstPaidAt).toISOString(),
-  });
+    ...(!user.isAnonymous && sessionId
+      ? { viewerRef: await supporterViewerRef(c.env, user.id, sessionId) }
+      : {}),
+  } satisfies SupporterMembership);
 });
 
 const supporterBase = "/account/supporter";
@@ -82,9 +88,18 @@ async function managementIdentity(request: Request, env: Env) {
   return identity && { accountId: identity.user.id, sessionId: identity.sessionId };
 }
 
-paymentAccountRoutes.get(`${supporterBase}/offer`, async (c) =>
-  c.json(await supporterOffer(c.env, await managementIdentity(c.req.raw, c.env))),
-);
+paymentAccountRoutes.get(`${supporterBase}/offer`, async (c) => {
+  const identity = await managementIdentity(c.req.raw, c.env);
+  const offer = await supporterOffer(c.env, identity);
+  return c.json(
+    identity
+      ? {
+          ...offer,
+          viewerRef: await supporterViewerRef(c.env, identity.accountId, identity.sessionId),
+        }
+      : offer,
+  );
+});
 
 paymentAccountRoutes.post(`${supporterBase}/checkout`, async (c) => {
   const identity = await managementIdentity(c.req.raw, c.env);

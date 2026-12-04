@@ -1,4 +1,4 @@
-import type { SupporterOffer } from "@tetraboard/protocol";
+import type { SupporterMembership, SupporterOffer } from "@tetraboard/protocol";
 import { expect, test } from "vitest";
 import { configuredCheckoutOffer } from "../src/adapters/payments/supporterOfferVersions";
 import { guestFenceFixture } from "./guestFenceFixtures";
@@ -19,6 +19,35 @@ async function readOffer(settings: Env, headers?: HeadersInit) {
   return response.json<SupporterOffer>();
 }
 
+const inactive = { active: false, until: null, cancelAtPeriodEnd: false, firstPaidAt: null };
+
+test("同じ本人と認証セッションの offer と資格に同じ viewerRef を返す", async () => {
+  const account = await registered();
+  const other = await registered();
+  const settings = fixtureEnv(account);
+  const first = await offer(account, settings);
+  expect(first.viewerRef).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  expect((await offer(account, settings)).viewerRef).toBe(first.viewerRef);
+  async function membership(headers: HeadersInit) {
+    const response = await webRequest(supporterPath, { headers }, settings).response;
+    expect(response.status).toBe(200);
+    return response.json<SupporterMembership>();
+  }
+  expect(await membership(account.headers)).toEqual({ ...inactive, viewerRef: first.viewerRef });
+
+  const otherViewer = (await offer(other, settings)).viewerRef;
+  expect(otherViewer).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  expect(otherViewer).not.toBe(first.viewerRef);
+  expect(await membership(other.headers)).toEqual({ ...inactive, viewerRef: otherViewer });
+
+  await db.prepare("UPDATE session SET userId=? WHERE token=?").bind(account.id, other.token).run();
+  const next = await offer(other, settings);
+  expect(next.action).toBe(first.action);
+  expect(next.viewerRef).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  expect(next.viewerRef).not.toBe(first.viewerRef);
+  expect(await membership(other.headers)).toEqual({ ...inactive, viewerRef: next.viewerRef });
+});
+
 test.each(["未ログイン", "ゲスト"])(
   "%s には受付中だけ連携を案内し、試験版は提示しない",
   async (visitor) => {
@@ -36,7 +65,13 @@ test.each(["未ログイン", "ゲスト"])(
       benefits: null,
       transferConsent: null,
     });
-    expect(await readOffer(settings, headers)).not.toHaveProperty("confirmationToken");
+    const offer = await readOffer(settings, headers);
+    expect(offer).not.toHaveProperty("confirmationToken");
+    expect(offer).not.toHaveProperty("viewerRef");
+    const membership = await webRequest(supporterPath, { headers }, settings).response;
+    expect(membership.status).toBe(guest ? 200 : 401);
+    if (guest) expect(await membership.json()).toEqual(inactive);
+    else expect(await membership.json()).not.toHaveProperty("viewerRef");
     for (const override of [
       { SUPPORTER_SANDBOX_ACCOUNT_ID: "" },
       { SUPPORTER_CHECKOUT_ENABLED: "false" },

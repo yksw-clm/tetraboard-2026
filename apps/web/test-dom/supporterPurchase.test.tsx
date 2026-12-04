@@ -9,13 +9,26 @@ import {
   saveRegistrationReturn,
 } from "../src/features/account/registrationReturn";
 import { AccountContext } from "../src/features/account/useAccount";
+import { saveSupporterSetupReturn } from "../src/features/account/supporterCheckoutReturn";
 import { SupporterPage } from "../src/features/supporter/SupporterPage";
 import { profile } from "../test/fixtures/account";
-import { act, clock, denyStorage, flush, press, render, requests, rerender } from "./harness";
+import {
+  act,
+  clock,
+  denyStorage,
+  enter,
+  flush,
+  press,
+  render,
+  requests,
+  rerender,
+} from "./harness";
 
 const offerPath = "/api/account/supporter/offer";
 const checkoutPath = "/api/account/supporter/checkout";
 const storageKey = "tetraboard:supporter-checkout";
+const setupKey = "tetraboard:supporter-setup-return";
+const viewerRef = "abcdefghijklmnopqrstuv";
 const firstUser = { ...profile, profileId: "10000000-0000-4000-8000-000000000001" };
 const otherUser = { ...profile, profileId: "10000000-0000-4000-8000-000000000002" };
 const confirm: SupporterOffer = {
@@ -28,6 +41,7 @@ const confirm: SupporterOffer = {
   quantity: 1,
   offerVersion: "fixture-version",
   confirmationToken: "fixture-token",
+  viewerRef,
   summary: [{ label: "料金", value: "月額480円" }],
   terms: "従来形式の条件",
   benefits: [],
@@ -241,6 +255,7 @@ test.each([
   const assign = spyOn(window.location, "assign").mockImplementation(() => {
     expect(JSON.parse(sessionStorage.getItem(storageKey)!)).toEqual({
       profileId: firstUser.profileId,
+      viewerRef,
       startedAt: Date.now(),
     });
   });
@@ -253,6 +268,7 @@ test.each([
       expect(Object.keys(JSON.parse(sessionStorage.getItem(storageKey)!)).sort()).toEqual([
         "profileId",
         "startedAt",
+        "viewerRef",
       ]);
     } else {
       expect(assign).not.toHaveBeenCalled();
@@ -278,6 +294,20 @@ test("復帰の記録を保存できなくても Stripe へ進む", async () => 
     expect(sessionStorage.getItem(storageKey)).toBeNull();
   } finally {
     storage.mockRestore();
+    assign.mockRestore();
+  }
+});
+
+test("viewerRef がない旧形式の offer でも記録を作らず Stripe へ進む", async () => {
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  try {
+    await startCheckout({ ...confirm, viewerRef: undefined });
+    const url = "https://checkout.stripe.com/c/pay/test";
+    posts()[0]!.respond({ url });
+    await flush();
+    expect(assign).toHaveBeenCalledWith(url);
+    expect(sessionStorage.getItem(storageKey)).toBeNull();
+  } finally {
     assign.mockRestore();
   }
 });
@@ -325,11 +355,15 @@ test.each([
   expect(posts()).toHaveLength(1);
 });
 
-test("409 review は問い合わせと利用可能な契約管理を表示する", async () => {
-  const view = await startCheckout({ ...confirm, managementAvailable: true });
+test("409 review では最新の offer から利用可能な契約管理を表示する", async () => {
+  const view = await startCheckout();
   posts()[0]!.respond({ code: "review" }, 409);
   await flush();
   expect(confirmationVisible(view)).toBe(false);
+  expect(view.querySelector('a[href="/account/supporter"]')).toBeNull();
+  expect(reads()).toHaveLength(2);
+  reads()[1]!.respond({ ...confirm, action: "review", managementAvailable: true });
+  await flush();
   expect(view.textContent).toContain("申込みの内容を運営が確認しています。");
   expect(view.querySelector('a[href="mailto:support@tetraboard.net"]')).not.toBeNull();
   expect(view.querySelector('a[href="/account/supporter"]')).not.toBeNull();
@@ -439,6 +473,7 @@ function sessionPage(path = "/supporter") {
           <Route path="/supporter" element={<SupporterPage />} />
           <Route path="/account" element={<ProfilePage />} />
           <Route path="/account/setup" element={<ProfilePage setup />} />
+          <Route path="/games/four-shogi" element={<p>OAuth の復帰先</p>} />
         </Route>
       </Routes>
       <LocationProbe />
@@ -460,54 +495,150 @@ test.each([
   expect(view.textContent).not.toContain("設定を続ける");
 });
 
-test("プロフィール未設定で案内があるときだけ初回設定へ進める", async () => {
+test("初回設定を終え、同じセッションなら /supporter へ戻る", async () => {
   const view = sessionPage();
-  sessions()[0]!.respond({ user: { ...firstUser, profileCompleted: false } });
+  sessions()[0]!.respond({
+    user: { ...firstUser, username: null, profileId: null, profileCompleted: false },
+  });
   await flush();
   expect(view.querySelector("output")?.textContent).toBe("/supporter");
   reads()[0]!.respond({ ...confirm, action: "finish_registration" });
   await flush();
-  click(view.querySelector<HTMLAnchorElement>('a[href="/account/setup"]')!);
+  const setupLink = [...view.querySelectorAll<HTMLAnchorElement>('a[href="/account/setup"]')].find(
+    (link) => link.textContent === "設定を続ける",
+  );
+  expect(setupLink).toBeDefined();
+  click(setupLink!);
   await flush();
   expect(view.querySelector("output")?.textContent).toBe("/account/setup");
+  expect(JSON.parse(sessionStorage.getItem(setupKey)!)).toEqual({
+    viewerRef,
+    startedAt: Date.now(),
+  });
+  enter(view.querySelector<HTMLInputElement>('input[name="username"]')!, firstUser.username!);
+  act(() =>
+    view
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+  );
+  requests
+    .find(({ url, init }) => url === "/api/account/setup" && init.method === "POST")!
+    .respond(firstUser);
+  await flush();
+  const membership = requests.filter(({ url }) => url === "/api/account/supporter");
+  expect(membership).toHaveLength(1);
+  membership[0]!.respond({ viewerRef });
+  await flush();
+  expect(view.querySelector("output")?.textContent).toBe("/supporter");
+  expect(sessionStorage.getItem(setupKey)).toBeNull();
 });
 
-test.each([true, false])(
-  "設定済みなら引き継ぎを開き、既存の OAuth 復帰記録だけを使う %s",
-  async (fromOAuth) => {
-    if (fromOAuth) saveRegistrationReturn({ path: "/supporter" }, true);
-    const replace = spyOn(window.location, "replace").mockImplementation(() => {});
-    try {
-      const view = sessionPage();
-      sessions()[0]!.respond({ user: firstUser });
-      await flush();
-      reads()[0]!.respond({ ...confirm, action: "finish_registration" });
-      await flush();
-      const link = view.querySelector<HTMLAnchorElement>('a[href="/account?guestMerge=1"]');
-      expect(link?.textContent).toBe("設定を続ける");
-      click(link!);
-      await flush();
-      expect(view.querySelector("output")?.textContent).toBe("/account?guestMerge=1");
-      const merge = () => requests.filter(({ url }) => url === "/api/account/guest-merge");
-      merge()[0]!.respond({ pending: { guestName: "ゲストの名前" } });
-      await flush();
-      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-      expect(dialog.textContent).toContain("ゲストの記録を引き継ぐ");
-      press(dialog, "引き継ぐ");
-      merge()[1]!.respond({});
-      await flush();
-      expect(replace).toHaveBeenCalledWith("/account");
-      expect(readRegistrationReturn()?.oauthStarted ?? false).toBe(fromOAuth);
+test("設定復帰の照会中に同じ本人を再確認しても、次の照会で /supporter へ戻る", async () => {
+  saveSupporterSetupReturn(viewerRef);
+  const view = sessionPage("/account");
+  sessions()[0]!.respond({ user: firstUser });
+  await flush();
+  const memberships = () => requests.filter(({ url }) => url === "/api/account/supporter");
+  expect(memberships()).toHaveLength(1);
+  expect(sessionStorage.getItem(setupKey)).not.toBeNull();
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(memberships()[0]!.init.signal?.aborted).toBe(true);
+  memberships()[0]!.respond({ viewerRef: "ABCDEFGHIJKLMNOPQRSTUV" });
+  sessions()[1]!.respond({ user: firstUser });
+  await flush();
+  expect(sessionStorage.getItem(setupKey)).not.toBeNull();
+  expect(memberships()).toHaveLength(2);
+  memberships()[1]!.respond({ viewerRef });
+  await flush();
+  expect(view.querySelector("output")?.textContent).toBe("/supporter");
+  expect(sessionStorage.getItem(setupKey)).toBeNull();
+});
 
-      const returned = sessionPage("/account");
-      sessions().at(-1)!.respond({ user: firstUser });
-      await flush();
-      expect(returned.querySelector("output")?.textContent).toBe(
-        fromOAuth ? "/supporter" : "/account",
+async function openGuestMerge() {
+  const view = sessionPage();
+  sessions()[0]!.respond({ user: firstUser });
+  await flush();
+  reads()[0]!.respond({ ...confirm, action: "finish_registration" });
+  await flush();
+  const link = view.querySelector<HTMLAnchorElement>('a[href="/account?guestMerge=1"]');
+  expect(link?.textContent).toBe("設定を続ける");
+  click(link!);
+  await flush();
+  expect(view.querySelector("output")?.textContent).toBe("/account?guestMerge=1");
+  const merge = () => requests.filter(({ url }) => url === "/api/account/guest-merge");
+  merge()[0]!.respond({ pending: { guestName: "ゲストの名前" } });
+  await flush();
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("ゲストの記録を引き継ぐ");
+  return { view, merge, dialog };
+}
+
+test.each([
+  ["同じセッションなら /supporter へ戻る", "matching", "/supporter"],
+  ["セッションが変わった場合は安全のためマイページに留まる", "different", "/account"],
+  ["資格 API を取得できない場合はマイページに留まる", "unavailable", "/account"],
+  ["OAuth の復帰記録があればそちらを優先する", "oauth", "/games/four-shogi"],
+] as const)("既存の本人への統合の後に %s", async (_label, outcome, destination) => {
+  if (outcome === "oauth") saveRegistrationReturn({ path: "/games/four-shogi" }, true);
+  const replace = spyOn(window.location, "replace").mockImplementation(() => {});
+  try {
+    const { merge, dialog } = await openGuestMerge();
+    press(dialog, "引き継ぐ");
+    merge()[1]!.respond({});
+    await flush();
+    expect(replace).toHaveBeenCalledWith("/account");
+    expect(readRegistrationReturn()?.oauthStarted ?? false).toBe(outcome === "oauth");
+
+    const returned = sessionPage("/account");
+    sessions().at(-1)!.respond({ user: firstUser });
+    await flush();
+    const memberships = requests.filter(({ url }) => url === "/api/account/supporter");
+    expect(memberships).toHaveLength(outcome === "oauth" ? 0 : 1);
+    if (outcome !== "oauth") {
+      memberships[0]!.respond(
+        { viewerRef: outcome === "different" ? "ABCDEFGHIJKLMNOPQRSTUV" : viewerRef },
+        outcome === "unavailable" ? 503 : 200,
       );
-    } finally {
-      replace.mockRestore();
+      await flush();
     }
+    expect(returned.querySelector("output")?.textContent).toBe(destination);
+    expect(sessionStorage.getItem(setupKey)).toBeNull();
+  } finally {
+    replace.mockRestore();
+  }
+});
+
+test("引き継ぎを辞退すると復帰記録が消え、OAuth の復帰記録があってもマイページに留まる", async () => {
+  saveRegistrationReturn({ path: "/supporter" }, true);
+  const { view, merge, dialog } = await openGuestMerge();
+  press(dialog, "引き継がずにログインする");
+  expect(merge()[1]!.init.method).toBe("DELETE");
+  merge()[1]!.respond({});
+  await flush();
+  expect(sessionStorage.getItem(setupKey)).toBeNull();
+  expect(readRegistrationReturn()).toBeNull();
+  expect(view.querySelector("output")?.textContent).toBe("/account");
+  expect(requests.filter(({ url }) => url === "/api/account/supporter")).toHaveLength(0);
+});
+
+test.each(["期限切れ", "壊れた記録"])(
+  "引き継ぎ辞退時に設定の記録が%sなら、別の機能の OAuth 復帰を行う",
+  async (record) => {
+    saveSupporterSetupReturn(viewerRef);
+    if (record === "期限切れ") clock.advance(60 * 60 * 1000);
+    else sessionStorage.setItem(setupKey, "{");
+    saveRegistrationReturn({ path: "/games/four-shogi" }, true);
+    const view = sessionPage("/account?guestMerge=1");
+    sessions()[0]!.respond({ user: firstUser });
+    await flush();
+    const merge = requests.filter(({ url }) => url === "/api/account/guest-merge");
+    merge[0]!.respond({ pending: { guestName: "ゲストの名前" } });
+    await flush();
+    press(document.querySelector<HTMLElement>('[role="dialog"]')!, "引き継がずにログインする");
+    requests.filter(({ url }) => url === "/api/account/guest-merge")[1]!.respond({});
+    await flush();
+    expect(sessionStorage.getItem(setupKey)).toBeNull();
+    expect(view.querySelector("output")?.textContent).toBe("/games/four-shogi");
   },
 );
 

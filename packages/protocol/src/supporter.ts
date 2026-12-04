@@ -36,6 +36,15 @@ export type SupporterOffer = {
   transferConsent: { version: string; text: string } | null;
   confirmationToken?: string;
   managementAvailable?: boolean;
+  viewerRef?: string;
+};
+
+export type SupporterMembership = {
+  active: boolean;
+  until: string | null;
+  cancelAtPeriodEnd: boolean;
+  firstPaidAt: string | null;
+  viewerRef?: string;
 };
 
 export type SupporterManagement = {

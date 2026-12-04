@@ -24,6 +24,7 @@ import {
 paymentFixtures();
 
 const disabled = { active: false, until: null, firstPaidAt: null, cancelAtPeriodEnd: false };
+const viewerRef = expect.stringMatching(/^[A-Za-z0-9_-]{22}$/);
 
 test("本人APIと文脈の読み取りが一致し、旧契約の終了後も再加入の期限を使う", async () => {
   const now = Date.now();
@@ -69,6 +70,7 @@ test("本人APIと文脈の読み取りが一致し、旧契約の終了後も�
     ...expected,
     until: new Date(expected.until).toISOString(),
     firstPaidAt: new Date(expected.firstPaidAt).toISOString(),
+    viewerRef,
   });
 });
 
@@ -80,7 +82,7 @@ test("未設定とゲストは無効、未ログインと退会で失効した�
     { ...env, STRIPE_PRICE_ID: "" },
   ).response;
   expect(unconfigured.status).toBe(200);
-  expect(await unconfigured.json()).toEqual(disabled);
+  expect(await unconfigured.json()).toEqual({ ...disabled, viewerRef });
   const anonymous = await webRequest(supporterPath).response;
   expect(anonymous.status).toBe(401);
   expect(await anonymous.json()).toEqual({ message: "ログインしてください。" });

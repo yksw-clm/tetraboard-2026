@@ -1,11 +1,7 @@
-import type { SupporterOffer } from "@tetraboard/protocol";
+import type { SupporterMembership, SupporterOffer } from "@tetraboard/protocol";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
-import {
-  canManageSupporter,
-  supporterContact,
-  type SupporterMembership,
-} from "../supporter/supporterApi";
+import { canManageSupporter, supporterContact } from "../supporter/supporterApi";
 
 const jstDate = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" });
 const jstDateTime = new Intl.DateTimeFormat("ja-JP", {
@@ -23,18 +19,18 @@ const contact = (
 export function SupporterCheckoutStatus({
   offer,
   membership,
-  waiting,
+  checkoutStatus,
   checkStatus,
 }: {
   offer: SupporterOffer | null;
   membership: SupporterMembership | null;
-  waiting: boolean;
+  checkoutStatus: "waiting" | "resume" | "confirm" | "checked";
   checkStatus: () => void;
 }) {
   return (
     <AppCard className="w-full min-w-0">
       <AppCard.Header>
-        <h2 className="text-lg font-bold">今回の申込</h2>
+        <h2 className="text-lg font-bold">サポーターの状態</h2>
       </AppCard.Header>
       <AppCard.Content className="flex flex-col gap-3">
         {membership?.active ? (
@@ -49,22 +45,31 @@ export function SupporterCheckoutStatus({
               契約管理へ
             </AppButtonLink>
           </>
-        ) : waiting ? (
-          <p role="status">
-            決済の結果を確認しています。Stripe からの通知の反映に数分かかることがあります。
-          </p>
         ) : (
           <>
-            <p role="status">まだ確認できていません。</p>
-            <AppButton className={linkClasses} onPress={checkStatus}>
-              状態を確認
-            </AppButton>
+            {checkoutStatus === "waiting" ? (
+              <p role="status">
+                サポーターの資格をまだ確認できていません。Stripe
+                からの通知の反映に数分かかることがあります。
+              </p>
+            ) : checkoutStatus === "resume" ? (
+              <p role="status">申込みを再開できます。</p>
+            ) : checkoutStatus === "confirm" ? (
+              <p role="status">申込みの画面から申し込めます。</p>
+            ) : (
+              <>
+                <p role="status">まだ確認できていません。</p>
+                <AppButton className={linkClasses} onPress={checkStatus}>
+                  状態を確認
+                </AppButton>
+              </>
+            )}
             {(offer?.action === "resume" || offer?.action === "confirm") && (
               <AppButtonLink to="/supporter" className={linkClasses}>
                 申込みの画面へ
               </AppButtonLink>
             )}
-            {offer?.action === "review" && contact}
+            {checkoutStatus === "checked" && offer?.action === "review" && contact}
           </>
         )}
       </AppCard.Content>

@@ -1,12 +1,6 @@
-import type { SupporterOffer } from "@tetraboard/protocol";
+import type { SupporterMembership, SupporterOffer } from "@tetraboard/protocol";
 
 export const supporterContact = "mailto:support@tetraboard.net";
-
-export type SupporterMembership = {
-  active: boolean;
-  until: string | null;
-  cancelAtPeriodEnd: boolean;
-};
 
 export function canManageSupporter(offer: SupporterOffer | null) {
   return offer?.action === "manage" || offer?.managementAvailable === true;

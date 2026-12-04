@@ -1,98 +1,151 @@
-import { useEffect, useState } from "react";
-import type { SupporterOffer } from "@tetraboard/protocol";
+import { useEffect, useRef, useState } from "react";
+import type { SupporterMembership, SupporterOffer } from "@tetraboard/protocol";
 import {
   canManageSupporter,
   readSupporterMembership,
   readSupporterOffer,
   waitForSupporter,
-  type SupporterMembership,
 } from "../supporter/supporterApi";
-import { readAccount } from "./accountApi";
 import { accountRequestGeneration, isCurrentAccountRequest } from "./accountRequestScope";
 import { useAccount } from "./useAccount";
+import type { SupporterCheckoutReturn } from "./useSupporterCheckoutReturn";
 
-const pollDelays = [0, 5_000, 10_000, 20_000, 30_000];
+const pollDelays = [5_000, 10_000, 20_000, 30_000];
+type CheckoutStatus = "waiting" | "resume" | "confirm" | "checked";
 
-export function useProfileSupporter(checkoutReturned: boolean | undefined) {
-  const { user, loading, error, generation, identityGeneration } = useAccount();
-  const profileId = user?.profileId;
-  const identity = `${profileId ?? "anonymous"}:${identityGeneration}`;
-  const scope = `${identity}:${generation}`;
+export function useProfileSupporter(checkoutReturned: SupporterCheckoutReturn | null | undefined) {
+  const { user, loading, error, generation, identityGeneration, refresh } = useAccount();
+  const scope = `${user?.profileId ?? "anonymous"}:${identityGeneration}:${generation}`;
   const [snapshot, setSnapshot] = useState<{
     scope: string;
     offer: SupporterOffer | null;
     membership: SupporterMembership | null;
-    waiting: boolean;
+    checkoutStatus: CheckoutStatus | null;
+    checkout: SupporterCheckoutReturn | null;
   }>();
-  const [retry, setRetry] = useState<{ scope: string }>();
-  const [unconfirmedFor, setUnconfirmedFor] = useState<string>();
-  const unconfirmed = unconfirmedFor === identity;
+  const [retry, setRetry] = useState(0);
+  const [dismissed, setDismissed] = useState<{
+    checkout: SupporterCheckoutReturn;
+    closedFor?: string;
+    recheckFrom?: string;
+  }>();
+  const firstViewer = useRef<{ scope: string; viewerRef: string } | null>(null);
+  const returning = dismissed?.checkout === checkoutReturned ? null : checkoutReturned;
   const ready =
-    Boolean(user) && !loading && !error && !unconfirmed && checkoutReturned !== undefined;
+    Boolean(user) &&
+    !loading &&
+    !error &&
+    checkoutReturned !== undefined &&
+    dismissed?.recheckFrom !== scope;
+  const closedForScope = dismissed?.checkout === checkoutReturned && dismissed?.closedFor === scope;
+
+  if (snapshot?.checkout && snapshot.checkout !== returning) setSnapshot(undefined);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || closedForScope) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const requestGeneration = accountRequestGeneration();
+    const requestGeneration = generation ?? accountRequestGeneration();
     const current = () => isCurrentAccountRequest(requestGeneration, signal);
     const getOffer = () => readSupporterOffer(signal).catch(() => null);
     const getMembership = () => readSupporterMembership(signal).catch(() => null);
-    async function matchesSession() {
+
+    function matchesFirstViewer(value: { viewerRef?: string } | null) {
       if (!current()) return false;
-      // 別タブで Cookie が変わっていても、このタブの認証世代は変わらない場合があります。
-      const sessionUser = await readAccount(signal).catch(() => null);
-      if (!current()) return false;
-      if (profileId && sessionUser?.profileId === profileId && !sessionUser.isGuest) return true;
-      setUnconfirmedFor(identity);
-      controller.abort();
-      return false;
+      if (!value?.viewerRef) return true;
+      if (firstViewer.current?.scope === scope)
+        return firstViewer.current.viewerRef === value.viewerRef;
+      firstViewer.current = { scope, viewerRef: value.viewerRef };
+      return true;
     }
-    const show = (
+
+    function forReturn<T extends { viewerRef?: string }>(value: T | null): T | null {
+      if (!current() || !returning || !value) return null;
+      if (value.viewerRef === returning.viewerRef && matchesFirstViewer(value)) return value;
+      // Cookie が切り替わっている場合は、通常の導線を読み直す前に本人を確認します。
+      setSnapshot(undefined);
+      setDismissed({ checkout: returning, recheckFrom: scope });
+      controller.abort();
+      void refresh("supporter-return");
+      return null;
+    }
+
+    function show(
       offer: SupporterOffer | null,
       membership: SupporterMembership | null,
-      waiting = false,
-    ) => {
-      if (current()) setSnapshot({ scope, offer, membership, waiting });
-    };
+      checkoutStatus: CheckoutStatus | null = null,
+    ) {
+      if (!current()) return;
+      if (returning && membership?.active === false && offer?.action === "closed") {
+        setDismissed({ checkout: returning, closedFor: scope });
+        setSnapshot({ scope, offer, membership: null, checkoutStatus: null, checkout: null });
+      } else {
+        setSnapshot({ scope, offer, membership, checkoutStatus, checkout: returning ?? null });
+      }
+    }
 
     void (async () => {
-      if (checkoutReturned) {
-        const manual = retry?.scope === scope;
-        const offerRead = manual ? getOffer() : null;
-        let membership = null;
-        for (const delay of manual ? [0] : pollDelays) {
-          if (delay) await waitForSupporter(delay, signal);
-          if (!current()) return;
-          membership = await getMembership();
-          if (!(await matchesSession())) return;
-          if (membership?.active) break;
+      if (returning) {
+        const [offer, membership] = await Promise.all([
+          getOffer().then(forReturn),
+          getMembership().then(forReturn),
+        ]);
+        if (!current()) return;
+        if (membership?.active || (membership && offer?.action === "closed")) {
+          show(offer, membership, "checked");
+          return;
         }
-        if (membership?.active) show(null, membership, true);
-        const offer = await (offerRead ?? getOffer());
-        if (await matchesSession()) show(offer, membership);
+        if (
+          returning.kind === "cancel" &&
+          membership &&
+          offer &&
+          (offer.action === "resume" || offer.action === "confirm")
+        ) {
+          show(offer, membership, offer.action);
+          return;
+        }
+        if (offer || membership) show(offer, membership, "waiting");
+        let latestMembership = membership;
+        for (const delay of pollDelays) {
+          await waitForSupporter(delay, signal);
+          if (!current()) return;
+          const updated = forReturn(await getMembership());
+          if (!current()) return;
+          if (!updated) continue;
+          latestMembership = updated;
+          if (updated.active) {
+            show(offer, updated, "checked");
+            break;
+          }
+        }
+        const latestOffer = forReturn(await getOffer());
+        show(latestOffer ?? offer, latestMembership, "checked");
         return;
       }
 
       const offer = await getOffer();
-      if (!current()) return;
+      if (!matchesFirstViewer(offer)) return;
       show(offer, null);
-      if (canManageSupporter(offer)) show(offer, await getMembership());
+      if (canManageSupporter(offer)) {
+        const membership = await getMembership();
+        if (matchesFirstViewer(membership)) show(offer, membership);
+      }
     })();
     return () => controller.abort();
-  }, [checkoutReturned, identity, profileId, ready, retry, scope]);
+  }, [closedForScope, generation, ready, refresh, retry, returning, scope]);
 
-  const view = snapshot?.scope === scope ? snapshot : undefined;
-  const offer = ready ? (view?.offer ?? null) : null;
+  const view =
+    ready && snapshot?.scope === scope && snapshot.checkout === (returning ?? null)
+      ? snapshot
+      : undefined;
   return {
-    showCheckoutStatus: checkoutReturned && !unconfirmed,
-    offer,
+    offer: view?.offer ?? null,
     membership: view?.membership ?? null,
-    waiting: !view || view.waiting,
+    checkoutStatus: returning ? (view?.checkoutStatus ?? null) : null,
     checkStatus() {
-      if (!view || view.waiting) return;
-      setSnapshot({ ...view, waiting: true });
-      setRetry({ scope });
+      if (!returning || !view || view.checkoutStatus === "waiting") return;
+      setSnapshot(undefined);
+      setRetry((previous) => previous + 1);
     },
   };
 }

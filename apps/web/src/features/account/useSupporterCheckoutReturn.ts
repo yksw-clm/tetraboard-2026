@@ -3,21 +3,48 @@ import { useLocation, useNavigate } from "react-router";
 import { consumeSupporterCheckoutReturn } from "./supporterCheckoutReturn";
 import { useAccount } from "./useAccount";
 
-export function useSupporterCheckoutReturn(enabled: boolean): boolean | undefined {
+export type SupporterCheckoutReturn = { kind: "return" | "cancel"; viewerRef: string };
+
+export function useSupporterCheckoutReturn(
+  enabled: boolean,
+): SupporterCheckoutReturn | null | undefined {
   const { user, loading, error, identityGeneration, isConfirmedSession } = useAccount();
   const location = useLocation();
   const navigate = useNavigate();
   const hasQuery = enabled && new URLSearchParams(location.search).has("supporter");
-  const returning = enabled && (hasQuery || location.state?.supporterCheckoutReturn === true);
+  const [arrival, setArrival] = useState<{ kind: SupporterCheckoutReturn["kind"] | null }>();
   const handled = useRef(false);
   const [result, setResult] = useState<{
+    checkout: SupporterCheckoutReturn | null;
     profileId: string | null;
     identityGeneration: number | undefined;
   }>();
 
   useEffect(() => {
+    if (!enabled) return;
+    function resetAfterRestore(event: PageTransitionEvent) {
+      if (!event.persisted) return;
+      handled.current = true;
+      setArrival(undefined);
+      setResult(undefined);
+    }
+    window.addEventListener("pageshow", resetAfterRestore);
+    return () => window.removeEventListener("pageshow", resetAfterRestore);
+  }, [enabled]);
+
+  useEffect(() => {
     if (!hasQuery) return;
     const params = new URLSearchParams(location.search);
+    const kind = params.get("supporter");
+    const navigation = performance.getEntriesByType?.("navigation")[0] as
+      | PerformanceNavigationTiming
+      | undefined;
+    // 実際のクエリと読み込み種別を、履歴を置換する前に確認します。
+    // eslint-disable-next-line react/set-state-in-effect
+    setArrival({
+      kind:
+        navigation?.type === "navigate" && (kind === "return" || kind === "cancel") ? kind : null,
+    });
     params.delete("supporter");
     void navigate(
       { pathname: location.pathname, search: params.toString(), hash: location.hash },
@@ -27,30 +54,35 @@ export function useSupporterCheckoutReturn(enabled: boolean): boolean | undefine
 
   useEffect(() => {
     if (
-      !returning ||
+      !arrival ||
       hasQuery ||
       loading ||
-      error ||
       handled.current ||
-      isConfirmedSession?.(user) === false
+      (!error && isConfirmedSession?.(user) === false)
     )
       return;
     handled.current = true;
-    const profileId = consumeSupporterCheckoutReturn();
-    // URLの置換後、確認済みの本人についてだけ復帰の記録を消費します。
+    const record = consumeSupporterCheckoutReturn();
+    const matches = Boolean(
+      !error && user && !user.isGuest && record?.profileId === user.profileId,
+    );
+    // 照合できない場合も記録を消費し、通常のマイページへ戻します。
     // eslint-disable-next-line react/set-state-in-effect
     setResult({
-      profileId: user && !user.isGuest && profileId === user.profileId ? profileId : null,
+      checkout:
+        matches && record && arrival.kind
+          ? { kind: arrival.kind, viewerRef: record.viewerRef }
+          : null,
+      profileId: matches ? (record?.profileId ?? null) : null,
       identityGeneration,
     });
-  }, [returning, hasQuery, loading, error, user, identityGeneration, isConfirmedSession]);
+  }, [arrival, hasQuery, loading, error, user, identityGeneration, isConfirmedSession]);
 
-  if (!returning) return false;
+  if (!enabled || (!hasQuery && !arrival)) return null;
   if (!result) return undefined;
-  return Boolean(
-    result.profileId &&
-    result.profileId === user?.profileId &&
-    !user.isGuest &&
-    result.identityGeneration === identityGeneration,
-  );
+  return result.profileId === user?.profileId &&
+    !user?.isGuest &&
+    result.identityGeneration === identityGeneration
+    ? result.checkout
+    : null;
 }

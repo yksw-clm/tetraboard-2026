@@ -1,6 +1,9 @@
 import { SupporterCheckoutStatus, SupporterNavigation } from "./ProfileSupporter";
 import { useProfileSupporter } from "./useProfileSupporter";
-import { useSupporterCheckoutReturn } from "./useSupporterCheckoutReturn";
+import {
+  useSupporterCheckoutReturn,
+  type SupporterCheckoutReturn,
+} from "./useSupporterCheckoutReturn";
 import { GuestAccountControls } from "./GuestAccountControls";
 import { AccountPageShell } from "./AccountPageShell";
 import { RegistrationBenefits } from "./RegistrationBenefits";
@@ -225,7 +228,7 @@ function AccountProfilePage({
   user: AccountProfile;
   selection: ReturnType<typeof useAccountSelection>;
   error: string | null;
-  checkoutReturned: boolean | undefined;
+  checkoutReturned: SupporterCheckoutReturn | null | undefined;
 }) {
   const supporter = useProfileSupporter(checkoutReturned);
   const showGameRatings = !user.isGuest;
@@ -254,7 +257,9 @@ function AccountProfilePage({
         game={game}
         profile={
           <>
-            {supporter.showCheckoutStatus && <SupporterCheckoutStatus {...supporter} />}
+            {supporter.checkoutStatus && (
+              <SupporterCheckoutStatus {...supporter} checkoutStatus={supporter.checkoutStatus} />
+            )}
             <AccountProfileCard
               user={user}
               notice={notice}

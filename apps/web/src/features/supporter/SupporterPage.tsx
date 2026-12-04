@@ -11,7 +11,10 @@ import { AccountLinkDialog } from "../account/AccountLinkDialog";
 import { AccountPageShell } from "../account/AccountPageShell";
 import { accountRequestGeneration, isCurrentAccountRequest } from "../account/accountRequestScope";
 import { saveRegistrationReturn } from "../account/registrationReturn";
-import { saveSupporterCheckoutReturn } from "../account/supporterCheckoutReturn";
+import {
+  saveSupporterCheckoutReturn,
+  saveSupporterSetupReturn,
+} from "../account/supporterCheckoutReturn";
 import { useAccount } from "../account/useAccount";
 import { readSupporterOffer, supporterContact, waitForSupporter } from "./supporterApi";
 import { SupporterConfirmation, SupporterDocuments, SupporterTerms } from "./SupporterConfirmation";
@@ -157,7 +160,7 @@ function SupporterPurchase() {
             failCheckout(uncertainCheckout, true);
             return;
           }
-          saveSupporterCheckoutReturn(user.profileId);
+          saveSupporterCheckoutReturn(user.profileId, offer.viewerRef);
           window.location.assign(url.href);
           leaving = true;
           return;
@@ -185,8 +188,7 @@ function SupporterPurchase() {
             return;
           }
           if (code === "review") {
-            showDescription();
-            setOffer({ ...offer, action: "review" });
+            refreshOffer();
             return;
           }
           break;
@@ -373,7 +375,12 @@ function SupporterOfferAction({
           <p>
             申込みの前に、プロフィールの設定（またはゲストの記録の引き継ぎの確認）を終えてください。
           </p>
-          <AppButtonLink className="min-h-11" appearance="primary" to={setupPath}>
+          <AppButtonLink
+            className="min-h-11"
+            appearance="primary"
+            to={setupPath}
+            onClick={() => saveSupporterSetupReturn(offer.viewerRef)}
+          >
             設定を続ける
           </AppButtonLink>
         </>

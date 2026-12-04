@@ -10,7 +10,7 @@ import { AppIcon } from "../../shared/ui/AppIcon";
 import { useAccount } from "./useAccount";
 import { accountRequest } from "./accountApi";
 import { createAccountSelection } from "./useAccountSelection";
-import { clearSupporterCheckoutReturn } from "./supporterCheckoutReturn";
+import { clearSupporterCheckoutReturn, clearSupporterSetupReturn } from "./supporterCheckoutReturn";
 import {
   clearRegistrationReturn,
   registrationPath,
@@ -37,6 +37,7 @@ export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
       update(null);
       clearRegistrationReturn();
       clearSupporterCheckoutReturn();
+      clearSupporterSetupReturn();
       window.location.replace(gameCatalog[defaultGameId].lobbyPath);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "ログアウトできませんでした。");

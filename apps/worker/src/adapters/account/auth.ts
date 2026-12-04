@@ -214,15 +214,20 @@ export async function accountSessionIdentity(
   const user = await new D1AccountProfiles(env.APP_DB).sessionProfile(session.user.id);
   return user ? { user, sessionId: session.session.id } : null;
 }
-export async function accountIdentity(request: Request, env: AuthEnv) {
+export async function accountIdentityWithSession(request: Request, env: AuthEnv) {
   const identity = await accountSessionIdentity(request, env);
   if (identity) {
     await suspendGuestSession(request, env);
-    return identity.user;
+    return identity;
   }
   // 登録セッションの失効時に、別のゲストへ自動で切り替えません。
   if (hasAccountSessionCookie(request)) return null;
-  return guestIdentity(request, env);
+  const user = await guestIdentity(request, env);
+  return user ? { user, sessionId: null } : null;
+}
+
+export async function accountIdentity(request: Request, env: AuthEnv) {
+  return (await accountIdentityWithSession(request, env))?.user ?? null;
 }
 
 export async function registeredIdentity(request: Request, env: AuthEnv) {

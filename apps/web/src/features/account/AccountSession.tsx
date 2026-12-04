@@ -233,7 +233,11 @@ export function AccountLayout() {
     ) : !supporterCheckoutReturn &&
       (location.pathname === "/account" || location.pathname === "/account/setup") ? (
       <RegistrationCompletion
+        key={
+          location.state?.supporterSetupDeclined === true ? "supporter-setup-declined" : undefined
+        }
         guestMergePending={guestMergePending}
+        generation={state.generation}
         enabled={Boolean(
           state.user?.profileCompleted &&
           !state.user.isGuest &&
