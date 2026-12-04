@@ -9,6 +9,9 @@ export type ItemEvidence = {
   invoiceIds?: string[];
   paymentIdsByInvoice?: Record<string, string[]>;
   outsideContractId?: string | null;
+  itemContractId?: string | null;
+  invoiceContractId?: string | null;
+  lineContractIds?: (string | null)[] | null;
   invoiceId?: string | null;
   invoiceStatus?: string | null;
   amountPaid?: number | null;
@@ -32,7 +35,7 @@ export function candidateContractIds(work: WithdrawalWork, evidence: ItemEvidenc
 export function observedInvoiceIds(evidence: ItemEvidence) {
   return new Set([
     ...(evidence.invoiceIds ?? []),
-    ...(evidence.invoiceId && evidence.status !== "outside" ? [evidence.invoiceId] : []),
+    ...(evidence.invoiceId ? [evidence.invoiceId] : []),
     ...(evidence.listedInvoiceId ? [evidence.listedInvoiceId] : []),
   ]);
 }
@@ -63,7 +66,7 @@ export function rememberListedItems(
         '$.listedGeneration',?5,
         '$.invoiceIds',json((SELECT json_group_array(id) FROM (
           SELECT value AS id FROM json_each(w.evidence,'$.invoiceIds')
-          UNION SELECT json_extract(w.evidence,'$.invoiceId') WHERE json_extract(w.evidence,'$.status') IS NOT 'outside'
+          UNION SELECT json_extract(w.evidence,'$.invoiceId')
           UNION SELECT json_extract(w.evidence,'$.listedInvoiceId')
           UNION SELECT ${newInvoice}
         ) WHERE id IS NOT NULL)))

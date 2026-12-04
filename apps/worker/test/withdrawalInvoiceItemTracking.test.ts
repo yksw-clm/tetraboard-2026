@@ -1,15 +1,12 @@
 import { expect, test } from "vitest";
 import {
-  adminAccount,
   completeEvent,
   customerId,
   db,
-  invoice,
   line,
   list,
   priceId,
   subscription,
-  webRequest,
 } from "./paymentFixtures";
 import {
   activeContract,
@@ -26,78 +23,16 @@ import {
   stripeWithdrawal,
 } from "./withdrawalFixtures";
 
+import {
+  cases,
+  destination,
+  firstInvoice,
+  item,
+  itemId,
+  nextInvoice,
+} from "./withdrawalInvoiceItemFixtures";
+
 supporterOperationFixtures();
-
-const itemId = "ii_unbound_item";
-const firstInvoice = "in_first_destination";
-const nextInvoice = "in_next_destination";
-const item = (id: string, destination: string | null) => ({
-  id,
-  object: "invoiceitem",
-  amount: 480,
-  customer: customerId,
-  livemode: false,
-  parent: null,
-  pricing: { type: "price_details", price_details: { price: priceId } },
-  invoice: destination,
-});
-
-function destination(id: string, itemIdInInvoice: string | null, terminal = false) {
-  return {
-    ...invoice(id, []),
-    customer: customerId,
-    parent: null,
-    currency: "jpy",
-    status: terminal ? "void" : "open",
-    auto_advance: !terminal,
-    amount_paid: 0,
-    lines: list(
-      itemIdInInvoice
-        ? [
-            {
-              ...line(contractId, 1, 10),
-              parent: {
-                type: "invoice_item_details",
-                invoice_item_details: {
-                  invoice_item: itemIdInInvoice,
-                  subscription: null,
-                  proration: false,
-                },
-              },
-            },
-          ]
-        : [],
-    ),
-  };
-}
-
-async function cases(accountId: string) {
-  const admin = await adminAccount();
-  const send = (suffix: string, body: object) =>
-    webRequest(
-      "/api/admin/payments/withdrawals" + suffix,
-      {
-        method: "POST",
-        headers: admin.headers,
-        body: JSON.stringify(body),
-      },
-      admin.adminEnv,
-    );
-  return {
-    read: async () =>
-      (await send("", { accountId }).response).json<{
-        requestedAtMs: number;
-        generation: number;
-        items: { issue: string; targetId: string; evidence: Record<string, unknown> }[];
-      }>(),
-    async refresh() {
-      const { requestedAtMs, generation } = await this.read();
-      const result = send("/reconcile", { accountId, requestedAtMs, generation, confirm: true });
-      expect((await result.response).status).toBe(202);
-      await result.settled();
-    },
-  };
-}
 
 test("初回の後続ページで別請求に付いた候補を保持し、503 と 404 の間も元受付を完了しない", async () => {
   const account = await registered();
@@ -247,7 +182,7 @@ test("最新の請求先への移動と署名削除で、以前の請求の未�
   await admin.refresh();
   expect(await status(accepted.receipt)).toBe("processing");
   expect(await row()).toMatchObject({
-    evidence: { status: "outside", blockingInvoiceId: firstInvoice },
+    evidence: { invoiceId: firstInvoice, blockingInvoiceId: firstInvoice },
   });
   latest = null;
   price = priceId;
@@ -304,6 +239,7 @@ test.each([false, true])(
     const secondPrice = changedPrice ? "price_other_approved" : priceId;
     let secondEnded = false;
     let lastPrice = secondPrice;
+    let terminal = false;
     stripe.sessionHandler = (url, init) => {
       if (url.pathname === `/v1/subscriptions/${secondContract}`) {
         if (init?.method === "DELETE") secondEnded = true;
@@ -323,7 +259,7 @@ test.each([false, true])(
           pricing: { price_details: { price: lastPrice } },
         });
       if (url.pathname === `/v1/invoices/${firstInvoice}`)
-        return Response.json(destination(firstInvoice, itemId));
+        return Response.json(destination(firstInvoice, itemId, terminal));
       if (url.pathname === "/v1/invoice_payments") return Response.json(list([]));
     };
     await activeContract(account, contractId, Date.now());
@@ -348,6 +284,9 @@ test.each([false, true])(
       }),
     ]);
     lastPrice = "price_unrelated_after_lookup";
+    await admin.refresh();
+    expect(await status(accepted.receipt)).toBe("processing");
+    terminal = true;
     await admin.refresh();
     expect(await status(accepted.receipt)).toBe("complete");
     expect(stripe.calls.filter((call) => /^(POST|DELETE)/.test(call)).sort()).toEqual([

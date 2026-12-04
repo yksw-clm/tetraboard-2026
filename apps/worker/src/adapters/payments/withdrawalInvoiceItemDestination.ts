@@ -1,6 +1,6 @@
 import { readWithdrawalContract } from "./withdrawalContracts";
 import type { ItemEvidence } from "./withdrawalInvoiceItemEvidence";
-import type { WithdrawalOutcome } from "./withdrawalStore";
+import type { WithdrawalOutcome, WithdrawalStore } from "./withdrawalStore";
 import {
   PaymentReconciliationError,
   ReconciliationBudgetExceeded,
@@ -17,42 +17,28 @@ import {
   stripeInvoicePayment,
 } from "./withdrawalInvoices";
 import { invoiceSubscriptionId, nextPageAfter, stripeInvoiceLine, stripePage } from "./stripeReads";
-import type { WithdrawalStore } from "./withdrawalStore";
 
-export function retrieveItemInvoice(
-  store: WithdrawalStore,
-  id: string,
-  budget: ReconciliationBudget,
-) {
-  return retrieveWithdrawalInvoice(store, id, budget).catch((error: unknown) => {
-    if (error instanceof PaymentReconciliationError && error.kind === "missing") return null;
-    throw error;
-  });
-}
-
-export async function invoiceContainsItem(
+async function invoiceItemLineContracts(
   store: WithdrawalStore,
   invoice: Stripe.Invoice,
   id: string,
   budget: ReconciliationBudget,
-  subscription?: string,
 ) {
+  const contracts = new Set<string | null>();
+  const seenLines = new Set<string>();
   let page = invoice.lines;
-  let after: string | null = null;
   for (;;) {
-    if (
-      page.data.some(
-        ({ parent }) =>
-          parent?.type === "invoice_item_details" &&
-          parent.invoice_item_details?.invoice_item === id &&
-          (subscription === undefined || parent.invoice_item_details.subscription === subscription),
+    for (const { id: lineId, parent } of page.data) {
+      if (seenLines.has(lineId)) throw new PaymentReconciliationError("other");
+      seenLines.add(lineId);
+      if (
+        parent?.type === "invoice_item_details" &&
+        parent.invoice_item_details?.invoice_item === id
       )
-    )
-      return true;
+        contracts.add(stripeObjectId(parent.invoice_item_details.subscription));
+    }
     const next = nextPageAfter(page);
-    if (!next) return false;
-    if (next === after) throw new Error("Invalid destination invoice line pagination");
-    after = next;
+    if (!next) return [...contracts];
     page = await budgetedStripeRequest(
       budget,
       (options) =>
@@ -102,7 +88,7 @@ async function inspectMovedInvoicePayments(
       }
       const next = nextPageAfter(page);
       if (!next) break;
-      if (next === after) throw new Error("Invalid destination invoice payment pagination");
+      if (next === after) throw new PaymentReconciliationError("other");
       after = next;
     }
     const issue = await checkMovedPayments(store, invoice, latest, ids, budget, provenOutside);
@@ -187,18 +173,20 @@ export async function checkPriorDestinations(
   currentId: string | null,
 ): Promise<ItemCheck> {
   const discovered = [...(current.discovered ?? [])];
-  let evidence = current.evidence;
+  let evidence =
+    current.issue && currentId
+      ? { ...current.evidence, blockingInvoiceId: currentId }
+      : current.evidence;
   for (const id of priorIds) {
     if (id === currentId) continue;
-    const excluded = current.evidence.status === "outside" && current.evidence.invoiceId === id;
-    const prior = await checkDestination(context, id, evidence, excluded ? "outside" : "prior");
+    const prior = await checkDestination(context, id, evidence);
     evidence = prior.evidence;
     discovered.push(...(prior.discovered ?? []));
     if (prior.issue)
       return {
-        issue: prior.issue,
+        issue: current.issue ?? prior.issue,
         discovered,
-        evidence: { ...evidence, blockingInvoiceId: id },
+        evidence: { ...evidence, blockingInvoiceId: evidence.blockingInvoiceId ?? id },
       };
   }
   return { ...current, evidence, discovered };
@@ -208,52 +196,95 @@ export async function checkDestination(
   context: ItemContext,
   id: string,
   previous: ItemEvidence,
-  mode: "current" | "prior" | "outside",
+  current?: { itemContract: string | null },
 ): Promise<ItemCheck> {
-  const { store, owner, budget, itemId, contracts } = context;
-  const invoice = await retrieveItemInvoice(store, id, budget);
-  const evidence =
-    mode === "current" || (mode === "outside" && previous.invoiceId === id)
-      ? {
-          ...previous,
-          invoiceStatus: invoice?.status ?? null,
-          amountPaid: invoice?.amount_paid ?? null,
-        }
-      : previous;
-  if (!invoice || stripeObjectId(invoice.customer) !== owner.customer)
-    return { issue: "invoice_item_destination", evidence };
-  const containsItem =
-    (mode !== "outside" || Boolean(evidence.outsideContractId)) &&
-    (await invoiceContainsItem(store, invoice, itemId, budget));
-  if (mode === "current" && !containsItem) return { issue: "invoice_item_destination", evidence };
-  const parent = invoiceSubscriptionId(invoice);
-  if (mode !== "outside" && parent && contracts.has(parent)) {
-    const matched = await verifiedItemContract(context, parent);
-    if (matched?.customer !== owner.customer)
+  const { store, owner, budget, itemId } = context;
+  let evidence = previous;
+  try {
+    const invoice = await retrieveWithdrawalInvoice(store, id, budget);
+    if (!invoice || stripeObjectId(invoice.customer) !== owner.customer)
       return { issue: "invoice_item_destination", evidence };
-    // The Stripe invoice's verified subscription owns the payment, even if the item has several candidates.
-    return {
-      issue:
-        invoice.status === "void" || invoice.status === "paid"
-          ? undefined
-          : "invoice_item_collection",
+    const parent = invoiceSubscriptionId(invoice) ?? null;
+    if (current) {
+      evidence = {
+        ...evidence,
+        invoiceStatus: invoice.status,
+        amountPaid: invoice.amount_paid,
+        invoiceContractId: parent,
+      };
+    }
+    const lineContracts = await invoiceItemLineContracts(store, invoice, itemId, budget);
+    if (current) evidence = { ...evidence, lineContractIds: lineContracts };
+    const agrees =
+      parent !== null &&
+      parent === current?.itemContract &&
+      lineContracts.length === 1 &&
+      lineContracts[0] === parent;
+    const known = parent !== null && context.contracts.has(parent);
+    if (known && (!current || agrees))
+      return await checkOwnedInvoice(context, invoice, parent, evidence);
+    const provenOutside = agrees && !known;
+    if (provenOutside) evidence = { ...evidence, status: "outside", outsideContractId: parent };
+    return await checkDestinationPayments(
+      context,
+      invoice,
       evidence,
-      discovered: [store.discover("invoice", id, parent)],
-    };
+      Boolean(current) || lineContracts.length > 0,
+      provenOutside,
+    );
+  } catch (error) {
+    if (error instanceof PaymentReconciliationError && error.kind === "missing")
+      return { issue: "invoice_item_destination", evidence };
+    if (
+      error instanceof PaymentReconciliationError ||
+      error instanceof ReconciliationBudgetExceeded
+    )
+      return { issue: "invoice_item_unverified", evidence };
+    throw error;
   }
-  const outside =
-    mode === "outside" &&
-    parent &&
-    parent === evidence.outsideContractId &&
-    !contracts.has(parent) &&
-    (await invoiceContainsItem(store, invoice, itemId, budget, parent));
+}
+
+async function checkOwnedInvoice(
+  context: ItemContext,
+  invoice: Stripe.Invoice,
+  parent: string,
+  evidence: ItemEvidence,
+): Promise<ItemCheck> {
+  const matched = await verifiedItemContract(context, parent);
+  if (matched?.customer !== context.owner.customer)
+    return { issue: "invoice_item_destination", evidence };
+  return {
+    issue:
+      invoice.status === "void" || invoice.status === "paid"
+        ? undefined
+        : "invoice_item_collection",
+    evidence,
+    discovered: [
+      context.store.discover("invoice", invoice.id, parent),
+      ...context.store.discoverMany(
+        "payment",
+        evidence.paymentIdsByInvoice?.[invoice.id] ?? [],
+        invoice.id,
+      ),
+    ],
+  };
+}
+
+async function checkDestinationPayments(
+  { store, budget }: ItemContext,
+  invoice: Stripe.Invoice,
+  evidence: ItemEvidence,
+  present: boolean,
+  provenOutside: boolean,
+): Promise<ItemCheck> {
+  const id = invoice.id;
   const payments = await inspectMovedInvoicePayments(
     store,
     invoice,
     budget,
     evidence.paymentIdsByInvoice?.[id] ?? [],
-    containsItem && !outside,
-    Boolean(outside),
+    present && !provenOutside,
+    provenOutside,
   );
   return {
     issue: payments.issue,

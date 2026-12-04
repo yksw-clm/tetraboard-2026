@@ -121,22 +121,19 @@ async function inspectItem(
     const id = stripeObjectId(item.invoice);
     const priorIds = observedInvoiceIds(previous);
     evidence = newItemObservation(previous, priorIds, id);
+    evidence.itemContractId =
+      item.parent?.type === "subscription_details"
+        ? stripeObjectId(item.parent.subscription_details?.subscription)
+        : null;
     const disposition = await latestItemDisposition(context, item);
     evidence.candidateContractIds = [...context.contracts];
-    if (disposition === "unknown") return { issue: "invoice_item_ownership", evidence };
-    const outsideContractId = stripeObjectId(item.parent?.subscription_details?.subscription);
-    const mode = disposition === "outside" ? "outside" : "current";
-    if (mode === "outside") {
-      if (!outsideContractId) evidence.invoiceIds = [...priorIds];
-      evidence.status = "outside";
-      evidence.outsideContractId = outsideContractId;
-    }
-    const checkedId = mode === "outside" && !outsideContractId ? null : id;
-    const current = checkedId
-      ? await checkDestination(context, checkedId, evidence, mode)
-      : { issue: mode === "current" ? "invoice_item_pending" : undefined, evidence };
+    const current = id
+      ? await checkDestination(context, id, evidence, {
+          itemContract: disposition === "unknown" ? null : evidence.itemContractId,
+        })
+      : checkUnattachedItem(disposition, evidence);
     evidence = current.evidence;
-    return await checkPriorDestinations(context, current, priorIds, checkedId);
+    return await checkPriorDestinations(context, current, priorIds, id);
   } catch (error) {
     if (
       error instanceof PaymentReconciliationError ||
@@ -147,7 +144,22 @@ async function inspectItem(
   }
 }
 
-function newItemObservation(previous: ItemEvidence, priorIds: Set<string>, id: string | null) {
+function checkUnattachedItem(
+  disposition: ReturnType<typeof itemDisposition>,
+  evidence: ItemEvidence,
+) {
+  if (disposition === "outside") return { evidence: { ...evidence, status: "outside" as const } };
+  return {
+    issue: disposition === "unknown" ? "invoice_item_ownership" : "invoice_item_pending",
+    evidence,
+  };
+}
+
+function newItemObservation(
+  previous: ItemEvidence,
+  priorIds: Set<string>,
+  id: string | null,
+): ItemEvidence {
   return {
     ...previous,
     invoiceId: id,
@@ -157,6 +169,9 @@ function newItemObservation(previous: ItemEvidence, priorIds: Set<string>, id: s
     blockingInvoiceId: null,
     status: undefined,
     outsideContractId: null,
+    itemContractId: null,
+    invoiceContractId: null,
+    lineContractIds: null,
   };
 }
 
