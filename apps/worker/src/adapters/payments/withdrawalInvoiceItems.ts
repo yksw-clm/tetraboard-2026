@@ -1,39 +1,40 @@
-import { readWithdrawalIntent } from "./withdrawalCharge";
-import { unpaidSourceIssue } from "./withdrawalInvoicePayments";
+import { invoiceId } from "./withdrawalInvoices";
 import {
   PaymentReconciliationError,
+  ReconciliationBudgetExceeded,
   stripeObjectId,
   type ReconciliationBudget,
 } from "@tetraboard/context-payments";
 import type Stripe from "stripe";
 import { budgetedStripeRequest } from "./stripe";
-import {
-  invoiceSubscriptionId,
-  nextPageAfter,
-  stripeInvoiceLine,
-  stripeModeResource,
-  stripePage,
-} from "./stripeReads";
+import { nextPageAfter, stripeModeResource, stripePage } from "./stripeReads";
 import { readWithdrawalContract } from "./withdrawalContracts";
 import { invoiceItemId, readWithdrawalDeletion } from "./withdrawalDeletionEvidence";
 import {
-  matchesInvoicePayment,
-  retrieveWithdrawalInvoice,
-  stripeInvoicePayment,
-} from "./withdrawalInvoices";
+  checkDestination,
+  checkPriorDestinations,
+  verifiedItemContract,
+  type ItemContext,
+} from "./withdrawalInvoiceItemDestination";
+import {
+  candidateContractIds,
+  itemDisposition,
+  observedInvoiceIds,
+  readItemEvidence,
+  rememberListedItems,
+  type ItemEvidence,
+} from "./withdrawalInvoiceItemEvidence";
 import type { WithdrawalOutcome, WithdrawalStore, WithdrawalWork } from "./withdrawalStore";
 
-type ItemOwner = NonNullable<Awaited<ReturnType<typeof readWithdrawalContract>>>;
-
-function ownedInvoiceItem(item: Stripe.InvoiceItem, owner: ItemOwner, livemode: boolean) {
+function stripeInvoiceItem(item: Stripe.InvoiceItem) {
+  const destination = stripeObjectId(item.invoice);
   return (
     stripeModeResource(item) &&
     item.object === "invoiceitem" &&
     invoiceItemId.test(item.id) &&
     Number.isSafeInteger(item.amount) &&
-    stripeObjectId(item.customer) === owner.customer &&
-    item.livemode === livemode &&
-    (item.invoice === null || stripeObjectId(item.invoice) !== null)
+    stripeObjectId(item.customer) !== null &&
+    (item.invoice === null || (destination !== null && invoiceId.test(destination)))
   );
 }
 
@@ -57,25 +58,22 @@ export async function scanWithdrawalInvoiceItems(
         },
         options,
       ),
-    stripePage((item) => ownedInvoiceItem(item, contract, livemode)),
+    stripePage(stripeInvoiceItem),
   );
-  const ids = page.data
-    .filter((item) => {
-      const parent = stripeObjectId(item.parent?.subscription_details?.subscription);
-      return (
-        item.amount !== 0 &&
-        (parent === contract.subscription.id ||
-          (item.invoice === null &&
-            item.parent === null &&
-            stripeObjectId(item.pricing?.price_details?.price) === contract.price))
-      );
-    })
-    .map(({ id }) => id);
+  const contracts = new Set([contract.subscription.id]);
+  const candidates = page.data
+    .filter(
+      (item) =>
+        stripeObjectId(item.customer) === contract.customer &&
+        item.livemode === livemode &&
+        itemDisposition(item, contract.price, contracts) === "candidate",
+    )
+    .map((item) => ({ id: item.id, invoiceId: stripeObjectId(item.invoice) }));
   const next = nextPageAfter(page);
   if (next && next === work.cursor) throw new Error("Invalid invoice item pagination");
   return {
     cursor: next,
-    discovered: store.discoverMany("invoice_item", ids, contract.subscription.id),
+    discovered: rememberListedItems(store, contract.subscription.id, candidates),
   };
 }
 
@@ -85,165 +83,131 @@ export async function reconcileWithdrawalInvoiceItem(
   correlator: string,
   budget: ReconciliationBudget,
 ): Promise<WithdrawalOutcome> {
-  const contract =
-    work.parent_id && (await readWithdrawalContract(store, work.parent_id, correlator, budget));
-  if (!contract || !invoiceItemId.test(work.target_id)) return { issue: "invoice_item_ownership" };
-  const { stripe, livemode } = store.connection;
-  const item = await budgetedStripeRequest(
+  const evidence = readItemEvidence(work);
+  const contracts = candidateContractIds(work, evidence);
+  if (!work.parent_id || !invoiceItemId.test(work.target_id))
+    return { issue: "invoice_item_ownership" };
+  const owner = await readWithdrawalContract(store, work.parent_id, correlator, budget);
+  if (!owner) return { issue: "invoice_item_ownership" };
+  const context = {
+    store,
+    owner,
+    contracts,
+    correlator,
     budget,
-    (options) => stripe.invoiceItems.retrieve(work.target_id, {}, options),
-    (value) => ownedInvoiceItem(value, contract, livemode) && value.id === work.target_id,
+    itemId: work.target_id,
+    verifiedContracts: new Map([[owner.subscription.id, owner]]),
+  };
+  return inspectItem(context, evidence);
+}
+
+async function inspectItem(
+  context: ItemContext,
+  previous: ItemEvidence,
+): Promise<WithdrawalOutcome> {
+  const { store, owner } = context;
+  const { livemode } = store.connection;
+  let evidence = previous;
+  try {
+    const item = await retrieveItem(context);
+    if (!item) {
+      const deleted = await readDeletedItemEvidence(context, previous);
+      if (!deleted) return { issue: "invoice_item_missing" };
+      evidence = deleted;
+      return await checkPriorDestinations(context, { evidence }, observedInvoiceIds(deleted), null);
+    }
+    if (item.livemode !== livemode || stripeObjectId(item.customer) !== owner.customer)
+      return { issue: "invoice_item_ownership" };
+    const id = stripeObjectId(item.invoice);
+    const priorIds = observedInvoiceIds(previous);
+    evidence = newItemObservation(previous, priorIds, id);
+    const disposition = await latestItemDisposition(context, item);
+    evidence.candidateContractIds = [...context.contracts];
+    if (disposition === "unknown") return { issue: "invoice_item_ownership", evidence };
+    const outsideContractId = stripeObjectId(item.parent?.subscription_details?.subscription);
+    const mode = disposition === "outside" ? "outside" : "current";
+    if (mode === "outside") {
+      if (!outsideContractId) evidence.invoiceIds = [...priorIds];
+      evidence.status = "outside";
+      evidence.outsideContractId = outsideContractId;
+    }
+    const checkedId = mode === "outside" && !outsideContractId ? null : id;
+    const current = checkedId
+      ? await checkDestination(context, checkedId, evidence, mode)
+      : { issue: mode === "current" ? "invoice_item_pending" : undefined, evidence };
+    evidence = current.evidence;
+    return await checkPriorDestinations(context, current, priorIds, checkedId);
+  } catch (error) {
+    if (
+      error instanceof PaymentReconciliationError ||
+      error instanceof ReconciliationBudgetExceeded
+    )
+      return { issue: "invoice_item_unverified", evidence };
+    throw error;
+  }
+}
+
+function newItemObservation(previous: ItemEvidence, priorIds: Set<string>, id: string | null) {
+  return {
+    ...previous,
+    invoiceId: id,
+    invoiceIds: [...new Set(id ? [...priorIds, id] : priorIds)],
+    invoiceStatus: null,
+    amountPaid: null,
+    blockingInvoiceId: null,
+    status: undefined,
+    outsideContractId: null,
+  };
+}
+
+async function readDeletedItemEvidence(
+  { store, owner, itemId }: ItemContext,
+  previous: ItemEvidence,
+) {
+  const deletion = await readWithdrawalDeletion(store, itemId, owner.customer);
+  if (!deletion) return null;
+  const ids = observedInvoiceIds(previous);
+  if (deletion.invoiceId) ids.add(deletion.invoiceId);
+  return { ...previous, ...deletion, invoiceIds: [...ids], status: "deleted" as const };
+}
+
+function retrieveItem({ store, budget, itemId }: ItemContext) {
+  const { stripe } = store.connection;
+  return budgetedStripeRequest(
+    budget,
+    (options) => stripe.invoiceItems.retrieve(itemId, {}, options),
+    (value) => stripeInvoiceItem(value) && value.id === itemId,
     true,
   ).catch((error: unknown) => {
     if (error instanceof PaymentReconciliationError && error.kind === "missing") return null;
     throw error;
   });
-  if (!item) return confirmDeletedItem(store, work, contract, budget);
-  if (item.invoice === null)
-    return { issue: "invoice_item_pending", evidence: { invoiceId: null } };
-  return checkItemInvoice(store, item, contract, budget);
 }
 
-async function confirmDeletedItem(
-  store: WithdrawalStore,
-  work: WithdrawalWork,
-  contract: ItemOwner,
-  budget: ReconciliationBudget,
-): Promise<WithdrawalOutcome> {
-  const deletion = await readWithdrawalDeletion(store, work.target_id, contract.customer);
-  if (!deletion) return { issue: "invoice_item_missing" };
-  const previous = work.evidence
-    ? (JSON.parse(work.evidence) as { invoiceId?: string | null })
-    : null;
-  const id = deletion.invoiceId ?? previous?.invoiceId;
-  if (id) {
-    const destination = await retrieveItemInvoice(store, id, budget);
-    if (!destination || stripeObjectId(destination.customer) !== contract.customer)
-      return { issue: "invoice_item_destination" };
-    const issue = await movedInvoicePaymentIssue(store, destination, budget, false);
-    if (issue) return { issue };
-  }
-  return { evidence: { status: "deleted", ...deletion } };
-}
-
-async function checkItemInvoice(
-  store: WithdrawalStore,
-  item: Stripe.InvoiceItem,
-  contract: ItemOwner,
-  budget: ReconciliationBudget,
-): Promise<WithdrawalOutcome> {
-  const id = stripeObjectId(item.invoice)!;
-  const invoice = await retrieveItemInvoice(store, id, budget);
-  const evidence = {
-    invoiceId: id,
-    invoiceStatus: invoice?.status ?? null,
-    amountPaid: invoice?.amount_paid ?? null,
-  };
-  if (
-    !invoice ||
-    stripeObjectId(invoice.customer) !== contract.customer ||
-    !(await invoiceContainsItem(store, invoice, item.id, budget))
-  )
-    return { issue: "invoice_item_destination", evidence };
-  if (invoiceSubscriptionId(invoice) === contract.subscription.id) {
-    // The original contract's existing invoice flow verifies every associated payment.
-    return {
-      issue:
-        invoice.status === "void" || invoice.status === "paid"
-          ? undefined
-          : "invoice_item_collection",
-      evidence,
-      discovered: [store.discover("invoice", invoice.id, contract.subscription.id)],
-    };
-  }
-  const issue = await movedInvoicePaymentIssue(store, invoice, budget);
-  return { evidence, issue };
-}
-
-function retrieveItemInvoice(store: WithdrawalStore, id: string, budget: ReconciliationBudget) {
-  return retrieveWithdrawalInvoice(store, id, budget).catch((error: unknown) => {
-    if (error instanceof PaymentReconciliationError && error.kind === "missing") return null;
-    throw error;
-  });
-}
-
-async function invoiceContainsItem(
-  store: WithdrawalStore,
-  invoice: Stripe.Invoice,
-  id: string,
-  budget: ReconciliationBudget,
-) {
-  let page = invoice.lines;
-  let after: string | null = null;
-  for (;;) {
-    if (
-      page.data.some(
-        ({ parent }) =>
-          parent?.type === "invoice_item_details" &&
-          parent.invoice_item_details?.invoice_item === id,
-      )
+async function latestItemDisposition(context: ItemContext, item: Stripe.InvoiceItem) {
+  const { owner, contracts, store } = context;
+  const disposition = itemDisposition(item, owner.price, contracts);
+  if (disposition !== "outside" || item.amount === 0) return disposition;
+  const explicit = stripeObjectId(item.parent?.subscription_details?.subscription);
+  const priceId = stripeObjectId(item.pricing?.price_details?.price);
+  const other = await store
+    .prepare(
+      `SELECT target_id FROM payment_withdrawal_work
+    WHERE ${store.scope()} AND kind='contract' AND target_id<>?7 AND (?8 IS NULL OR target_id=?8) AND ${store.gate}
+    ORDER BY target_id`,
+      owner.subscription.id,
+      explicit,
     )
-      return true;
-    const next = nextPageAfter(page);
-    if (!next) return false;
-    if (next === after) throw new Error("Invalid destination invoice line pagination");
-    after = next;
-    page = await budgetedStripeRequest(
-      budget,
-      (options) =>
-        store.connection.stripe.invoices.listLineItems(
-          invoice.id,
-          { limit: 100, starting_after: next },
-          options,
-        ),
-      stripePage(stripeInvoiceLine),
-    );
+    .all<{ target_id: string }>();
+  let unresolved = false;
+  for (const id of new Set([...contracts, ...other.results.map(({ target_id }) => target_id)])) {
+    if (id === owner.subscription.id || (explicit && explicit !== id)) continue;
+    const candidate = await verifiedItemContract(context, id);
+    if (!candidate) unresolved = true;
+    if (candidate?.customer !== owner.customer || (!explicit && candidate.price !== priceId))
+      continue;
+    contracts.add(id);
+    return "candidate";
   }
-}
-
-async function movedInvoicePaymentIssue(
-  store: WithdrawalStore,
-  invoice: Stripe.Invoice,
-  budget: ReconciliationBudget,
-  requireClosedInvoice = true,
-) {
-  let after: string | null = null;
-  let paid = 0;
-  let unsettled = false;
-  const customer = stripeObjectId(invoice.customer)!;
-  for (;;) {
-    const page = await budgetedStripeRequest(
-      budget,
-      (options) =>
-        store.connection.stripe.invoicePayments.list(
-          {
-            invoice: invoice.id,
-            limit: 100,
-            starting_after: after ?? undefined,
-          },
-          options,
-        ),
-      stripePage(stripeInvoicePayment),
-    );
-    for (const payment of page.data) {
-      if (!matchesInvoicePayment(store, invoice, payment)) return "invoice_item_destination";
-      if (payment.status === "paid" && payment.amount_paid !== 0) {
-        if (payment.amount_paid === null) return "invoice_item_destination";
-        paid += payment.amount_paid;
-      } else {
-        const intent = await readWithdrawalIntent(store, payment, customer, budget);
-        if (intent === false) return "invoice_item_destination";
-        const issue = unpaidSourceIssue(payment, intent, invoice);
-        if (issue === "payment_unallocated") return "invoice_item_payment";
-        if (issue) unsettled = true;
-      }
-    }
-    const next = nextPageAfter(page);
-    if (!next) break;
-    if (next === after) throw new Error("Invalid destination invoice payment pagination");
-    after = next;
-  }
-  if (paid !== 0 || invoice.amount_paid !== 0) return "invoice_item_payment";
-  if (unsettled || (requireClosedInvoice && invoice.status !== "paid" && invoice.status !== "void"))
-    return "invoice_item_collection";
+  return unresolved ? "unknown" : "outside";
 }

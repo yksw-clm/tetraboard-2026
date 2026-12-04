@@ -30,7 +30,7 @@
 
 ### 解約後に未収請求・未請求項目が残った場合
 
-1. 元の受付の要求世代、Stripe アカウント・モード、Customer、契約、当時の価格と明細から、対象の Invoice と Invoice Item を特定します。同じ顧客に別の契約や請求がある場合は、元項目の ID と現在の所属先を照合します。帰属が曖昧な項目、別請求へ移った項目、支払処理中の項目は受付を処理中に保ちます。
+1. 元の受付の要求世代、Stripe アカウント・モード、Customer、契約、当時の価格と明細から、対象の Invoice と Invoice Item を特定します。契約の親参照がなく、同じ Customer と対象価格に一致する項目は、最初の照合ですでに別請求に載っていても調査対象です。一覧の項目 ID と紐付いた請求 ID から、現在の明細と支払を確認します。価格の一致だけで移動先の請求を取り消したり、返金したりしません。帰属が曖昧な項目、別請求へ移った項目、支払処理中の項目は受付を処理中に保ちます。
 2. 解約後の `auto_advance=false` は自動回収の停止を表します。未収請求を運営が個別に止める場合は、対象明細・金額・入金・進行中の試行を確認し、権限者が判断した対象だけを Stripe 側で処理します。定期契約の draft 請求は削除できません。無効化する判断が承認された場合は自動回収を停止した状態を維持し、運営が個別に確定・無効化を行い、対象 Invoice の `void`、元の支払の状態と入金履歴を再取得します。回収不能の記録だけでは後から支払えるため、`uncollectible` は終端にしません。既定 InvoicePayment の PaymentIntent の操作は元請求を通じて行います。[解約後の請求](https://docs.stripe.com/billing/subscriptions/cancel)・[draft の削除条件](https://docs.stripe.com/api/invoices/delete)・[請求の無効化](https://docs.stripe.com/api/invoices/void)・[請求状態](https://docs.stripe.com/invoicing/overview)
 3. 未請求または draft 請求上の項目を権限者が個別に削除した場合は、追跡済みの対象 ID、同じ環境・Customer の署名付き `invoiceitem.deleted` と、個別取得で項目が消えていることを照合します。pending 一覧の空振りや単独の取得失敗は削除の証拠になりません。すでに別の請求へ載っている場合は、その請求、対象明細、支払履歴を追います。無関係な明細が混在する場合は操作を保留します。[Invoice Item の削除](https://docs.stripe.com/api/invoiceitems/delete)
 4. Stripe の処理後、管理者は同一 Origin の `POST /api/admin/payments/withdrawals/reconcile` に一覧の `accountId`、`requestedAtMs`、`generation` と `confirm: true` を送り、元の受付を再照合します。409 は一覧を取り直します。202 は再照合の受付です。同じ受付で停止の実状態と、実際に回収した決済に必要な返金の成功を確かめます。受付を完了させるために調査行を消したり、Stripe の操作前に照合済みとして記録したりしません。
