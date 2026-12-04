@@ -79,11 +79,16 @@ export async function checkoutLinePrice(
   connection: SupporterConnection,
   stripeSession: Stripe.Checkout.Session,
   attempt: CheckoutAttempt | null,
+  withdrawal?: { knownPrice: string | null; options: Stripe.RequestOptions },
 ) {
   const { stripe } = connection;
   const { status } = stripeSession;
   const items = stripeReadResponse(
-    await stripe.checkout.sessions.listLineItems(stripeSession.id, { limit: 2 }),
+    await stripe.checkout.sessions.listLineItems(
+      stripeSession.id,
+      { limit: 2 },
+      withdrawal?.options,
+    ),
     stripePage(stripeCheckoutLine),
   );
   const [item] = items.data;
@@ -92,12 +97,13 @@ export async function checkoutLinePrice(
     !items.has_more &&
     items.data.length === 1 &&
     item?.quantity === 1 &&
-    priceId === (attempt?.price_id ?? connection.config.priceId) &&
-    (status !== "open" ||
+    priceId === (attempt?.price_id ?? withdrawal?.knownPrice ?? connection.config.priceId) &&
+    (withdrawal ||
+      status !== "open" ||
       !attempt ||
       (stripeSession.currency === "jpy" &&
         stripeSession.amount_total === 480 &&
         stripeSession.payment_method_types.length === 1 &&
         stripeSession.payment_method_types[0] === "card"));
-  return { priceId, priceMatches };
+  return { priceId, priceMatches: Boolean(priceMatches) };
 }

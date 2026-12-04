@@ -1,3 +1,7 @@
+import {
+  requireReconciliationBudget,
+  type ReconciliationBudget,
+} from "@tetraboard/context-payments";
 import { reconcileCheckoutSlot } from "./checkoutStore";
 import { queueCheckoutSession } from "./paymentOperationReceipts";
 import { attemptSessionIds, operationRetryMs, type CheckoutAttempt } from "./checkoutStore";
@@ -39,13 +43,11 @@ export async function recoverCheckoutAttempt(
 
 async function scanAttemptSessions(connection: SupporterConnection, attempt: CheckoutAttempt) {
   const upper = attempt.scan_until ?? Math.ceil(Date.now() / 1000);
-  const sessions = stripeReadResponse(
-    await connection.stripe.checkout.sessions.list({
-      created: { gte: Math.max(0, Math.floor(attempt.accepted_at_ms / 1000) - 300), lte: upper },
-      starting_after: attempt.scan_after ?? undefined,
-      limit: 100,
-    }),
-    stripePage(stripeCheckoutAssociation),
+  const sessions = await listCheckoutRecoveryPage(
+    connection,
+    Math.max(0, Math.floor(attempt.accepted_at_ms / 1000) - 300),
+    upper,
+    attempt.scan_after,
   );
   const nextAfter = nextPageAfter(sessions);
   const statements = sessions.data
@@ -79,4 +81,27 @@ async function scanAttemptSessions(connection: SupporterConnection, attempt: Che
         attempt.scan_until,
       ),
   ]);
+}
+
+export async function listCheckoutRecoveryPage(
+  connection: SupporterConnection,
+  lower: number,
+  upper: number,
+  after: string | null,
+  budget?: ReconciliationBudget,
+) {
+  const page = stripeReadResponse(
+    await connection.stripe.checkout.sessions.list(
+      {
+        created: { gte: lower, lte: upper },
+        starting_after: after ?? undefined,
+        limit: 100,
+      },
+      budget ? { timeout: Math.min(10_000, requireReconciliationBudget(budget)) } : undefined,
+    ),
+    stripePage(stripeCheckoutAssociation),
+  );
+  if (nextPageAfter(page) !== null && nextPageAfter(page) === after)
+    throw new Error("Invalid Checkout pagination");
+  return page;
 }

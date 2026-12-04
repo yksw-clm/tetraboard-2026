@@ -1,3 +1,4 @@
+import { oauthDatabaseNow } from "../account/providerAuthorizationClock";
 import { deletionWritesAvailable } from "../account/oauthWriteBoundary";
 import { minimumRevocationLifetimeMs } from "./revocationTiming";
 import { sessionExpiryMsSql } from "../account/sessionExpiry";
@@ -65,7 +66,7 @@ export function insertDeletionStatement(
     : [accountId, null, null, null, now, batchReceipt];
   return db
     .prepare(`INSERT INTO deleted_accounts(id,requested_at_ms,receipt_hash,avatar_key)
-    SELECT u.id,?5,?6,u.avatarKey FROM user u WHERE ${canInsertDeletion} AND ${verification} AND ${deletionWritesAvailable(databaseId)}
+    SELECT u.id,COALESCE(${oauthDatabaseNow},?5),?6,u.avatarKey FROM user u WHERE ${canInsertDeletion} AND ${verification} AND ${deletionWritesAvailable(databaseId)}
     RETURNING id`)
     .bind(...values);
 }

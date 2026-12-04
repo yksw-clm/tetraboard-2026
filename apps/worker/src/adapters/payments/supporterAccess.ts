@@ -137,9 +137,13 @@ export async function readPaymentOwner(db: D1Database, accountId: string, secret
   };
 }
 
-export async function stripeCustomer(connection: SupporterConnection, customerId: string) {
+export async function stripeCustomer(
+  connection: SupporterConnection,
+  customerId: string,
+  options?: Stripe.RequestOptions,
+) {
   const customer = stripeReadResponse(
-    await connection.stripe.customers.retrieve(customerId),
+    await connection.stripe.customers.retrieve(customerId, {}, options),
     stripeCustomerResponse,
   );
   return !customer.deleted &&

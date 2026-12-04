@@ -201,7 +201,7 @@ test("退会は確認なしに送信せず、受付・失敗・完了を区別�
   const check = requests.find((r) => r.url.endsWith("/status"))!;
   check.reject(new Error("一時障害"));
   await flush();
-  expect(view.textContent).toContain("削除を受け付けました");
+  expect(view.textContent).toContain("退会手続きは処理中です");
   expect(view.textContent).not.toContain("削除が完了");
   expect(view.textContent).toContain("一時障害");
   clock.advance(10000);
@@ -213,6 +213,21 @@ test("退会は確認なしに送信せず、受付・失敗・完了を区別�
   await flush();
   expect(view.textContent).toContain("削除が完了しました");
   expect(view.textContent).not.toContain("一時障害");
+  clock.advance(10000);
+  await flush();
+  const reopened = requests.filter((r) => r.url.endsWith("/status")).at(-1)!;
+  expect(JSON.parse(String(reopened.init.body))).toEqual({ receipt: "test-receipt" });
+  reopened.respond({ status: "processing" });
+  await flush();
+  expect(view.querySelector('[role="status"]')?.textContent).toBe("退会手続きは処理中です。");
+  clock.advance(10000);
+  await flush();
+  requests
+    .filter((r) => r.url.endsWith("/status"))
+    .at(-1)!
+    .respond({ status: "complete" });
+  await flush();
+  expect(view.textContent).toContain("削除が完了しました");
   press(view, "確認を閉じる");
   expect(sessionStorage.getItem("tetraboard:deletion-receipt")).toBeNull();
 });

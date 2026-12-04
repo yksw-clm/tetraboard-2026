@@ -28,9 +28,10 @@ export function stripeModeResource(value: unknown): boolean {
   return stripeResource(value) && typeof value.livemode === "boolean";
 }
 
-function seconds(value: unknown) {
-  return Number.isSafeInteger(value) && Number(value) >= 0;
-}
+export const nonnegativeInteger = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && Number(value) >= 0;
+export const currencyCode = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-z]{3}$/.test(value);
 
 function resourceReference(value: unknown) {
   return value === null || stripeObjectId(value) !== null;
@@ -89,7 +90,7 @@ export function stripeCheckoutSession(session: Stripe.Checkout.Session) {
     resourceReference(session.customer) &&
     ["subscription", "payment", "setup"].includes(session.mode) &&
     (session.status === null || ["open", "complete", "expired"].includes(session.status)) &&
-    seconds(session.expires_at) &&
+    nonnegativeInteger(session.expires_at) &&
     (session.consent === null ||
       (record(session.consent) &&
         (session.consent.terms_of_service === null ||
@@ -120,7 +121,7 @@ export function stripeSubscriptionItem(item: Stripe.SubscriptionItem) {
   return (
     stripeResource(item.price) &&
     (item.quantity == null || Number.isSafeInteger(item.quantity)) &&
-    seconds(item.current_period_end)
+    nonnegativeInteger(item.current_period_end)
   );
 }
 
@@ -140,7 +141,7 @@ export function stripeSubscription(subscription: Stripe.Subscription) {
       "unpaid",
     ].includes(subscription.status) &&
     typeof subscription.cancel_at_period_end === "boolean" &&
-    (subscription.ended_at === null || seconds(subscription.ended_at)) &&
+    (subscription.ended_at === null || nonnegativeInteger(subscription.ended_at)) &&
     stripePage(stripeSubscriptionItem)(subscription.items)
   );
 }
@@ -197,8 +198,8 @@ export function stripeInvoiceLine(line: Stripe.InvoiceLineItem) {
   return (
     Number.isSafeInteger(line.amount) &&
     record(line.period) &&
-    seconds(line.period.start) &&
-    seconds(line.period.end) &&
+    nonnegativeInteger(line.period.start) &&
+    nonnegativeInteger(line.period.end) &&
     invoiceLineSubscriptionItem(line) !== undefined &&
     invoiceLinePriceId(line) !== undefined
   );
@@ -213,9 +214,10 @@ export function stripeInvoice(invoice: Stripe.Invoice) {
     resourceReference(invoice.customer) &&
     (invoice.billing_reason === null || typeof invoice.billing_reason === "string") &&
     record(invoice.status_transitions) &&
-    (invoice.status_transitions.paid_at === null || seconds(invoice.status_transitions.paid_at)) &&
+    (invoice.status_transitions.paid_at === null ||
+      nonnegativeInteger(invoice.status_transitions.paid_at)) &&
     (invoice.status_transitions.finalized_at === null ||
-      seconds(invoice.status_transitions.finalized_at)) &&
+      nonnegativeInteger(invoice.status_transitions.finalized_at)) &&
     invoiceSubscriptionId(invoice) !== undefined &&
     stripePage(stripeInvoiceLine)(invoice.lines)
   );
