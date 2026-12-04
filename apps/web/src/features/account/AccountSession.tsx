@@ -61,6 +61,9 @@ export function AccountLayout() {
   const params = new URLSearchParams(location.search);
   const guestMergePending = params.has("guestMerge");
   const accountSettings = location.pathname.replace(/\/$/, "") === "/account/settings";
+  const supporterCheckoutReturn =
+    location.pathname.replace(/\/$/, "") === "/account" &&
+    (params.has("supporter") || location.state?.supporterCheckoutReturn === true);
   const confirm = useCallback((user: AccountProfile | null, preserveSessionLoss: boolean) => {
     const sessionLost = preserveSessionLoss && Boolean(userRef.current && !user);
     userRef.current = user;
@@ -207,11 +210,14 @@ export function AccountLayout() {
   const content =
     state.user &&
     !state.user.profileCompleted &&
+    !supporterCheckoutReturn &&
     !accountSettings &&
     location.pathname !== "/account/setup" &&
     location.pathname !== "/" &&
     !findPublicLegalPage(location.pathname) &&
-    !["/account/deletion", "/how-to-play", "/how-to-play/"].includes(location.pathname) &&
+    !["/account/deletion", "/how-to-play", "/how-to-play/", "/supporter", "/supporter/"].includes(
+      location.pathname,
+    ) &&
     location.pathname !== "/feedback" &&
     location.pathname.replace(/\/$/, "") !== fourShogiRulesPath &&
     !/^\/tournaments\/[1-9]\d*\/?$/.test(location.pathname) &&
@@ -224,7 +230,8 @@ export function AccountLayout() {
       new URLSearchParams(location.search).get("destination") === "admin"
     ) ? (
       <Navigate to={guestMergePending ? "/account/setup?guestMerge=1" : "/account/setup"} replace />
-    ) : location.pathname === "/account" || location.pathname === "/account/setup" ? (
+    ) : !supporterCheckoutReturn &&
+      (location.pathname === "/account" || location.pathname === "/account/setup") ? (
       <RegistrationCompletion
         guestMergePending={guestMergePending}
         enabled={Boolean(

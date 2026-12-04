@@ -1,0 +1,121 @@
+import type { SupporterOffer } from "@tetraboard/protocol";
+import { expect, test } from "vitest";
+import { configuredCheckoutOffer } from "../src/adapters/payments/supporterOfferVersions";
+import { guestFenceFixture } from "./guestFenceFixtures";
+import { db, supporterPath, webRequest } from "./paymentFixtures";
+import {
+  activeContract,
+  fixtureEnv,
+  offer,
+  registered,
+  supporterOperationFixtures,
+} from "./supporterOperationFixtures";
+
+supporterOperationFixtures();
+
+async function readOffer(settings: Env, headers?: HeadersInit) {
+  const response = await webRequest(`${supporterPath}/offer`, { headers }, settings).response;
+  expect(response.status).toBe(200);
+  return response.json<SupporterOffer>();
+}
+
+test.each(["未ログイン", "ゲスト"])(
+  "%s には受付中だけ連携を案内し、試験版は提示しない",
+  async (visitor) => {
+    const account = await registered();
+    const settings = fixtureEnv(account);
+    const guest = visitor === "ゲスト" ? await guestFenceFixture(db) : null;
+    const cookie = guest?.request().headers.get("cookie")?.split("; ")[1];
+    const headers = cookie ? { Cookie: cookie } : undefined;
+    expect(await readOffer(settings, headers)).toMatchObject({
+      action: "link",
+      sale: "sandbox",
+      offerVersion: null,
+      terms: null,
+      summary: null,
+      benefits: null,
+      transferConsent: null,
+    });
+    expect(await readOffer(settings, headers)).not.toHaveProperty("confirmationToken");
+    for (const override of [
+      { SUPPORTER_SANDBOX_ACCOUNT_ID: "" },
+      { SUPPORTER_CHECKOUT_ENABLED: "false" },
+      { PAYMENT_ACCOUNT_SETUP_ID: "acct_setup" },
+      { STRIPE_WEBHOOK_SECRET: "" },
+    ] satisfies Partial<Env>[]) {
+      expect(await readOffer({ ...settings, ...override }, headers)).toMatchObject({
+        action: "closed",
+        sale: "closed",
+      });
+    }
+  },
+);
+
+test("Stripe アカウントの記録と書き込み境界の両方が必要", async () => {
+  const settings = fixtureEnv(await registered());
+  const setWriteDatabase = (id: string) =>
+    db.prepare("UPDATE oauth_write_boundary SET database_id=? WHERE id=1").bind(id).run();
+  await setWriteDatabase("other");
+  expect((await readOffer(settings)).action).toBe("closed");
+  await setWriteDatabase(settings.OAUTH_WRITE_DB_ID);
+  await db.prepare("DELETE FROM payment_stripe_accounts").run();
+  expect((await readOffer(settings)).action).toBe("closed");
+});
+
+test.each(["初回設定前", "引き継ぎ確認待ち"])(
+  "%s は本人に版を提示できる受付中だけ設定へ案内する",
+  async (phase) => {
+    const tester = await registered();
+    const settings = fixtureEnv(tester);
+    const account = phase === "引き継ぎ確認待ち" ? (await guestFenceFixture(db)).target : tester;
+    if (phase === "初回設定前") {
+      await db.prepare("UPDATE user SET profileCompleted=0 WHERE id=?").bind(account.id).run();
+    } else {
+      await db
+        .prepare("UPDATE account SET userId=? WHERE userId=?")
+        .bind(account.id, tester.id)
+        .run();
+    }
+    expect(
+      (await readOffer({ ...settings, SUPPORTER_SANDBOX_ACCOUNT_ID: "other" }, account.headers))
+        .action,
+    ).toBe("closed");
+    const selected = { ...settings, SUPPORTER_SANDBOX_ACCOUNT_ID: account.id };
+    expect((await readOffer(selected, account.headers)).action).toBe("finish_registration");
+    expect(
+      (await readOffer({ ...selected, SUPPORTER_CHECKOUT_ENABLED: "false" }, account.headers))
+        .action,
+    ).toBe("closed");
+  },
+);
+
+test("試験本人に提示版の表示行と特典を返し、申込枠と既存の契約も表示する", async () => {
+  const account = await registered();
+  const settings = fixtureEnv(account);
+  const version = configuredCheckoutOffer(settings, account.id)!;
+  expect(await offer(account, settings)).toMatchObject({
+    action: "confirm",
+    offerVersion: version.version,
+    summary: version.summary,
+    benefits: [],
+    confirmationToken: expect.any(String),
+  });
+  await db
+    .prepare(`INSERT INTO payment_checkout_attempts
+    (id,account_id,correlator,confirmation_hash,offer_version,accepted_at_ms,origin,
+      stripe_account_id,livemode,price_id,params_json,expires_at_ms,send_before_ms)
+    VALUES('offer-test',?,?, 'fixture',?,0,'https://example.test','acct_fixture',0,
+      'price_fixture','{}',0,0)`)
+    .bind(account.id, account.ref, version.version)
+    .run();
+  expect(await offer(account, settings)).toMatchObject({
+    action: "resume",
+    confirmationToken: expect.any(String),
+  });
+  await db
+    .prepare("UPDATE payment_checkout_attempts SET state='complete' WHERE id='offer-test'")
+    .run();
+  expect((await offer(account, settings)).action).toBe("pending");
+  await activeContract(account, "sub_offer_test", Date.now() + 60_000);
+  expect((await offer(account)).action).toBe("manage");
+});

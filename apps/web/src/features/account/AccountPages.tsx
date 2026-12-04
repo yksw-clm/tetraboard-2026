@@ -1,14 +1,15 @@
-import { SupporterManagementLink } from "./SupporterManagementLink";
+import { SupporterCheckoutStatus, SupporterNavigation } from "./ProfileSupporter";
+import { useProfileSupporter } from "./useProfileSupporter";
+import { useSupporterCheckoutReturn } from "./useSupporterCheckoutReturn";
 import { GuestAccountControls } from "./GuestAccountControls";
-import { PrivacyLinks } from "../privacy/PrivacyLinks";
+import { AccountPageShell } from "./AccountPageShell";
 import { RegistrationBenefits } from "./RegistrationBenefits";
 import { SocialSignInButtons } from "./SocialSignInButtons";
-import { gameCatalog, defaultGameId, type GameId } from "@tetraboard/protocol/games";
+import { gameCatalog } from "@tetraboard/protocol/games";
 import { MatchHistory } from "./MatchHistory";
 import { AccountStats } from "./AccountStats";
 import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Navigate, useSearchParams, useLocation } from "react-router";
-import { AppHeader } from "../../shared/ui/AppHeader";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppAvatar } from "../../shared/ui/AppAvatar";
@@ -18,10 +19,8 @@ import { cn } from "@heroui/react";
 import { ProfileGameButtons } from "../players/ProfileGameButtons";
 import { useLobbyGameRatings } from "../lobby/useLobbyGameRatings";
 import { AppTabs } from "../../shared/ui/AppTabs";
-import { appThemeClasses, gameThemes } from "../../shared/ui/appTheme";
+import { gameThemes } from "../../shared/ui/appTheme";
 import { useAccountSelection } from "./useAccountSelection";
-import { appPageWidthClasses } from "../../shared/ui/pageLayout";
-import { AccountMenu } from "./AccountMenu";
 import { useAccount } from "./useAccount";
 import { ProfileForm } from "./ProfileForm";
 import { ProfileDetails } from "../players/ProfileDetails";
@@ -35,74 +34,8 @@ import {
   saveRegistrationReturn,
 } from "./registrationReturn";
 import { useNavigate } from "react-router";
-export function AccountPageShell({
-  children,
-  layout = "form",
-  game = defaultGameId,
-  lobbyPath = gameCatalog[defaultGameId].lobbyPath,
-  profile,
-  navigation,
-}: {
-  children: ReactNode;
-  layout?: "form" | "profile" | "login";
-  game?: GameId;
-  lobbyPath?: string;
-  profile?: ReactNode;
-  navigation?: ReactNode;
-}) {
-  const profileLayout = layout === "profile";
-  const loginLayout = layout === "login";
-  return (
-    <div
-      className={cn(
-        "app-theme min-h-dvh text-ink",
-        !profileLayout && "lobby-background",
-        loginLayout && "flex flex-col",
-      )}
-    >
-      <AppHeader homeTo="/" homeLabel="TetraBoard ロビー" theme={gameThemes[game]}>
-        <AccountMenu />
-      </AppHeader>
-      <div
-        className={
-          profileLayout
-            ? cn(
-                "lobby-background text-ink min-h-[calc(100dvh-69px)] [@media(max-width:650px)]:min-h-[calc(100dvh-61px)]",
-                appThemeClasses[gameThemes[game]],
-              )
-            : "contents"
-        }
-      >
-        <main
-          className={cn(
-            "flex flex-col gap-5 py-8",
-            profileLayout
-              ? appPageWidthClasses
-              : loginLayout
-                ? "mx-auto w-full max-w-[600px] flex-1 justify-center px-5"
-                : "mx-auto max-w-[600px] px-5",
-          )}
-        >
-          {profileLayout && (
-            <>
-              {profile}
-              {navigation}
-            </>
-          )}
-          {children}
-          <PrivacyLinks includeCommerce />
-          {!profileLayout && (
-            <div className={loginLayout ? "text-center" : undefined}>
-              <AppButtonLink to={lobbyPath} appearance="quiet">
-                ロビーへ
-              </AppButtonLink>
-            </div>
-          )}
-        </main>
-      </div>
-    </div>
-  );
-}
+export { AccountPageShell } from "./AccountPageShell";
+
 export function AccountStatus() {
   const { error, loading, pendingSource, refresh } = useAccount();
   return error ? (
@@ -223,10 +156,11 @@ export function LoginPage() {
 }
 export function ProfilePage({ setup = false }: { setup?: boolean }) {
   const { user, loading, error, sessionLost } = useAccount();
+  const checkoutReturned = useSupporterCheckoutReturn(!setup);
   const selection = useAccountSelection();
   const { game, setGame } = selection;
   // ファイル選択からの復帰による再確認では、編集中のフォームを取り外しません。
-  if (!user && (loading || error))
+  if ((!user && (loading || error)) || (!user?.profileCompleted && checkoutReturned === undefined))
     return (
       <AccountPageShell
         layout={setup ? "form" : "profile"}
@@ -254,6 +188,7 @@ export function ProfilePage({ setup = false }: { setup?: boolean }) {
         user={user}
         selection={selection}
         error={error}
+        checkoutReturned={checkoutReturned}
       />
     );
   return (
@@ -285,11 +220,14 @@ function AccountProfilePage({
   user,
   selection: { game, mode, setGame, setMode },
   error,
+  checkoutReturned,
 }: {
   user: AccountProfile;
   selection: ReturnType<typeof useAccountSelection>;
   error: string | null;
+  checkoutReturned: boolean | undefined;
 }) {
+  const supporter = useProfileSupporter(checkoutReturned);
   const showGameRatings = !user.isGuest;
   const ratings = useLobbyGameRatings(showGameRatings);
   const panelId = useId();
@@ -315,7 +253,15 @@ function AccountProfilePage({
         layout="profile"
         game={game}
         profile={
-          <AccountProfileCard user={user} notice={notice} editButton={editButton} mobile={mobile} />
+          <>
+            {supporter.showCheckoutStatus && <SupporterCheckoutStatus {...supporter} />}
+            <AccountProfileCard
+              user={user}
+              notice={notice}
+              editButton={editButton}
+              mobile={mobile}
+            />
+          </>
         }
         navigation={
           <>
@@ -327,7 +273,7 @@ function AccountProfilePage({
                 アカウント設定
               </AppButtonLink>
             )}
-            {!user.isGuest && <SupporterManagementLink />}
+            <SupporterNavigation offer={supporter.offer} membership={supporter.membership} />
             <ProfileGameButtons
               game={game}
               onChange={setGame}

@@ -48,7 +48,7 @@ export type RegistrationReturn = RegistrationDestination & {
 // OAuthの遷移先はサーバーで固定したまま、復帰先だけをアプリ内に限定する。
 export function registrationPath(path: unknown): string | null {
   if (typeof path !== "string") return null;
-  if (path === "/" || isAllBoardPath(path)) return path;
+  if (path === "/" || path === "/supporter" || isAllBoardPath(path)) return path;
   const board = boardPagePathPattern.exec(path);
   if (board) {
     const [, gameId, postNumber] = board;

@@ -1,0 +1,565 @@
+import { expect, spyOn, test } from "bun:test";
+import type { SupporterOffer } from "@tetraboard/protocol";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { ProfilePage } from "../src/features/account/AccountPages";
+import { AccountLayout } from "../src/features/account/AccountSession";
+import { advanceAccountRequestGeneration } from "../src/features/account/accountRequestScope";
+import {
+  readRegistrationReturn,
+  saveRegistrationReturn,
+} from "../src/features/account/registrationReturn";
+import { AccountContext } from "../src/features/account/useAccount";
+import { SupporterPage } from "../src/features/supporter/SupporterPage";
+import { profile } from "../test/fixtures/account";
+import { act, clock, denyStorage, flush, press, render, requests, rerender } from "./harness";
+
+const offerPath = "/api/account/supporter/offer";
+const checkoutPath = "/api/account/supporter/checkout";
+const storageKey = "tetraboard:supporter-checkout";
+const firstUser = { ...profile, profileId: "10000000-0000-4000-8000-000000000001" };
+const otherUser = { ...profile, profileId: "10000000-0000-4000-8000-000000000002" };
+const confirm: SupporterOffer = {
+  action: "confirm",
+  sale: "sandbox",
+  service: "TetraBoard サポーター",
+  amount: 480,
+  currency: "JPY",
+  interval: "month",
+  quantity: 1,
+  offerVersion: "fixture-version",
+  confirmationToken: "fixture-token",
+  summary: [{ label: "料金", value: "月額480円" }],
+  terms: "従来形式の条件",
+  benefits: [],
+  transferConsent: null,
+  documents: [
+    { path: "/terms", label: "利用規約", version: "1" },
+    { path: "/privacy", label: "プライバシーポリシー", version: "1" },
+    { path: "/commerce", label: "特定商取引法に基づく表記", version: "1" },
+  ],
+};
+const transfer = { version: "stripe-1", text: "Stripe への提供に同意します。" };
+const reads = () => requests.filter(({ url }) => url === offerPath);
+const posts = () => requests.filter(({ url }) => url === checkoutPath);
+const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+const checkboxes = (view: HTMLElement) => [
+  ...view.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+];
+const checkoutButton = (view: HTMLElement) =>
+  [...view.querySelectorAll("button")].find(
+    (button) => button.textContent === "Stripe で支払いへ進む",
+  )!;
+const confirmationVisible = (view: HTMLElement) =>
+  [...view.querySelectorAll("h2")].some((heading) => heading.textContent === "申込内容の最終確認");
+const click = (element: HTMLElement) => act(() => element.click());
+
+function page(user: typeof firstUser | null = firstUser, identityGeneration = 1) {
+  return (
+    <MemoryRouter initialEntries={["/supporter"]}>
+      <AccountContext.Provider
+        value={{
+          user,
+          loading: false,
+          error: null,
+          identityGeneration,
+          refresh: async () => {},
+          update: () => {},
+        }}
+      >
+        <SupporterPage />
+      </AccountContext.Provider>
+    </MemoryRouter>
+  );
+}
+
+async function showOffer(data: SupporterOffer = confirm) {
+  const view = render(page());
+  reads()[0]!.respond(data);
+  await flush();
+  return view;
+}
+
+async function startCheckout(data: SupporterOffer = confirm) {
+  const view = await showOffer(data);
+  press(view, "申込内容を確認する");
+  for (const checkbox of checkboxes(view)) click(checkbox);
+  press(view, "Stripe で支払いへ進む");
+  return view;
+}
+
+test.each([
+  ["link", "連携して申し込む"],
+  ["finish_registration", "設定を続ける"],
+  ["confirm", "申込内容を確認する"],
+  ["resume", "前回の申込を再開できます。"],
+  ["pending", "申込みの状態を確認しています。"],
+  ["manage", "サポーターとして登録されています。"],
+  ["review", "申込みの内容を運営が確認しています。"],
+  ["closed", "現在、サポーターの申込みを受け付けていません。"],
+] as const)("offer の action が %s の場合に案内を出す", async (action, text) => {
+  const view = await showOffer({ ...confirm, action, sale: "closed" });
+  expect(view.textContent).toContain(text);
+  expect(reads()).toHaveLength(1);
+  expect(reads()[0]!.init.cache).toBe("no-store");
+  if (action === "closed") {
+    expect(view.textContent).not.toContain("申込内容を確認する");
+    expect(view.textContent).not.toContain("連携して申し込む");
+  } else if (action === "link") {
+    press(view, "連携して申し込む");
+    expect(document.body.textContent).toContain(
+      "サポーターの申込みは、GoogleまたはDiscordと連携すると利用できます。",
+    );
+  } else if (action === "finish_registration") {
+    expect(view.querySelector('a[href="/account?guestMerge=1"]')?.textContent).toBe("設定を続ける");
+  } else if (action === "pending") {
+    press(view, "状態を確認");
+    expect(reads()).toHaveLength(2);
+  } else if (action === "review") {
+    expect(view.querySelector('a[href^="mailto:"]')?.getAttribute("href")).toBe(
+      "mailto:support@tetraboard.net",
+    );
+  }
+});
+
+test("取得に失敗した場合は申込を出さず、再試行で offer だけを取得する", async () => {
+  const view = render(page());
+  reads()[0]!.respond({}, 503);
+  await flush();
+  expect(view.querySelector('[role="alert"]')?.textContent).toBe("状態を確認できませんでした。");
+  expect(view.textContent).not.toContain("申込内容を確認する");
+  press(view, "再試行");
+  reads()[1]!.respond(confirm);
+  await flush();
+  expect(view.textContent).toContain("申込内容を確認する");
+  expect(posts()).toHaveLength(0);
+});
+
+test.each([null, { ...firstUser, isGuest: true }])(
+  "連携開始時に /supporter を復帰先に保存する %j",
+  async (user) => {
+    const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+    try {
+      const view = render(page(user));
+      reads()[0]!.respond({ ...confirm, action: "link" });
+      await flush();
+      press(view, "連携して申し込む");
+      press(document.querySelector<HTMLElement>('[role="dialog"]')!, "Googleで続ける");
+      await flush();
+      const oauth = requests.find(({ url }) => url === "/api/auth/sign-in/social")!;
+      expect(JSON.parse(String(oauth.init.body))).toMatchObject({
+        provider: "google",
+        analytics: { entry: "account-link" },
+      });
+      expect(readRegistrationReturn()).toMatchObject({ path: "/supporter", oauthStarted: true });
+      oauth.respond({ url: "https://accounts.google.com/o/oauth2/auth" });
+      await flush();
+      expect(assign).toHaveBeenCalledWith("https://accounts.google.com/o/oauth2/auth");
+    } finally {
+      assign.mockRestore();
+    }
+  },
+);
+
+test("条件と実在する特典を表示し、各段階で3文書を新しいタブで開く", async () => {
+  const view = await showOffer({ ...confirm, benefits: ["版に含まれる特典"] });
+  expect(view.querySelector("dl")?.textContent).toContain("料金月額480円");
+  expect(view.textContent).toContain("月額480円（支払総額）");
+  expect(view.textContent).toContain("版に含まれる特典");
+  function documents() {
+    const links = [...view.querySelectorAll<HTMLAnchorElement>('a[target="_blank"]')].filter(
+      (link) => link.textContent?.includes("新しいタブで開きます"),
+    );
+    expect(links.map((link) => [link.getAttribute("href"), link.rel])).toEqual(
+      confirm.documents.map(({ path }) => [path, "noopener"]),
+    );
+  }
+  documents();
+  press(view, "申込内容を確認する");
+  documents();
+});
+
+test("旧 offer は terms を表示し、特典の節を省く", async () => {
+  const view = await showOffer({ ...confirm, summary: undefined, benefits: undefined });
+  expect(view.textContent).toContain("従来形式の条件");
+  expect(view.textContent).not.toContain("特典");
+  press(view, "申込内容を確認する");
+  expect(view.textContent).toContain("従来形式の条件");
+});
+
+test("未同意、訂正、中止では送信せず、段階の見出しへフォーカスを移す", async () => {
+  const view = await showOffer({ ...confirm, transferConsent: transfer });
+  for (const exit of ["戻って内容を確かめる", "申し込まない"]) {
+    press(view, "申込内容を確認する");
+    expect(document.activeElement?.textContent).toBe("申込内容の最終確認");
+    expect(checkboxes(view).map(({ checked }) => checked)).toEqual([false, false]);
+    expect(view.textContent).toContain("同意の欄にチェックを入れると進めます。");
+    expect(checkoutButton(view).disabled).toBe(true);
+    click(checkoutButton(view));
+    click(checkboxes(view)[0]!);
+    expect(checkoutButton(view).disabled).toBe(true);
+    click(checkoutButton(view));
+    click(checkboxes(view)[1]!);
+    expect(checkoutButton(view).disabled).toBe(false);
+    press(view, exit);
+    expect(document.activeElement?.textContent).toBe(confirm.service);
+    expect(posts()).toHaveLength(0);
+  }
+});
+
+test.each([null, transfer])(
+  "必要な同意だけを送信し、連打は1件に絞る %j",
+  async (transferConsent) => {
+    const view = await showOffer({ ...confirm, transferConsent });
+    press(view, "申込内容を確認する");
+    expect(checkboxes(view)).toHaveLength(transferConsent ? 2 : 1);
+    for (const checkbox of checkboxes(view)) click(checkbox);
+    const button = checkoutButton(view);
+    act(() => {
+      button.click();
+      button.click();
+    });
+    rerender(view, page());
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]!.init.headers).toEqual({ "Content-Type": "application/json" });
+    expect(JSON.parse(String(posts()[0]!.init.body))).toEqual({
+      offerVersion: confirm.offerVersion,
+      confirmationToken: confirm.confirmationToken,
+      termsAccepted: true,
+      ...(transferConsent
+        ? { transferConsent: { version: transfer.version, accepted: true } }
+        : {}),
+    });
+  },
+);
+
+test.each([
+  ["https://checkout.stripe.com/c/pay/test", true],
+  ["https://checkout.stripe.com.example.test/c/pay/test", false],
+  ["http://checkout.stripe.com/c/pay/test", false],
+  ["blob:https://checkout.stripe.com/fixture", false],
+] as const)("Checkout の URL を検証する %s", async (url, allowed) => {
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {
+    expect(JSON.parse(sessionStorage.getItem(storageKey)!)).toEqual({
+      profileId: firstUser.profileId,
+      startedAt: Date.now(),
+    });
+  });
+  try {
+    const view = await startCheckout();
+    posts()[0]!.respond({ url });
+    await flush();
+    if (allowed) {
+      expect(assign).toHaveBeenCalledWith(url);
+      expect(Object.keys(JSON.parse(sessionStorage.getItem(storageKey)!)).sort()).toEqual([
+        "profileId",
+        "startedAt",
+      ]);
+    } else {
+      expect(assign).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem(storageKey)).toBeNull();
+      expect(view.querySelector('[role="alert"]')?.textContent).toBe(
+        "申込みを開始できませんでした。",
+      );
+    }
+  } finally {
+    assign.mockRestore();
+  }
+});
+
+test("復帰の記録を保存できなくても Stripe へ進む", async () => {
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  const storage = denyStorage();
+  try {
+    await startCheckout();
+    const url = "https://checkout.stripe.com/c/pay/test";
+    posts()[0]!.respond({ url });
+    await flush();
+    expect(assign).toHaveBeenCalledWith(url);
+    expect(sessionStorage.getItem(storageKey)).toBeNull();
+  } finally {
+    storage.mockRestore();
+    assign.mockRestore();
+  }
+});
+
+test.each([
+  ["2", 2_000],
+  ["tomorrow", 10_000],
+] as const)("202 は Retry-After %s を待って offer を1回読み、再送しない", async (header, delay) => {
+  const view = await startCheckout();
+  posts()[0]!.respond({ code: "processing" }, 202, { "Retry-After": header });
+  await flush();
+  expect(view.querySelector('[role="status"]')?.textContent).toBe("決済画面を準備しています。");
+  clock.advance(delay - 1);
+  expect(reads()).toHaveLength(1);
+  clock.advance(1);
+  await flush();
+  expect(reads()).toHaveLength(2);
+  reads()[1]!.respond({ ...confirm, action: "resume" });
+  await flush();
+  expect(confirmationVisible(view)).toBe(false);
+  expect(view.textContent).toContain("申込みを再開できます。もう一度お進みください。");
+  expect(view.textContent).toContain("申込内容を確認する");
+  expect(posts()).toHaveLength(1);
+});
+
+test.each([
+  ["closed", "申込みの受付が終了しました。"],
+  [
+    "confirmation_required",
+    "条件が更新されたか、確認の期限が切れました。もう一度確認してください。",
+  ],
+] as const)("409 %s は説明へ戻って offer を取り直す", async (code, message) => {
+  const view = await startCheckout();
+  posts()[0]!.respond({ code }, 409);
+  await flush();
+  expect(view.querySelector('[role="alert"]')?.textContent).toBe(message);
+  expect(confirmationVisible(view)).toBe(false);
+  expect(reads()).toHaveLength(2);
+  reads()[1]!.respond({ ...confirm, action: code === "closed" ? "closed" : "confirm" });
+  await flush();
+  if (code === "confirmation_required") {
+    press(view, "申込内容を確認する");
+    expect(checkboxes(view)[0]!.checked).toBe(false);
+  }
+  expect(posts()).toHaveLength(1);
+});
+
+test("409 review は問い合わせと利用可能な契約管理を表示する", async () => {
+  const view = await startCheckout({ ...confirm, managementAvailable: true });
+  posts()[0]!.respond({ code: "review" }, 409);
+  await flush();
+  expect(confirmationVisible(view)).toBe(false);
+  expect(view.textContent).toContain("申込みの内容を運営が確認しています。");
+  expect(view.querySelector('a[href="mailto:support@tetraboard.net"]')).not.toBeNull();
+  expect(view.querySelector('a[href="/account/supporter"]')).not.toBeNull();
+  expect(view.textContent).not.toContain("申込内容を確認する");
+});
+
+test("503 は最終確認と同意を保持する", async () => {
+  const view = await startCheckout({ ...confirm, transferConsent: transfer });
+  posts()[0]!.respond({}, 503);
+  await flush();
+  expect(view.querySelector('[role="alert"]')?.textContent).toBe(
+    "いまは申込みを開始できません。時間をおいてお試しください。",
+  );
+  expect(confirmationVisible(view)).toBe(true);
+  expect(checkboxes(view).map(({ checked }) => checked)).toEqual([true, true]);
+  expect(checkoutButton(view).disabled).toBe(false);
+});
+
+test.each([400, 403, 500])("%d はエラーを出し説明へ戻る", async (status) => {
+  const view = await startCheckout();
+  posts()[0]!.respond({}, status);
+  await flush();
+  expect(view.querySelector('[role="alert"]')?.textContent).toBe("申込みを開始できませんでした。");
+  expect(confirmationVisible(view)).toBe(false);
+});
+
+test("401 で本人のログイン喪失を確認してから復帰先を保存しログインへ移る", async () => {
+  function Path() {
+    return <p>{useLocation().pathname}</p>;
+  }
+  const view = render(
+    <MemoryRouter initialEntries={["/supporter"]}>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="/supporter" element={<SupporterPage />} />
+          <Route path="/login" element={<Path />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user: firstUser });
+  await flush();
+  reads()[0]!.respond(confirm);
+  await flush();
+  press(view, "申込内容を確認する");
+  click(checkboxes(view)[0]!);
+  press(view, "Stripe で支払いへ進む");
+  posts()[0]!.respond({}, 401);
+  await flush();
+  expect(sessions()).toHaveLength(2);
+  expect(readRegistrationReturn()).toBeNull();
+  sessions()[1]!.respond({ user: null });
+  await flush();
+  expect(view.textContent).toBe("/login");
+  expect(readRegistrationReturn()).toMatchObject({ path: "/supporter", oauthStarted: false });
+});
+
+test("通信断の確認ボタンは POST せず offer を取り直す", async () => {
+  const view = await startCheckout();
+  posts()[0]!.reject(new TypeError("offline"));
+  await flush();
+  expect(view.querySelector('[role="alert"]')?.textContent).toBe(
+    "結果を確認できません。状態を確認してください。",
+  );
+  expect(view.textContent).not.toContain("申込内容を確認する");
+  press(view, "状態を確認");
+  reads()[1]!.respond({ ...confirm, action: "manage" });
+  await flush();
+  expect(view.textContent).toContain("サポーターとして登録されています。");
+  expect(posts()).toHaveLength(1);
+});
+
+test("アカウント切替前の遅い POST 応答で画面遷移や記録をしない", async () => {
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  try {
+    const view = await startCheckout();
+    advanceAccountRequestGeneration();
+    rerender(view, page(otherUser, 2));
+    expect(posts()[0]!.init.signal?.aborted).toBe(true);
+    reads()[1]!.respond({ ...confirm, action: "closed" });
+    posts()[0]!.respond({ url: "https://checkout.stripe.com/c/pay/old" });
+    await flush();
+    expect(confirmationVisible(view)).toBe(false);
+    expect(view.textContent).toContain("現在、サポーターの申込みを受け付けていません。");
+    expect(assign).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(storageKey)).toBeNull();
+  } finally {
+    assign.mockRestore();
+  }
+});
+
+function LocationProbe() {
+  const { pathname, search } = useLocation();
+  return (
+    <output>
+      {pathname}
+      {search}
+    </output>
+  );
+}
+
+function sessionPage(path = "/supporter") {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="/supporter" element={<SupporterPage />} />
+          <Route path="/account" element={<ProfilePage />} />
+          <Route path="/account/setup" element={<ProfilePage setup />} />
+        </Route>
+      </Routes>
+      <LocationProbe />
+    </MemoryRouter>,
+  );
+}
+
+test.each([
+  ["/supporter", "受付停止"],
+  ["/supporter/", "試験対象外"],
+] as const)("プロフィール未設定でも %s は %s の offer に従って閉鎖を表示する", async (path) => {
+  const view = sessionPage(path);
+  sessions()[0]!.respond({ user: { ...firstUser, profileCompleted: false } });
+  await flush();
+  expect(view.querySelector("output")?.textContent).toBe(path);
+  reads()[0]!.respond({ ...confirm, action: "closed", sale: "closed" });
+  await flush();
+  expect(view.textContent).toContain("現在、サポーターの申込みを受け付けていません。");
+  expect(view.textContent).not.toContain("設定を続ける");
+});
+
+test("プロフィール未設定で案内があるときだけ初回設定へ進める", async () => {
+  const view = sessionPage();
+  sessions()[0]!.respond({ user: { ...firstUser, profileCompleted: false } });
+  await flush();
+  expect(view.querySelector("output")?.textContent).toBe("/supporter");
+  reads()[0]!.respond({ ...confirm, action: "finish_registration" });
+  await flush();
+  click(view.querySelector<HTMLAnchorElement>('a[href="/account/setup"]')!);
+  await flush();
+  expect(view.querySelector("output")?.textContent).toBe("/account/setup");
+});
+
+test.each([true, false])(
+  "設定済みなら引き継ぎを開き、既存の OAuth 復帰記録だけを使う %s",
+  async (fromOAuth) => {
+    if (fromOAuth) saveRegistrationReturn({ path: "/supporter" }, true);
+    const replace = spyOn(window.location, "replace").mockImplementation(() => {});
+    try {
+      const view = sessionPage();
+      sessions()[0]!.respond({ user: firstUser });
+      await flush();
+      reads()[0]!.respond({ ...confirm, action: "finish_registration" });
+      await flush();
+      const link = view.querySelector<HTMLAnchorElement>('a[href="/account?guestMerge=1"]');
+      expect(link?.textContent).toBe("設定を続ける");
+      click(link!);
+      await flush();
+      expect(view.querySelector("output")?.textContent).toBe("/account?guestMerge=1");
+      const merge = () => requests.filter(({ url }) => url === "/api/account/guest-merge");
+      merge()[0]!.respond({ pending: { guestName: "ゲストの名前" } });
+      await flush();
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      expect(dialog.textContent).toContain("ゲストの記録を引き継ぐ");
+      press(dialog, "引き継ぐ");
+      merge()[1]!.respond({});
+      await flush();
+      expect(replace).toHaveBeenCalledWith("/account");
+      expect(readRegistrationReturn()?.oauthStarted ?? false).toBe(fromOAuth);
+
+      const returned = sessionPage("/account");
+      sessions().at(-1)!.respond({ user: firstUser });
+      await flush();
+      expect(returned.querySelector("output")?.textContent).toBe(
+        fromOAuth ? "/supporter" : "/account",
+      );
+    } finally {
+      replace.mockRestore();
+    }
+  },
+);
+
+test("文書を開いた後に同じ本人を再確認しても最終確認と同意が残る", async () => {
+  const view = sessionPage();
+  sessions()[0]!.respond({ user: firstUser });
+  await flush();
+  reads()[0]!.respond({ ...confirm, transferConsent: transfer });
+  await flush();
+  press(view, "申込内容を確認する");
+  for (const checkbox of checkboxes(view)) click(checkbox);
+  act(() => window.dispatchEvent(new Event("focus")));
+  sessions()[1]!.respond({ user: firstUser });
+  await flush();
+  expect(confirmationVisible(view)).toBe(true);
+  expect(checkboxes(view).map(({ checked }) => checked)).toEqual([true, true]);
+  expect(checkoutButton(view).disabled).toBe(false);
+  expect(reads()).toHaveLength(1);
+  expect(posts()).toHaveLength(0);
+});
+
+test.each([otherUser, null, firstUser])(
+  "再確認中に届いた URL で遷移せず、確認後も自動送信しない %j",
+  async (verifiedUser) => {
+    const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+    try {
+      const view = sessionPage();
+      sessions()[0]!.respond({ user: firstUser });
+      await flush();
+      reads()[0]!.respond(confirm);
+      await flush();
+      press(view, "申込内容を確認する");
+      click(checkboxes(view)[0]!);
+      press(view, "Stripe で支払いへ進む");
+      act(() => window.dispatchEvent(new Event("focus")));
+      expect(sessions()).toHaveLength(2);
+      posts()[0]!.respond({ url: "https://checkout.stripe.com/c/pay/during-verification" });
+      await flush();
+      expect(assign).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem(storageKey)).toBeNull();
+      sessions()[1]!.respond({ user: verifiedUser });
+      await flush();
+      expect(assign).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem(storageKey)).toBeNull();
+      expect(confirmationVisible(view)).toBe(false);
+      expect(posts()).toHaveLength(1);
+      if (verifiedUser === firstUser) {
+        press(view, "状態を確認");
+        expect(reads()).toHaveLength(2);
+      }
+    } finally {
+      assign.mockRestore();
+    }
+  },
+);

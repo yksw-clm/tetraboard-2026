@@ -28,17 +28,22 @@ export async function supporterOffer(
   const db = env.APP_DB;
   const config = paymentConfig(env);
   const configured = configuredCheckoutOffer(env, identity?.accountId ?? null);
+  const sandboxLink =
+    !identity &&
+    config?.livemode === false &&
+    !env.PAYMENT_ACCOUNT_SETUP_ID &&
+    env.SUPPORTER_CHECKOUT_ENABLED === "true" &&
+    Boolean(env.SUPPORTER_SANDBOX_ACCOUNT_ID);
   const sale = Boolean(
     config &&
-    configured &&
+    (configured || sandboxLink) &&
     (await readRecordedStripeAccount(db, config.livemode)) &&
     (await supporterWritesAvailable(env)),
   );
   const offer = describeOffer(sale ? configured : null, identity !== null);
-  if (!identity) return offer;
+  if (!identity) return sale && sandboxLink ? { ...offer, action: "link", sale: "sandbox" } : offer;
   if (!(await validSupporterSession(env, identity))) {
-    offer.action = "finish_registration";
-    return offer;
+    return sale ? { ...offer, action: "finish_registration" } : offer;
   }
 
   const contract = await hasManagedContract(db, identity.accountId);
@@ -119,6 +124,8 @@ function describeOffer(configured: CheckoutOfferVersion | null, signedIn: boolea
     interval: "month",
     quantity: 1,
     terms: configured?.terms ?? null,
+    summary: configured?.summary ?? null,
+    benefits: configured?.benefits ?? null,
     transferConsent:
       configured?.transfer.decision === "required"
         ? { version: configured.transfer.version, text: configured.transfer.text }
