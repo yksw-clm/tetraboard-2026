@@ -8,7 +8,7 @@ import { useSocialSignIn } from "./useSocialSignIn";
 import { SocialSignInButtons } from "./SocialSignInButtons";
 import { guestStorageNotice } from "./guestStorageNotice";
 import { clearGuestRegistration, readGuestRegistration } from "./guestRegistration";
-import { clearRegistrationReturn } from "./registrationReturn";
+import { clearRegistrationReturn, readRegistrationReturn } from "./registrationReturn";
 import { consumeSupporterSetupReturn } from "./supporterCheckoutReturn";
 
 export function GuestAccountControls() {
@@ -95,7 +95,10 @@ export function GuestMergeConfirmation() {
     setMessage(null);
     try {
       await accountRequest("/api/account/guest-merge", { method: merge ? "POST" : "DELETE" });
-      const supporterSetupDeclined = !merge && Boolean(consumeSupporterSetupReturn());
+      const supporterSetupDeclined =
+        !merge &&
+        Boolean(consumeSupporterSetupReturn()) &&
+        readRegistrationReturn()?.path === "/supporter";
       if (supporterSetupDeclined) clearRegistrationReturn();
       setPending(null);
       const params = new URLSearchParams(location.search);

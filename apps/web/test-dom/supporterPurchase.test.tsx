@@ -621,6 +621,18 @@ test("引き継ぎを辞退すると復帰記録が消え、OAuth の復帰記�
   expect(requests.filter(({ url }) => url === "/api/account/supporter")).toHaveLength(0);
 });
 
+test("有効なサポーター設定の記録があっても、辞退後は別機能の OAuth 復帰先へ戻る", async () => {
+  saveRegistrationReturn({ path: "/games/four-shogi" }, true);
+  const { view, merge, dialog } = await openGuestMerge();
+  expect(sessionStorage.getItem(setupKey)).not.toBeNull();
+  press(dialog, "引き継がずにログインする");
+  merge()[1]!.respond({});
+  await flush();
+  expect(sessionStorage.getItem(setupKey)).toBeNull();
+  expect(view.querySelector("output")?.textContent).toBe("/games/four-shogi");
+  expect(requests.filter(({ url }) => url === "/api/account/supporter")).toHaveLength(0);
+});
+
 test.each(["期限切れ", "壊れた記録"])(
   "引き継ぎ辞退時に設定の記録が%sなら、別の機能の OAuth 復帰を行う",
   async (record) => {

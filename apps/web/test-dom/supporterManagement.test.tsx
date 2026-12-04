@@ -34,7 +34,12 @@ const posts = () =>
 const reads = () =>
   requests.filter((request) => request.url === path && request.init.method !== "POST");
 const firstUser = { ...profile, profileId: "10000000-0000-4000-8000-000000000001" };
-const nextUser = { ...profile, profileId: "10000000-0000-4000-8000-000000000002" };
+const nextUser = {
+  ...profile,
+  name: "別の本人",
+  username: "other_account",
+  profileId: "10000000-0000-4000-8000-000000000002",
+};
 
 function page(user = firstUser, generation = 1) {
   return (
@@ -146,6 +151,7 @@ function profilePage(
   generation = 1,
   loading = false,
   error: string | null = null,
+  confirmed = true,
 ) {
   return (
     <MemoryRouter initialEntries={[entry]}>
@@ -154,6 +160,7 @@ function profilePage(
           user,
           loading,
           error,
+          isConfirmedSession: () => confirmed && !loading && !error,
           identityGeneration: generation,
           refresh: async () => {},
           update: () => {},
@@ -453,10 +460,10 @@ test("同じ本人の再確認後、通常の導線で最初に取得した view
   await flush();
   respondOffer("manage", true, 1, otherViewerRef);
   await flush();
-  memberships()[1]!.respond(active);
+  memberships()[1]!.respond({ ...active, viewerRef: otherViewerRef });
   await flush();
   expect(view.textContent).toContain("サポーターの契約管理");
-  expect(view.textContent).not.toContain("サポーター（日本時間");
+  expect(view.textContent).toContain("サポーター（日本時間");
   expect(view.textContent).not.toContain(heading);
 });
 
@@ -499,29 +506,122 @@ test("資格の全回の取得に失敗したら手動で状態を確認でき�
   expect(memberships()).toHaveLength(6);
 });
 
-test("bfcache 復元でカードと資格スナップショットを消し、遅れた応答を無視する", async () => {
-  saveReturn();
-  const view = render(profilePage("/account?supporter=return"));
-  await flush();
-  respondOffer("manage");
-  memberships()[0]!.respond(inactive);
-  await flush();
-  clock.advance(5_000);
-  await flush();
-  memberships()[1]!.respond(active);
-  await flush();
-  expect(view.textContent).toContain(heading);
-  expect(view.textContent).toContain("サポーターの資格が有効です");
+function restoreFromBfcache() {
   act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+}
+
+test.each([false, true])(
+  "bfcache 復元で別の本人を確認するまで旧画面の取得と描画を止める (focus が先: %s)",
+  async (focusFirst) => {
+    saveReturn();
+    const view = renderCheckoutReturn();
+    sessionReads()[0]!.respond({ user: firstUser });
+    await flush();
+    expect(view.querySelector("h1")?.textContent).toBe(firstUser.name);
+    expect(memberships()).toHaveLength(1);
+    if (focusFirst) act(() => window.dispatchEvent(new Event("focus")));
+    restoreFromBfcache();
+    await flush();
+    const latestSession = focusFirst ? 2 : 1;
+    expect(sessionReads()).toHaveLength(latestSession + 1);
+    if (focusFirst) {
+      expect(sessionReads()[1]!.init.signal?.aborted).toBe(true);
+      sessionReads()[1]!.respond({ user: firstUser });
+      await flush();
+    }
+    expect(offers()).toHaveLength(1);
+    expect(memberships()).toHaveLength(1);
+    expect(offers()[0]!.init.signal?.aborted).toBe(true);
+    expect(memberships()[0]!.init.signal?.aborted).toBe(true);
+    expect(view.textContent).not.toContain(heading);
+    expect(view.textContent).not.toContain("サポーターの契約管理");
+
+    sessionReads()[latestSession]!.respond({ user: nextUser });
+    await flush();
+    expect(view.querySelector("h1")?.textContent).toBe(nextUser.name);
+    respondOffer("manage", undefined, 1, otherViewerRef);
+    await flush();
+    memberships()[1]!.respond({
+      ...active,
+      until: "2027-02-01T23:02:00Z",
+      viewerRef: otherViewerRef,
+    });
+    await flush();
+    expect(view.textContent).toContain("サポーター（日本時間の2027年2月2日まで）");
+    expect(view.textContent).toContain("サポーターの契約管理");
+    expect(view.textContent).not.toContain(heading);
+
+    respondOffer("pending");
+    memberships()[0]!.respond(active);
+    await flush();
+    expect(view.textContent).not.toContain("2027年1月2日");
+    expect(view.textContent).not.toContain("申込を確認しています");
+    expect(view.textContent).toContain("サポーター（日本時間の2027年2月2日まで）");
+  },
+);
+
+test.each(["別のセッション", "ログアウト", "一時的な失敗"])(
+  "資格表示中の bfcache 復元では旧資格を隠す: %s",
+  async (outcome) => {
+    saveReturn();
+    const view = renderCheckoutReturn();
+    sessionReads()[0]!.respond({ user: firstUser });
+    await flush();
+    respondOffer("manage");
+    memberships()[0]!.respond(active);
+    await flush();
+    expect(view.textContent).toContain(heading);
+    expect(view.textContent).toContain("サポーター（日本時間の2027年1月2日まで）");
+
+    restoreFromBfcache();
+    await flush();
+    expect(view.textContent).not.toContain(heading);
+    expect(view.textContent).not.toContain("2027年1月2日");
+    expect(view.textContent).not.toContain("サポーターの契約管理");
+    expect(offers()).toHaveLength(1);
+    expect(memberships()).toHaveLength(1);
+    expect(sessionReads()).toHaveLength(2);
+    if (outcome === "ログアウト") {
+      sessionReads()[1]!.respond({ user: null });
+      await flush();
+      expect(view.querySelector("output")?.textContent).toBe("/login");
+      expect(offers()).toHaveLength(1);
+      return;
+    }
+    if (outcome === "一時的な失敗") {
+      sessionReads()[1]!.respond({}, 503);
+      await flush();
+      expect(view.querySelector('[role="alert"]')?.textContent).toContain(
+        "ログイン状態を確認できません",
+      );
+      expect(view.textContent).not.toContain("サポーターの契約管理");
+      expect(offers()).toHaveLength(1);
+      press(view, "再試行");
+      sessionReads()[2]!.respond({ user: firstUser });
+    } else {
+      sessionReads()[1]!.respond({ user: firstUser });
+    }
+    await flush();
+    respondOffer("manage", undefined, 1, otherViewerRef);
+    await flush();
+    expect(view.textContent).not.toContain("サポーターの契約管理");
+    memberships()[1]!.respond({
+      ...active,
+      until: "2027-02-01T23:02:00Z",
+      viewerRef: otherViewerRef,
+    });
+    await flush();
+    expect(view.textContent).toContain("サポーター（日本時間の2027年2月2日まで）");
+    expect(view.textContent).not.toContain(heading);
+    expect(view.textContent).not.toContain("2027年1月2日");
+  },
+);
+
+test("未確認の本人には通常の導線を取得しない", async () => {
+  const view = render(profilePage("/account", firstUser, 1, false, null, false));
   await flush();
-  expect(view.textContent).not.toContain(heading);
-  expect(view.textContent).not.toContain("サポーター（日本時間");
-  expect(offers()[1]!.init.signal?.aborted).toBe(true);
-  respondOffer("manage", undefined, 1);
-  respondOffer("confirm", undefined, 2);
-  await flush();
-  expect(view.textContent).toContain("サポーターについて");
-  expect(view.textContent).not.toContain(heading);
+  expect(offers()).toHaveLength(0);
+  expect(view.textContent).not.toContain("サポーターの契約管理");
 });
 
 test("本人を切り替えると以前の資格照会とタイマーを止め、遅着した応答を表示しない", async () => {
@@ -614,9 +714,8 @@ test.each([
   respondOffer(action);
   await flush();
   expect(offers()).toHaveLength(1);
-  if (expected) expect(view.textContent).toContain(expected);
-  else expect(view.textContent).not.toContain("サポーター");
   if (action === "manage") {
+    expect(view.textContent).not.toContain("サポーターの契約管理");
     memberships()[0]!.respond(active);
     await flush();
     expect(view.textContent).toContain("サポーター（日本時間の2027年1月2日まで）");
@@ -624,6 +723,8 @@ test.each([
   } else {
     expect(memberships()).toHaveLength(0);
   }
+  if (expected) expect(view.textContent).toContain(expected);
+  else expect(view.textContent).not.toContain("サポーター");
   if (action === "review")
     expect(view.querySelector('a[href="mailto:support@tetraboard.net"]')).not.toBeNull();
 });
@@ -648,12 +749,12 @@ test("初回 offer の取得に失敗したら導線を出さない", async () =
   expect(memberships()).toHaveLength(0);
 });
 
-test("通常のマイページでは offer と別の viewerRef の資格を捨てる", async () => {
+test("通常のマイページでは offer と資格が別の viewerRef なら両方を表示しない", async () => {
   const view = render(profilePage("/account"));
   respondOffer("manage");
   await flush();
   memberships()[0]!.respond({ ...active, viewerRef: otherViewerRef });
   await flush();
-  expect(view.textContent).toContain("サポーターの契約管理");
+  expect(view.textContent).not.toContain("サポーターの契約管理");
   expect(view.textContent).not.toContain("サポーター（日本時間");
 });

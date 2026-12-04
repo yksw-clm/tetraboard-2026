@@ -190,11 +190,18 @@ export function AccountLayout() {
     // eslint-disable-next-line react/set-state-in-effect
     void refresh();
     const onFocus = () => void refresh();
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      // 復元前の認証世代の応答は、本人の再確認を待たずに無効にします。
+      advanceAccountRequestGeneration();
+      void refresh();
+    };
     const onPrivacy = () => {
       if (userRef.current) void refresh("privacy");
     };
     window.addEventListener(accountPrivacyEvent, onPrivacy);
     window.addEventListener("focus", onFocus);
+    window.addEventListener("pageshow", onPageShow);
     const requests = version;
     const session = confirmed;
     return () => {
@@ -205,6 +212,7 @@ export function AccountLayout() {
       advanceAccountRequestGeneration();
       window.removeEventListener(accountPrivacyEvent, onPrivacy);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("pageshow", onPageShow);
     };
   }, [refresh]);
   const content =

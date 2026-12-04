@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { useLocation, MemoryRouter } from "react-router";
 import type { RegistrationStatus, AccountProfile } from "@tetraboard/protocol";
 import {
@@ -6,11 +6,17 @@ import {
   readGuestRegistration,
   cancelGuestRegistration,
   prepareGuestRegistration,
+  saveGuestRegistration,
   type GuestRegistration,
 } from "../src/features/account/guestRegistration";
 import { useResultRegistration } from "../src/features/account/useResultRegistration";
 import { GuestRegistrationCompletion } from "../src/features/account/GuestRegistrationCompletion";
+import { GuestMergeConfirmation } from "../src/features/account/GuestAccountControls";
 import { RegistrationCompletion } from "../src/features/account/RegistrationCompletion";
+import {
+  readRegistrationReturn,
+  saveRegistrationReturn,
+} from "../src/features/account/registrationReturn";
 import { LoginPage } from "../src/features/account/AccountPages";
 import { AccountContext } from "../src/features/account/useAccount";
 import { saveProfile } from "../src/features/account/accountApi";
@@ -60,6 +66,29 @@ function Location() {
 }
 
 const actions = () => requests.filter((request) => request.url !== "/api/analytics/registration");
+
+test("対局中の引き継ぎを辞退すると一致する handoff と登録復帰を消して再読み込みする", async () => {
+  const handoff = createGuestRegistration(finishedShogiRound().room, true);
+  saveGuestRegistration(handoff);
+  saveRegistrationReturn({ path: "/games/four-shogi" }, true);
+  const replace = spyOn(window.location, "replace").mockImplementation(() => {});
+  try {
+    render(wrap(profile, "/account?guestMerge=1")(<GuestMergeConfirmation />));
+    actions()[0]!.respond({
+      pending: { guestName: "対局中のゲスト", roomRegistrationId: handoff.registrationId },
+    });
+    await flush();
+    press(document.body, "引き継がずにログインする");
+    expect(actions()[1]!.init.method).toBe("DELETE");
+    actions()[1]!.respond({ cancelled: true });
+    await flush();
+    expect(readGuestRegistration()).toBeNull();
+    expect(readRegistrationReturn()).toBeNull();
+    expect(replace).toHaveBeenCalledWith("/account");
+  } finally {
+    replace.mockRestore();
+  }
+});
 
 test("開始RPC未確定の手続きも204の取消完了を成功として受け取る", async () => {
   const value = flow();
