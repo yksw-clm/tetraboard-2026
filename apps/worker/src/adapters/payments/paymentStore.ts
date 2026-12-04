@@ -1,4 +1,3 @@
-import { recordPaymentWebhook } from "./paymentOperationReceipts";
 import { recordPaidInvoice, linkPaidInvoices } from "./paymentPaidInvoices";
 import { recordDuplicateContracts } from "./purchaseReview";
 import type { MatchedStripeAccountBinding } from "./stripeAccountBinding";
@@ -12,14 +11,13 @@ import {
   type SubscriptionLease,
   type SubscriptionProgress,
   type SubscriptionSnapshot,
-  type WebhookReceipt,
 } from "@tetraboard/context-payments";
 import { D1PaymentAccounts } from "./paymentAccounts";
 import { restrictPaymentMembership } from "./paymentMembershipRestriction";
 
 const openSubscription = "ended_at_ms IS NULL AND status NOT IN ('canceled', 'incomplete_expired')";
 
-export class D1PaymentStore implements PaymentStore {
+export class D1PaymentStore implements Omit<PaymentStore, "recordWebhook"> {
   private readonly accounts: D1PaymentAccounts;
 
   constructor(
@@ -31,10 +29,6 @@ export class D1PaymentStore implements PaymentStore {
     >,
   ) {
     this.accounts = new D1PaymentAccounts(db, secret);
-  }
-
-  recordWebhook(receipt: WebhookReceipt) {
-    return recordPaymentWebhook(this.db, receipt);
   }
 
   async requestReconciliation(id: string, nowMs: number, source?: "stripe" | "known") {

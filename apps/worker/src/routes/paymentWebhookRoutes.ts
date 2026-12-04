@@ -1,12 +1,10 @@
 import { startSupporterWithdrawal } from "../adapters/payments/supporterWithdrawal";
-import { recordWithdrawalRefundWebhook } from "../adapters/payments/withdrawalWebhook";
-import { receivePaymentWebhook, stripeObjectId } from "@tetraboard/context-payments";
+import { refundWithdrawalAccounts } from "../adapters/payments/withdrawalWebhook";
+import { recordStripeWebhook } from "../adapters/payments/stripeWebhookReceipt";
 import { Hono, type Context } from "hono";
-import { checkoutSessionId, readCheckoutSession } from "../adapters/payments/checkoutSessions";
-import { recordCheckoutWebhook } from "../adapters/payments/paymentOperationReceipts";
+import { readCheckoutSession } from "../adapters/payments/checkoutSessions";
 import { connectSupporter } from "../adapters/payments/supporterAccess";
 import { paymentConfig, type PaymentConfig } from "../adapters/payments/config";
-import { D1PaymentStore } from "../adapters/payments/paymentStore";
 import { reconcileReceivedPaymentWebhook } from "../adapters/payments/reconciliation";
 import { createStripeClient, verifyStripeWebhook } from "../adapters/payments/stripe";
 import { readRecordedStripeAccount } from "../adapters/payments/stripeAccountBinding";
@@ -40,6 +38,9 @@ paymentWebhookRoutes.post("/payments/stripe/webhook", async (c) => {
     stripeAccountId = await readRecordedStripeAccount(c.env.APP_DB, config.livemode);
     if (
       !stripeAccountId ||
+      (event.account !== undefined &&
+        event.account !== null &&
+        event.account !== stripeAccountId) ||
       (await c.env.APP_DB.prepare(`SELECT 1 FROM oauth_write_boundary WHERE id=1
       AND phase IN ('draining','sealed')`).first())
     )
@@ -60,31 +61,39 @@ async function receiveStripeEvent(
   config: PaymentConfig,
   client: ReturnType<typeof createStripeClient>,
 ) {
-  let id: string | null;
+  const scope = {
+    db: c.env.APP_DB,
+    stripeAccountId,
+    livemode: config.livemode,
+    databaseId: c.env.OAUTH_WRITE_DB_ID,
+  };
   try {
-    if (await receiveRefundEvent(c, event, stripeAccountId)) return c.body(null, 200);
-    const sessionId = stripeObjectId(event.data.object);
-    if (
-      (event.type === "checkout.session.completed" || event.type === "checkout.session.expired") &&
-      sessionId &&
-      checkoutSessionId.test(sessionId)
-    ) {
-      const receipt = await recordCheckoutWebhook(c.env.APP_DB, event, sessionId, stripeAccountId);
-      if (receipt.inserted)
-        c.executionCtx.waitUntil(
-          reconcileCheckoutWebhook(c.env, client, sessionId, receipt.subscriptionId),
-        );
-      return c.body(null, 200);
-    }
-    const receipts = new D1PaymentStore(c.env.APP_DB, config.correlationSecret);
-    id = await receivePaymentWebhook(receipts, event, Date.now());
+    const receipt = await recordStripeWebhook(scope, event);
+    if (!receipt.allowed) return c.body(null, 503);
+    if (receipt.inserted)
+      c.executionCtx.waitUntil(reconcileStripeReceipt(c.env, scope, receipt, config, client));
   } catch {
     console.info("Payment webhook receipt", { failed: 1 });
     return c.body(null, 500);
   }
-  if (id)
-    c.executionCtx.waitUntil(reconcileReceivedPaymentWebhook(c.env.APP_DB, config, client, id));
   return c.body(null, 200);
+}
+
+async function reconcileStripeReceipt(
+  env: Env,
+  scope: Parameters<typeof recordStripeWebhook>[0],
+  receipt: Awaited<ReturnType<typeof recordStripeWebhook>>,
+  config: PaymentConfig,
+  client: ReturnType<typeof createStripeClient>,
+) {
+  if (receipt.refundCharge) {
+    const accounts = await refundWithdrawalAccounts(scope, receipt.refundCharge);
+    await Promise.all(accounts.map((account) => startSupporterWithdrawal(env, account)));
+  } else if (receipt.sessionId) {
+    await reconcileCheckoutWebhook(env, client, receipt.sessionId, receipt.subscriptionId);
+  } else if (receipt.subscriptionId) {
+    await reconcileReceivedPaymentWebhook(env.APP_DB, config, client, receipt.subscriptionId);
+  }
 }
 
 async function reconcileCheckoutWebhook(
@@ -103,34 +112,4 @@ async function reconcileCheckoutWebhook(
   }
   if (subscriptionId)
     await reconcileReceivedPaymentWebhook(env.APP_DB, connection.config, client, subscriptionId);
-}
-
-async function receiveRefundEvent(
-  c: Context<{ Bindings: Env }>,
-  event: StripeEvent,
-  stripeAccountId: string,
-) {
-  if (
-    event.type !== "refund.created" &&
-    event.type !== "refund.updated" &&
-    event.type !== "refund.failed" &&
-    event.type !== "charge.refunded"
-  )
-    return false;
-  const charge =
-    event.type === "charge.refunded"
-      ? stripeObjectId(event.data.object)
-      : stripeObjectId(event.data.object.charge);
-  if (!charge || !/^ch_[A-Za-z0-9_]{1,252}$/.test(charge)) return false;
-  const accounts = await recordWithdrawalRefundWebhook(
-    c.env.APP_DB,
-    event,
-    stripeAccountId,
-    charge,
-  );
-  if (accounts.length)
-    c.executionCtx.waitUntil(
-      Promise.all(accounts.map((account) => startSupporterWithdrawal(c.env, account))),
-    );
-  return true;
 }

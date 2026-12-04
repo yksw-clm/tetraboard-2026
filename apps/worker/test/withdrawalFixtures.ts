@@ -82,6 +82,9 @@ export function stripeWithdrawal(
   const price = options?.price ?? priceId;
   const state = {
     paidAt: time,
+    chargeCreatedAt: time - 20,
+    captureMethod: "automatic",
+    attachedExisting: false,
     invoiceCount: 1,
     contract: options?.initiallyEnded ? "canceled" : "active",
     invoiceStatus: "paid",
@@ -127,6 +130,7 @@ export function stripeWithdrawal(
     invoice: invoiceId,
     livemode: false,
     currency: "jpy",
+    is_default: !state.attachedExisting,
     payment: { type: "payment_intent", payment_intent: intentId },
     status: state.paymentStatus,
     status_transitions: { paid_at: state.paymentStatus === "paid" ? state.paidAt : null },
@@ -161,7 +165,7 @@ export function stripeWithdrawal(
       return Response.json(contract());
     }
     if (path === "/v1/invoiceitems") {
-      expect(url.searchParams.get("pending")).toBe("true");
+      expect(url.searchParams.has("pending")).toBe(false);
       return Response.json(list([]));
     }
     if (path === "/v1/invoices")
@@ -191,6 +195,7 @@ export function stripeWithdrawal(
         amount_received: state.intentStatus === "succeeded" ? 480 : 0,
         currency: "jpy",
         customer: customerId,
+        capture_method: state.captureMethod,
         latest_charge: state.intentStatus === "succeeded" ? chargeId : null,
         status: state.intentStatus,
       });
@@ -211,7 +216,7 @@ export function stripeWithdrawal(
         customer: customerId,
         currency: "jpy",
         payment_intent: intentId,
-        created: time - 20,
+        created: state.chargeCreatedAt,
         status: "succeeded",
         payment_method_details: { type: "card" },
       });

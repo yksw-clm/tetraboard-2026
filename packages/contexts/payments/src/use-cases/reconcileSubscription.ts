@@ -12,7 +12,7 @@ import { scanSubscriptionInvoices } from "./scanSubscriptionInvoices";
 import { startSubscriptionProgress, type SubscriptionProgress } from "./subscriptionProgress";
 
 export type PaymentReconciliation = {
-  store: PaymentStore;
+  store: Omit<PaymentStore, "recordWebhook">;
   processor: PaymentProcessor;
   now: () => number;
 };
@@ -24,7 +24,7 @@ const accountScanLimit = 2000;
 const continuationDelayMs = 60_000;
 
 async function findAccount(
-  store: PaymentStore,
+  store: Omit<PaymentStore, "recordWebhook">,
   correlator: string,
   progress: SubscriptionProgress,
   budget: ReconciliationBudget,

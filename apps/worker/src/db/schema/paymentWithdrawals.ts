@@ -39,11 +39,15 @@ export const paymentWithdrawalWork = sqliteTable(
     cursor: text("cursor"),
     evidence: text("evidence"),
     nextAttemptAtMs: integer("next_attempt_at_ms").notNull().default(0),
+    chargeId: text("charge_id"),
   },
   (t) => [
     primaryKey({
       columns: [t.accountId, t.requestedAtMs, t.stripeAccountId, t.livemode, t.kind, t.targetId],
     }),
+    index("payment_withdrawal_work_charge")
+      .on(t.stripeAccountId, t.livemode, t.chargeId)
+      .where(sql`${t.chargeId} IS NOT NULL`),
     index("payment_withdrawal_work_due").on(t.accountId, t.requestedAtMs, t.nextAttemptAtMs),
   ],
 );
@@ -89,6 +93,7 @@ export const paymentWithdrawalReviews = sqliteTable(
     evidenceRef: text("evidence_ref").notNull(),
     reviewerId: text("reviewer_id").notNull(),
     reviewedAtMs: integer("reviewed_at_ms").notNull(),
+    captureNotBeforeMs: integer("capture_not_before_ms"),
   },
   (t) => [
     primaryKey({
@@ -102,4 +107,18 @@ export const paymentWithdrawalReviews = sqliteTable(
       ],
     }),
   ],
+);
+
+export const paymentWithdrawalItemDeletions = sqliteTable(
+  "payment_withdrawal_item_deletions",
+  {
+    stripeAccountId: text("stripe_account_id").notNull(),
+    livemode: integer("livemode").notNull(),
+    invoiceItemId: text("invoice_item_id").notNull(),
+    customerId: text("customer_id").notNull(),
+    invoiceId: text("invoice_id"),
+    eventId: text("event_id").notNull(),
+    observedAtMs: integer("observed_at_ms").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.stripeAccountId, t.livemode, t.invoiceItemId, t.eventId] })],
 );

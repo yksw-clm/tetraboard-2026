@@ -160,6 +160,7 @@ test.each(["before", "unknown", "after"] as const)(
       paymentId,
       chargeId,
       paidAtMs: stripe.paidAt * 1000,
+      captureNotBeforeMs: stripe.chargeCreatedAt * 1000,
       amount: 480,
       currency: "jpy",
       decision,

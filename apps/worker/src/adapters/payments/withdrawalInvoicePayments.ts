@@ -1,4 +1,3 @@
-import { withdrawalContractEnded } from "./withdrawalContracts";
 import { chargeIdPattern, readWithdrawalCharge, readWithdrawalIntent } from "./withdrawalCharge";
 import { stripeObjectId, type ReconciliationBudget } from "@tetraboard/context-payments";
 import type Stripe from "stripe";
@@ -64,6 +63,8 @@ export type WithdrawalPaymentEvidence = {
   chargeId: string;
   invoiceId: string;
   paidAtMs: number;
+  captureNotBeforeMs: number;
+  captureBeforeMs: number | null;
   amount: number;
   currency: string;
   succeededAmount: number;
@@ -108,20 +109,12 @@ export async function readWithdrawalPayment(
   );
   if (payment.id !== work.target_id || !matchesInvoicePayment(store, invoice, payment))
     return { issue: "payment_ownership" };
-  if (payment.status === "canceled" || (payment.status === "paid" && payment.amount_paid === 0))
-    return work.evidence ? { issue: "payment_changed" } : {};
-
   const intent = await readWithdrawalIntent(store, payment, contract.customer, budget);
   if (intent === false) return { issue: "payment_ownership" };
-  if (payment.status === "open") {
-    const inactive = intent && intent.amount_received === 0 && intent.status === "canceled";
-    return inactive &&
-      invoice.auto_advance === false &&
-      withdrawalContractEnded(contract.subscription)
-      ? {}
-      : { issue: "payment_pending" };
-  }
-
+  if (payment.status !== "paid" || payment.amount_paid === 0)
+    return work.evidence
+      ? { issue: "payment_changed" }
+      : { issue: unpaidSourceIssue(payment, intent, invoice) };
   if (!invoicePaymentProofMatches(invoiceRow, invoice))
     return { issue: "invoice_payment_unverified" };
   return readCapturedPayment(store, payment, intent, source, budget);
@@ -162,24 +155,20 @@ async function readCapturedPayment(
     payment,
     {
       amount,
-      paidAt,
       customer: contract.customer,
       intentId: intent?.id ?? null,
     },
     budget,
   );
   if (!charge) return { issue: "charge_ownership" };
-  if (
-    paidAt >= Math.floor(store.lease.requestedAtMs / 1000) &&
-    !(await hasOnlySupporterLines(store, invoice, contract, budget))
-  )
+  const evidence = paymentEvidence(invoice.id, charge, paidAt, amount, intent !== null);
+  const provenBefore =
+    evidence.captureBeforeMs !== null &&
+    charge.created <= paidAt &&
+    evidence.captureBeforeMs <= Math.floor(store.lease.requestedAtMs / 1000) * 1000;
+  if (!provenBefore && !(await hasOnlySupporterLines(store, invoice, contract, budget)))
     return { issue: "invoice_allocation" };
-  return {
-    owned: {
-      charge,
-      evidence: paymentEvidence(invoice.id, charge, paidAt, amount),
-    },
-  };
+  return { owned: { charge, evidence } };
 }
 
 function invoicePaymentProofMatches(
@@ -201,14 +190,36 @@ function paymentEvidence(
   charge: Stripe.Charge,
   paidAt: number,
   amount: number,
+  followsIntentSuccess: boolean,
 ): WithdrawalPaymentEvidence {
   return {
     chargeId: charge.id,
     invoiceId,
     paidAtMs: paidAt * 1000,
+    captureNotBeforeMs: charge.created * 1000,
+    // Stripe credits attached PaymentIntents after they succeed. The allocation second
+    // is an upper bound in that flow, including an already succeeded Intent attached later.
+    captureBeforeMs: followsIntentSuccess ? (paidAt + 1) * 1000 : null,
     amount,
     currency: charge.currency,
     succeededAmount: 0,
     checkedAtMs: Date.now(),
   };
+}
+
+export function unpaidSourceIssue(
+  payment: Stripe.InvoicePayment,
+  intent: Stripe.PaymentIntent | null,
+  invoice: Stripe.Invoice,
+) {
+  if (!intent) return "payment_source";
+  if (intent.amount_received > 0) return "payment_unallocated";
+  if (payment.status === "paid" && payment.amount_paid === 0 && intent.status === "succeeded")
+    return;
+  if (
+    intent.status === "canceled" &&
+    (payment.status === "canceled" || invoice.status === "void" || invoice.status === "paid")
+  )
+    return;
+  return "payment_pending";
 }

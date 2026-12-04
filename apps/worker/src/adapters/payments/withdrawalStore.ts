@@ -1,4 +1,4 @@
-import { databaseIdPattern } from "../account/oauthWriteBoundary";
+import { restoredDatabaseWritesOpen } from "../account/oauthWriteBoundary";
 import {
   databaseNow,
   paymentWritesOpen,
@@ -12,6 +12,8 @@ export type WithdrawalKind =
   | "customer"
   | "contract"
   | "invoice"
+  | "invoice_item_search"
+  | "invoice_item"
   | "payment";
 
 export type WithdrawalWork = {
@@ -39,10 +41,7 @@ export type WithdrawalLease = {
 };
 
 export function restorationWriteBoundary(connection: SupporterConnection) {
-  const id = connection.env.OAUTH_WRITE_DB_ID;
-  if (!id || !databaseIdPattern.test(id)) return "0";
-  return `EXISTS(SELECT 1 FROM oauth_write_boundary WHERE id=1 AND phase='restoring'
-    AND database_id='${id}' AND sealed_at_ms IS NULL)`;
+  return restoredDatabaseWritesOpen(connection.env.OAUTH_WRITE_DB_ID);
 }
 
 export function withdrawalWriteBoundary(

@@ -1,4 +1,3 @@
-import { pendingInvoiceItemIssue } from "./withdrawalInvoiceItems";
 import {
   requireReconciliationBudget,
   stripeObjectId,
@@ -198,23 +197,22 @@ export async function stopAndScanWithdrawalContract(
   );
   const after = nextPageAfter(page);
   if (after && after === work.cursor) throw new Error("Invalid invoice pagination");
-  const issue = !withdrawalContractEnded(contract.subscription)
-    ? "contract_active"
-    : await pendingInvoiceItemIssue(store, contract, after, budget);
+  const ended = withdrawalContractEnded(contract.subscription);
+  const invoices = store.discoverMany(
+    "invoice",
+    page.data.map(({ id }) => id),
+    id,
+  );
   return {
     cursor: after,
-    issue,
+    issue: ended ? undefined : "contract_active",
     evidence: {
       endedAtMs:
         contract.subscription.ended_at === null ? null : contract.subscription.ended_at * 1000,
       endStatus: contract.subscription.status,
       checkedAtMs: Date.now(),
     },
-    discovered: store.discoverMany(
-      "invoice",
-      page.data.map((invoice) => invoice.id),
-      id,
-    ),
+    discovered: [...invoices, ...(ended ? [store.discover("invoice_item_search", id)] : [])],
   };
 }
 

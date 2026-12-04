@@ -11,6 +11,10 @@ import {
   type SupporterEnvironment,
 } from "./supporterAccess";
 import { completePaymentDeletionHandoff } from "./supporterHandoff";
+import {
+  reconcileWithdrawalInvoiceItem,
+  scanWithdrawalInvoiceItems,
+} from "./withdrawalInvoiceItems";
 import { scanWithdrawalInvoice } from "./withdrawalInvoices";
 import { reconcileWithdrawalPayment } from "./withdrawalRefunds";
 import {
@@ -41,6 +45,10 @@ function reconcileWork(
       return scanWithdrawalCustomer(store, work, correlator, budget);
     case "contract":
       return stopAndScanWithdrawalContract(store, work, correlator, budget);
+    case "invoice_item_search":
+      return scanWithdrawalInvoiceItems(store, work, correlator, budget);
+    case "invoice_item":
+      return reconcileWithdrawalInvoiceItem(store, work, correlator, budget);
     case "invoice":
       return scanWithdrawalInvoice(store, work, correlator, budget);
     case "payment":

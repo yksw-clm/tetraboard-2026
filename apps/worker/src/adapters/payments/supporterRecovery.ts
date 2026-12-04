@@ -113,7 +113,7 @@ async function recoverySummary(connection: SupporterConnection) {
       WHERE c.stripe_account_id=?1 AND c.livemode=?2) AS renewalsForReview,
     (SELECT COUNT(*) FROM payment_deletion_handoff WHERE requested_gen>completed_gen) AS withdrawalHandoffs,
     (SELECT COUNT(*) FROM payment_withdrawal_work WHERE stripe_account_id=?1 AND livemode=?2
-      AND pending=1 AND issue='same_second') AS withdrawalReviews,
+      AND pending=1 AND issue IN ('same_second','payment_time_unknown','payment_time_conflict')) AS withdrawalReviews,
     (SELECT COUNT(*) FROM payment_withdrawal_refunds WHERE stripe_account_id=?1 AND livemode=?2
       AND status IN ('unknown','pending','requires_action')) AS withdrawalRefundsPending`)
     .bind(...stripeScope(connection))

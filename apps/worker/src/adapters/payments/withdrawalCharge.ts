@@ -77,11 +77,11 @@ export async function readWithdrawalCharge(
   store: WithdrawalStore,
   chargeRef: string,
   payment: Stripe.InvoicePayment,
-  proof: { amount: number; paidAt: number; customer: string; intentId: string | null },
+  proof: { amount: number; customer: string; intentId: string | null },
   budget: ReconciliationBudget,
 ) {
   const { stripe, livemode } = store.connection;
-  const { amount, paidAt, customer, intentId } = proof;
+  const { amount, customer, intentId } = proof;
   const charge = await budgetedStripeRequest(
     budget,
     (options) => stripe.charges.retrieve(chargeRef, {}, options),
@@ -97,7 +97,6 @@ export async function readWithdrawalCharge(
     charge.amount_captured !== amount ||
     charge.amount < amount ||
     charge.currency !== payment.currency ||
-    charge.created > paidAt ||
     charge.payment_method_details?.type !== "card" ||
     stripeObjectId(charge.customer) !== customer ||
     stripeObjectId(charge.payment_intent) !== intentId

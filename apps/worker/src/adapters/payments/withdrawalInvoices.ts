@@ -1,4 +1,8 @@
-import { stripeObjectId, type ReconciliationBudget } from "@tetraboard/context-payments";
+import {
+  PaymentReconciliationError,
+  stripeObjectId,
+  type ReconciliationBudget,
+} from "@tetraboard/context-payments";
 import type Stripe from "stripe";
 import { budgetedStripeRequest } from "./stripe";
 import {
@@ -13,10 +17,10 @@ import {
   stripeModeResource,
   stripePage,
 } from "./stripeReads";
-import { readWithdrawalContract, withdrawalContractEnded } from "./withdrawalContracts";
+import { readWithdrawalContract } from "./withdrawalContracts";
 import type { WithdrawalOutcome, WithdrawalStore, WithdrawalWork } from "./withdrawalStore";
 
-const invoiceId = /^in_[A-Za-z0-9_]{1,252}$/;
+export const invoiceId = /^in_[A-Za-z0-9_]{1,252}$/;
 export const invoicePaymentId = /^inpay_[A-Za-z0-9_]{1,249}$/;
 export function stripeInvoicePayment(payment: Stripe.InvoicePayment) {
   return (
@@ -56,23 +60,36 @@ export async function readWithdrawalInvoice(
   budget: ReconciliationBudget,
 ) {
   if (!invoiceId.test(id)) return null;
-  const { stripe, livemode } = store.connection;
   const contract = await readWithdrawalContract(store, contractId, correlator, budget);
   if (!contract) return null;
-  const invoice = await budgetedStripeRequest(
-    budget,
-    (options) => stripe.invoices.retrieve(id, {}, options),
-    (value) =>
-      stripeInvoice(value) && currencyCode(value.currency) && nonnegativeInteger(value.amount_paid),
-  );
+  const invoice = await retrieveWithdrawalInvoice(store, id, budget);
+  if (!invoice) return null;
   if (
     invoice.id !== id ||
-    invoice.livemode !== livemode ||
     invoiceSubscriptionId(invoice) !== contractId ||
     stripeObjectId(invoice.customer) !== contract.customer
   )
     return null;
   return { invoice, contract };
+}
+export async function retrieveWithdrawalInvoice(
+  store: WithdrawalStore,
+  id: string,
+  budget: ReconciliationBudget,
+) {
+  if (!invoiceId.test(id)) return null;
+  const { stripe, livemode } = store.connection;
+  return budgetedStripeRequest(
+    budget,
+    (options) => stripe.invoices.retrieve(id, {}, options),
+    (value) =>
+      stripeInvoice(value) &&
+      value.id === id &&
+      value.livemode === livemode &&
+      currencyCode(value.currency) &&
+      nonnegativeInteger(value.amount_paid),
+    true,
+  );
 }
 
 export async function hasOnlySupporterLines(
@@ -126,9 +143,14 @@ export async function scanWithdrawalInvoice(
     work.parent_id,
     correlator,
     budget,
-  );
+  ).catch((error: unknown) => {
+    if (error instanceof PaymentReconciliationError && error.kind === "missing")
+      return "missing" as const;
+    throw error;
+  });
+  if (owned === "missing") return { issue: "invoice_missing" };
   if (!owned) return { issue: "invoice_ownership" };
-  const { invoice, contract } = owned;
+  const { invoice } = owned;
   const scan = work.cursor
     ? (JSON.parse(work.cursor) as { after: string; paid: number; total: number })
     : null;
@@ -154,21 +176,14 @@ export async function scanWithdrawalInvoice(
   if (after)
     return { cursor: JSON.stringify({ after, paid, total: invoice.amount_paid }), discovered };
   if (paid !== invoice.amount_paid) return { issue: "invoice_payment_total", discovered };
-  if (invoiceEvidenceChanged(work, invoice)) {
-    discovered.push(
-      store.prepare(
-        `UPDATE payment_withdrawal_work SET next_attempt_at_ms=0
-      WHERE ${store.scope()} AND kind='payment' AND parent_id=?7 AND ${store.gate}`,
-        invoice.id,
-      ),
-    );
-  }
+  if (invoiceEvidenceChanged(work, invoice))
+    discovered.push(wakeInvoicePayments(store, invoice.id));
   const evidence = {
     amountPaid: invoice.amount_paid,
     paidAt: invoice.status_transitions.paid_at,
     status: invoice.status,
   };
-  return { issue: invoiceCollectionIssue(invoice, contract.subscription), discovered, evidence };
+  return { issue: invoiceCollectionIssue(invoice), discovered, evidence };
 }
 
 export function safePaymentTime(invoice: Stripe.Invoice, paidAt: number) {
@@ -187,12 +202,8 @@ function invoicePaymentPage(
 ) {
   if (payments.some((payment) => !matchesInvoicePayment(store, invoice, payment)))
     return { issue: "invoice_payment_ownership" };
-  const relevant = payments.filter(
-    (payment) =>
-      payment.status === "open" || (payment.status === "paid" && payment.amount_paid !== 0),
-  );
-  for (const payment of relevant) {
-    if (payment.status !== "paid") continue;
+  for (const payment of payments) {
+    if (payment.status !== "paid" || payment.amount_paid === 0) continue;
     if (
       payment.amount_paid === null ||
       payment.status_transitions.paid_at === null ||
@@ -203,7 +214,7 @@ function invoicePaymentPage(
   }
   const discovered = store.discoverMany(
     "payment",
-    relevant.map(({ id }) => id),
+    payments.map(({ id }) => id),
     invoice.id,
   );
   return { paid, discovered };
@@ -225,11 +236,15 @@ function invoiceEvidenceChanged(work: WithdrawalWork, invoice: Stripe.Invoice) {
   );
 }
 
-function invoiceCollectionIssue(invoice: Stripe.Invoice, subscription: Stripe.Subscription) {
+function invoiceCollectionIssue(invoice: Stripe.Invoice) {
   if (invoice.status === null) return "invoice_status";
-  if (
-    ["draft", "open", "uncollectible"].includes(invoice.status) &&
-    (invoice.auto_advance !== false || !withdrawalContractEnded(subscription))
-  )
-    return "invoice_collection";
+  if (["draft", "open", "uncollectible"].includes(invoice.status)) return "invoice_collection";
+}
+
+function wakeInvoicePayments(store: WithdrawalStore, invoice: string) {
+  return store.prepare(
+    `UPDATE payment_withdrawal_work SET next_attempt_at_ms=0
+    WHERE ${store.scope()} AND kind='payment' AND parent_id=?7 AND ${store.gate}`,
+    invoice,
+  );
 }

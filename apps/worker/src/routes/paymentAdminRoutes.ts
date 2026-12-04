@@ -1,8 +1,10 @@
+import { restorationWriteBoundary } from "../adapters/payments/withdrawalStore";
 import {
+  queueWithdrawalReview,
   readWithdrawalReview,
   resolveWithdrawalReview,
 } from "../adapters/payments/withdrawalReview";
-import { startSupporterWithdrawal } from "../adapters/payments/supporterWithdrawal";
+import { reconcileSupporterWithdrawal } from "../adapters/payments/supporterWithdrawal";
 import { readPurchaseReview, resolvePurchaseReview } from "../adapters/payments/purchaseReview";
 import { cancellationScope } from "../adapters/payments/supporterContracts";
 import { supporterWritesAvailable } from "../adapters/payments/supporterAccess";
@@ -196,18 +198,21 @@ const withdrawalReviewLookup = z.strictObject({
   accountId: reviewAccountId,
   after: z.string().max(280).default(""),
 });
-const withdrawalReviewResolution = z.strictObject({
+const withdrawalReconciliation = z.strictObject({
   accountId: reviewAccountId,
   requestedAtMs: z.int().positive(),
   generation: z.int().positive(),
+  confirm: z.literal(true),
+});
+const withdrawalReviewResolution = withdrawalReconciliation.extend({
   paymentId: z.string().regex(/^inpay_[A-Za-z0-9_]{1,249}$/),
   chargeId: z.string().regex(/^ch_[A-Za-z0-9_]{1,252}$/),
   paidAtMs: z.int().positive(),
+  captureNotBeforeMs: z.int().positive(),
   amount: z.int().positive(),
   currency: z.string().regex(/^[a-z]{3}$/),
   decision: z.enum(["before", "after", "unknown"]),
   evidenceRef: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_:#./-]{0,199}$/),
-  confirm: z.literal(true),
 });
 
 paymentAdminRoutes.post("/admin/payments/withdrawals", async (c) => {
@@ -226,6 +231,22 @@ paymentAdminRoutes.post("/admin/payments/withdrawals/resolve", async (c) => {
   if (!connection) return uninitialized(c);
   const resolved = await resolveWithdrawalReview(connection, input.data, c.get("reviewerId"));
   if (!resolved) return c.json({ resolved: false }, 409);
-  c.executionCtx.waitUntil(startSupporterWithdrawal(c.env, input.data.accountId));
+  const restoring = await connection.db
+    .prepare(`SELECT 1 WHERE ${restorationWriteBoundary(connection)}`)
+    .first();
+  c.executionCtx.waitUntil(
+    reconcileSupporterWithdrawal(connection, input.data.accountId, restoring ? "restore" : "open"),
+  );
   return c.json({ resolved: true }, 202);
+});
+
+paymentAdminRoutes.post("/admin/payments/withdrawals/reconcile", async (c) => {
+  const input = withdrawalReconciliation.safeParse(await readPaymentAdminBody(c.req.raw));
+  if (!input.success) return invalidInput(c);
+  const connection = await connectSupporter(c.env);
+  if (!connection) return uninitialized(c);
+  const purpose = await queueWithdrawalReview(connection, input.data);
+  if (!purpose) return c.json({ queued: false }, 409);
+  c.executionCtx.waitUntil(reconcileSupporterWithdrawal(connection, input.data.accountId, purpose));
+  return c.json({ queued: true }, 202);
 });

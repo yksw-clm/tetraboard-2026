@@ -40,3 +40,32 @@ test("0077 は旧受付票の時刻とハッシュを保ち、決済履歴があ
     { account_id: "historical", requested_at_ms: 3303, requested_gen: 1, completed_gen: 0 },
   ]);
 });
+
+test("0078 は成功照合済みの退会も元受付と返金対象を保って次の世代へ送り直す", () => {
+  using db = new Database(":memory:");
+  const folder = new URL("../migrations/", import.meta.url);
+  const upgrade = "0078_withdrawal_review_fences.sql";
+  for (const name of readdirSync(folder)
+    .filter((name) => name.endsWith(".sql") && name < upgrade)
+    .sort())
+    db.exec(readFileSync(new URL(name, folder), "utf8"));
+  db.exec(`INSERT INTO deleted_accounts(id,requested_at_ms,completed_at_ms,receipt_hash)
+    VALUES ('owner',1200,3300,'receipt_hash');
+    INSERT INTO payment_deletion_handoff(account_id,requested_at_ms,updated_at_ms,requested_gen,completed_gen)
+    VALUES ('owner',1200,1000,2,2);
+    INSERT INTO payment_withdrawal_work(account_id,requested_at_ms,stripe_account_id,livemode,kind,target_id,evidence)
+    VALUES ('owner',1200,'acct_fixture',0,'payment','inpay_fixture','{"chargeId":"ch_fixture"}');
+  `);
+  db.exec(readFileSync(new URL(upgrade, folder), "utf8"));
+  expect(
+    db
+      .query("SELECT requested_at_ms,requested_gen,completed_gen FROM payment_deletion_handoff")
+      .get(),
+  ).toEqual({ requested_at_ms: 1200, requested_gen: 3, completed_gen: 2 });
+  expect(db.query("SELECT charge_id FROM payment_withdrawal_work").get()).toEqual({
+    charge_id: "ch_fixture",
+  });
+  expect(
+    db.query("SELECT requested_at_ms,completed_at_ms,receipt_hash FROM deleted_accounts").get(),
+  ).toEqual({ requested_at_ms: 1200, completed_at_ms: 3300, receipt_hash: "receipt_hash" });
+});

@@ -73,8 +73,7 @@ function sameEvidence(previous: WithdrawalPaymentEvidence, current: WithdrawalPa
     previous.chargeId === current.chargeId &&
     previous.invoiceId === current.invoiceId &&
     previous.amount === current.amount &&
-    previous.currency === current.currency &&
-    previous.paidAtMs === current.paidAtMs
+    previous.currency === current.currency
   );
 }
 
@@ -83,23 +82,34 @@ async function paymentTiming(
   work: WithdrawalWork,
   evidence: WithdrawalPaymentEvidence,
 ) {
-  const paymentSecond = Math.floor(evidence.paidAtMs / 1000);
-  const withdrawalSecond = Math.floor(store.lease.requestedAtMs / 1000);
-  if (paymentSecond < withdrawalSecond) return "before";
-  if (paymentSecond > withdrawalSecond) return "after";
+  const receiptSecond = Math.floor(store.lease.requestedAtMs / 1000) * 1000;
+  const { captureNotBeforeMs, captureBeforeMs, paidAtMs } = evidence;
+  // Compare disjoint seconds using the proven capture bounds, never the allocation alone.
+  const issue =
+    captureNotBeforeMs > paidAtMs
+      ? "payment_time_conflict"
+      : paidAtMs === receiptSecond
+        ? "same_second"
+        : "payment_time_unknown";
+  if (issue !== "payment_time_conflict") {
+    if (captureBeforeMs !== null && captureBeforeMs <= receiptSecond)
+      return { decision: "before" } as const;
+    if (captureNotBeforeMs > receiptSecond) return { decision: "after" } as const;
+  }
   const review = await store
     .prepare(
       `SELECT decision FROM payment_withdrawal_reviews
     WHERE ${store.scope()} AND payment_id=?7 AND charge_id=?8 AND paid_at_ms=?9 AND amount=?10
-      AND currency=?11 AND ${store.gate} ORDER BY generation DESC LIMIT 1`,
+      AND currency=?11 AND capture_not_before_ms=?12 AND ${store.gate} ORDER BY generation DESC LIMIT 1`,
       work.target_id,
       evidence.chargeId,
-      evidence.paidAtMs,
+      paidAtMs,
       evidence.amount,
       evidence.currency,
+      captureNotBeforeMs,
     )
     .first<{ decision: "before" | "after" | "unknown" }>();
-  return review?.decision ?? "unknown";
+  return { decision: review?.decision ?? "unknown", issue };
 }
 
 async function confirmRefunds(
@@ -137,13 +147,15 @@ export async function reconcileWithdrawalPayment(
   if (!owned) return { issue };
   const previous = work.evidence ? (JSON.parse(work.evidence) as WithdrawalPaymentEvidence) : null;
   if (previous && !sameEvidence(previous, owned.evidence)) return { issue: "payment_changed" };
+  if (!(await linkRefundCharge(store, work, owned.evidence.chargeId)))
+    return { issue: "charge_ownership" };
   const timing = await paymentTiming(store, work, owned.evidence);
-  if (timing === "before") return { evidence: owned.evidence };
+  if (timing.decision === "before") return { evidence: owned.evidence };
+  if (timing.decision === "unknown") return { issue: timing.issue, evidence: owned.evidence };
 
   const current = await confirmRefunds(store, work, owned, budget);
   if (current.issue || !current.evidence) return current;
   const { evidence, dispatch, discovered } = current;
-  if (timing === "unknown") return { issue: "same_second", evidence, discovered };
   const remaining = evidence.amount - evidence.succeededAmount;
   if (remaining === 0 && !dispatch) return { evidence, discovered };
   // Reopen a completed receipt before authorizing a replacement refund.
@@ -169,4 +181,18 @@ export async function reconcileWithdrawalPayment(
     evidence: refreshed.evidence,
     discovered: refreshed.discovered,
   };
+}
+
+async function linkRefundCharge(store: WithdrawalStore, work: WithdrawalWork, charge: string) {
+  return Boolean(
+    await store
+      .prepare(
+        `UPDATE payment_withdrawal_work SET charge_id=?8
+    WHERE ${store.scope()} AND kind='payment' AND target_id=?7 AND (charge_id IS NULL OR charge_id=?8)
+      AND ${store.gate} RETURNING target_id`,
+        work.target_id,
+        charge,
+      )
+      .first(),
+  );
 }
