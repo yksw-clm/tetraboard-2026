@@ -83,9 +83,9 @@ test("解約予約後の古い作成イベントもStripeの最新状態で照�
 test("Webhook、定期処理、管理照合は占有を共有し、引き継ぎ後に古い取得結果を破棄する", async () => {
   let now = base;
   vi.spyOn(monthlyKpi, "savePreviousMonthKpi").mockResolvedValue();
+  const admin = await adminAccount();
   vi.spyOn(Date, "now").mockImplementation(() => now);
   vi.spyOn(console, "info").mockImplementation(() => {});
-  const admin = await adminAccount();
   const id = "sub_lease";
   const old = subscription(id, admin.ref);
   const latest = { ...old, cancel_at_period_end: true };
