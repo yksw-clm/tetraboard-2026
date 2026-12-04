@@ -21,6 +21,10 @@ const canInitialize = `NOT EXISTS(SELECT 1 FROM payment_stripe_accounts)
   AND NOT EXISTS(SELECT 1 FROM payment_cancellation_requests)
   AND NOT EXISTS(SELECT 1 FROM payment_purchase_review_evidence)
   AND NOT EXISTS(SELECT 1 FROM payment_withdrawal_invoices)
+  AND NOT EXISTS(SELECT 1 FROM payment_deletion_handoff)
+  AND NOT EXISTS(SELECT 1 FROM payment_withdrawal_work)
+  AND NOT EXISTS(SELECT 1 FROM payment_withdrawal_refunds)
+  AND NOT EXISTS(SELECT 1 FROM payment_withdrawal_reviews)
   AND NOT EXISTS(SELECT 1 FROM oauth_write_boundary WHERE id=1 AND phase='restoring')`;
 
 export function readStripeAccountRecord(db: D1Database) {

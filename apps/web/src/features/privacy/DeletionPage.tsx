@@ -41,7 +41,10 @@ export function DeletionPage() {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let canceled = false;
+    let fetching = false;
     const refresh = async () => {
+      if (fetching) return;
+      fetching = true;
       try {
         if (receipt) {
           const result = (await accountRequest("/api/account/deletion/status", {
@@ -61,6 +64,8 @@ export function DeletionPage() {
         }
       } catch (e) {
         if (!canceled) setError(e instanceof Error ? e.message : "確認できませんでした。");
+      } finally {
+        fetching = false;
       }
     };
     void refresh();
@@ -123,7 +128,7 @@ export function DeletionPage() {
             <p role="status">
               {status === "complete"
                 ? "アカウントの削除が完了しました。"
-                : "削除を受け付けました。情報の削除と連携解除を処理しています。"}
+                : "退会手続きは処理中です。"}
             </p>
             <p>
               棋譜・結果は「退会したプレイヤー」の表記で残ります。このタブから削除状況を確認できます。

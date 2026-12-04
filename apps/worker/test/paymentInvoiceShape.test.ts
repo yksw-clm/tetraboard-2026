@@ -129,7 +129,20 @@ test.each([true, false])(
       if (url.pathname === `/v1/invoices/${renewalId}/lines`) {
         expect(url.searchParams.get("starting_after")).toBe(standalone.id);
         continued++;
-        return Response.json(list([recurring]));
+        const details = recurring.parent.subscription_item_details;
+        return Response.json(
+          list([
+            omit
+              ? {
+                  ...recurring,
+                  parent: {
+                    ...recurring.parent,
+                    subscription_item_details: { ...details, invoice_item: undefined },
+                  },
+                }
+              : recurring,
+          ]),
+        );
       }
       expect(url.pathname).toBe(`/v1/subscriptions/${id}`);
       return Response.json(contract);
@@ -216,7 +229,7 @@ test.each([true, false])(
       .prepare("SELECT requested_at_ms FROM deleted_accounts WHERE id=?")
       .bind(account.id)
       .first<number>("requested_at_ms");
-    expect(await completePaymentDeletionHandoff(db, account.id, receipt!, 1)).toBe(true);
+    expect(await completeFixtureWithdrawal(account.id, receipt!, 1)).toBe(true);
     const mixed = {
       ...mixedRenewal(at + 1, at + 2000, omit),
       status_transitions: { finalized_at: at, paid_at: at + 1 },
@@ -393,3 +406,18 @@ test.each(["invoice_parent", "line_parent", "line_subscription", "price", "http"
     });
   },
 );
+
+async function completeFixtureWithdrawal(
+  accountId: string,
+  requestedAtMs: number,
+  generation: number,
+) {
+  const token = crypto.randomUUID();
+  await db
+    .prepare(
+      "UPDATE payment_deletion_handoff SET lease_token=?, lease_until_ms=? WHERE account_id=?",
+    )
+    .bind(token, Date.now() + 60_000, accountId)
+    .run();
+  return completePaymentDeletionHandoff(db, accountId, requestedAtMs, generation, token, "1");
+}

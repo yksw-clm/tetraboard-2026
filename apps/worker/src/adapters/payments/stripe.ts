@@ -78,12 +78,12 @@ function stripeErrorStatus(error: unknown) {
 
 export function stripeReconciliationError(
   error: unknown,
-  readingSubscription: boolean,
+  checkMissingResource: boolean,
 ): PaymentReconciliationErrorKind {
   const status = stripeErrorStatus(error);
   if (status === 401 || status === 403) return "auth";
   if (
-    readingSubscription &&
+    checkMissingResource &&
     status === 404 &&
     error instanceof Stripe.errors.StripeError &&
     error.code === "resource_missing"
@@ -96,7 +96,7 @@ export async function budgetedStripeRequest<T>(
   budget: ReconciliationBudget,
   request: (options: Stripe.RequestOptions) => PromiseLike<T>,
   valid: (value: T) => boolean,
-  readingSubscription = false,
+  checkMissingResource = false,
 ): Promise<T> {
   const remaining = requireReconciliationBudget(budget);
   try {
@@ -114,7 +114,7 @@ export async function budgetedStripeRequest<T>(
       error.detail.code === "ETIMEDOUT"
     )
       throw new ReconciliationBudgetExceeded();
-    throw new PaymentReconciliationError(stripeReconciliationError(error, readingSubscription));
+    throw new PaymentReconciliationError(stripeReconciliationError(error, checkMissingResource));
   }
 }
 

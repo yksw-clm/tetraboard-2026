@@ -12,6 +12,11 @@ export function newOAuthWritesOpen(databaseId: string | undefined) {
     AND opened_at_ms BETWEEN 0 AND ${oauthDatabaseNow})`;
 }
 
+export function restoredDatabaseWritesOpen(databaseId: string | undefined) {
+  return `EXISTS(SELECT 1 FROM oauth_write_boundary WHERE id=1 AND phase='restoring'
+    AND database_id=${databaseIdSql(databaseId)} AND sealed_at_ms IS NULL)`;
+}
+
 export function oauthStartedAfterOpen(startedAt: string, databaseId: string | undefined) {
   return `${newOAuthWritesOpen(databaseId)} AND ${startedAt}>
     (SELECT opened_at_ms FROM oauth_write_boundary WHERE id=1)`;

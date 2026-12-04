@@ -1,3 +1,4 @@
+import { maintainSupporterWithdrawals } from "./adapters/payments/supporterWithdrawal";
 import { maintainSupporterOperations } from "./adapters/payments/supporterRecovery";
 import {
   oauthDatabaseNow,
@@ -85,6 +86,7 @@ export async function runScheduledMaintenance(env: Env, scheduledAt?: number): P
               const results = await Promise.allSettled([
                 maintainConfiguredPayments(env, payments, scheduledAt),
                 payments ? maintainSupporterOperations(env) : Promise.resolve(),
+                payments ? maintainSupporterWithdrawals(env) : Promise.resolve(),
               ]);
               if (results.some(({ status }) => status === "rejected"))
                 throw new Error("Payment maintenance failed");

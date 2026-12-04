@@ -178,7 +178,7 @@ test.each([true, false])(
       .prepare("SELECT requested_at_ms FROM deleted_accounts WHERE id=?")
       .bind(account.id)
       .first<number>("requested_at_ms");
-    if (known) expect(await completePaymentDeletionHandoff(db, account.id, receipt!, 1)).toBe(true);
+    if (known) expect(await completeFixtureWithdrawal(account.id, receipt!, 1)).toBe(true);
     const paid = [
       invoice("in_after_withdrawal_a", [line(id, now, now + 10000)]),
       invoice("in_after_withdrawal_b", [line(id, now + 10000, now + 20000)]),
@@ -242,14 +242,10 @@ test.each([true, false])(
         subscription_id: id,
       })),
     );
-    const generation = known ? 3 : 2;
-    expect(await completePaymentDeletionHandoff(db, account.id, receipt!, generation - 1)).toBe(
-      false,
-    );
-    expect(await completePaymentDeletionHandoff(db, account.id, receipt! + 1, generation)).toBe(
-      false,
-    );
-    expect(await completePaymentDeletionHandoff(db, account.id, receipt!, generation)).toBe(true);
+    const generation = 3; // 初回の契約発見は、既知契約の引き渡しと同じ 1 世代を使う。
+    expect(await completeFixtureWithdrawal(account.id, receipt!, generation - 1)).toBe(false);
+    expect(await completeFixtureWithdrawal(account.id, receipt! + 1, generation)).toBe(false);
+    expect(await completeFixtureWithdrawal(account.id, receipt!, generation)).toBe(true);
     await hook("evt_after_withdrawal_distinct");
     await hook("evt_after_withdrawal_distinct");
     expect(await handoff()).toEqual({ requested_gen: generation, completed_gen: generation });
@@ -292,3 +288,18 @@ test("本人の重複した支払いは追加申込を止め、管理導線を�
       .first(),
   ).toEqual({ kind: "duplicate_invoice" });
 });
+
+async function completeFixtureWithdrawal(
+  accountId: string,
+  requestedAtMs: number,
+  generation: number,
+) {
+  const token = crypto.randomUUID();
+  await db
+    .prepare(
+      "UPDATE payment_deletion_handoff SET lease_token=?, lease_until_ms=? WHERE account_id=?",
+    )
+    .bind(token, Date.now() + 60_000, accountId)
+    .run();
+  return completePaymentDeletionHandoff(db, accountId, requestedAtMs, generation, token, "1");
+}

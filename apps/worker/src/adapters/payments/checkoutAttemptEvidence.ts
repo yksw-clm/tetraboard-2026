@@ -42,6 +42,7 @@ export async function matchesCheckoutSubscription(
   scope: CheckoutScope,
   subscription: Stripe.Subscription,
   attempt: AttemptEvidence,
+  allowOtherOwnedCustomer = false,
 ) {
   const [item] = subscription.items.data;
   const customer = stripeObjectId(subscription.customer);
@@ -65,7 +66,7 @@ export async function matchesCheckoutSubscription(
     return false;
   return !(await scope.db
     .prepare(`SELECT 1 FROM payment_accounts WHERE
-    (stripe_customer_id=?1 AND account_id<>?2) OR (account_id=?2 AND (correlator<>?3 OR (stripe_customer_id IS NOT NULL AND stripe_customer_id<>?1))) LIMIT 1`)
-    .bind(customer, attempt.account_id, attempt.correlator)
+    (stripe_customer_id=?1 AND account_id<>?2) OR (account_id=?2 AND (correlator<>?3 OR (stripe_customer_id IS NOT NULL AND stripe_customer_id<>?1 AND ?4=0))) LIMIT 1`)
+    .bind(customer, attempt.account_id, attempt.correlator, Number(allowOtherOwnedCustomer))
     .first());
 }

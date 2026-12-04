@@ -44,6 +44,11 @@ export function paymentFixtures({ recorded = true } = {}) {
   beforeEach(async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected fetch in payment test"));
     await clearPayments();
+    await db
+      .prepare(`UPDATE oauth_write_boundary SET phase='open',opened_at_ms=0,
+      database_id=?,sealed_at_ms=NULL WHERE id=1`)
+      .bind(env.OAUTH_WRITE_DB_ID)
+      .run();
     await db.prepare("DELETE FROM payment_stripe_accounts").run();
     if (recorded) {
       await db
@@ -76,6 +81,10 @@ export async function clearPayments() {
     db.prepare("DELETE FROM payment_cancellation_renewals"),
     db.prepare("DELETE FROM payment_cancellation_requests"),
     db.prepare("DELETE FROM payment_deletion_handoff"),
+    db.prepare("DELETE FROM payment_withdrawal_work"),
+    db.prepare("DELETE FROM payment_withdrawal_refunds"),
+    db.prepare("DELETE FROM payment_withdrawal_reviews"),
+    db.prepare("DELETE FROM payment_withdrawal_item_deletions"),
     db.prepare("DELETE FROM payment_purchase_review_evidence"),
     db.prepare("DELETE FROM payment_purchase_review_resolutions"),
     db.prepare("DELETE FROM payment_withdrawal_invoices"),
@@ -141,6 +150,7 @@ export async function tableCount(table: string) {
 
 type FixtureEvent = {
   id: string;
+  created?: number;
   type: string;
   livemode: boolean;
   data: { object: Record<string, unknown> };

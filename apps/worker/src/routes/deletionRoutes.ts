@@ -10,6 +10,7 @@ import { startDeletionAuthentication } from "../adapters/privacy/deletionAuthent
 import { checkDeletionCredentials } from "../adapters/privacy/deletionCredentials";
 import { D1DeletionConfirmation } from "../adapters/privacy/deletionConfirmation";
 import { challengeCookie, cookieValue, flowCookie } from "../adapters/privacy/deletionCookies";
+import { startSupporterWithdrawal } from "../adapters/payments/supporterWithdrawal";
 import { processDeletions } from "../flows/accountPurge/processDeletions";
 import { confirmAccountDeletion } from "../flows/accountPurge/confirmDeletion";
 import { startDeletionProviderAuthorization } from "./deletionProviderAuthorization";
@@ -134,6 +135,7 @@ deletionRoutes.post("/account/deletion/confirm", async (c) => {
   if (result.status === "credentials_changed")
     return c.json({ message: "認証状態が変わりました。削除画面で再確認してください。" }, 409);
   c.executionCtx.waitUntil(processDeletions(c.env, user.id));
+  c.executionCtx.waitUntil(startSupporterWithdrawal(c.env, user.id));
   const secure = new URL(c.env.APP_ORIGIN).protocol === "https:";
   for (const name of [
     flowCookie,

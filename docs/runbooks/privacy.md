@@ -16,6 +16,25 @@
 
 両社いずれの解除でも、その前から進行中だった認可を再登録・追加連携へ持ち越せないよう、解除を確定した側の鍵付き照合値と確定時刻を認可手続きの最大寿命まで照合に使います。照合期間は10分です。期限切れの行は同じ資格の新規登録・追加連携の確定処理時と毎時の定期処理で物理削除します。こうした登録・連携がないとき、正常時の物理保持は解除確定から最大約70分です。定期処理が失敗した場合は次回の回収を待ちます。期間を過ぎた認可手続きは行の回収後も使えません。解除の成功応答を受けた後も、取得した新しいアクセストークンでプロバイダーの本人情報を確認します。成功応答から先方での反映が完了するまでの時間は未確認です。[Google のトークン解除](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke)・[Discord のトークン解除](https://docs.discord.com/developers/topics/oauth2#token-revocation-example)
 
+## サポーターの退会が処理中の場合
+
+既存の削除・OAuth 解除と決済側の残件をそれぞれ確認します。受付時刻、Stripe の契約終了、受付後に確定した支払い、既に成功した返金額を同じ環境で突き合わせます。本人に案内するのは、受付票の現在の状態と確認済みの結果です。受付や Stripe の返金作成だけをもって、返金完了やカード明細の反映日を案内しません。
+
+受付と決済確定が同じ秒で順序が不明な場合は、元の受付と元決済の証跡から運営が前後を確認します。確認できない間は保留を続けます。返金の成否不明・既存の部分返金がある場合は、同じ決済のすべての返金を再確認し、成功合計と必要額を突き合わせます。完了済みの受付で追加の対象決済や返金失敗を確認した場合も、同じ受付の処理を再開します。長期間保留した場合の担当・連絡基準と、本番の決済証跡の保持期限は販売開始前に確定します。[決済の検証・復元](deploy.md#退会時の課金停止と返金の確認)
+
+決済と受付の順序を判定できず保留したときは、次の手順で照合します。
+
+1. 現在の Google 管理者セッションで、同一 Origin の `POST /api/admin/payments/withdrawals` に対象の `accountId` を送ります。未解決の一覧に続きがあれば `nextCursor` を `after` に渡します。受付時刻、要求世代、元の決済・Charge と通貨・実入金額を照合します。本人の退会状況 API はこれらの情報を表示しません。
+2. `same_second`、`payment_time_unknown`、`payment_time_conflict` では、元の Charge の作成秒（確定し得る下限）、InvoicePayment の入金計上秒、元のカード支払いの証跡を照合します。成功した PaymentIntent の配賦では、入金計上秒の終わりが上限です。Charge を直接参照する配賦ではこの上限を使えません。後から請求に付けた支払いには元の決済時刻を使います。確認できた支払と元の受付の前後を `before`、`after`、まだ不明なら `unknown` とします。同一 Origin の `POST /api/admin/payments/withdrawals/resolve` に `accountId`、一覧の `requestedAtMs` と `generation`、`paymentId`、`chargeId`、`captureNotBeforeMs`、`paidAtMs`、`amount`、`currency`、`decision`、保護された根拠の参照 `evidenceRef`、`confirm: true` を送ります。参照には個人情報、受付票、秘密を含めません。409 のときは再取得し、対象と新しい世代を確認します。
+3. 202 を受けた後も同じ受付の結果を確認します。受付後と確認した支払は、既に成功した返金を含む合計が対象額に達したことを Stripe で確かめます。受付前ならこの理由での返金はありません。時刻を確定できなければ保留を継続し、次に確認する証跡を運営内で引き継ぎます。
+
+### 解約後に未収請求・未請求項目が残った場合
+
+1. 元の受付の要求世代、Stripe アカウント・モード、Customer、契約、当時の価格と明細から、対象の Invoice と Invoice Item を特定します。契約の親参照がなく、同じ Customer と対象価格に一致する項目は、最初の照合ですでに別請求に載っていても調査対象です。一覧の項目 ID と紐付いた請求 ID から、現在の明細と支払を確認します。価格の一致だけで移動先の請求を取り消したり、返金したりしません。項目が現在指す請求では、項目の親契約、同じ項目 ID の明細が示す契約、請求の親契約を照合します。現在の請求でも旧請求でも、各明細の `parent.type` が選ぶ `invoice_item_details` または `subscription_item_details` の `invoice_item` と `subscription` を確認します。明細の後続ページも確認し、不一致や未反映があれば、入金0円の draft・open の請求でも項目 ID と請求 ID を元受付に残して処理中を維持します。旧請求から項目が外れた場合は、その請求の明細を最後まで確認し、記録済みの配賦と元の支払を再取得します。現在の請求が終端になった場合も、未確定の支払と帰属不明の入金を調べてから再照合します。[請求明細の取得](https://docs.stripe.com/api/invoice-line-item/retrieve)
+2. 解約後の `auto_advance=false` は自動回収の停止を表します。未収請求を運営が個別に止める場合は、対象明細・金額・入金・進行中の試行を確認し、権限者が判断した対象だけを Stripe 側で処理します。定期契約の draft 請求は削除できません。無効化する判断が承認された場合は自動回収を停止した状態を維持し、運営が個別に確定・無効化を行い、対象 Invoice の `void`、元の支払の状態と入金履歴を再取得します。回収不能の記録だけでは後から支払えるため、`uncollectible` は終端にしません。既定 InvoicePayment の PaymentIntent の操作は元請求を通じて行います。[解約後の請求](https://docs.stripe.com/billing/subscriptions/cancel)・[draft の削除条件](https://docs.stripe.com/api/invoices/delete)・[請求の無効化](https://docs.stripe.com/api/invoices/void)・[請求状態](https://docs.stripe.com/invoicing/overview)
+3. 未請求または draft 請求上の項目を権限者が個別に削除した場合は、追跡済みの対象 ID、同じ環境・Customer の署名付き `invoiceitem.deleted` と、個別取得で項目が消えていることを照合します。pending 一覧の空振りや単独の取得失敗は削除の証拠になりません。すでに別の請求へ載っている場合は、その請求、対象明細、支払履歴を追います。無関係な明細が混在する場合は操作を保留します。[Invoice Item の削除](https://docs.stripe.com/api/invoiceitems/delete)
+4. Stripe の処理後、管理者は同一 Origin の `POST /api/admin/payments/withdrawals/reconcile` に一覧の `accountId`、`requestedAtMs`、`generation` と `confirm: true` を送り、元の受付を再照合します。409 は一覧を取り直します。202 は再照合の受付です。同じ受付で停止の実状態と、実際に回収した決済に必要な返金の成功を確かめます。受付を完了させるために調査行を消したり、Stripe の操作前に照合済みとして記録したりしません。
+
 ## 保有個人データに関する照会
 
 個人情報保護法32条の事項は、既存の窓口 `support@tetraboard.net` で、本人の求めに応じて遅滞なく回答します。特定商取引法に基づく表記の開示請求（件名「特定商取引法に基づく表記の開示請求」）とは別の照会として扱います。[個人情報保護委員会の通則編 3-8-1・3-8-7](https://www.ppc.go.jp/personalinfo/legal/guidelines_tsusoku/#a3-8-1)

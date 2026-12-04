@@ -56,6 +56,7 @@ function recordObservationStatement(
       reconciled_gen,checked_at_ms,next_attempt_at_ms,observation_revision)
     SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?16,?17,?17,1
     WHERE EXISTS(SELECT 1 FROM payment_stripe_accounts WHERE id=1 AND account_id=?2 AND livemode=?3)
+      AND NOT EXISTS(SELECT 1 FROM oauth_write_boundary WHERE id=1 AND phase='sealed')
       AND (?18 IS NULL OR EXISTS(SELECT 1 FROM payment_checkout_sessions
         WHERE session_id=?1 AND stripe_account_id=?2 AND livemode=?3 AND observation_revision=?18 AND requested_gen=?16))
       AND (?19 IS NULL OR EXISTS(SELECT 1 FROM payment_subscriptions

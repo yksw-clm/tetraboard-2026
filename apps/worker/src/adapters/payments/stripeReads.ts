@@ -28,9 +28,10 @@ export function stripeModeResource(value: unknown): boolean {
   return stripeResource(value) && typeof value.livemode === "boolean";
 }
 
-function seconds(value: unknown) {
-  return Number.isSafeInteger(value) && Number(value) >= 0;
-}
+export const nonnegativeInteger = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && Number(value) >= 0;
+export const currencyCode = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-z]{3}$/.test(value);
 
 function resourceReference(value: unknown) {
   return value === null || stripeObjectId(value) !== null;
@@ -89,7 +90,7 @@ export function stripeCheckoutSession(session: Stripe.Checkout.Session) {
     resourceReference(session.customer) &&
     ["subscription", "payment", "setup"].includes(session.mode) &&
     (session.status === null || ["open", "complete", "expired"].includes(session.status)) &&
-    seconds(session.expires_at) &&
+    nonnegativeInteger(session.expires_at) &&
     (session.consent === null ||
       (record(session.consent) &&
         (session.consent.terms_of_service === null ||
@@ -120,7 +121,7 @@ export function stripeSubscriptionItem(item: Stripe.SubscriptionItem) {
   return (
     stripeResource(item.price) &&
     (item.quantity == null || Number.isSafeInteger(item.quantity)) &&
-    seconds(item.current_period_end)
+    nonnegativeInteger(item.current_period_end)
   );
 }
 
@@ -140,7 +141,7 @@ export function stripeSubscription(subscription: Stripe.Subscription) {
       "unpaid",
     ].includes(subscription.status) &&
     typeof subscription.cancel_at_period_end === "boolean" &&
-    (subscription.ended_at === null || seconds(subscription.ended_at)) &&
+    (subscription.ended_at === null || nonnegativeInteger(subscription.ended_at)) &&
     stripePage(stripeSubscriptionItem)(subscription.items)
   );
 }
@@ -159,29 +160,48 @@ function nonemptyId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
 }
 
-export function invoiceLineSubscriptionItem(line: Stripe.InvoiceLineItem) {
+export const invoiceItemIdPattern = /^ii_[A-Za-z0-9_]{1,252}$/;
+export const subscriptionIdPattern = /^sub_[A-Za-z0-9_]{1,251}$/;
+
+function invoiceLineParent(line: Stripe.InvoiceLineItem) {
   const { parent } = line;
   if (parent === null) return null;
   if (!record(parent)) return undefined;
-  if (parent.type === "invoice_item_details") {
-    const item = parent.invoice_item_details;
-    return record(item) &&
-      nonemptyId(item.invoice_item) &&
-      (item.subscription === null || nonemptyId(item.subscription)) &&
-      typeof item.proration === "boolean"
-      ? null
-      : undefined;
-  }
-  if (parent.type !== "subscription_item_details") return undefined;
-  const item = parent.subscription_item_details;
+  const { type } = parent;
+  if (type !== "invoice_item_details" && type !== "subscription_item_details") return undefined;
+  const item = parent[type];
   if (
     !record(item) ||
-    !nonemptyId(item.subscription_item) ||
+    !(type === "invoice_item_details"
+      ? nonemptyId(item.invoice_item)
+      : nonemptyId(item.subscription_item)) ||
     (item.subscription !== null && !nonemptyId(item.subscription)) ||
     typeof item.proration !== "boolean"
   )
     return undefined;
-  return { subscriptionId: item.subscription, proration: item.proration };
+  return {
+    type,
+    invoiceItem: item.invoice_item,
+    subscriptionId: item.subscription,
+    proration: item.proration,
+  };
+}
+
+export function invoiceLineSubscriptionItem(line: Stripe.InvoiceLineItem) {
+  const parent = invoiceLineParent(line);
+  if (parent?.type !== "subscription_item_details") return parent === undefined ? undefined : null;
+  return { subscriptionId: parent.subscriptionId, proration: parent.proration };
+}
+
+// The withdrawal scan needs affirmative absence. A missing field cannot prove detachment.
+export function invoiceLineItemReference(line: Stripe.InvoiceLineItem) {
+  const parent = invoiceLineParent(line);
+  if (!parent) return parent;
+  const { invoiceItem, subscriptionId } = parent;
+  if (subscriptionId !== null && !subscriptionIdPattern.test(subscriptionId)) return undefined;
+  if (invoiceItem === null) return null;
+  if (!nonemptyId(invoiceItem) || !invoiceItemIdPattern.test(invoiceItem)) return undefined;
+  return { id: invoiceItem, subscriptionId };
 }
 
 export function invoiceLinePriceId(line: Stripe.InvoiceLineItem) {
@@ -197,8 +217,8 @@ export function stripeInvoiceLine(line: Stripe.InvoiceLineItem) {
   return (
     Number.isSafeInteger(line.amount) &&
     record(line.period) &&
-    seconds(line.period.start) &&
-    seconds(line.period.end) &&
+    nonnegativeInteger(line.period.start) &&
+    nonnegativeInteger(line.period.end) &&
     invoiceLineSubscriptionItem(line) !== undefined &&
     invoiceLinePriceId(line) !== undefined
   );
@@ -213,9 +233,10 @@ export function stripeInvoice(invoice: Stripe.Invoice) {
     resourceReference(invoice.customer) &&
     (invoice.billing_reason === null || typeof invoice.billing_reason === "string") &&
     record(invoice.status_transitions) &&
-    (invoice.status_transitions.paid_at === null || seconds(invoice.status_transitions.paid_at)) &&
+    (invoice.status_transitions.paid_at === null ||
+      nonnegativeInteger(invoice.status_transitions.paid_at)) &&
     (invoice.status_transitions.finalized_at === null ||
-      seconds(invoice.status_transitions.finalized_at)) &&
+      nonnegativeInteger(invoice.status_transitions.finalized_at)) &&
     invoiceSubscriptionId(invoice) !== undefined &&
     stripePage(stripeInvoiceLine)(invoice.lines)
   );

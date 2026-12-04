@@ -1,3 +1,4 @@
+import { stripeReadResponse, stripeResource } from "./stripeReads";
 import { scanCancellationRenewals } from "./cancellationRenewalEvidence";
 import { operationLeaseMs, operationRetryMs, finishDispatch } from "./checkoutStore";
 import { requestSubscriptionFromOperation } from "./paymentOperationReceipts";
@@ -46,10 +47,13 @@ async function sendCancellation(
       : Math.floor((allowed.results[0].allowed_at_ms - request.first_sent_at_ms) / 86400000);
   let state = "unknown";
   try {
-    const response = await stripe.subscriptions.update(
-      request.subscription_id,
-      { cancel_at_period_end: true },
-      { idempotencyKey: `cancel:${request.id}:${epoch}` },
+    const response = stripeReadResponse(
+      await stripe.subscriptions.update(
+        request.subscription_id,
+        { cancel_at_period_end: true },
+        { idempotencyKey: `cancel:${request.id}:${epoch}` },
+      ),
+      stripeResource,
     );
     if (response.id === request.subscription_id) state = "observed";
   } catch {

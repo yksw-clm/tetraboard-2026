@@ -254,14 +254,6 @@ export const paymentOperationDispatches = sqliteTable(
   (t) => [index("payment_dispatch_operation").on(t.kind, t.operationId)],
 );
 
-export const paymentDeletionHandoff = sqliteTable("payment_deletion_handoff", {
-  accountId: text("account_id").primaryKey().notNull(),
-  requestedAtMs: integer("requested_at_ms").notNull(),
-  updatedAtMs: integer("updated_at_ms").notNull(),
-  requestedGen: integer("requested_gen").notNull().default(1),
-  completedGen: integer("completed_gen").notNull().default(0),
-});
-
 export const paymentCheckoutRecovery = sqliteTable("payment_checkout_recovery", {
   id: integer("id").primaryKey().notNull(),
   stripeAccountId: text("stripe_account_id").notNull(),

@@ -1,10 +1,10 @@
-import { receivePaymentWebhook, stripeObjectId } from "@tetraboard/context-payments";
-import { Hono } from "hono";
-import { checkoutSessionId, readCheckoutSession } from "../adapters/payments/checkoutSessions";
-import { recordCheckoutWebhook } from "../adapters/payments/paymentOperationReceipts";
+import { startSupporterWithdrawal } from "../adapters/payments/supporterWithdrawal";
+import { refundWithdrawalAccounts } from "../adapters/payments/withdrawalWebhook";
+import { recordStripeWebhook } from "../adapters/payments/stripeWebhookReceipt";
+import { Hono, type Context } from "hono";
+import { readCheckoutSession } from "../adapters/payments/checkoutSessions";
 import { connectSupporter } from "../adapters/payments/supporterAccess";
-import { paymentConfig } from "../adapters/payments/config";
-import { D1PaymentStore } from "../adapters/payments/paymentStore";
+import { paymentConfig, type PaymentConfig } from "../adapters/payments/config";
 import { reconcileReceivedPaymentWebhook } from "../adapters/payments/reconciliation";
 import { createStripeClient, verifyStripeWebhook } from "../adapters/payments/stripe";
 import { readRecordedStripeAccount } from "../adapters/payments/stripeAccountBinding";
@@ -36,36 +36,65 @@ paymentWebhookRoutes.post("/payments/stripe/webhook", async (c) => {
   let stripeAccountId: string | null;
   try {
     stripeAccountId = await readRecordedStripeAccount(c.env.APP_DB, config.livemode);
-    if (!stripeAccountId) return c.body(null, 503);
+    if (
+      !stripeAccountId ||
+      (event.account !== undefined &&
+        event.account !== null &&
+        event.account !== stripeAccountId) ||
+      (await c.env.APP_DB.prepare(`SELECT 1 FROM oauth_write_boundary WHERE id=1
+      AND phase IN ('draining','sealed')`).first())
+    )
+      return c.body(null, 503);
   } catch {
     return c.body(null, 503);
   }
 
-  let id: string | null;
+  return receiveStripeEvent(c, event, stripeAccountId, config, client);
+});
+
+type StripeEvent = Awaited<ReturnType<typeof verifyStripeWebhook>>;
+
+async function receiveStripeEvent(
+  c: Context<{ Bindings: Env }>,
+  event: StripeEvent,
+  stripeAccountId: string,
+  config: PaymentConfig,
+  client: ReturnType<typeof createStripeClient>,
+) {
+  const scope = {
+    db: c.env.APP_DB,
+    stripeAccountId,
+    livemode: config.livemode,
+    databaseId: c.env.OAUTH_WRITE_DB_ID,
+  };
   try {
-    const sessionId = stripeObjectId(event.data.object);
-    if (
-      (event.type === "checkout.session.completed" || event.type === "checkout.session.expired") &&
-      sessionId &&
-      checkoutSessionId.test(sessionId)
-    ) {
-      const receipt = await recordCheckoutWebhook(c.env.APP_DB, event, sessionId, stripeAccountId);
-      if (receipt.inserted)
-        c.executionCtx.waitUntil(
-          reconcileCheckoutWebhook(c.env, client, sessionId, receipt.subscriptionId),
-        );
-      return c.body(null, 200);
-    }
-    const receipts = new D1PaymentStore(c.env.APP_DB, config.correlationSecret);
-    id = await receivePaymentWebhook(receipts, event, Date.now());
+    const receipt = await recordStripeWebhook(scope, event);
+    if (!receipt.allowed) return c.body(null, 503);
+    if (receipt.inserted)
+      c.executionCtx.waitUntil(reconcileStripeReceipt(c.env, scope, receipt, config, client));
   } catch {
     console.info("Payment webhook receipt", { failed: 1 });
     return c.body(null, 500);
   }
-  if (id)
-    c.executionCtx.waitUntil(reconcileReceivedPaymentWebhook(c.env.APP_DB, config, client, id));
   return c.body(null, 200);
-});
+}
+
+async function reconcileStripeReceipt(
+  env: Env,
+  scope: Parameters<typeof recordStripeWebhook>[0],
+  receipt: Awaited<ReturnType<typeof recordStripeWebhook>>,
+  config: PaymentConfig,
+  client: ReturnType<typeof createStripeClient>,
+) {
+  if (receipt.refundCharge) {
+    const accounts = await refundWithdrawalAccounts(scope, receipt.refundCharge);
+    await Promise.all(accounts.map((account) => startSupporterWithdrawal(env, account)));
+  } else if (receipt.sessionId) {
+    await reconcileCheckoutWebhook(env, client, receipt.sessionId, receipt.subscriptionId);
+  } else if (receipt.subscriptionId) {
+    await reconcileReceivedPaymentWebhook(env.APP_DB, config, client, receipt.subscriptionId);
+  }
+}
 
 async function reconcileCheckoutWebhook(
   env: Env,
@@ -76,7 +105,8 @@ async function reconcileCheckoutWebhook(
   const connection = await connectSupporter(env);
   if (!connection) return;
   try {
-    await readCheckoutSession(connection, sessionId);
+    const observation = await readCheckoutSession(connection, sessionId);
+    if (observation?.accountId) await startSupporterWithdrawal(env, observation.accountId);
   } catch {
     console.info("Checkout webhook reconciliation", { pending: 1 });
   }
