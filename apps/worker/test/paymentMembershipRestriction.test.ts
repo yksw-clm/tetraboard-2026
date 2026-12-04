@@ -28,6 +28,44 @@ paymentFixtures();
 const id = "sub_restriction";
 const config = paymentConfig(env)!;
 
+test("壊れた請求一覧で支払期限を巻き戻さず、確認した期間末解約は反映する", async () => {
+  const { contract, through, membership, paid } = await paidSupporter();
+  let response: () => Response = () => Response.json(list([]), { status: 503 });
+  stripeReconciliationHttp((url) =>
+    url.pathname === "/v1/invoices" ? response() : Response.json(contract),
+  );
+  await completeEvent(subscriptionEvent("evt_empty_503", id));
+  expect(await subscriptionRow(id)).toMatchObject({
+    requested_gen: 2,
+    reconciled_gen: 1,
+    paid_through_ms: through,
+    last_error: "other",
+  });
+  expect(await membership()).toMatchObject({ active: true });
+
+  contract.cancel_at_period_end = true;
+  response = () => Response.json({ object: "list", data: [] });
+  await completeEvent(subscriptionEvent("evt_incomplete_history_with_cancel", id));
+  expect(await subscriptionRow(id)).toMatchObject({
+    requested_gen: 3,
+    reconciled_gen: 1,
+    paid_through_ms: through,
+    member_until_ms: through,
+    cancel_at_period_end: 1,
+  });
+  expect(await membership()).toMatchObject({ active: false });
+
+  response = () => Response.json(list([paid]));
+  await completeEvent(subscriptionEvent("evt_history_restored", id));
+  expect(await subscriptionRow(id)).toMatchObject({
+    requested_gen: 4,
+    reconciled_gen: 4,
+    paid_through_ms: through,
+    member_until_ms: through,
+    last_error: null,
+  });
+});
+
 async function paidSupporter() {
   const account = await paymentAccount();
   const now = Math.floor(Date.now() / 1000) * 1000;

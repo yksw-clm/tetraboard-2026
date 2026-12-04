@@ -141,7 +141,7 @@ test.each([false, true])("再送で受付世代を一度だけ進める（並行
     await completeEvent(event);
     await completeEvent(event);
   }
-  expect(network).toHaveBeenCalledTimes(4);
+  expect(network).toHaveBeenCalledTimes(5);
   expect(await subscriptionRow(id)).toMatchObject({
     requested_gen: 1,
     reconciled_gen: 1,

@@ -23,7 +23,7 @@ test("0円で完了した初回請求書から資格を付与しない", async (
     amount_paid: 0,
     created: start,
     billing_reason: "subscription_create",
-    status_transitions: { paid_at: start },
+    status_transitions: { finalized_at: null, paid_at: start },
   };
   installStripe({ [id]: subscription(id, account.ref) }, { [id]: [paid] });
   await completeEvent(subscriptionEvent("evt_zero_evidence", id));
@@ -63,7 +63,7 @@ test.each([
     ...invoice("in_no_payment_evidence", [item]),
     amount_paid: kind === "balance" ? 0 : 480,
     billing_reason: kind === "subscription_update" ? "subscription_update" : "subscription_create",
-    status_transitions: { paid_at: kind === "without_paid_at" ? null : start },
+    status_transitions: { finalized_at: null, paid_at: kind === "without_paid_at" ? null : start },
   };
   installStripe({ [id]: subscription(id, account.ref) }, { [id]: [paid] });
   await completeEvent(subscriptionEvent("evt_no_payment_evidence", id));

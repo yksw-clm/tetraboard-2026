@@ -34,3 +34,11 @@ STRIPE_PRICE_ID=replace-with-sandbox-price-id
 
 # 初回登録を承認したときだけ、接続先として許可する Stripe アカウント ID を設定します。
 PAYMENT_ACCOUNT_SETUP_ID=
+
+# 承認済みの sandbox 本人とカード更新専用設定。未設定なら発行しません。
+SUPPORTER_SANDBOX_ACCOUNT_ID=
+SUPPORTER_PORTAL_CONFIGURATION_ID=
+SUPPORTER_PORTAL_PAYMENT_METHOD_CONFIGURATION_ID=
+
+# 本番で承認された購入条件の版。実装の承認済み版と一致するときだけ有効です。
+SUPPORTER_CHECKOUT_OFFER_VERSION=

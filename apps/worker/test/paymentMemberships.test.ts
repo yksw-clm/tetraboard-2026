@@ -140,13 +140,27 @@ test("照合のアカウント読み取り後に退会しても保存で資格�
     { [id]: subscription(id, account.ref) },
     { [id]: [invoice("in_deleted", [line(id, start, start + 100)])] },
   );
-  const addDeletion = db.batch.bind(db);
+  const runBatch = db.batch.bind(db);
+  const saveStatements = new WeakSet<D1PreparedStatement>();
   const proxy = new Proxy(db, {
     get(target, key) {
       if (key === "batch")
         return async (statements: D1PreparedStatement[]) => {
-          if (statements.length === 3) await markDeleted(account.id);
-          return addDeletion(statements);
+          if (statements.some((statement) => saveStatements.has(statement)))
+            await markDeleted(account.id);
+          return runBatch(statements);
+        };
+      if (key === "prepare")
+        return (query: string) => {
+          const statement = target.prepare(query);
+          if (!query.includes("RETURNING match_state")) return statement;
+          return {
+            bind: (...values: unknown[]) => {
+              const bound = statement.bind(...values);
+              saveStatements.add(bound);
+              return bound;
+            },
+          };
         };
       const value = Reflect.get(target, key, target);
       return typeof value === "function" ? value.bind(target) : value;

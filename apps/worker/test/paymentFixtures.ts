@@ -68,6 +68,18 @@ export async function clearPayments() {
     db.prepare("DELETE FROM payment_subscriptions"),
     db.prepare("DELETE FROM payment_accounts"),
     db.prepare("DELETE FROM payment_reconciliation_runs"),
+    db.prepare("DELETE FROM payment_checkout_recovery"),
+    db.prepare("DELETE FROM payment_checkout_confirmations"),
+    db.prepare("DELETE FROM payment_checkout_sessions"),
+    db.prepare("DELETE FROM payment_checkout_attempts"),
+    db.prepare("DELETE FROM payment_operation_dispatches"),
+    db.prepare("DELETE FROM payment_cancellation_renewals"),
+    db.prepare("DELETE FROM payment_cancellation_requests"),
+    db.prepare("DELETE FROM payment_deletion_handoff"),
+    db.prepare("DELETE FROM payment_purchase_review_evidence"),
+    db.prepare("DELETE FROM payment_purchase_review_resolutions"),
+    db.prepare("DELETE FROM payment_withdrawal_invoices"),
+    db.prepare("DELETE FROM payment_invoice_observations"),
   ]);
 }
 
@@ -180,6 +192,7 @@ export async function completeEvent(event: FixtureEvent) {
 type FixtureSubscription = {
   id: string;
   customer: string;
+  livemode: boolean;
   status: Stripe.Subscription["status"];
   metadata: Stripe.Subscription["metadata"];
   cancel_at_period_end: boolean;
@@ -197,6 +210,7 @@ export function subscription(id: string, ref?: string, price = priceId): Fixture
     id,
     status: "active",
     customer: customerId,
+    livemode: false,
     metadata: ref ? { tb_ref: ref } : {},
     cancel_at_period_end: false,
     ended_at: null,
@@ -246,9 +260,19 @@ export function invoice(id: string, data: FixtureLine[], hasMore = false) {
     object: "invoice",
     status: "paid",
     amount_paid: 480,
+    customer: customerId,
+    livemode: false,
+    parent: data[0]?.parent?.subscription_item_details?.subscription
+      ? {
+          type: "subscription_details",
+          subscription_details: {
+            subscription: data[0].parent.subscription_item_details.subscription,
+          },
+        }
+      : null,
     created,
     billing_reason: "subscription_cycle",
-    status_transitions: { paid_at: created as number | null },
+    status_transitions: { paid_at: created as number | null, finalized_at: null as number | null },
     lines: list(data, hasMore),
   };
 }
@@ -271,6 +295,8 @@ export function stripeReconciliationHttp(handle: Parameters<typeof stripeHttp>[0
     if (url.pathname === "/v1/account") return Response.json({ id: stripeAccountId });
     if (url.pathname === `/v1/prices/${priceId}`)
       return Response.json({ id: priceId, livemode: false });
+    if (url.pathname === "/v1/checkout/sessions" && url.searchParams.has("subscription"))
+      return Response.json(list([]));
     return handle(url, init);
   });
 }

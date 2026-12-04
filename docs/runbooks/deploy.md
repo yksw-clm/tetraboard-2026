@@ -279,12 +279,38 @@ mise exec -- bun run --cwd apps/worker wrangler d1 execute tetraboard-lobby-loca
 
 7. Stripe の最終再試行が失敗したときは契約を解約するよう設定します。本番の設定は販売開始の承認時に別に行います。
 
+## サポーター契約の開発サンドボックス試験
+
+開発者が指定した専用アカウントで、開発 Worker の配信後に実施します。資格・販売条件の判定は[決済仕様](../specs/payments.md)に従います。
+
+1. 開発 D1 の migration、登録済みの Stripe アカウントとテストモードを確認します。TB-193 の登録と署名付き Webhook は再利用します。既存7イベントに `checkout.session.expired` を追加します。Stripe の公開情報に利用規約 URL を登録し、テスト用 Hosted Checkout で利用規約への同意を要求できることを確かめます。Worker の制限鍵には、従来の読取に加えて Checkout Session の作成・取得・一覧・明細・失効、契約の読取と期間末解約の更新、Portal 構成・支払方法構成の読取と Portal Session の発行に必要な権限を設定します。Dashboard の正確な権限名、設定変更や試験用 Customer・Test Clock の権限は開発者が確認します。試験専用データの用意と運営設定を購入者向けの鍵で行わないでください。[制限付き API キー](https://docs.stripe.com/keys/restricted-api-keys)
+2. 専用 Portal 構成でカード変更を有効にします。カード以外の支払方法、通常解約、プラン・数量変更、休止、顧客情報の編集、請求履歴、共有ログインを無効にします。Portal の外の Stripe メールや請求書に自動で表示される契約管理リンクも確認し、必要ならサイトの管理画面へ向けます。Portal フローが変更するのは Customer の既定支払方法です。契約に固有の既定支払方法・決済元を持つ例を用意し、その契約のカードが更新されない経路を利用者に案内しないことを確かめます。[Portal のフロー](https://docs.stripe.com/customer-management/portal-deep-links)
+   - 固定 SDK `stripe@23.2.0`・API `2026-11-18.endive` で専用構成を取得し、特に `features.subscription_pause.enabled` が明示的に `false` かを記録します。Stripe の公開応答例はこの項目を省いています。実際の応答で休止が無効と確認できない場合は、カード変更を表示・発行せず、通常解約が引き続き使えることを確かめます。保存するのは API 版と各機能の可否だけです。[構成オブジェクト](https://docs.stripe.com/api/customer_portal/configurations/object)・[Portal 設定](https://docs.stripe.com/customer-management/configure-portal)
+3. 月額480円・JPY・カード、数量1、試験用の条件版と3文書の URL を確認して開発対象者だけに開きます。ゲスト・初回設定前・引き継ぎ確認待ち・退会者、確認を拒否した本人は進めず、通常の登録者は確認して進めることを試します。マイページでの通常解約は、新規受付を止めている間にも確認します。
+4. 実際の Hosted Checkout の最終操作の直前を PC と狭幅で確認します。料金と自動更新、解約・退会・返金条件、承認された時期・特典、3文書へのリンク、訂正・中止の導線を、保存済みカードや有効なウォレットを含む経路ごとに確認します。テストカードの成功・認証中止・失敗、キャンセルから同じ Session の再開、別タブの同時申込、失効後の新しい申込を試します。購入済みの本人に別契約ができないことも確認します。購入画面の合流前は Worker の API で通せた区間と、TB-194 の画面合流後の確認を区別します。[テストカード](https://docs.stripe.com/testing)
+5. 初回支払いからできた同一契約で更新を試します。専用 Customer のみを Test Clock に関連付け、次の請求と確定・決済まで段階的に進めます。各回で clock が ready に戻り、署名付きイベントが配送されるまで待ちます。別ケースで登録後の決済が失敗するテストカードを用い、前の支払い済み期限と最大24時間の猶予、再支払い成功、最終失敗の契約終了を確認します。全額相殺の更新では期限が延びません。カード変更の効果は次の請求が新カードで成功して確認できます。Test Clock は専用 Customer の作成時に指定します。この Customer を使うには専用 D1 の同一テスト本人に対応する決済アカウント行を用意し、専用 Customer と本人の照合を試験責任者が確認します。既存 Customer を後から時計に紐付けることはできません。共有データの設定を変えず、専用環境または実時間の試験を使います。[Test Clock の制約と操作](https://docs.stripe.com/billing/testing/test-clocks/api-advanced-usage)
+6. サイト内の通常解約は、確認前の中止、確定操作の二重送信、応答を失ってから再訪、更新の前後を試します。サイト受付、Stripe の予約反映、支払済み特典の終了を別に記録します。期間末まで時計を進め、契約終了と以降の更新請求がないことを確認します。受付前に失敗した更新が予約反映後に成功したときは、対象の署名通知が未着でも、同じ環境・契約の支払履歴の照合で運営調査に載ることを確認します。管理者の全件照合と通知の再配送を重ねても、同じ請求は1件です。Stripe の仮想時刻に合わせて Worker の実時計が進むことはありません。実データの期限を照合し、期限境界の資格の判定には同じ期間を用いた固定時計テストを併記します。
+7. 各ケースで Stripe の実状態・請求額・定期明細の期間、Webhook のイベント種別と HTTP 応答、D1 の受付・申込・契約・再照合世代、本人 API の期限と状態を照合します。200のみでは成功と判定しません。記録するのは試験条件・時刻・件数・結果と未確認事項です。試験後は新規受付を閉じ、次の失効手順で open Session を処理し、専用テスト契約の停止と再照合を終えます。
+
+### 販売停止・条件改定時の Checkout の失効
+
+書き込み先が通常稼働中の正しい D1 であることを確認し、新規受付を止めるか、承認済みの条件を切り替えます。運営者の同一 Origin の `POST /api/admin/payments/checkout/reconcile` へ `{"start":true,"purpose":"retire"}` を送り、続けて `{}` を `phase: "done"` まで送ります。対象を走査中にタイムアウトした場合は同じ操作を続けます。対象となる旧 open を Stripe で失効し、完了が先なら完了した契約・請求を照合します。実行中に到着した分は `{"start":true,"purpose":"retire","delta":true}` で前回上限を含む差分を走査します。検索結果ゼロで送信済みの申込を破棄せず、未解決の送信・重複・所属不明を調査します。
+
+### 重複した申込・支払いの個別是正
+
+1. 同一 Origin の管理者セッションで `POST /api/admin/payments/purchase-review` に `{"accountId":"対象の内部ID"}` を送ります。次ページの `nextAfter` を `after` に渡し、提示された世代までの全件を読みます。本人や Stripe の識別子は公開のチケットやログに載せません。
+2. 元の申込、対象契約と請求、既に行った是正を運営が照合します。退会後の請求は同じ退会受付に引き渡し、TB-269 の担当が対象となる Charge と返金を判定します。通常解約に伴う請求の調査も、単独では返金を実行しません。
+3. 個別の是正を終えた運営者が `POST /api/admin/payments/purchase-review/resolve` に対象の `accountId`、確認した整数の `generation`、`confirm: true` を送ります。409 の場合は一覧を取得し直して新しい証拠を調べます。運営確認の記録後も別の重複が見つかれば、追加申込は再び保留されます。
+
 ## D1 復元後の決済の再照合
 
-1. 公開を止めたまま [退会の復元手順](privacy.md#障害復元時の-oauth-再開条件) に従います。決済を照合する前に削除台帳を戻し、`0073_payments.sql` を含む migration を適用します。復元中も復元後も `PAYMENT_ACCOUNT_SETUP_ID` は設定しません。
+1. 公開を止めたまま [退会の復元手順](privacy.md#障害復元時の-oauth-再開条件) に従います。決済を照合する前に削除台帳を戻し、`0076_checkout_consent_and_renewal_evidence.sql` までの migration を適用します。復元中も復元後も `PAYMENT_ACCOUNT_SETUP_ID` は設定しません。
 2. 復元前にその環境で使っていた `PAYMENT_CORRELATION_SECRET` が設定されていることを、値を記録せずに確認します。復元先の D1 の `payment_stripe_accounts` の `account_id` と `livemode` が復元元の環境で使っていた Stripe アカウントとモードに一致することを確認します。記録がない場合や一致しない場合は消失の確認を行えず、公開を再開しません。復元元の記録を確認し、接続先から記録を作り直さないでください。
 3. 復元先の Worker で Google 管理者セッションを使い、同一 Origin から `POST /api/admin/payments/reconcile` を実行します。先頭は JSON 本文を `{"phase":"stripe","after":null}` にします。全件照合は各呼び出しで、現在の鍵で取得した Stripe アカウント ID と価格のモードが D1 の記録と環境に一致する場合だけ進みます。不一致で409、接続先を確認できない場合は503を返します。どちらの場合も公開を止めたまま接続先の鍵・価格・モードを確認して設定を直し、カーソルを使わず最初の呼び出しからやり直します。成功した応答に `nextCursor` があれば、次のリクエストの JSON 本文にそのまま使います。`stripe` 段の後に `known` 段があり、`nextCursor` が `null` になれば両段の末尾です。
 4. `summary.pending` が残る場合は、同じ Google 管理者セッションと同一 Origin から `POST /api/admin/payments/pending` で一覧を取得します。続きがあれば、JSON 本文を `{ "after": "<nextCursor>" }` にします。契約 ID をログや URL に載せません。
    - `last_error` が `auth` または `other` の契約は、設定や接続先を直して再照合します。エラーが空の契約は、定期処理による照合の続きと結果を確認します。定期処理の件数ログが `bindingMismatch` または `bindingUnavailable` を示す場合は Stripe の接続先を直します。接続先の確認に失敗した実行では、Webhook の受付済みの要求や定期照合のカーソルがそのまま残ります。
    - `last_error` が `missing` の契約は、運営者が Stripe Dashboard で、D1 に記録されたアカウントと同じモード（本番または sandbox）に該当する契約が存在しないことを確認します。以前の世代で確認済みの契約でも、照合待ちに戻った場合は今回の世代を確認します。確認後、`POST /api/admin/payments/subscriptions/missing` に JSON 本文 `{ "subscriptionId": "<契約 ID>", "confirm": true }` を指定し、1件ずつ実行します。
-5. 全件照合の `nextCursor` が `null` で、D1 全体の `summary.pending` と `summary.unmatchedOpen` がともに0になるまで公開を再開しません。再試行や消失確認の後は照合と集計を確認します。終了済みを含むすべての `summary.unmatched` と消失確認済みの契約について、開発者が返金の要否を1件ずつ判断します。未完了 Checkout の扱いは TB-268／TB-269 で確かめます。
+5. 全件照合の `nextCursor` が `null` で、D1 全体の `summary.pending` と `summary.unmatchedOpen` がともに0になるまで公開を再開しません。再試行や消失確認の後は照合と集計を確認します。終了済みを含むすべての `summary.unmatched` と消失確認済みの契約について、開発者が返金の要否を1件ずつ判断します。Checkout と解約受付も次の手順で照合します。
+6. 退会受付時刻、元の同意・条件版、当時の環境・価格、すべての申込・解約送信履歴と後着の外部 ID、重複調査の証拠・運営の確認世代・退会後の請求と停止台帳の世代を固定した元 DB から復元します。Stripe にある契約だけから同意や退会受付時刻を補わないでください。復元中は購入・URL 再交付と通常解約の新規送信を止め、古い Worker からの HTTP の結果も取り込みます。
+7. 書き込み境界が `restoring` で `OAUTH_WRITE_DB_ID` が復元先 D1 と一致したまま、同一 Origin の `POST /api/admin/payments/checkout/reconcile` に `{"start":true,"purpose":"restore","expireOpen":true}` を送ります。続きは `{}` を `phase: "done"` まで送り、`{"start":true,"purpose":"restore","expireOpen":true,"delta":true}` で走査中の差分を重ねます。同じ Stripe アカウント・モードの Checkout Session 一覧を状態で絞らず全ページ読み、申込 ID と本人の相関子を照合します。既知 ID も個別取得します。Stripe の一覧に `metadata` と `client_reference_id` の検索条件はありません。旧 open は失効させ、競合して完了したものは契約と支払を取得します。所属不明、送信結果不明、重複を調査し、空結果や冪等キーの期限だけで調査を終了しないでください。
+8. 通常解約の受付も元の契約だけを取得し直し、実際の予約／終了と TB-193 の照合結果を確認します。退会後の結果は退会台帳と同じ本人の停止処理に渡します。元の Worker の送信を止め、退会・同意・申込・解約・送信の行が元 DB と一致したことを確認します。確認済みの最終同意が復元した本人・申込・契約・条件に対応し、受付後に支払われた定期更新が履歴から調査対象に戻ることを確かめます。サイトを閉鎖したまま復元先だけを書き込み可能にして、契約の予約がまだならその受付を定期処理で再開します。未解決の申込や退会が残れば本人の新規受付は閉じたままです。`held`、`review`、`cancellationsPending`、`renewalsForReview`、`withdrawalHandoffs` と TB-193 の集計を確認し、担当者が各件の調査結果を確認してから公開再開を判断します。

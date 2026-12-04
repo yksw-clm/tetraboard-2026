@@ -486,9 +486,9 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 ## 決済の入口
 
-`packages/contexts/payments` に会員資格・イベントの振り分け・照合を置きます。Worker の `adapters/payments` が D1 と Stripe SDK を接続します。D1 の5表は `db/schema/payments.ts` と migration `0073_payments.sql` にあります。
+`packages/contexts/payments` に会員資格・イベントの振り分け・照合を置きます。Worker の `adapters/payments` が D1 と Stripe SDK を接続します。D1 は `db/schema/payments.ts` と migration `0073_payments.sql` から `0076_checkout_consent_and_renewal_evidence.sql` にあります。
 
-- Stripe API の応答を根拠にした決済状態の書き込みは、同じ実行で `checkStripeAccountBinding` が一致を返した後に行います。照合器の作成と消失確認の保存には、一致を示す型が必要です。
+- Stripe API の応答を根拠にした決済状態の書き込みは、同じ実行で `checkStripeAccountBinding` が一致を返した後に行います。照合器の作成と消失確認の保存には、一致を示す型が必要です。 Stripe の読み取り値から所有関係・同意・支払いの状態を更新するときは、固定 SDK が返した HTTP ステータスと判定に使う項目の形を確認します。取得失敗は照合待ちに残します。 請求明細は `parent.type` で生成元を区別します。単発明細では Stripe が未使用の定期明細欄を省略する場合があります。同じ請求の対象契約・価格に一致する定期明細だけが支払い済み期間の根拠です。[固定 API 版の明細応答例](https://docs.stripe.com/api/invoice-line-item/retrieve?api-version=2026-11-18.endive)
 - `POST /api/payments/stripe/webhook` は設定、鍵と環境の一致、1 MiB の上限と生本文の署名、イベントのモードを確認します。初回登録を有効にしている間は D1 にアクセスせず503を返します。アカウント未記録または記録と環境のモードが異なるときも、受付を書き込まず503を返します。本番は `APP_ORIGIN` が `https://tetraboard.net` の環境です。署名を検証した受付は、Stripe の API を呼ばずにイベント ID の登録と要求世代の更新を同じ D1 batch で行い、200を返します。受付成功後の `waitUntil` で接続先を1回確認し、一致した場合に照合します。不一致や確認不能のときは受付の世代を照合待ちに残し、接続先を直した後の定期処理が拾います。
 - 契約の照合では60秒の占有と20秒の作業予算を使います。Stripe の各リクエストのタイムアウトは10秒と残り予算のうち短い方です。支払い済み期間は、[会員資格の仕様](specs/payments.md#サポーターの会員資格) に合う請求書と明細を累積して、最長の期限と最初の開始を求めます。
 - 世代ごとに支払い済み請求書を作成日時の新しい順に全件走査します。`payment_subscriptions.reconciliation_progress` に請求書一覧のカーソル、明細を走査中の請求書 ID・明細カーソル・途中集計、アカウント候補の位置を保存します。候補はアカウント ID 順に1回最大2,000件です。中断時は再試行が可能になる時刻を保存し、占有を外します。保存の条件は占有トークン・期限・要求世代の一致です。走査の前に契約状態による資格の制限を保存し、資格の付与・延長と支払い済み期間は走査の完了時に確定します。新しい要求が入った場合は資格・状態と確定世代を保ったまま、古い結果と再開点を破棄し、次の世代で先頭から照合します。
@@ -499,6 +499,16 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 - `POST /api/admin/payments/subscriptions/missing` は JSON 本文の `subscriptionId` と `confirm: true` を受けます。同じ鍵で契約の `404 resource_missing` を再確認し、取得したアカウント ID と価格のモードを D1 の記録および環境と照合します。占有を取得し、その時点の世代を確定します。受付や照合が先に進んでいた場合は拒みます。会員資格を無効にし、契約行と確認時刻・世代・アカウント ID を残します。後の要求は再び照合待ちになり、消失が続く場合は管理 API でその世代の消失を確認します。初期化以外の管理照合はアカウントの記録を確認できないときに409を返します。
 - `readD1SupporterMemberships(db, accountIds, nowMs)` は D1 の退会台帳と現在のアカウントを読み、文脈の `readSupporterMemberships` で判定します。`GET /api/account/supporter` は本人に同じ `active`、`until`、`cancelAtPeriodEnd`、`firstPaidAt` を返します。時刻は文脈で Unix ミリ秒、API で ISO 8601、値がなければ `null` です。期限と詳細は最も長い資格の契約から取ります。
 - Stripe の契約 metadata の `tb_ref` が相関子です。環境ごとの Secret は `STRIPE_SECRET_KEY`、`STRIPE_WEBHOOK_SECRET`、`PAYMENT_CORRELATION_SECRET`、価格の var は `STRIPE_PRICE_ID` です。4つの設定と Stripe アカウントの記録がそろい、初回登録用 Secret を外した環境で決済照合を有効にします。アカウントの初期化は署名用秘密の登録前に行えます。秘密と相関子、Stripe アカウント ID、顧客 ID、イベント本文、Stripe の例外本文はログに含めません。
+
+### 申込と契約管理
+
+- 購入画面は `GET /api/account/supporter/offer` の `action`、確認文、文書の版、必要な別同意を使います。`confirm` と `resume` では確認後に同じ Origin から `POST /api/account/supporter/checkout` へ版・本人セッション用の確認値・同意を送ります。価格、Customer、契約 ID、戻り先をブラウザから指定できません。成功時の `url` は短命で、保管しません。202では `Retry-After` に従って状態を取得し直します。復帰先の `/account?supporter=return` または `cancel` のクエリから資格を決めず、本人 API で確認します。応答の型は `packages/protocol/src/supporter.ts` にあります。
+- マイページの「サポーターの契約管理」から `/account/supporter` を開きます。`GET /api/account/supporter/cancel` と確認後の同一 Origin の POST が、本人の受付、Stripe の予約反映と支払い済みの期限を返します。カード変更は `POST /api/account/supporter/portal` の本文に空オブジェクト、`X-Supporter-Confirmation` ヘッダーに管理画面の `cardUpdateToken` を送り、発行時に検証した専用 Stripe Portal へ遷移します。通常解約は販売の設定から独立しています。
+- `SUPPORTER_CHECKOUT_ENABLED` の既定は `false` です。サンドボックスでは `SUPPORTER_SANDBOX_ACCOUNT_ID` の登録済み本人だけに試験用の条件を提示します。本番では登録済みの承認版と `SUPPORTER_CHECKOUT_OFFER_VERSION` の一致も必要です。この変更で登録するのは試験版のみです。カード変更には専用の `SUPPORTER_PORTAL_CONFIGURATION_ID` と `SUPPORTER_PORTAL_PAYMENT_METHOD_CONFIGURATION_ID` を設定します。構成・契約固有の支払方法などを検証できなければ Portal を発行しません。
+- 申込と退会受付は同じ APP_DB で排他します。送信を許可した操作は、応答を失った後も `payment_operation_dispatches` と元の申込・解約受付に残ります。退会後の外部結果は `payment_deletion_handoff` の要求世代を進め、停止担当が同じ本人の全操作と支払を見直せるようにします。Stripe の Session 全件と既知 ID の復元照合は[運営手順](runbooks/deploy.md#d1-復元後の決済の再照合)に従います。
+
+- 新規申込の保留は契約や受付枠の終了後にも残します。保留中は `offer.action` が `review` になり、同時に `managementAvailable` が真のときはマイページから契約管理に進めます。重複を確認したときと運営が是正を確認したときの世代を照合する手順は[配信の手順](runbooks/deploy.md#重複した申込支払いの個別是正)にあります。
+- 支払履歴で退会済み本人の対象請求を初めて確認したら、請求を `payment_withdrawal_invoices` に保存し、同じ D1 batch で `payment_deletion_handoff.requested_gen` を進めます。TB-269 は元の退会受付・環境・請求 ID から実際の支払いを再照合し、開始時の要求世代と一致する場合に限りその世代を完了できます。通常解約の受付後に支払われた定期更新は、定期・管理の支払履歴照合でも `payment_cancellation_renewals` に取り込みます。同じ請求を再取得しても調査は1件です。退会受付後の決済の返金判断は TB-269 が担当します。
 
 ## コミュニティの入口
 

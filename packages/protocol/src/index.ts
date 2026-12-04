@@ -322,3 +322,4 @@ export * from "./matchmaking";
 
 export * from "./registrationAnalytics";
 export * from "./kpi";
+export * from "./supporter";

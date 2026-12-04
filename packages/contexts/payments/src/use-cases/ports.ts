@@ -6,12 +6,16 @@ import type { PaymentReconciliationErrorKind } from "./paymentReconciliationErro
 import type { ReconciliationBudget } from "./reconciliationBudget";
 import type { SubscriptionProgress } from "./subscriptionProgress";
 
+export type CheckoutConsent = "legacy" | "accepted" | "pending" | "unverified";
+
 export type StripeSubscription = SubscriptionState & {
   stripeCustomerId: string;
   correlator: string | null;
   hasPrice: boolean;
   supporterPriceId: string;
   currentPeriodEndMs: number | null;
+  checkoutConsent?: CheckoutConsent;
+  checkoutRetry?: boolean;
 };
 
 export type SubscriptionSnapshot = SubscriptionState &
@@ -22,6 +26,9 @@ export type SubscriptionSnapshot = SubscriptionState &
     matchState: MatchState;
     currentPeriodEndMs: number | null;
     paidThroughMs: number | null;
+    supporterPriceId?: string | null;
+    checkoutConsent?: CheckoutConsent;
+    checkoutRetry?: boolean;
   };
 
 export type SubscriptionLease = {
@@ -35,7 +42,24 @@ export type PaymentInvoice = InvoiceEvidence & {
   id: string;
   lines: InvoiceLineEvidence[];
   linesAfter: string | null;
+  finalizedAt?: number | null;
+  customerId?: string | null;
+  subscriptionId: string | null;
+  livemode?: boolean;
 };
+export type PaidSubscriptionInvoice = {
+  id: string;
+  amountPaid: number;
+  paidAtMs: number;
+  periodStartMs: number;
+  periodEndMs: number;
+  billingReason?: string;
+  finalizedAtMs?: number | null;
+  customerId?: string | null;
+  subscriptionId?: string | null;
+  livemode?: boolean;
+};
+
 export type SavedSubscription = {
   pending: boolean;
   matchState: MatchState;
@@ -45,7 +69,11 @@ export type SavedSubscription = {
 };
 
 export interface PaymentProcessor {
-  readSubscription(id: string, budget: ReconciliationBudget): Promise<StripeSubscription>;
+  readSubscription(
+    id: string,
+    budget: ReconciliationBudget,
+    lease: SubscriptionLease,
+  ): Promise<StripeSubscription>;
   listPaidInvoices(
     id: string,
     after: string | null,
@@ -86,6 +114,13 @@ export interface PaymentStore {
     snapshot: SubscriptionSnapshot,
     nowMs: number,
   ): Promise<SavedSubscription | null>;
+  recordPaidSubscriptionInvoice?(
+    id: string,
+    lease: SubscriptionLease,
+    subscription: StripeSubscription,
+    invoice: PaidSubscriptionInvoice,
+    nowMs: number,
+  ): Promise<void>;
   checkpointSubscription(
     id: string,
     lease: SubscriptionLease,

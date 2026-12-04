@@ -1,0 +1,51 @@
+import type { SupporterOffer } from "@tetraboard/protocol";
+import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
+import { paymentConfig } from "./config";
+import type { SupporterEnvironment } from "./supporterAccess";
+
+export type CheckoutOfferVersion = {
+  channel: "sandbox" | "live";
+  version: string;
+  terms: string;
+  checkoutText: string;
+  documents: SupporterOffer["documents"];
+  transfer: { decision: "required"; version: string; text: string } | { decision: "not_required" };
+};
+
+export const supporterDocumentLinks = publicLegalPages.map(({ path, label }) => ({
+  path,
+  label,
+  version: "2026-12-03",
+}));
+
+const sandboxOffer: CheckoutOfferVersion = {
+  channel: "sandbox",
+  version: "sandbox-2026-12-03-v1",
+  documents: supporterDocumentLinks,
+  transfer: {
+    decision: "required",
+    version: "sandbox-stripe-2026-12-03-v1",
+    text: "Stripe にテスト決済のための照合情報を提供することに同意します。",
+  },
+  terms:
+    "テスト決済専用です。TetraBoard サポーター1契約、カード払いで月額480円。毎月自動更新され、12か月継続の合計は5,760円です。通常解約は期間末に反映し、日割り返金はありません。退会は受付時に資格が終了し、受付後に確定した決済は返金対象です。18歳未満は法定代理人の同意が必要です。Stripe の最終確認前に内容の訂正や中止ができます。テストカードを使用してください。",
+  checkoutText:
+    "テスト決済専用。TetraBoard サポーター1契約、月額480円（12か月で5,760円）、カード払いで毎月自動更新。通常解約は期間末、日割り返金なし。退会受付時に資格終了、受付後に確定した決済は返金対象。18歳未満は法定代理人の同意が必要です。確定前にこの画面で入力を訂正するか、サイトへ戻って中止できます。テストカードを使用してください。",
+};
+
+// 本番向けに承認された文面・文書版・提供同意の判定は、版を追加して固定します。
+const approvedLiveOffers: readonly CheckoutOfferVersion[] = [];
+
+export function configuredCheckoutOffer(env: SupporterEnvironment, accountId: string | null) {
+  const config = paymentConfig(env);
+  if (!config || env.PAYMENT_ACCOUNT_SETUP_ID || env.SUPPORTER_CHECKOUT_ENABLED !== "true")
+    return null;
+  if (config.livemode)
+    return (
+      approvedLiveOffers.find(
+        (offer) =>
+          offer.channel === "live" && offer.version === env.SUPPORTER_CHECKOUT_OFFER_VERSION,
+      ) ?? null
+    );
+  return accountId && accountId === env.SUPPORTER_SANDBOX_ACCOUNT_ID ? sandboxOffer : null;
+}

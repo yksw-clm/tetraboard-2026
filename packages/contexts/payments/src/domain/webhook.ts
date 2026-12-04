@@ -26,10 +26,12 @@ export function webhookSubscriptionId(type: string, object: unknown): string | n
       return stripeObjectId(field(object, "id"));
     case "invoice.paid":
     case "invoice.payment_failed":
-    case "invoice.payment_action_required":
-      return stripeObjectId(
-        field(field(field(object, "parent"), "subscription_details"), "subscription"),
-      );
+    case "invoice.payment_action_required": {
+      const parent = field(object, "parent");
+      const parentType = field(parent, "type");
+      if (parentType !== undefined && parentType !== "subscription_details") return null;
+      return stripeObjectId(field(field(parent, "subscription_details"), "subscription"));
+    }
     default:
       return null;
   }

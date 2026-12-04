@@ -7,12 +7,20 @@ import {
 import type Stripe from "stripe";
 import type { PaymentConfig, StripeAccountConfig } from "./config";
 import { D1PaymentStore } from "./paymentStore";
-import { createStripeClient, StripePaymentProcessor } from "./stripe";
+import { subscriptionCheckoutEntitlement } from "./checkoutEntitlement";
+import { reconciledCheckoutPrice } from "./subscriptionPrice";
+import { createStripeClient, stripeReadUnavailable, StripePaymentProcessor } from "./stripe";
+import { stripeModeResource, stripeReadResponse, stripeResource } from "./stripeReads";
 
 const canInitialize = `NOT EXISTS(SELECT 1 FROM payment_stripe_accounts)
   AND NOT EXISTS(SELECT 1 FROM payment_subscriptions)
   AND NOT EXISTS(SELECT 1 FROM payment_accounts)
   AND NOT EXISTS(SELECT 1 FROM payment_webhook_events)
+  AND NOT EXISTS(SELECT 1 FROM payment_checkout_attempts)
+  AND NOT EXISTS(SELECT 1 FROM payment_checkout_sessions)
+  AND NOT EXISTS(SELECT 1 FROM payment_cancellation_requests)
+  AND NOT EXISTS(SELECT 1 FROM payment_purchase_review_evidence)
+  AND NOT EXISTS(SELECT 1 FROM payment_withdrawal_invoices)
   AND NOT EXISTS(SELECT 1 FROM oauth_write_boundary WHERE id=1 AND phase='restoring')`;
 
 export function readStripeAccountRecord(db: D1Database) {
@@ -27,7 +35,10 @@ export async function readRecordedStripeAccount(db: D1Database, livemode: boolea
 }
 
 async function stripePriceMatches(stripe: Stripe, config: StripeAccountConfig) {
-  const price = await stripe.prices.retrieve(config.priceId);
+  const price = stripeReadResponse(
+    await stripe.prices.retrieve(config.priceId),
+    stripeModeResource,
+  );
   return price.id === config.priceId && price.livemode === config.livemode;
 }
 
@@ -44,7 +55,9 @@ export type MatchedStripeAccountBinding = {
   };
 };
 
-type StripeAccountBindingFailure = { status: "mismatch" | "unavailable" };
+type StripeAccountBindingFailure =
+  | { status: "mismatch" }
+  | { status: "unavailable"; transient: boolean };
 type StripeAccountBinding = MatchedStripeAccountBinding | StripeAccountBindingFailure;
 
 export async function checkStripeAccountBinding(
@@ -56,7 +69,7 @@ export async function checkStripeAccountBinding(
     const accountId = await readRecordedStripeAccount(db, config.livemode);
     if (!accountId || !(await stripePriceMatches(stripe, config))) return { status: "mismatch" };
 
-    const account = await stripe.accounts.retrieve(null);
+    const account = stripeReadResponse(await stripe.accounts.retrieve(null), stripeResource);
     if (account.id !== accountId) return { status: "mismatch" };
     return {
       status: "matched",
@@ -65,8 +78,8 @@ export async function checkStripeAccountBinding(
       db,
       [verifiedStripeConnection]: { stripe, config },
     };
-  } catch {
-    return { status: "unavailable" };
+  } catch (error) {
+    return { status: "unavailable", transient: stripeReadUnavailable(error) };
   }
 }
 
@@ -77,8 +90,31 @@ export function stripeAccountBindingFailureCounts({ status }: StripeAccountBindi
 export function createPaymentReconciler(binding: MatchedStripeAccountBinding) {
   const { stripe, config } = binding[verifiedStripeConnection];
   const reconciliation = {
-    store: new D1PaymentStore(binding.db, config.correlationSecret),
-    processor: new StripePaymentProcessor(stripe, config.priceId),
+    store: new D1PaymentStore(binding.db, config.correlationSecret, binding),
+    processor: new StripePaymentProcessor(
+      stripe,
+      config.priceId,
+      async (subscription, budget, lease) => {
+        const decision = await subscriptionCheckoutEntitlement(
+          { ...binding, stripe, config },
+          subscription,
+          budget,
+          lease,
+        );
+        return {
+          ...decision,
+          priceId:
+            decision.priceId ??
+            (await reconciledCheckoutPrice(
+              binding.db,
+              binding.accountId,
+              binding.livemode,
+              subscription.id,
+            )) ??
+            undefined,
+        };
+      },
+    ),
     now: Date.now,
   };
   return {
@@ -96,7 +132,7 @@ export async function recordStripeAccount(
 ) {
   if (!(await db.prepare(`SELECT 1 WHERE ${canInitialize}`).first())) return false;
   const stripe = createStripeClient(config.secretKey);
-  const account = await stripe.accounts.retrieve(null);
+  const account = stripeReadResponse(await stripe.accounts.retrieve(null), stripeResource);
   if (account.id !== accountId || !(await stripePriceMatches(stripe, config))) return false;
 
   // 検証中に別の初期化や復元が進んだときも、同じ条件で拒みます。

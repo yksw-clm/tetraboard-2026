@@ -100,5 +100,10 @@ test("対象の7イベントだけから契約IDを取り出す", () => {
       }),
     ).toBe("sub");
   expect(webhookSubscriptionId("invoice.paid", { subscription: "legacy-sub" })).toBeNull();
+  expect(
+    webhookSubscriptionId("invoice.paid", {
+      parent: { type: "quote_details", subscription_details: { subscription: "sub" } },
+    }),
+  ).toBeNull();
   expect(webhookSubscriptionId("charge.refunded", { id: "sub" })).toBeNull();
 });

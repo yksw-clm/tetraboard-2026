@@ -1,6 +1,11 @@
+import { recordPaymentWebhook } from "./paymentOperationReceipts";
+import { recordPaidInvoice, linkPaidInvoices } from "./paymentPaidInvoices";
+import { recordDuplicateContracts } from "./purchaseReview";
+import type { MatchedStripeAccountBinding } from "./stripeAccountBinding";
 import {
   hourMs,
   type MatchState,
+  type PaidSubscriptionInvoice,
   type PaymentStore,
   type StripeSubscription,
   type PaymentReconciliationErrorKind,
@@ -10,7 +15,6 @@ import {
   type WebhookReceipt,
 } from "@tetraboard/context-payments";
 import { D1PaymentAccounts } from "./paymentAccounts";
-import { pendingPaymentSql } from "./paymentRecoveryStore";
 import { restrictPaymentMembership } from "./paymentMembershipRestriction";
 
 const openSubscription = "ended_at_ms IS NULL AND status NOT IN ('canceled', 'incomplete_expired')";
@@ -21,29 +25,16 @@ export class D1PaymentStore implements PaymentStore {
   constructor(
     private readonly db: D1Database,
     secret: string,
+    private readonly stripeScope?: Pick<
+      MatchedStripeAccountBinding,
+      "db" | "accountId" | "livemode"
+    >,
   ) {
     this.accounts = new D1PaymentAccounts(db, secret);
   }
 
-  async recordWebhook({ eventId, eventType, subscriptionId, receivedAtMs }: WebhookReceipt) {
-    const receipt = this.db
-      .prepare(`INSERT OR IGNORE INTO payment_webhook_events
-        (event_id,event_type,subscription_id,received_at_ms,processed_at_ms)
-        VALUES (?,?,?,?,?)`)
-      .bind(eventId, eventType, subscriptionId, receivedAtMs, subscriptionId ? null : receivedAtMs);
-    const statements = [receipt];
-    // changes() は同じ batch 内の受付 INSERT の結果です。
-    if (subscriptionId)
-      statements.push(
-        this.db
-          .prepare(`INSERT INTO payment_subscriptions (subscription_id,requested_gen,updated_at_ms)
-          SELECT ?,1,? WHERE changes()=1
-          ON CONFLICT(subscription_id) DO UPDATE SET
-            requested_gen=requested_gen+1, updated_at_ms=excluded.updated_at_ms`)
-          .bind(subscriptionId, receivedAtMs),
-      );
-    const [inserted] = await this.db.batch(statements);
-    return inserted.meta.changes === 1;
+  recordWebhook(receipt: WebhookReceipt) {
+    return recordPaymentWebhook(this.db, receipt);
   }
 
   async requestReconciliation(id: string, nowMs: number, source?: "stripe" | "known") {
@@ -91,6 +82,17 @@ export class D1PaymentStore implements PaymentStore {
     return restrictPaymentMembership(this.db, id, lease, subscription, nowMs);
   }
 
+  async recordPaidSubscriptionInvoice(
+    id: string,
+    lease: SubscriptionLease,
+    subscription: StripeSubscription,
+    invoice: PaidSubscriptionInvoice,
+    nowMs: number,
+  ) {
+    if (this.stripeScope)
+      await recordPaidInvoice(this.stripeScope, id, lease, subscription, invoice, nowMs);
+  }
+
   async releaseSupersededSubscription(id: string, lease: SubscriptionLease, nowMs: number) {
     const result = await this.db
       .prepare(`UPDATE payment_subscriptions SET reconciliation_progress=NULL,
@@ -115,12 +117,19 @@ export class D1PaymentStore implements PaymentStore {
       this.db
         .prepare(`UPDATE payment_webhook_events SET processed_at_ms=?1
         WHERE subscription_id=?2 AND processed_at_ms IS NULL
+          AND (checkout_session_id IS NULL OR EXISTS(SELECT 1 FROM payment_checkout_sessions cs
+            WHERE cs.session_id=checkout_session_id AND cs.checked_at_ms IS NOT NULL
+              AND cs.requested_gen=cs.reconciled_gen))
           AND EXISTS(SELECT 1 FROM payment_subscriptions
             WHERE subscription_id=?2 AND requested_gen=reconciled_gen AND reconciled_gen=?3
               AND reconciled_at_ms=?1)`)
         .bind(nowMs, id, lease.generation),
     );
 
+    if (this.stripeScope) {
+      statements.push(...linkPaidInvoices(this.stripeScope, id, lease, snapshot, nowMs));
+      statements.push(recordDuplicateContracts(this.stripeScope, id, nowMs));
+    }
     const [updated] = await this.db.batch<{
       match_state: MatchState;
       account_id: string | null;
@@ -156,7 +165,8 @@ export class D1PaymentStore implements PaymentStore {
       member_until_ms=CASE WHEN ${deleted} THEN NULL ELSE ?10 END,
       reconciled_gen=?11, reconciled_at_ms=?12, updated_at_ms=?12, reconciliation_progress=NULL,
       last_error=NULL, missing_confirmed_at_ms=NULL, missing_confirmed_gen=NULL, missing_confirmed_account_id=NULL,
-      lease_token=NULL, lease_expires_at_ms=NULL, attempts=0, next_attempt_at_ms=NULL
+      lease_token=NULL, lease_expires_at_ms=NULL, attempts=0, next_attempt_at_ms=CASE WHEN ?16 IN ('pending','unverified') OR ?17=1 THEN ?12+300000 ELSE NULL END,
+      reconciled_price_id=?15,checkout_consent=COALESCE(?16,checkout_consent),checkout_retry=?17
       WHERE subscription_id=?13 AND lease_token=?14 AND lease_expires_at_ms>=?12 AND requested_gen=?11
       RETURNING match_state, account_id, requested_gen>reconciled_gen AS pending,
         CASE WHEN ${openSubscription} THEN 1 ELSE 0 END AS is_open,
@@ -180,6 +190,9 @@ export class D1PaymentStore implements PaymentStore {
         nowMs,
         id,
         lease.token,
+        s.supporterPriceId ?? null,
+        s.checkoutConsent ?? null,
+        Number(s.checkoutRetry ?? false),
       );
   }
 
@@ -249,6 +262,8 @@ export class D1PaymentStore implements PaymentStore {
         AND (lease_expires_at_ms IS NULL OR lease_expires_at_ms<?1)
         AND (
           requested_gen>reconciled_gen
+          OR (checkout_consent IN ('pending','unverified') AND ${openSubscription})
+          OR checkout_retry=1
           OR (member_until_ms BETWEEN ?2 AND ?1 AND reconciled_at_ms<=member_until_ms)
           OR (match_state IS NOT 'missing' AND ${openSubscription} AND reconciled_at_ms<=?3)
         )
@@ -259,30 +274,14 @@ export class D1PaymentStore implements PaymentStore {
   }
 
   async purgeWebhookEvents(beforeMs: number) {
-    const result = await this.db
-      .prepare("DELETE FROM payment_webhook_events WHERE received_at_ms<?")
-      .bind(beforeMs)
-      .run();
+    const [result] = await this.db.batch([
+      this.db.prepare("DELETE FROM payment_webhook_events WHERE received_at_ms<?").bind(beforeMs),
+      this.db.prepare(`DELETE FROM payment_invoice_observations AS o WHERE EXISTS(
+        SELECT 1 FROM payment_subscriptions s WHERE s.subscription_id=o.subscription_id
+          AND s.requested_gen>o.generation)`),
+    ]);
     return result.meta.changes;
   }
 }
 
-export function readPaymentSummary(db: D1Database) {
-  return db
-    .prepare(`SELECT
-    COUNT(*) FILTER (WHERE ${pendingPaymentSql}) AS pending,
-    COUNT(*) FILTER (WHERE match_state='missing') AS missing,
-    COUNT(*) FILTER (WHERE match_state='unmatched') AS unmatched,
-    COUNT(*) FILTER (WHERE match_state='unmatched' AND ${openSubscription}) AS unmatchedOpen,
-    COUNT(*) FILTER (WHERE match_state='wrong_price') AS wrongPrice,
-    COUNT(*) FILTER (WHERE match_state='wrong_price' AND ${openSubscription}) AS wrongPriceOpen
-    FROM payment_subscriptions`)
-    .first<{
-      pending: number;
-      missing: number;
-      unmatched: number;
-      unmatchedOpen: number;
-      wrongPrice: number;
-      wrongPriceOpen: number;
-    }>();
-}
+export { readPaymentSummary } from "./paymentRecoveryStore";

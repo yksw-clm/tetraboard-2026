@@ -57,6 +57,8 @@ function availableStripe(ref: string, accountFailure?: 401 | 403 | 503 | "networ
     }
     if (url.pathname === `/v1/prices/${priceId}`)
       return Response.json({ id: priceId, livemode: false });
+    if (url.pathname === "/v1/checkout/sessions" && url.searchParams.has("subscription"))
+      return Response.json(list([]));
     if (url.pathname === "/v1/invoices") {
       const id = url.searchParams.get("subscription")!;
       return Response.json(
@@ -153,8 +155,10 @@ test("接続先を戻すと期限到達と再試行を処理し、同じ確認�
     `/v1/prices/${priceId}`,
     "/v1/account",
     `/v1/subscriptions/${retry}`,
+    "/v1/checkout/sessions",
     "/v1/invoices",
     `/v1/subscriptions/${expired}`,
+    "/v1/checkout/sessions",
     "/v1/invoices",
   ]);
   for (const id of [expired, retry]) {

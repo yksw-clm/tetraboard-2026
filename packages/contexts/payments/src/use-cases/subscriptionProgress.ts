@@ -1,6 +1,16 @@
 import type { PaidCoverage } from "../domain/subscription";
 
-export type InvoiceProgress = PaidCoverage & { id: string; after: string | null };
+export type InvoiceProgress = PaidCoverage & {
+  id: string;
+  after: string | null;
+  paidAtMs?: number;
+  amountPaid?: number;
+  billingReason?: string;
+  finalizedAtMs?: number | null;
+  customerId?: string | null;
+  subscriptionId?: string | null;
+  livemode?: boolean;
+};
 
 export type SubscriptionProgress = PaidCoverage & {
   generation: number;

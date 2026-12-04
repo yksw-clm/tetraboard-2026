@@ -4,7 +4,7 @@ import {
   type InvoiceLineEvidence,
 } from "../domain/paymentEvidence";
 import { paidCoverage } from "../domain/subscription";
-import type { PaymentProcessor } from "./ports";
+import type { PaidSubscriptionInvoice, PaymentProcessor } from "./ports";
 import { requireReconciliationBudget, type ReconciliationBudget } from "./reconciliationBudget";
 import type { InvoiceProgress, SubscriptionProgress } from "./subscriptionProgress";
 
@@ -13,6 +13,7 @@ type InvoiceScan = {
   subscriptionId: string;
   priceId: string;
   budget: ReconciliationBudget;
+  recordPaidInvoice?: (invoice: PaidSubscriptionInvoice) => Promise<void>;
 };
 
 function includeLines(scan: InvoiceScan, invoice: InvoiceProgress, lines: InvoiceLineEvidence[]) {
@@ -35,7 +36,26 @@ async function finishInvoice(
     includeLines(scan, invoice, page.items);
     invoice.after = page.nextAfter;
   }
-  const { paidThroughMs, firstPaidAtMs } = invoice;
+  const { paidThroughMs, firstPaidAtMs, paidAtMs, amountPaid, billingReason, finalizedAtMs } =
+    invoice;
+  if (
+    paidThroughMs !== null &&
+    firstPaidAtMs !== null &&
+    paidAtMs !== undefined &&
+    amountPaid !== undefined
+  )
+    await scan.recordPaidInvoice?.({
+      id: invoice.id,
+      amountPaid,
+      paidAtMs,
+      periodStartMs: firstPaidAtMs,
+      periodEndMs: paidThroughMs,
+      billingReason,
+      finalizedAtMs,
+      customerId: invoice.customerId,
+      subscriptionId: invoice.subscriptionId,
+      livemode: invoice.livemode,
+    });
   if (paidThroughMs !== null)
     progress.paidThroughMs = Math.max(progress.paidThroughMs ?? paidThroughMs, paidThroughMs);
   if (firstPaidAtMs !== null)
@@ -56,12 +76,19 @@ export async function scanSubscriptionInvoices(scan: InvoiceScan, progress: Subs
     );
     for (const invoice of page.items) {
       requireReconciliationBudget(scan.budget);
-      if (isPaidSubscriptionInvoice(invoice)) {
+      if (invoice.subscriptionId === scan.subscriptionId && isPaidSubscriptionInvoice(invoice)) {
         const lineProgress = {
           id: invoice.id,
           after: invoice.linesAfter,
           paidThroughMs: null,
           firstPaidAtMs: null,
+          paidAtMs: invoice.paidAt! * 1000,
+          amountPaid: invoice.amountPaid,
+          billingReason: invoice.billingReason ?? undefined,
+          finalizedAtMs: invoice.finalizedAt == null ? null : invoice.finalizedAt * 1000,
+          customerId: invoice.customerId,
+          subscriptionId: invoice.subscriptionId,
+          livemode: invoice.livemode,
         };
         progress.invoice = lineProgress;
         includeLines(scan, lineProgress, invoice.lines);

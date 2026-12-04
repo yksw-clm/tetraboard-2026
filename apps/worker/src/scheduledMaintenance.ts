@@ -1,3 +1,4 @@
+import { maintainSupporterOperations } from "./adapters/payments/supporterRecovery";
 import {
   oauthDatabaseNow,
   providerAuthorizationLifetimeMs,
@@ -80,7 +81,14 @@ export async function runScheduledMaintenance(env: Env, scheduledAt?: number): P
       ? [
           {
             name: "payment-reconcile",
-            run: () => maintainConfiguredPayments(env, payments, scheduledAt),
+            run: async () => {
+              const results = await Promise.allSettled([
+                maintainConfiguredPayments(env, payments, scheduledAt),
+                payments ? maintainSupporterOperations(env) : Promise.resolve(),
+              ]);
+              if (results.some(({ status }) => status === "rejected"))
+                throw new Error("Payment maintenance failed");
+            },
           },
         ]
       : []),
