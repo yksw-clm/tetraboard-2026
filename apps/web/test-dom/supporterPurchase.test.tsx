@@ -56,6 +56,22 @@ const transfer = { version: "stripe-1", text: "Stripe への提供に同意し�
 const reads = () => requests.filter(({ url }) => url === offerPath);
 const posts = () => requests.filter(({ url }) => url === checkoutPath);
 const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+function respondSession(
+  index: number,
+  user:
+    | typeof firstUser
+    | null
+    | (Omit<typeof firstUser, "username" | "profileId"> & { username: null; profileId: null }),
+  ref = viewerRef,
+) {
+  sessions()
+    .at(index)!
+    .respond(
+      { user },
+      200,
+      user && !("isGuest" in user && user.isGuest) ? { "X-Supporter-Viewer-Ref": ref } : {},
+    );
+}
 const checkboxes = (view: HTMLElement) => [
   ...view.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
 ];
@@ -76,6 +92,8 @@ function page(user: typeof firstUser | null = firstUser, identityGeneration = 1)
           loading: false,
           error: null,
           identityGeneration,
+          isConfirmedSession: () => true,
+          sessionViewerRef: user && !("isGuest" in user && user.isGuest) ? viewerRef : undefined,
           refresh: async () => {},
           update: () => {},
         }}
@@ -111,7 +129,14 @@ test.each([
   ["review", "申込みの内容を運営が確認しています。"],
   ["closed", "現在、サポーターの申込みを受け付けていません。"],
 ] as const)("offer の action が %s の場合に案内を出す", async (action, text) => {
-  const view = await showOffer({ ...confirm, action, sale: "closed" });
+  const view = render(page(action === "link" ? null : firstUser));
+  reads()[0]!.respond({
+    ...confirm,
+    action,
+    sale: "closed",
+    viewerRef: action === "link" ? undefined : viewerRef,
+  });
+  await flush();
   expect(view.textContent).toContain(text);
   expect(reads()).toHaveLength(1);
   expect(reads()[0]!.init.cache).toBe("no-store");
@@ -154,7 +179,7 @@ test.each([null, { ...firstUser, isGuest: true }])(
     const assign = spyOn(window.location, "assign").mockImplementation(() => {});
     try {
       const view = render(page(user));
-      reads()[0]!.respond({ ...confirm, action: "link" });
+      reads()[0]!.respond({ ...confirm, action: "link", viewerRef: undefined });
       await flush();
       press(view, "連携して申し込む");
       press(document.querySelector<HTMLElement>('[role="dialog"]')!, "Googleで続ける");
@@ -298,18 +323,21 @@ test("復帰の記録を保存できなくても Stripe へ進む", async () => 
   }
 });
 
-test("viewerRef がない旧形式の offer でも記録を作らず Stripe へ進む", async () => {
-  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
-  try {
-    await startCheckout({ ...confirm, viewerRef: undefined });
-    const url = "https://checkout.stripe.com/c/pay/test";
-    posts()[0]!.respond({ url });
-    await flush();
-    expect(assign).toHaveBeenCalledWith(url);
-    expect(sessionStorage.getItem(storageKey)).toBeNull();
-  } finally {
-    assign.mockRestore();
-  }
+test("viewerRef のない旧形式の offer は購入案内と送信を保留する", async () => {
+  const view = sessionPage();
+  respondSession(0, firstUser);
+  await flush();
+  reads()[0]!.respond({ ...confirm, viewerRef: undefined });
+  await flush();
+  expect(sessions()).toHaveLength(2);
+  expect(view.textContent).not.toContain("申込内容を確認する");
+  respondSession(1, firstUser);
+  await flush();
+  reads()[1]!.respond({ ...confirm, viewerRef: undefined });
+  await flush();
+  expect(sessions()).toHaveLength(2);
+  expect(view.textContent).not.toContain("申込内容を確認する");
+  expect(posts()).toHaveLength(0);
 });
 
 test.each([
@@ -404,7 +432,7 @@ test("401 で本人のログイン喪失を確認してから復帰先を保存�
       </Routes>
     </MemoryRouter>,
   );
-  sessions()[0]!.respond({ user: firstUser });
+  respondSession(0, firstUser);
   await flush();
   reads()[0]!.respond(confirm);
   await flush();
@@ -415,7 +443,7 @@ test("401 で本人のログイン喪失を確認してから復帰先を保存�
   await flush();
   expect(sessions()).toHaveLength(2);
   expect(readRegistrationReturn()).toBeNull();
-  sessions()[1]!.respond({ user: null });
+  respondSession(1, null);
   await flush();
   expect(view.textContent).toBe("/login");
   expect(readRegistrationReturn()).toMatchObject({ path: "/supporter", oauthStarted: false });
@@ -486,7 +514,7 @@ test.each([
   ["/supporter/", "試験対象外"],
 ] as const)("プロフィール未設定でも %s は %s の offer に従って閉鎖を表示する", async (path) => {
   const view = sessionPage(path);
-  sessions()[0]!.respond({ user: { ...firstUser, profileCompleted: false } });
+  respondSession(0, { ...firstUser, profileCompleted: false });
   await flush();
   expect(view.querySelector("output")?.textContent).toBe(path);
   reads()[0]!.respond({ ...confirm, action: "closed", sale: "closed" });
@@ -497,9 +525,7 @@ test.each([
 
 test("初回設定を終え、同じセッションなら /supporter へ戻る", async () => {
   const view = sessionPage();
-  sessions()[0]!.respond({
-    user: { ...firstUser, username: null, profileId: null, profileCompleted: false },
-  });
+  respondSession(0, { ...firstUser, username: null, profileId: null, profileCompleted: false });
   await flush();
   expect(view.querySelector("output")?.textContent).toBe("/supporter");
   reads()[0]!.respond({ ...confirm, action: "finish_registration" });
@@ -525,6 +551,9 @@ test("初回設定を終え、同じセッションなら /supporter へ戻る",
     .find(({ url, init }) => url === "/api/account/setup" && init.method === "POST")!
     .respond(firstUser);
   await flush();
+  expect(sessions()).toHaveLength(2);
+  respondSession(1, firstUser);
+  await flush();
   const membership = requests.filter(({ url }) => url === "/api/account/supporter");
   expect(membership).toHaveLength(1);
   membership[0]!.respond({ viewerRef });
@@ -536,7 +565,7 @@ test("初回設定を終え、同じセッションなら /supporter へ戻る",
 test("設定復帰の照会中に同じ本人を再確認しても、次の照会で /supporter へ戻る", async () => {
   saveSupporterSetupReturn(viewerRef);
   const view = sessionPage("/account");
-  sessions()[0]!.respond({ user: firstUser });
+  respondSession(0, firstUser);
   await flush();
   const memberships = () => requests.filter(({ url }) => url === "/api/account/supporter");
   expect(memberships()).toHaveLength(1);
@@ -544,7 +573,7 @@ test("設定復帰の照会中に同じ本人を再確認しても、次の照�
   act(() => window.dispatchEvent(new Event("focus")));
   expect(memberships()[0]!.init.signal?.aborted).toBe(true);
   memberships()[0]!.respond({ viewerRef: "ABCDEFGHIJKLMNOPQRSTUV" });
-  sessions()[1]!.respond({ user: firstUser });
+  respondSession(1, firstUser);
   await flush();
   expect(sessionStorage.getItem(setupKey)).not.toBeNull();
   expect(memberships()).toHaveLength(2);
@@ -556,7 +585,7 @@ test("設定復帰の照会中に同じ本人を再確認しても、次の照�
 
 async function openGuestMerge() {
   const view = sessionPage();
-  sessions()[0]!.respond({ user: firstUser });
+  respondSession(0, firstUser);
   await flush();
   reads()[0]!.respond({ ...confirm, action: "finish_registration" });
   await flush();
@@ -590,7 +619,7 @@ test.each([
     expect(readRegistrationReturn()?.oauthStarted ?? false).toBe(outcome === "oauth");
 
     const returned = sessionPage("/account");
-    sessions().at(-1)!.respond({ user: firstUser });
+    respondSession(-1, firstUser, outcome === "different" ? "ABCDEFGHIJKLMNOPQRSTUV" : viewerRef);
     await flush();
     const memberships = requests.filter(({ url }) => url === "/api/account/supporter");
     expect(memberships).toHaveLength(outcome === "oauth" ? 0 : 1);
@@ -641,7 +670,7 @@ test.each(["期限切れ", "壊れた記録"])(
     else sessionStorage.setItem(setupKey, "{");
     saveRegistrationReturn({ path: "/games/four-shogi" }, true);
     const view = sessionPage("/account?guestMerge=1");
-    sessions()[0]!.respond({ user: firstUser });
+    respondSession(0, firstUser);
     await flush();
     const merge = requests.filter(({ url }) => url === "/api/account/guest-merge");
     merge[0]!.respond({ pending: { guestName: "ゲストの名前" } });
@@ -656,14 +685,14 @@ test.each(["期限切れ", "壊れた記録"])(
 
 test("文書を開いた後に同じ本人を再確認しても最終確認と同意が残る", async () => {
   const view = sessionPage();
-  sessions()[0]!.respond({ user: firstUser });
+  respondSession(0, firstUser);
   await flush();
   reads()[0]!.respond({ ...confirm, transferConsent: transfer });
   await flush();
   press(view, "申込内容を確認する");
   for (const checkbox of checkboxes(view)) click(checkbox);
   act(() => window.dispatchEvent(new Event("focus")));
-  sessions()[1]!.respond({ user: firstUser });
+  respondSession(1, firstUser);
   await flush();
   expect(confirmationVisible(view)).toBe(true);
   expect(checkboxes(view).map(({ checked }) => checked)).toEqual([true, true]);
@@ -678,7 +707,7 @@ test.each([otherUser, null, firstUser])(
     const assign = spyOn(window.location, "assign").mockImplementation(() => {});
     try {
       const view = sessionPage();
-      sessions()[0]!.respond({ user: firstUser });
+      respondSession(0, firstUser);
       await flush();
       reads()[0]!.respond(confirm);
       await flush();
@@ -691,7 +720,7 @@ test.each([otherUser, null, firstUser])(
       await flush();
       expect(assign).not.toHaveBeenCalled();
       expect(sessionStorage.getItem(storageKey)).toBeNull();
-      sessions()[1]!.respond({ user: verifiedUser });
+      respondSession(1, verifiedUser);
       await flush();
       expect(assign).not.toHaveBeenCalled();
       expect(sessionStorage.getItem(storageKey)).toBeNull();
@@ -706,3 +735,38 @@ test.each([otherUser, null, firstUser])(
     }
   },
 );
+
+test("遅着した本人確認と別セッションの offer では申込みを保留し、再確認後に案内する", async () => {
+  const otherRef = "ABCDEFGHIJKLMNOPQRSTUV";
+  const view = sessionPage();
+  respondSession(0, firstUser);
+  await flush();
+  reads()[0]!.respond({ ...confirm, viewerRef: otherRef });
+  await flush();
+  expect(view.textContent).not.toContain("申込内容を確認する");
+  expect(posts()).toHaveLength(0);
+  expect(sessions()).toHaveLength(2);
+  respondSession(1, otherUser, otherRef);
+  await flush();
+  reads()[1]!.respond({ ...confirm, viewerRef: otherRef });
+  await flush();
+  expect(view.textContent).toContain("申込内容を確認する");
+});
+
+test("設定の記録と資格の参照値が同じでも、本人確認が別のセッションなら戻らない", async () => {
+  const otherRef = "ABCDEFGHIJKLMNOPQRSTUV";
+  saveSupporterSetupReturn(viewerRef);
+  const view = sessionPage("/account");
+  respondSession(0, firstUser, otherRef);
+  await flush();
+  const memberships = () => requests.filter(({ url }) => url === "/api/account/supporter");
+  memberships()[0]!.respond({ viewerRef });
+  await flush();
+  expect(view.querySelector("output")?.textContent).toBe("/account");
+  respondSession(1, firstUser, otherRef);
+  await flush();
+  memberships()[1]!.respond({ viewerRef: otherRef });
+  await flush();
+  expect(view.querySelector("output")?.textContent).toBe("/account");
+  expect(sessionStorage.getItem(setupKey)).toBeNull();
+});

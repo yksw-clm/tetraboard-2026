@@ -110,6 +110,9 @@ test.each([priceId, "price_older_fixture"])(
   "受付と Stripe の反映を分け、旧価格でも継続できる %s",
   async (purchasedPrice) => {
     const account = await registered();
+    const session = await webRequest("/api/account/session", { headers: account.headers }).response;
+    const viewerRef = session.headers.get("X-Supporter-Viewer-Ref");
+    expect(viewerRef).toMatch(/^[A-Za-z0-9_-]{22}$/);
     const id = "sub_cancel_fixture";
     const now = Math.floor(Date.now() / 1000);
     const through = (now + 10000) * 1000;
@@ -162,6 +165,7 @@ test.each([priceId, "price_older_fixture"])(
 
     const initial = await management(account);
     expect(initial).toMatchObject({
+      viewerRef,
       state: "ready",
       acceptedAt: null,
       paidThrough: new Date(through).toISOString(),
@@ -174,6 +178,7 @@ test.each([priceId, "price_older_fixture"])(
     expect(accepted.status).toBe(202);
     const pending = await accepted.json<SupporterManagement>();
     expect(pending).toMatchObject({
+      viewerRef,
       state: "pending",
       acceptedAt: expect.any(String),
       stripeConfirmedAt: null,
@@ -186,6 +191,7 @@ test.each([priceId, "price_older_fixture"])(
     });
     expect(completed.status).toBe(200);
     expect(await completed.json()).toMatchObject({
+      viewerRef,
       state: "scheduled",
       stripeConfirmedAt: expect.any(String),
       acceptedAt: pending.acceptedAt,
@@ -328,7 +334,12 @@ test("Portal は同じ契約向けの確認とカード限定の実設定を検�
       },
       settings,
     ).response;
-  expect((await portal(page.confirmationToken)).status).toBe(409);
+  const wrongToken = await portal(page.confirmationToken);
+  expect(wrongToken.status).toBe(409);
+  expect(await wrongToken.json()).toEqual({
+    code: "confirmation_required",
+    viewerRef: page.viewerRef,
+  });
   pauseUnknown = true;
   expect((await portal(page.cardUpdateToken)).status).toBe(409);
   pauseUnknown = false;
@@ -339,7 +350,9 @@ test("Portal は同じ契約向けの確認とカード限定の実設定を検�
   expect((await portal(page.cardUpdateToken)).status).toBe(409);
   expect(portalSessions).toBe(0);
   override = null;
-  expect((await portal(page.cardUpdateToken)).status).toBe(200);
+  const opened = await portal(page.cardUpdateToken);
+  expect(opened.status).toBe(200);
+  expect((await opened.json<{ viewerRef?: string }>()).viewerRef).toBe(page.viewerRef);
   expect(portalSessions).toBe(1);
 });
 

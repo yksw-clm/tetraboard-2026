@@ -48,6 +48,7 @@ export type SupporterMembership = {
 };
 
 export type SupporterManagement = {
+  viewerRef?: string;
   state: "none" | "review" | "ready" | "pending" | "scheduled" | "ended";
   paidThrough: string | null;
   membership: { active: boolean; until: string | null };

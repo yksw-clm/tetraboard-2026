@@ -119,8 +119,9 @@ paymentAccountRoutes.get(`${supporterBase}/cancel`, async (c) => {
   const identity = await managementIdentity(c.req.raw, c.env);
   if (!identity || !(await validSupporterSession(c.env, identity)))
     return c.json(supporterSessionRequired, 401);
+  const viewerRef = await supporterViewerRef(c.env, identity.accountId, identity.sessionId);
   const scope = await cancellationScope(c.env);
-  if (!scope) return c.json(supporterUnavailable, 503);
+  if (!scope) return c.json({ ...supporterUnavailable, viewerRef }, 503);
   const management = await checkManagementContract(c.env, identity.accountId);
   const view =
     management.status === "matched" && management.target !== "review"
@@ -130,28 +131,31 @@ paymentAccountRoutes.get(`${supporterBase}/cancel`, async (c) => {
           ? await cancellationView(management.connection, identity, "review")
           : null));
   if (!(await validSupporterSession(c.env, identity))) return c.json(supporterSessionRequired, 401);
-  return view ? c.json(view) : c.json(supporterUnavailable, 503);
+  if (!view) return c.json({ ...supporterUnavailable, viewerRef }, 503);
+  return c.json({ ...view, viewerRef });
 });
 
 paymentAccountRoutes.post(`${supporterBase}/cancel`, async (c) => {
   const identity = await managementIdentity(c.req.raw, c.env);
   if (!identity || !(await validSupporterSession(c.env, identity)))
     return c.json(supporterSessionRequired, 401);
+  const viewerRef = await supporterViewerRef(c.env, identity.accountId, identity.sessionId);
   const input = supporterCancellationInput.safeParse(await readBoardJson(c.req.raw, 4096));
-  if (!input.success) return c.json({ code: "invalid_input" }, 400);
-  if (!(await supporterWritesAvailable(c.env))) return c.json(supporterUnavailable, 503);
+  if (!input.success) return c.json({ code: "invalid_input", viewerRef }, 400);
+  if (!(await supporterWritesAvailable(c.env)))
+    return c.json({ ...supporterUnavailable, viewerRef }, 503);
   const scope = await cancellationScope(c.env);
-  if (!scope) return c.json(supporterUnavailable, 503);
+  if (!scope) return c.json({ ...supporterUnavailable, viewerRef }, 503);
   const management = await checkManagementContract(c.env, identity.accountId);
   if (
     management.status === "rejected" ||
     (management.status === "matched" && (!management.target || management.target === "review"))
   )
-    return c.json({ code: "review" }, 409);
+    return c.json({ code: "review", viewerRef }, 409);
   const target =
     management.status === "matched" && management.target !== "review" ? management.target : null;
   const receipt = await acceptCancellation(scope, identity, input.data.confirmationToken, target);
-  if (!receipt) return c.json({ code: "confirmation_required" }, 409);
+  if (!receipt) return c.json({ code: "confirmation_required", viewerRef }, 409);
 
   let view: SupporterManagement | null = null;
   try {
@@ -167,25 +171,27 @@ paymentAccountRoutes.post(`${supporterBase}/cancel`, async (c) => {
   }
   view ??= await localCancellationView(scope, identity, management.status === "offline");
   if (!(await validSupporterSession(c.env, identity))) return c.json(supporterSessionRequired, 401);
-  if (!view) return c.json(supporterUnavailable, 503);
+  if (!view) return c.json({ ...supporterUnavailable, viewerRef }, 503);
   if (view.state === "pending") c.header("Retry-After", "10");
-  return c.json(view, view.state === "pending" ? 202 : 200);
+  return c.json({ ...view, viewerRef }, view.state === "pending" ? 202 : 200);
 });
 
 paymentAccountRoutes.post(`${supporterBase}/portal`, async (c) => {
   const identity = await managementIdentity(c.req.raw, c.env);
   if (!identity || !(await validSupporterSession(c.env, identity)))
     return c.json(supporterSessionRequired, 401);
+  const viewerRef = await supporterViewerRef(c.env, identity.accountId, identity.sessionId);
   const input = z.strictObject({}).safeParse(await readBoardJson(c.req.raw, 4096));
-  if (!input.success) return c.json({ code: "invalid_input" }, 400);
-  if (!(await supporterWritesAvailable(c.env))) return c.json(supporterUnavailable, 503);
+  if (!input.success) return c.json({ code: "invalid_input", viewerRef }, 400);
+  if (!(await supporterWritesAvailable(c.env)))
+    return c.json({ ...supporterUnavailable, viewerRef }, 503);
   const connection = await connectSupporter(c.env);
-  if (!connection) return c.json(supporterUnavailable, 503);
+  if (!connection) return c.json({ ...supporterUnavailable, viewerRef }, 503);
   const target = await managedSubscription(connection, identity.accountId);
-  if (!target || target === "review") return c.json({ code: "review" }, 409);
+  if (!target || target === "review") return c.json({ code: "review", viewerRef }, 409);
   const token = c.req.header("X-Supporter-Confirmation");
   if (!token || !(await validPortalToken(connection, identity, target, token)))
-    return c.json({ code: "confirmation_required" }, 409);
+    return c.json({ code: "confirmation_required", viewerRef }, 409);
   const url = await openCardUpdate(connection, identity, target);
-  return url ? c.json({ url }) : c.json({ code: "review" }, 409);
+  return url ? c.json({ url, viewerRef }) : c.json({ code: "review", viewerRef }, 409);
 });

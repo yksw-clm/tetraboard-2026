@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router";
 import { supporterServiceName, type SupporterManagement } from "@tetraboard/protocol";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AppPageLoading } from "../../shared/ui/AppPageState";
 import { AccountPageShell } from "./AccountPages";
+import { matchesSupporterSession } from "../supporter/supporterApi";
 import { accountRequestGeneration, isCurrentAccountRequest } from "./accountRequestScope";
 import { useAccount } from "./useAccount";
 
@@ -29,30 +30,64 @@ export function SupporterManagementPage() {
   const user = account.user;
   if (!user || user.isGuest) return <Navigate to="/login" replace />;
   if (!user.profileCompleted) return <Navigate to="/account/setup" replace />;
-  return <SupporterManagement key={`${user.profileId}:${account.identityGeneration}`} />;
+  return (
+    <SupporterManagement
+      key={`${user.profileId}:${account.identityGeneration}:${account.generation}:${account.sessionViewerRef}`}
+    />
+  );
 }
 
 function SupporterManagement() {
+  const {
+    user,
+    generation,
+    sessionViewerRef,
+    isConfirmedSession,
+    refresh,
+    recheckSupporterSession,
+    acceptSupporterSession,
+  } = useAccount();
   const [view, setView] = useState<SupporterManagement | null>(null);
   const [confirmation, setConfirmation] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [held, setHeld] = useState(false);
   const inFlight = useRef<AbortController | null>(null);
+  const hold = useCallback(() => {
+    setView(null);
+    setConfirmation(null);
+    setHeld(true);
+    setError("契約の状態を取得できませんでした。");
+    recheckSupporterSession?.();
+  }, [recheckSupporterSession]);
   useEffect(() => {
     const controller = new AbortController();
-    const generation = accountRequestGeneration();
-    const current = () => isCurrentAccountRequest(generation, controller.signal);
+    const expected = generation ?? accountRequestGeneration();
+    const current = () =>
+      isCurrentAccountRequest(expected, controller.signal) && isConfirmedSession?.(user) === true;
     void (async () => {
+      if (!current()) return;
+      if (!sessionViewerRef) {
+        await Promise.resolve();
+        if (current()) hold();
+        return;
+      }
       try {
         const response = await fetch(cancellationPath, {
           cache: "no-store",
           signal: controller.signal,
         });
-        if (!response.ok) throw new Error("Unavailable");
-        const data = (await response.json()) as SupporterManagement;
+        const data = (await response.json().catch(() => null)) as SupporterManagement | null;
         if (current()) {
+          if (!data || !matchesSupporterSession(user, sessionViewerRef, data.viewerRef)) {
+            hold();
+            return;
+          }
+          if (!response.ok) throw new Error("Unavailable");
+          acceptSupporterSession?.();
           setView(data);
+          setHeld(false);
           setError(null);
         }
       } catch {
@@ -64,14 +99,30 @@ function SupporterManagement() {
       inFlight.current?.abort();
       inFlight.current = null;
     };
-  }, [revision]);
+  }, [
+    revision,
+    generation,
+    isConfirmedSession,
+    user,
+    sessionViewerRef,
+    hold,
+    acceptSupporterSession,
+  ]);
 
   async function send(operation: "cancel" | "portal", token?: string) {
-    if (inFlight.current) return;
+    const expected = generation ?? accountRequestGeneration();
+    if (
+      inFlight.current ||
+      !isCurrentAccountRequest(expected) ||
+      isConfirmedSession?.(user) !== true ||
+      !view ||
+      !matchesSupporterSession(user, sessionViewerRef, view.viewerRef)
+    )
+      return;
     const controller = new AbortController();
     inFlight.current = controller;
-    const generation = accountRequestGeneration();
-    const current = () => isCurrentAccountRequest(generation, controller.signal);
+    const current = () =>
+      isCurrentAccountRequest(expected, controller.signal) && isConfirmedSession?.(user) === true;
     setBusy(true);
     setError(null);
     try {
@@ -88,16 +139,22 @@ function SupporterManagement() {
           body: JSON.stringify(operation === "cancel" ? { confirmationToken: token } : {}),
         },
       );
+      const data = (await response.json().catch(() => null)) as
+        | SupporterManagement
+        | { url?: string; viewerRef?: string }
+        | null;
+      if (!current()) return;
+      if (!data || !matchesSupporterSession(user, sessionViewerRef, data.viewerRef)) {
+        hold();
+        return;
+      }
       if (!response.ok) throw new Error("Unavailable");
-      if (operation === "cancel") {
-        const data = (await response.json()) as SupporterManagement;
-        if (current()) {
-          setView(data);
-          setConfirmation(null);
-        }
+      acceptSupporterSession?.();
+      if (operation === "cancel" && "state" in data) {
+        setView(data);
+        setConfirmation(null);
       } else {
-        const data = (await response.json()) as { url: string };
-        const url = URL.parse(data.url);
+        const url = "url" in data && typeof data.url === "string" ? URL.parse(data.url) : null;
         if (url?.origin !== "https://billing.stripe.com") throw new Error("Invalid URL");
         if (current()) window.location.assign(url.href);
       }
@@ -116,7 +173,8 @@ function SupporterManagement() {
 
   const checkStatus = () => {
     setConfirmation(null);
-    setRevision(revision + 1);
+    if (held) void refresh();
+    else setRevision(revision + 1);
   };
   return (
     <AccountPageShell>

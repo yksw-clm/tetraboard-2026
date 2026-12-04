@@ -1,6 +1,16 @@
-import type { SupporterMembership, SupporterOffer } from "@tetraboard/protocol";
+import type { AccountProfile, SupporterMembership, SupporterOffer } from "@tetraboard/protocol";
 
 export const supporterContact = "mailto:support@tetraboard.net";
+
+export function matchesSupporterSession(
+  user: AccountProfile | null,
+  sessionViewerRef: string | undefined,
+  viewerRef: string | undefined,
+) {
+  return user && !user.isGuest
+    ? Boolean(sessionViewerRef && viewerRef === sessionViewerRef)
+    : sessionViewerRef === undefined && viewerRef === undefined;
+}
 
 export function canManageSupporter(offer: SupporterOffer | null) {
   return offer?.action === "manage" || offer?.managementAvailable === true;

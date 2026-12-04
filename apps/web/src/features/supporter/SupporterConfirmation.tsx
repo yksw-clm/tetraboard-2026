@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import type { SupporterOffer } from "@tetraboard/protocol";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
@@ -44,19 +44,21 @@ export function SupporterConfirmation({
   offer,
   busy,
   notice,
+  consent: { termsAccepted, transferAccepted },
+  onConsentChange,
   onBack,
   onSubmit,
 }: {
   offer: SupporterOffer;
   busy: boolean;
   notice: ReactNode;
+  consent: { termsAccepted: boolean; transferAccepted: boolean };
+  onConsentChange: (consent: { termsAccepted: boolean; transferAccepted: boolean }) => void;
   onBack: () => void;
   onSubmit: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const disabledReasonId = useId();
-  const [termsAccepted, setTermsAccepted] = useState(false);
-  const [transferAccepted, setTransferAccepted] = useState(false);
   const accepted = termsAccepted && (!offer.transferConsent || transferAccepted);
   useLayoutEffect(() => heading.current?.focus(), []);
 
@@ -80,7 +82,9 @@ export function SupporterConfirmation({
             type="checkbox"
             checked={termsAccepted}
             disabled={busy}
-            onChange={(event) => setTermsAccepted(event.target.checked)}
+            onChange={(event) =>
+              onConsentChange({ termsAccepted: event.target.checked, transferAccepted })
+            }
           />
           <span>上記の契約条件と利用規約に同意して申し込みます</span>
         </label>
@@ -91,7 +95,9 @@ export function SupporterConfirmation({
               type="checkbox"
               checked={transferAccepted}
               disabled={busy}
-              onChange={(event) => setTransferAccepted(event.target.checked)}
+              onChange={(event) =>
+                onConsentChange({ termsAccepted, transferAccepted: event.target.checked })
+              }
             />
             <span>{offer.transferConsent.text}</span>
           </label>

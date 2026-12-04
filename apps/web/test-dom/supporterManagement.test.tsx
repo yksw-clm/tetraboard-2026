@@ -12,8 +12,11 @@ import { profile } from "../test/fixtures/account";
 import { act, clock, flush, press, render, requests, rerender } from "./harness";
 
 const path = "/api/account/supporter/cancel";
+const viewerRef = "abcdefghijklmnopqrstuv";
+const otherViewerRef = "ABCDEFGHIJKLMNOPQRSTUV";
 const pendingDate = "2026-12-03T08:00:00Z";
 const ready = {
+  viewerRef,
   state: "ready",
   paidThrough: "2026-12-31T23:00:00Z",
   acceptedAt: null,
@@ -50,6 +53,8 @@ function page(user = firstUser, generation = 1) {
           loading: false,
           error: null,
           identityGeneration: generation,
+          sessionViewerRef: viewerRef,
+          isConfirmedSession: () => true,
           refresh: async () => {},
           update: () => {},
         }}
@@ -109,8 +114,6 @@ test("本人切替で古い確認・遅着応答を破棄する", async () => {
 const offerPath = "/api/account/supporter/offer";
 const membershipPath = "/api/account/supporter";
 const storageKey = "tetraboard:supporter-checkout";
-const viewerRef = "abcdefghijklmnopqrstuv";
-const otherViewerRef = "ABCDEFGHIJKLMNOPQRSTUV";
 const inactive = { active: false, until: null, cancelAtPeriodEnd: false, viewerRef };
 const active = { active: true, until: "2027-01-01T23:02:00Z", cancelAtPeriodEnd: true, viewerRef };
 const heading = "サポーターの状態";
@@ -118,6 +121,9 @@ const waiting = "サポーターの資格をまだ確認できていません。
 const offers = () => requests.filter(({ url }) => url === offerPath);
 const memberships = () => requests.filter(({ url }) => url === membershipPath);
 const sessionReads = () => requests.filter(({ url }) => url === "/api/account/session");
+function respondSession(index: number, user: typeof firstUser | null, ref = viewerRef) {
+  sessionReads()[index]!.respond({ user }, 200, user ? { "X-Supporter-Viewer-Ref": ref } : {});
+}
 
 let navigation: ReturnType<typeof mockNavigation>;
 function mockNavigation() {
@@ -160,6 +166,7 @@ function profilePage(
           user,
           loading,
           error,
+          sessionViewerRef: user && !user.isGuest ? viewerRef : undefined,
           isConfirmedSession: () => confirmed && !loading && !error,
           identityGeneration: generation,
           refresh: async () => {},
@@ -176,12 +183,13 @@ function profilePage(
   );
 }
 
-function renderCheckoutReturn() {
+function renderCheckoutReturn(entry = "/account?supporter=return") {
   return render(
-    <MemoryRouter initialEntries={["/account?supporter=return"]}>
+    <MemoryRouter initialEntries={[entry]}>
       <Routes>
         <Route element={<AccountLayout />}>
           <Route path="/account" element={<ProfilePage />} />
+          <Route path="/account/supporter" element={<SupporterManagementPage />} />
           <Route path="/login" element={<p>ログイン先</p>} />
         </Route>
       </Routes>
@@ -194,9 +202,13 @@ function respondOffer(
   action: SupporterOffer["action"],
   managementAvailable?: boolean,
   index = 0,
-  ref = viewerRef,
+  ref: string | undefined = viewerRef,
 ) {
-  offers()[index]!.respond({ action, managementAvailable, viewerRef: ref });
+  offers()[index]!.respond({
+    action,
+    managementAvailable,
+    viewerRef: action === "link" ? undefined : ref,
+  });
 }
 
 test.each(["return", "cancel"])(
@@ -249,7 +261,7 @@ test.each(["別の本人", "記録なし", "期限切れ", "壊れた記録", "�
     if (!user) {
       expect(view.querySelector("output")?.textContent).toBe("/login");
     } else {
-      respondOffer("confirm");
+      respondOffer(user.isGuest ? "link" : "confirm");
       await flush();
       expect(view.textContent).toContain("サポーターについて");
       expect(offers()).toHaveLength(1);
@@ -291,14 +303,14 @@ test.each([otherViewerRef, undefined])(
   async (ref) => {
     saveReturn();
     const view = renderCheckoutReturn();
-    sessionReads()[0]!.respond({ user: firstUser });
+    respondSession(0, firstUser);
     await flush();
     memberships()[0]!.respond({ ...active, viewerRef: ref });
     await flush();
     expect(offers()[0]!.init.signal?.aborted).toBe(true);
     respondOffer("resume");
     expect(offers()).toHaveLength(1);
-    sessionReads()[1]!.respond({ user: firstUser });
+    respondSession(1, firstUser, otherViewerRef);
     await flush();
     respondOffer("confirm", undefined, 1, otherViewerRef);
     await flush();
@@ -418,7 +430,7 @@ test.each([nextUser, null])(
   async (currentUser) => {
     saveReturn();
     const view = renderCheckoutReturn();
-    sessionReads()[0]!.respond({ user: firstUser });
+    respondSession(0, firstUser);
     await flush();
     respondOffer("pending");
     memberships()[0]!.respond(inactive);
@@ -431,7 +443,7 @@ test.each([nextUser, null])(
     expect(view.textContent).not.toContain("サポーターの資格が有効です");
     expect(view.textContent).not.toContain("サポーターの契約管理");
     expect(offers()).toHaveLength(1);
-    sessionReads()[1]!.respond({ user: currentUser });
+    respondSession(1, currentUser, otherViewerRef);
     await flush();
     if (currentUser) {
       respondOffer("closed", undefined, 1, otherViewerRef);
@@ -447,16 +459,16 @@ test.each([nextUser, null])(
   },
 );
 
-test("同じ本人の再確認後、通常の導線で最初に取得した viewerRef で資格を照合する", async () => {
+test("同じ本人の再確認後、通常の導線を新しいセッションに結び付ける", async () => {
   saveReturn();
   const view = renderCheckoutReturn();
-  sessionReads()[0]!.respond({ user: firstUser });
+  respondSession(0, firstUser);
   await flush();
   respondOffer("pending");
   memberships()[0]!.respond({ ...active, viewerRef: otherViewerRef });
   await flush();
   expect(offers()).toHaveLength(1);
-  sessionReads()[1]!.respond({ user: firstUser });
+  respondSession(1, firstUser, otherViewerRef);
   await flush();
   respondOffer("manage", true, 1, otherViewerRef);
   await flush();
@@ -515,7 +527,7 @@ test.each([false, true])(
   async (focusFirst) => {
     saveReturn();
     const view = renderCheckoutReturn();
-    sessionReads()[0]!.respond({ user: firstUser });
+    respondSession(0, firstUser);
     await flush();
     expect(view.querySelector("h1")?.textContent).toBe(firstUser.name);
     expect(memberships()).toHaveLength(1);
@@ -526,7 +538,7 @@ test.each([false, true])(
     expect(sessionReads()).toHaveLength(latestSession + 1);
     if (focusFirst) {
       expect(sessionReads()[1]!.init.signal?.aborted).toBe(true);
-      sessionReads()[1]!.respond({ user: firstUser });
+      respondSession(1, firstUser);
       await flush();
     }
     expect(offers()).toHaveLength(1);
@@ -536,7 +548,7 @@ test.each([false, true])(
     expect(view.textContent).not.toContain(heading);
     expect(view.textContent).not.toContain("サポーターの契約管理");
 
-    sessionReads()[latestSession]!.respond({ user: nextUser });
+    respondSession(latestSession, nextUser, otherViewerRef);
     await flush();
     expect(view.querySelector("h1")?.textContent).toBe(nextUser.name);
     respondOffer("manage", undefined, 1, otherViewerRef);
@@ -565,7 +577,7 @@ test.each(["別のセッション", "ログアウト", "一時的な失敗"])(
   async (outcome) => {
     saveReturn();
     const view = renderCheckoutReturn();
-    sessionReads()[0]!.respond({ user: firstUser });
+    respondSession(0, firstUser);
     await flush();
     respondOffer("manage");
     memberships()[0]!.respond(active);
@@ -582,7 +594,7 @@ test.each(["別のセッション", "ログアウト", "一時的な失敗"])(
     expect(memberships()).toHaveLength(1);
     expect(sessionReads()).toHaveLength(2);
     if (outcome === "ログアウト") {
-      sessionReads()[1]!.respond({ user: null });
+      respondSession(1, null);
       await flush();
       expect(view.querySelector("output")?.textContent).toBe("/login");
       expect(offers()).toHaveLength(1);
@@ -597,9 +609,9 @@ test.each(["別のセッション", "ログアウト", "一時的な失敗"])(
       expect(view.textContent).not.toContain("サポーターの契約管理");
       expect(offers()).toHaveLength(1);
       press(view, "再試行");
-      sessionReads()[2]!.respond({ user: firstUser });
+      respondSession(2, firstUser, otherViewerRef);
     } else {
-      sessionReads()[1]!.respond({ user: firstUser });
+      respondSession(1, firstUser, otherViewerRef);
     }
     await flush();
     respondOffer("manage", undefined, 1, otherViewerRef);
@@ -661,7 +673,7 @@ test("Stripe から戻る場合は登録の復帰先へ移動しない", async (
     </MemoryRouter>,
   );
   await flush();
-  sessionReads()[0]!.respond({ user: firstUser });
+  respondSession(0, firstUser);
   await flush();
   respondOffer("pending");
   memberships()[0]!.respond(inactive);
@@ -683,10 +695,10 @@ test("フォーカス復帰の同一本人の確認では古い照会を破棄�
       </Routes>
     </MemoryRouter>,
   );
-  sessionReads()[0]!.respond({ user: firstUser });
+  respondSession(0, firstUser);
   await flush();
   act(() => window.dispatchEvent(new Event("focus")));
-  sessionReads()[1]!.respond({ user: firstUser });
+  respondSession(1, firstUser);
   await flush();
   expect(memberships()[0]!.init.signal?.aborted).toBe(true);
   memberships()[0]!.respond({ ...active, viewerRef: otherViewerRef });
@@ -758,3 +770,120 @@ test("通常のマイページでは offer と資格が別の viewerRef なら�
   expect(view.textContent).not.toContain("サポーターの契約管理");
   expect(view.textContent).not.toContain("サポーター（日本時間");
 });
+
+test.each([
+  ["通常の表示", "/account", false, false],
+  ["bfcache の復元", "/account?supporter=return", false, true],
+  ["同じ本人の別セッション", "/account?supporter=return", true, false],
+  ["focus の再確認と並行", "/account", false, true],
+] as const)(
+  "%s で遅着した本人確認と異なる viewerRef の決済表示を保留する",
+  async (caseName, entry, sameUser, revalidate) => {
+    const fromCheckout = entry.includes("supporter");
+    if (fromCheckout) saveReturn();
+    const view = renderCheckoutReturn(entry);
+    let sessionIndex = 0;
+    if (revalidate) {
+      respondSession(sessionIndex++, firstUser);
+      await flush();
+      if (caseName === "bfcache の復元") restoreFromBfcache();
+      else act(() => window.dispatchEvent(new Event("focus")));
+      await flush();
+    }
+    // Cookie が切り替わった後に、先に開始していた P の本人確認が返ります。
+    respondSession(sessionIndex++, firstUser);
+    await flush();
+    const lateOffer = offers().length - 1;
+    const oldMemberships = memberships().length;
+    respondOffer("manage", true, lateOffer, otherViewerRef);
+    if (fromCheckout && !revalidate)
+      memberships()
+        .at(-1)!
+        .respond({ ...active, viewerRef: otherViewerRef });
+    await flush();
+    expect(view.querySelector("h1")?.textContent).toBe(firstUser.name);
+    expect(view.textContent).not.toContain(heading);
+    expect(view.textContent).not.toContain("サポーターの契約管理");
+    expect(view.textContent).not.toContain("2027年1月2日");
+    expect(memberships()).toHaveLength(oldMemberships);
+    expect(sessionReads()).toHaveLength(sessionIndex + 1);
+
+    const currentUser = sameUser ? firstUser : nextUser;
+    respondSession(sessionIndex, currentUser, otherViewerRef);
+    await flush();
+    respondOffer("manage", true, lateOffer + 1, otherViewerRef);
+    await flush();
+    memberships()[oldMemberships]!.respond({ ...active, viewerRef: otherViewerRef });
+    await flush();
+    expect(view.querySelector("h1")?.textContent).toBe(currentUser.name);
+    expect(view.textContent).toContain("サポーター（日本時間の2027年1月2日まで）");
+    expect(view.textContent).toContain("サポーターの契約管理");
+  },
+);
+
+test("旧形式の本人確認は一度だけ取り直し、参照値がなければ資格・管理の照会を保留する", async () => {
+  const view = renderCheckoutReturn("/account");
+  sessionReads()[0]!.respond({ user: firstUser });
+  await flush();
+  expect(sessionReads()).toHaveLength(2);
+  expect(offers()).toHaveLength(0);
+  sessionReads()[1]!.respond({ user: firstUser });
+  await flush();
+  expect(sessionReads()).toHaveLength(2);
+  expect(memberships()).toHaveLength(0);
+  expect(view.textContent).not.toContain("サポーターの契約管理");
+});
+
+test("契約管理の GET が本人確認と異なるときは、別の契約の操作を表示しない", async () => {
+  const view = renderCheckoutReturn("/account/supporter");
+  respondSession(0, firstUser);
+  await flush();
+  reads()[0]!.respond({ ...ready, viewerRef: otherViewerRef });
+  await flush();
+  expect(view.textContent).not.toContain("解約内容を確認");
+  expect(view.textContent).not.toContain("支払い済み期限");
+  expect(sessionReads()).toHaveLength(2);
+  respondSession(1, nextUser, otherViewerRef);
+  await flush();
+  reads()[1]!.respond({ ...ready, viewerRef: otherViewerRef });
+  await flush();
+  expect(view.textContent).toContain("解約内容を確認");
+  expect(posts()).toHaveLength(0);
+});
+
+test.each(["解約", "カード変更"])(
+  "%s の応答も本人確認と照合して異なるセッションの結果を保留する",
+  async (operation) => {
+    const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+    try {
+      const view = renderCheckoutReturn("/account/supporter");
+      respondSession(0, firstUser);
+      await flush();
+      reads()[0]!.respond({
+        ...ready,
+        cardUpdateAvailable: true,
+        cardUpdateToken: "payment-method",
+      });
+      await flush();
+      if (operation === "解約") press(view, "解約内容を確認");
+      press(view, operation === "解約" ? "解約を申し込む" : "カードを変更");
+      const request = requests.find(
+        ({ url, init }) => url.startsWith("/api/account/supporter/") && init.method === "POST",
+      );
+      expect(request).toBeDefined();
+      request!.respond(
+        operation === "解約"
+          ? { ...pending, viewerRef: otherViewerRef }
+          : { url: "https://billing.stripe.com/p/session/test", viewerRef: otherViewerRef },
+        operation === "解約" ? 202 : 200,
+      );
+      await flush();
+      expect(sessionReads()).toHaveLength(2);
+      expect(assign).not.toHaveBeenCalled();
+      expect(view.textContent).not.toContain("解約の状態を確認中です。");
+      expect(view.textContent).not.toContain("支払い済み期限");
+    } finally {
+      assign.mockRestore();
+    }
+  },
+);

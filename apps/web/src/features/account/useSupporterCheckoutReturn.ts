@@ -8,7 +8,8 @@ export type SupporterCheckoutReturn = { kind: "return" | "cancel"; viewerRef: st
 export function useSupporterCheckoutReturn(
   enabled: boolean,
 ): SupporterCheckoutReturn | null | undefined {
-  const { user, loading, error, identityGeneration, isConfirmedSession } = useAccount();
+  const { user, loading, error, identityGeneration, isConfirmedSession, sessionViewerRef } =
+    useAccount();
   const location = useLocation();
   const navigate = useNavigate();
   const hasQuery = enabled && new URLSearchParams(location.search).has("supporter");
@@ -64,7 +65,12 @@ export function useSupporterCheckoutReturn(
     handled.current = true;
     const record = consumeSupporterCheckoutReturn();
     const matches = Boolean(
-      !error && user && !user.isGuest && record?.profileId === user.profileId,
+      !error &&
+      user &&
+      !user.isGuest &&
+      record &&
+      record.profileId === user.profileId &&
+      record.viewerRef === sessionViewerRef,
     );
     // 照合できない場合も記録を消費し、通常のマイページへ戻します。
     // eslint-disable-next-line react/set-state-in-effect
@@ -76,13 +82,23 @@ export function useSupporterCheckoutReturn(
       profileId: matches ? (record?.profileId ?? null) : null,
       identityGeneration,
     });
-  }, [arrival, hasQuery, loading, error, user, identityGeneration, isConfirmedSession]);
+  }, [
+    arrival,
+    hasQuery,
+    loading,
+    error,
+    user,
+    identityGeneration,
+    isConfirmedSession,
+    sessionViewerRef,
+  ]);
 
   if (!enabled || (!hasQuery && !arrival)) return null;
   if (!result) return undefined;
   return result.profileId === user?.profileId &&
     !user?.isGuest &&
-    result.identityGeneration === identityGeneration
+    result.identityGeneration === identityGeneration &&
+    result.checkout?.viewerRef === sessionViewerRef
     ? result.checkout
     : null;
 }

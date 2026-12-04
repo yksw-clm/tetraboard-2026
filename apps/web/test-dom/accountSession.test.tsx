@@ -51,6 +51,49 @@ test("focusで認証を再確認し、失敗時にアカウントをゲストへ
   expect(account.error).toBeNull();
 });
 
+test("ログアウト中はセッション参照を外し、失敗したら本人確認から取り直す", async () => {
+  const sessions = () => requests.filter((request) => request.url === "/api/account/session");
+  let account!: ReturnType<typeof useAccount>;
+  function Probe() {
+    account = useAccount();
+    return <AccountMenu />;
+  }
+  const view = render(
+    <MemoryRouter initialEntries={["/games/four-reversi"]}>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="*" element={<Probe />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user: profile }, 200, {
+    "X-Supporter-Viewer-Ref": "abcdefghijklmnopqrstuv",
+  });
+  await flush();
+  expect(account.sessionViewerRef).toBe("abcdefghijklmnopqrstuv");
+  act(() => view.querySelector<HTMLButtonElement>('[aria-label$="のアカウントメニュー"]')!.click());
+  await flush();
+  act(() =>
+    document.querySelector<HTMLElement>('[role="menuitem"][aria-label="ログアウト"]')!.click(),
+  );
+  await flush();
+  const signOut = requests.find((request) => request.url === "/api/auth/sign-out")!;
+  expect(account.sessionViewerRef).toBeUndefined();
+  expect(account.isConfirmedSession?.(account.user)).toBe(false);
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(sessions()).toHaveLength(1);
+  signOut.respond({}, 503);
+  await flush();
+  expect(account.sessionViewerRef).toBeUndefined();
+  sessions()[1]!.respond({ user: profile }, 200, {
+    "X-Supporter-Viewer-Ref": "ABCDEFGHIJKLMNOPQRSTUV",
+  });
+  await flush();
+  expect(account.sessionViewerRef).toBe("ABCDEFGHIJKLMNOPQRSTUV");
+  expect(account.isConfirmedSession?.(account.user)).toBe(true);
+});
+
 test("アカウントメニューはプロフィール・マイページとログアウトを扱い、失敗後再試行できる", async () => {
   function Path() {
     const location = useLocation();

@@ -16,7 +16,12 @@ import {
   saveSupporterSetupReturn,
 } from "../account/supporterCheckoutReturn";
 import { useAccount } from "../account/useAccount";
-import { readSupporterOffer, supporterContact, waitForSupporter } from "./supporterApi";
+import {
+  matchesSupporterSession,
+  readSupporterOffer,
+  supporterContact,
+  waitForSupporter,
+} from "./supporterApi";
 import { SupporterConfirmation, SupporterDocuments, SupporterTerms } from "./SupporterConfirmation";
 
 const destination = { path: "/supporter" };
@@ -37,48 +42,95 @@ export function SupporterPage() {
 function SupporterPurchase() {
   const account = useAccount();
   const navigate = useNavigate();
-  const [offer, setOffer] = useState<SupporterOffer>();
+  const [storedOffer, setOffer] = useState<SupporterOffer>();
   const [readState, setReadState] = useState<"loading" | "ready" | "error">("loading");
   const [reload, setReload] = useState({ afterProcessing: false });
   const [confirming, setConfirming] = useState(false);
+  const [consent, setConsent] = useState({ termsAccepted: false, transferAccepted: false });
   const [linking, setLinking] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [submission, setSubmission] = useState<"sending" | "processing" | null>(null);
-  const completedReload = useRef<typeof reload | null>(null);
+  const completedReload = useRef<{ reload: typeof reload; viewerRef?: string } | null>(null);
   const inFlight = useRef<AbortController | null>(null);
   const descriptionHeading = useRef<HTMLHeadingElement>(null);
   const focusDescription = useRef(false);
-  const ready = !account.loading && !account.error;
-  const { generation: sessionGeneration } = account;
+  const {
+    user,
+    generation: sessionGeneration,
+    sessionViewerRef,
+    isConfirmedSession,
+    recheckSupporterSession,
+    acceptSupporterSession,
+  } = account;
+  const ready = !account.loading && !account.error && isConfirmedSession?.(user) === true;
+  const offer =
+    ready && storedOffer && matchesSupporterSession(user, sessionViewerRef, storedOffer.viewerRef)
+      ? storedOffer
+      : undefined;
   useEffect(() => {
     // 同じ本人の再確認では、同意の対象となった提示版を保持します。
-    if (!ready || completedReload.current === reload) return;
+    if (
+      !ready ||
+      (completedReload.current?.reload === reload &&
+        completedReload.current.viewerRef === sessionViewerRef)
+    )
+      return;
     const controller = new AbortController();
     const generation = sessionGeneration ?? accountRequestGeneration();
-    const current = () => isCurrentAccountRequest(generation, controller.signal);
-    void readSupporterOffer(controller.signal)
-      .then((data) => {
-        if (!current()) return;
-        completedReload.current = reload;
-        setOffer(data);
-        setReadState("ready");
-        if (reload.afterProcessing)
-          setNotice(
-            data.action === "resume"
-              ? { role: "status", message: "申込みを再開できます。もう一度お進みください。" }
-              : null,
-          );
-      })
-      .catch(() => {
+    const current = () =>
+      isCurrentAccountRequest(generation, controller.signal) && isConfirmedSession?.(user) === true;
+    async function loadOffer() {
+      const data = await (user && !user.isGuest && !sessionViewerRef
+        ? Promise.resolve(null)
+        : readSupporterOffer(controller.signal));
+      if (!current()) return;
+      if (!data || !matchesSupporterSession(user, sessionViewerRef, data.viewerRef)) {
+        setOffer(undefined);
+        setConfirming(false);
+        setNotice(null);
+        if (!recheckSupporterSession?.()) setReadState("error");
+        else setReadState("loading");
+        return;
+      }
+      if (completedReload.current?.viewerRef !== sessionViewerRef) {
+        setConfirming(false);
+        setLinking(false);
+        setUncertain(false);
+        setNotice(null);
+      }
+      completedReload.current = { reload, viewerRef: sessionViewerRef };
+      acceptSupporterSession?.();
+      setOffer(data);
+      setReadState("ready");
+      if (reload.afterProcessing)
+        setNotice(
+          data.action === "resume"
+            ? { role: "status", message: "申込みを再開できます。もう一度お進みください。" }
+            : null,
+        );
+    }
+    if (current())
+      void loadOffer().catch(() => {
         if (current()) {
-          completedReload.current = reload;
+          completedReload.current = { reload, viewerRef: sessionViewerRef };
+          setOffer(undefined);
+          setConfirming(false);
           setReadState("error");
           if (reload.afterProcessing) setNotice(null);
         }
       });
     return () => controller.abort();
-  }, [ready, reload, sessionGeneration]);
+  }, [
+    ready,
+    reload,
+    sessionGeneration,
+    sessionViewerRef,
+    user,
+    isConfirmedSession,
+    recheckSupporterSession,
+    acceptSupporterSession,
+  ]);
   useLayoutEffect(() => () => inFlight.current?.abort(), []);
   useLayoutEffect(() => {
     if (!confirming && focusDescription.current) {
@@ -107,7 +159,7 @@ function SupporterPurchase() {
   }
 
   async function send() {
-    if (inFlight.current || !ready || !offer) return;
+    if (inFlight.current || !ready || !offer || !user || user.isGuest || !sessionViewerRef) return;
     const generation = account.generation ?? accountRequestGeneration();
     if (
       !isCurrentAccountRequest(generation) ||
@@ -115,6 +167,7 @@ function SupporterPurchase() {
     )
       return;
     const { offerVersion, confirmationToken, transferConsent } = offer;
+    if (!consent.termsAccepted || (transferConsent && !consent.transferAccepted)) return;
     if (!offerVersion || !confirmationToken) {
       failCheckout();
       return;
@@ -232,20 +285,11 @@ function SupporterPurchase() {
         <h1 className="sr-only">{offer.service}</h1>
         <SupporterConfirmation
           offer={offer}
+          consent={consent}
+          onConsentChange={setConsent}
           busy={submission !== null || !ready}
           notice={
-            account.error ? (
-              <>
-                <p role="alert">状態を確認できませんでした。</p>
-                <AppButton className="min-h-11" onPress={() => void account.refresh()}>
-                  再試行
-                </AppButton>
-              </>
-            ) : submission === "processing" ? (
-              <p role="status">決済画面を準備しています。</p>
-            ) : (
-              message
-            )
+            submission === "processing" ? <p role="status">決済画面を準備しています。</p> : message
           }
           onBack={() => {
             setNotice(null);
@@ -298,7 +342,7 @@ function SupporterPurchase() {
                 className="min-h-11"
                 onPress={() => {
                   refreshOffer();
-                  if (account.error) void account.refresh();
+                  if (account.error || (user && !user.isGuest && !offer)) void account.refresh();
                 }}
               >
                 再試行
@@ -319,6 +363,7 @@ function SupporterPurchase() {
               onLink={() => setLinking(true)}
               onConfirm={() => {
                 setNotice(null);
+                setConsent({ termsAccepted: false, transferAccepted: false });
                 setConfirming(true);
               }}
               onRefresh={() => refreshOffer()}

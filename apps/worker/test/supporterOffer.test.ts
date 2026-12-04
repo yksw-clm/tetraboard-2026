@@ -1,4 +1,9 @@
-import type { SupporterMembership, SupporterOffer } from "@tetraboard/protocol";
+import {
+  accountAvatarPresetId,
+  avatarPresetUrl,
+  type SupporterMembership,
+  type SupporterOffer,
+} from "@tetraboard/protocol";
 import { expect, test } from "vitest";
 import { configuredCheckoutOffer } from "../src/adapters/payments/supporterOfferVersions";
 import { guestFenceFixture } from "./guestFenceFixtures";
@@ -21,7 +26,7 @@ async function readOffer(settings: Env, headers?: HeadersInit) {
 
 const inactive = { active: false, until: null, cancelAtPeriodEnd: false, firstPaidAt: null };
 
-test("同じ本人と認証セッションの offer と資格に同じ viewerRef を返す", async () => {
+test("同じ認証セッションの本人確認ヘッダー、offer、資格に同じ viewerRef を返す", async () => {
   const account = await registered();
   const other = await registered();
   const settings = fixtureEnv(account);
@@ -34,6 +39,30 @@ test("同じ本人と認証セッションの offer と資格に同じ viewerRef
     return response.json<SupporterMembership>();
   }
   expect(await membership(account.headers)).toEqual({ ...inactive, viewerRef: first.viewerRef });
+  async function session(headers: HeadersInit, viewerRef: string | undefined) {
+    const response = await webRequest("/api/account/session", { headers }, settings).response;
+    expect(response.status).toBe(200);
+    expect(response.headers.get("X-Supporter-Viewer-Ref")).toBe(viewerRef);
+    return response.json();
+  }
+  const profile = await db
+    .prepare("SELECT publicProfileId FROM user WHERE id=?")
+    .bind(account.id)
+    .first<string>("publicProfileId");
+  const firstSession = await session(account.headers, first.viewerRef);
+  const avatarPresetId = accountAvatarPresetId(account.id);
+  expect(firstSession).toEqual({
+    user: {
+      profileId: profile,
+      name: "登録名",
+      username: account.username,
+      avatarPresetId,
+      avatarUrl: avatarPresetUrl(avatarPresetId),
+      favoriteGames: [],
+      profileMessage: "",
+      profileCompleted: true,
+    },
+  });
 
   const otherViewer = (await offer(other, settings)).viewerRef;
   expect(otherViewer).toMatch(/^[A-Za-z0-9_-]{22}$/);
@@ -46,6 +75,7 @@ test("同じ本人と認証セッションの offer と資格に同じ viewerRef
   expect(next.viewerRef).toMatch(/^[A-Za-z0-9_-]{22}$/);
   expect(next.viewerRef).not.toBe(first.viewerRef);
   expect(await membership(other.headers)).toEqual({ ...inactive, viewerRef: next.viewerRef });
+  expect(await session(other.headers, next.viewerRef)).toEqual(firstSession);
 });
 
 test.each(["未ログイン", "ゲスト"])(
@@ -72,6 +102,14 @@ test.each(["未ログイン", "ゲスト"])(
     expect(membership.status).toBe(guest ? 200 : 401);
     if (guest) expect(await membership.json()).toEqual(inactive);
     else expect(await membership.json()).not.toHaveProperty("viewerRef");
+    const session = await webRequest("/api/account/session", { headers }, settings).response;
+    expect(session.status).toBe(200);
+    expect(session.headers.has("X-Supporter-Viewer-Ref")).toBe(false);
+    if (guest) {
+      const body = await session.json<{ user: Record<string, unknown> }>();
+      expect(body.user.isGuest).toBe(true);
+      expect(body.user).not.toHaveProperty("viewerRef");
+    } else expect(await session.json()).toEqual({ user: null });
     for (const override of [
       { SUPPORTER_SANDBOX_ACCOUNT_ID: "" },
       { SUPPORTER_CHECKOUT_ENABLED: "false" },

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { SupporterMembership, SupporterOffer } from "@tetraboard/protocol";
 import {
   canManageSupporter,
+  matchesSupporterSession,
   readSupporterMembership,
   readSupporterOffer,
   waitForSupporter,
@@ -14,8 +15,17 @@ const pollDelays = [5_000, 10_000, 20_000, 30_000];
 type CheckoutStatus = "waiting" | "resume" | "confirm" | "checked";
 
 export function useProfileSupporter(checkoutReturned: SupporterCheckoutReturn | null | undefined) {
-  const { user, loading, error, generation, identityGeneration, isConfirmedSession, refresh } =
-    useAccount();
+  const {
+    user,
+    loading,
+    error,
+    generation,
+    identityGeneration,
+    isConfirmedSession,
+    sessionViewerRef,
+    recheckSupporterSession,
+    acceptSupporterSession,
+  } = useAccount();
   const scope = `${user?.profileId ?? "anonymous"}:${identityGeneration}:${generation}`;
   const [snapshot, setSnapshot] = useState<{
     scope: string;
@@ -28,9 +38,8 @@ export function useProfileSupporter(checkoutReturned: SupporterCheckoutReturn | 
   const [dismissed, setDismissed] = useState<{
     checkout: SupporterCheckoutReturn;
     closedFor?: string;
-    recheckFrom?: string;
   }>();
-  const firstViewer = useRef<{ scope: string; viewerRef: string } | null>(null);
+  const [blockedFor, setBlockedFor] = useState<string>();
   const returning = dismissed?.checkout === checkoutReturned ? null : checkoutReturned;
   const ready =
     Boolean(user) &&
@@ -38,7 +47,7 @@ export function useProfileSupporter(checkoutReturned: SupporterCheckoutReturn | 
     !error &&
     isConfirmedSession?.(user) === true &&
     checkoutReturned !== undefined &&
-    dismissed?.recheckFrom !== scope;
+    blockedFor !== scope;
   const closedForScope = dismissed?.checkout === checkoutReturned && dismissed?.closedFor === scope;
 
   if (snapshot?.checkout && snapshot.checkout !== returning) setSnapshot(undefined);
@@ -49,7 +58,6 @@ export function useProfileSupporter(checkoutReturned: SupporterCheckoutReturn | 
     const resetAfterRestore = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       controller.abort();
-      firstViewer.current = null;
       setSnapshot(undefined);
     };
     window.addEventListener("pageshow", resetAfterRestore);
@@ -64,23 +72,22 @@ export function useProfileSupporter(checkoutReturned: SupporterCheckoutReturn | 
     const getOffer = () => readSupporterOffer(signal).catch(() => null);
     const getMembership = () => readSupporterMembership(signal).catch(() => null);
 
-    function matchesFirstViewer(value: { viewerRef?: string } | null) {
-      if (!current()) return false;
-      if (!value?.viewerRef) return true;
-      if (firstViewer.current?.scope === scope)
-        return firstViewer.current.viewerRef === value.viewerRef;
-      firstViewer.current = { scope, viewerRef: value.viewerRef };
-      return true;
+    function hold() {
+      setSnapshot(undefined);
+      setBlockedFor(scope);
+      if (returning) setDismissed({ checkout: returning });
+      controller.abort();
+      recheckSupporterSession?.();
     }
 
-    function forReturn<T extends { viewerRef?: string }>(value: T | null): T | null {
-      if (!current() || !returning || !value) return null;
-      if (value.viewerRef === returning.viewerRef && matchesFirstViewer(value)) return value;
-      // Cookie が切り替わっている場合は、通常の導線を読み直す前に本人を確認します。
-      setSnapshot(undefined);
-      setDismissed({ checkout: returning, recheckFrom: scope });
-      controller.abort();
-      void refresh("supporter-return");
+    function verified<T extends { viewerRef?: string }>(value: T | null): T | null {
+      if (!current() || !value) return null;
+      if (
+        matchesSupporterSession(user, sessionViewerRef, value.viewerRef) &&
+        (!returning || value.viewerRef === returning.viewerRef)
+      )
+        return value;
+      hold();
       return null;
     }
 
@@ -99,12 +106,18 @@ export function useProfileSupporter(checkoutReturned: SupporterCheckoutReturn | 
     }
 
     void (async () => {
+      if (user && !user.isGuest && !sessionViewerRef) {
+        await Promise.resolve();
+        if (current()) hold();
+        return;
+      }
       if (returning) {
         const [offer, membership] = await Promise.all([
-          getOffer().then(forReturn),
-          getMembership().then(forReturn),
+          getOffer().then(verified),
+          getMembership().then(verified),
         ]);
         if (!current()) return;
+        if (offer && membership) acceptSupporterSession?.();
         if (membership?.active || (membership && offer?.action === "closed")) {
           show(offer, membership, "checked");
           return;
@@ -123,7 +136,7 @@ export function useProfileSupporter(checkoutReturned: SupporterCheckoutReturn | 
         for (const delay of pollDelays) {
           await waitForSupporter(delay, signal);
           if (!current()) return;
-          const updated = forReturn(await getMembership());
+          const updated = verified(await getMembership());
           if (!current()) return;
           if (!updated) continue;
           latestMembership = updated;
@@ -132,23 +145,17 @@ export function useProfileSupporter(checkoutReturned: SupporterCheckoutReturn | 
             break;
           }
         }
-        const latestOffer = forReturn(await getOffer());
+        const latestOffer = verified(await getOffer());
         show(latestOffer ?? offer, latestMembership, "checked");
         return;
       }
 
-      const offer = await getOffer();
-      if (!matchesFirstViewer(offer)) return;
-      const membership = canManageSupporter(offer) ? await getMembership() : null;
+      const offer = verified(await getOffer());
       if (!current()) return;
-      // 契約管理の導線と資格は、同じセッションの応答がそろってから表示します。
-      if (
-        (membership && membership.viewerRef !== offer?.viewerRef) ||
-        !matchesFirstViewer(membership)
-      ) {
-        setSnapshot(undefined);
-        return;
-      }
+      const manage = canManageSupporter(offer);
+      const membership = manage ? verified(await getMembership()) : null;
+      if (!current()) return;
+      if (offer && (!manage || membership)) acceptSupporterSession?.();
       show(offer, membership);
     })();
     return dispose;
@@ -157,10 +164,12 @@ export function useProfileSupporter(checkoutReturned: SupporterCheckoutReturn | 
     generation,
     isConfirmedSession,
     ready,
-    refresh,
+    recheckSupporterSession,
+    acceptSupporterSession,
     retry,
     returning,
     scope,
+    sessionViewerRef,
     user,
   ]);
 
