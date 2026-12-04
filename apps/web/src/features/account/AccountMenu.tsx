@@ -10,13 +10,14 @@ import { AppIcon } from "../../shared/ui/AppIcon";
 import { useAccount } from "./useAccount";
 import { accountRequest } from "./accountApi";
 import { createAccountSelection } from "./useAccountSelection";
+import { clearSupporterCheckoutReturn, clearSupporterSetupReturn } from "./supporterCheckoutReturn";
 import {
   clearRegistrationReturn,
   registrationPath,
   saveRegistrationReturn,
 } from "./registrationReturn";
 export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
-  const { user, loading, error, pendingSource, refresh, update } = useAccount();
+  const { user, loading, error, pendingSource, refresh, update, beginSignOut } = useAccount();
   const navigate = useNavigate();
   const location = useLocation();
   const [busy, setBusy] = useState(false);
@@ -26,6 +27,7 @@ export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
     if (busy || user?.isGuest) return;
     setBusy(true);
     setMessage(null);
+    const restoreSession = beginSignOut?.();
     try {
       await accountRequest("/api/auth/sign-out", {
         method: "POST",
@@ -35,8 +37,11 @@ export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
       // Cookie失効後の画面と認証状態を同じページ読み込みで確定します。
       update(null);
       clearRegistrationReturn();
+      clearSupporterCheckoutReturn();
+      clearSupporterSetupReturn();
       window.location.replace(gameCatalog[defaultGameId].lobbyPath);
     } catch (err) {
+      restoreSession?.();
       setMessage(err instanceof Error ? err.message : "ログアウトできませんでした。");
       setBusy(false);
     }

@@ -1,11 +1,11 @@
 import { checkAccountPrivacy } from "./accountPrivacy";
 import { accountProfileSchema, accountSessionSchema } from "@tetraboard/protocol";
 import { readGuestRegistration } from "./guestRegistration";
-export async function accountRequest(
+async function readAccountResponse(
   path: string,
   init?: RequestInit,
   options?: { requireJson?: boolean },
-): Promise<unknown> {
+) {
   const response = await fetch(path, { ...init, credentials: "same-origin", cache: "no-store" });
   const body = (await response.json().catch((error: unknown) => {
     if (response.ok && options?.requireJson) throw error;
@@ -14,10 +14,26 @@ export async function accountRequest(
   if (response.status === 401) checkAccountPrivacy();
   if (!response.ok)
     throw new Error(body?.message ?? "通信に失敗しました。もう一度お試しください。");
-  return body;
+  return { body, headers: response.headers };
+}
+export async function accountRequest(
+  path: string,
+  init?: RequestInit,
+  options?: { requireJson?: boolean },
+): Promise<unknown> {
+  return (await readAccountResponse(path, init, options)).body;
 }
 export async function readAccount(signal?: AbortSignal) {
   return accountSessionSchema.parse(await accountRequest("/api/account/session", { signal })).user;
+}
+export async function readAccountSession(signal?: AbortSignal) {
+  const { body, headers } = await readAccountResponse("/api/account/session", { signal });
+  const { user } = accountSessionSchema.parse(body);
+  return {
+    user,
+    viewerRef:
+      user && !user.isGuest ? headers.get("X-Supporter-Viewer-Ref") || undefined : undefined,
+  };
 }
 export async function saveGuestName(name: string, avatarPresetId?: string) {
   return accountProfileSchema.parse(

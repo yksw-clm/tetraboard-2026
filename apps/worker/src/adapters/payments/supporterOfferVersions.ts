@@ -7,6 +7,8 @@ export type CheckoutOfferVersion = {
   channel: "sandbox" | "live";
   version: string;
   terms: string;
+  summary: readonly { label: string; value: string }[];
+  benefits: readonly string[];
   checkoutText: string;
   documents: SupporterOffer["documents"];
   transfer: { decision: "required"; version: string; text: string } | { decision: "not_required" };
@@ -29,6 +31,41 @@ const sandboxOffer: CheckoutOfferVersion = {
   },
   terms:
     "テスト決済専用です。TetraBoard サポーター1契約、カード払いで月額480円。毎月自動更新され、12か月継続の合計は5,760円です。通常解約は期間末に反映し、日割り返金はありません。退会は受付時に資格が終了し、受付後に確定した決済は返金対象です。18歳未満は法定代理人の同意が必要です。Stripe の最終確認前に内容の訂正や中止ができます。テストカードを使用してください。",
+  summary: [
+    { label: "サービス", value: "TetraBoard サポーター（テスト決済専用）" },
+    { label: "数量", value: "1契約" },
+    {
+      label: "料金",
+      value: "月額480円（支払総額）。12か月続けた場合の支払総額の目安は5,760円です。",
+    },
+    {
+      label: "支払方法",
+      value:
+        "クレジットカード。カード情報は Stripe の画面で入力します。テストカードを使用してください。",
+    },
+    {
+      label: "契約期間と更新",
+      value: "期間の定めはありません。解約するまで1か月ごとに自動で更新します。",
+    },
+    {
+      label: "通常解約",
+      value:
+        "マイページからいつでも申し込めます。支払い済み期間の終わりまで有効で、日割りの返金はありません。",
+    },
+    {
+      label: "退会",
+      value: "退会の受付時に契約と資格が終わります。受付後に確定した決済は全額を返金します。",
+    },
+    {
+      label: "18歳未満の方",
+      value: "保護者（法定代理人）の同意を得てから申し込んでください。",
+    },
+    {
+      label: "支払と提供の時期",
+      value: "テスト用の条件です。本番の条件は販売開始前に確定します。",
+    },
+  ],
+  benefits: [],
   checkoutText:
     "テスト決済専用。TetraBoard サポーター1契約、月額480円（12か月で5,760円）、カード払いで毎月自動更新。通常解約は期間末、日割り返金なし。退会受付時に資格終了、受付後に確定した決済は返金対象。18歳未満は法定代理人の同意が必要です。確定前にこの画面で入力を訂正するか、サイトへ戻って中止できます。テストカードを使用してください。",
 };

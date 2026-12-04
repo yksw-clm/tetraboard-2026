@@ -122,7 +122,7 @@ export let clock: Clock;
 export type Request = {
   url: string;
   init: RequestInit;
-  respond: (body: unknown, status?: number) => void;
+  respond: (body: unknown, status?: number, headers?: Record<string, string>) => void;
   reject: (error?: unknown) => void;
 };
 export let requests: Request[];
@@ -138,11 +138,11 @@ beforeEach(() => {
       requests.push({
         url: String(url),
         init,
-        respond: (body, status = 200) =>
+        respond: (body, status = 200, headers) =>
           resolve(
             new Response(status === 204 ? null : JSON.stringify(body), {
               status,
-              headers: { "Content-Type": "application/json" },
+              headers: { "Content-Type": "application/json", ...headers },
             }),
           ),
         reject,

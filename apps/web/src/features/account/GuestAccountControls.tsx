@@ -8,7 +8,8 @@ import { useSocialSignIn } from "./useSocialSignIn";
 import { SocialSignInButtons } from "./SocialSignInButtons";
 import { guestStorageNotice } from "./guestStorageNotice";
 import { clearGuestRegistration, readGuestRegistration } from "./guestRegistration";
-import { clearRegistrationReturn } from "./registrationReturn";
+import { clearRegistrationReturn, readRegistrationReturn } from "./registrationReturn";
+import { consumeSupporterSetupReturn } from "./supporterCheckoutReturn";
 
 export function GuestAccountControls() {
   const signIn = useSocialSignIn("guest-account");
@@ -94,6 +95,11 @@ export function GuestMergeConfirmation() {
     setMessage(null);
     try {
       await accountRequest("/api/account/guest-merge", { method: merge ? "POST" : "DELETE" });
+      const supporterSetupDeclined =
+        !merge &&
+        Boolean(consumeSupporterSetupReturn()) &&
+        readRegistrationReturn()?.path === "/supporter";
+      if (supporterSetupDeclined) clearRegistrationReturn();
       setPending(null);
       const params = new URLSearchParams(location.search);
       params.delete("guestMerge");
@@ -106,7 +112,11 @@ export function GuestMergeConfirmation() {
         clearRegistrationReturn();
         window.location.replace(path);
       } else if (merge) window.location.replace(path);
-      else await navigate(path, { replace: true });
+      else
+        await navigate(path, {
+          replace: true,
+          state: supporterSetupDeclined ? { supporterSetupDeclined } : undefined,
+        });
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "引き継ぎできませんでした。");
     } finally {

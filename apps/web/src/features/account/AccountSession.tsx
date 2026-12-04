@@ -12,7 +12,7 @@ import {
   type AccountRecoveryResult,
 } from "./accountRequestScope";
 import { AccountContext } from "./useAccount";
-import { readAccount } from "./accountApi";
+import { readAccountSession } from "./accountApi";
 import { RegistrationCompletion } from "./RegistrationCompletion";
 import { BadgeNotificationProvider } from "../badges/BadgeNotificationProvider";
 import { LastLobbyGameTracker } from "../../shared/ui/AppNavigation";
@@ -32,6 +32,7 @@ export function AccountLayout() {
     error: string | null;
     pendingSource: string | null;
     generation: number;
+    sessionViewerRef?: string;
     identityGeneration: number;
     sessionLost: boolean;
   }>({
@@ -45,6 +46,8 @@ export function AccountLayout() {
   });
   const userRef = useRef<AccountProfile | null>(null);
   const confirmed = useRef(false);
+  const signingOut = useRef(false);
+  const supporterRecheckUsed = useRef(false);
   const version = useRef(0);
   const active = useRef<{
     controller: AbortController;
@@ -61,30 +64,39 @@ export function AccountLayout() {
   const params = new URLSearchParams(location.search);
   const guestMergePending = params.has("guestMerge");
   const accountSettings = location.pathname.replace(/\/$/, "") === "/account/settings";
-  const confirm = useCallback((user: AccountProfile | null, preserveSessionLoss: boolean) => {
-    const sessionLost = preserveSessionLoss && Boolean(userRef.current && !user);
-    userRef.current = user;
-    confirmed.current = true;
-    const generation = advanceAccountRequestGeneration();
-    setState((previous) => ({
-      user,
-      loading: false,
-      error: null,
-      pendingSource: null,
-      generation,
-      identityGeneration:
-        accountIdentity(previous.user) === accountIdentity(user)
-          ? previous.identityGeneration
-          : generation,
-      sessionLost: sessionLost || (preserveSessionLoss && !user && previous.sessionLost),
-    }));
-    return generation;
-  }, []);
+  const supporterCheckoutReturn =
+    location.pathname.replace(/\/$/, "") === "/account" &&
+    (params.has("supporter") || location.state?.supporterCheckoutReturn === true);
+  const confirm = useCallback(
+    (user: AccountProfile | null, preserveSessionLoss: boolean, sessionViewerRef?: string) => {
+      const sessionLost = preserveSessionLoss && Boolean(userRef.current && !user);
+      userRef.current = user;
+      confirmed.current = true;
+      const generation = advanceAccountRequestGeneration();
+      setState((previous) => ({
+        user,
+        sessionViewerRef,
+        loading: false,
+        error: null,
+        pendingSource: null,
+        generation,
+        identityGeneration:
+          accountIdentity(previous.user) === accountIdentity(user)
+            ? previous.identityGeneration
+            : generation,
+        sessionLost: sessionLost || (preserveSessionLoss && !user && previous.sessionLost),
+      }));
+      return generation;
+    },
+    [],
+  );
   const update = useCallback(
     (user: AccountProfile | null) => {
       version.current++;
       active.current?.controller.abort();
       recovery.current = null;
+      supporterRecheckUsed.current = false;
+      signingOut.current = false;
       confirm(user, false);
     },
     [confirm],
@@ -95,6 +107,11 @@ export function AccountLayout() {
   );
   const verify = useCallback(
     (source?: string) => {
+      if (signingOut.current)
+        return Promise.resolve<AccountRecoveryResult>({
+          status: "stale",
+          generation: accountRequestGeneration(),
+        });
       const current = ++version.current;
       active.current?.controller.abort();
       const controller = new AbortController();
@@ -102,6 +119,7 @@ export function AccountLayout() {
       setState((previous) => ({
         ...previous,
         loading: true,
+        sessionViewerRef: undefined,
         pendingSource: source ?? null,
         error: source ? previous.error : null,
       }));
@@ -114,10 +132,13 @@ export function AccountLayout() {
             controller.signal.addEventListener("abort", onAbort, { once: true });
             timer = setTimeout(() => controller.abort(), 10000);
           });
-          const user = await Promise.race([readAccount(controller.signal), stopped]);
+          const { user, viewerRef } = await Promise.race([
+            readAccountSession(controller.signal),
+            stopped,
+          ]);
           if (current !== version.current)
             return { status: "stale", generation: accountRequestGeneration() };
-          const generation = confirm(user, true);
+          const generation = confirm(user, true, viewerRef);
           return { status: user ? "authenticated" : "signed-out", generation };
         } catch {
           if (current !== version.current)
@@ -142,11 +163,34 @@ export function AccountLayout() {
   );
   const refresh = useCallback(
     async (source?: string) => {
+      if (source !== "supporter-session") supporterRecheckUsed.current = false;
       recovery.current = null;
       await verify(source);
     },
     [verify],
   );
+  const beginSignOut = useCallback(() => {
+    signingOut.current = true;
+    confirmed.current = false;
+    version.current++;
+    active.current?.controller.abort();
+    recovery.current = null;
+    const generation = advanceAccountRequestGeneration();
+    setState((previous) => ({ ...previous, sessionViewerRef: undefined, generation }));
+    return () => {
+      signingOut.current = false;
+      void refresh();
+    };
+  }, [refresh]);
+  const recheckSupporterSession = useCallback(() => {
+    if (!confirmed.current || supporterRecheckUsed.current) return false;
+    supporterRecheckUsed.current = true;
+    void refresh("supporter-session");
+    return true;
+  }, [refresh]);
+  const acceptSupporterSession = useCallback(() => {
+    supporterRecheckUsed.current = false;
+  }, []);
   const recoverUnauthorized = useCallback(
     async (generation: number): Promise<AccountRecoveryResult> => {
       const existing = recovery.current;
@@ -187,11 +231,18 @@ export function AccountLayout() {
     // eslint-disable-next-line react/set-state-in-effect
     void refresh();
     const onFocus = () => void refresh();
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      // 復元前の認証世代の応答は、本人の再確認を待たずに無効にします。
+      advanceAccountRequestGeneration();
+      void refresh();
+    };
     const onPrivacy = () => {
       if (userRef.current) void refresh("privacy");
     };
     window.addEventListener(accountPrivacyEvent, onPrivacy);
     window.addEventListener("focus", onFocus);
+    window.addEventListener("pageshow", onPageShow);
     const requests = version;
     const session = confirmed;
     return () => {
@@ -202,16 +253,20 @@ export function AccountLayout() {
       advanceAccountRequestGeneration();
       window.removeEventListener(accountPrivacyEvent, onPrivacy);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("pageshow", onPageShow);
     };
   }, [refresh]);
   const content =
     state.user &&
     !state.user.profileCompleted &&
+    !supporterCheckoutReturn &&
     !accountSettings &&
     location.pathname !== "/account/setup" &&
     location.pathname !== "/" &&
     !findPublicLegalPage(location.pathname) &&
-    !["/account/deletion", "/how-to-play", "/how-to-play/"].includes(location.pathname) &&
+    !["/account/deletion", "/how-to-play", "/how-to-play/", "/supporter", "/supporter/"].includes(
+      location.pathname,
+    ) &&
     location.pathname !== "/feedback" &&
     location.pathname.replace(/\/$/, "") !== fourShogiRulesPath &&
     !/^\/tournaments\/[1-9]\d*\/?$/.test(location.pathname) &&
@@ -224,9 +279,14 @@ export function AccountLayout() {
       new URLSearchParams(location.search).get("destination") === "admin"
     ) ? (
       <Navigate to={guestMergePending ? "/account/setup?guestMerge=1" : "/account/setup"} replace />
-    ) : location.pathname === "/account" || location.pathname === "/account/setup" ? (
+    ) : !supporterCheckoutReturn &&
+      (location.pathname === "/account" || location.pathname === "/account/setup") ? (
       <RegistrationCompletion
+        key={
+          location.state?.supporterSetupDeclined === true ? "supporter-setup-declined" : undefined
+        }
         guestMergePending={guestMergePending}
+        generation={state.generation}
         enabled={Boolean(
           state.user?.profileCompleted &&
           !state.user.isGuest &&
@@ -242,7 +302,16 @@ export function AccountLayout() {
     );
   return (
     <AccountContext.Provider
-      value={{ ...state, refresh, update, recoverUnauthorized, isConfirmedSession }}
+      value={{
+        ...state,
+        refresh,
+        update,
+        recoverUnauthorized,
+        isConfirmedSession,
+        beginSignOut,
+        recheckSupporterSession,
+        acceptSupporterSession,
+      }}
     >
       <LastLobbyGameTracker />
       <GuestMergeConfirmation />

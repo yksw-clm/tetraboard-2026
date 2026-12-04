@@ -10,6 +10,10 @@ import {
 } from "../src/features/account/registrationReturn";
 import { profile } from "../test/fixtures/account";
 import { AccountMenu } from "../src/features/account/AccountMenu";
+import {
+  saveSupporterCheckoutReturn,
+  saveSupporterSetupReturn,
+} from "../src/features/account/supporterCheckoutReturn";
 import { act, flush, render, requests, wrap, rerender } from "./harness";
 
 test("focusで認証を再確認し、失敗時にアカウントをゲストへ降格せず、遅い旧応答を破棄", async () => {
@@ -45,6 +49,49 @@ test("focusで認証を再確認し、失敗時にアカウントをゲストへ
   await flush();
   expect(account.user).toBeNull();
   expect(account.error).toBeNull();
+});
+
+test("ログアウト中はセッション参照を外し、失敗したら本人確認から取り直す", async () => {
+  const sessions = () => requests.filter((request) => request.url === "/api/account/session");
+  let account!: ReturnType<typeof useAccount>;
+  function Probe() {
+    account = useAccount();
+    return <AccountMenu />;
+  }
+  const view = render(
+    <MemoryRouter initialEntries={["/games/four-reversi"]}>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="*" element={<Probe />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user: profile }, 200, {
+    "X-Supporter-Viewer-Ref": "abcdefghijklmnopqrstuv",
+  });
+  await flush();
+  expect(account.sessionViewerRef).toBe("abcdefghijklmnopqrstuv");
+  act(() => view.querySelector<HTMLButtonElement>('[aria-label$="のアカウントメニュー"]')!.click());
+  await flush();
+  act(() =>
+    document.querySelector<HTMLElement>('[role="menuitem"][aria-label="ログアウト"]')!.click(),
+  );
+  await flush();
+  const signOut = requests.find((request) => request.url === "/api/auth/sign-out")!;
+  expect(account.sessionViewerRef).toBeUndefined();
+  expect(account.isConfirmedSession?.(account.user)).toBe(false);
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(sessions()).toHaveLength(1);
+  signOut.respond({}, 503);
+  await flush();
+  expect(account.sessionViewerRef).toBeUndefined();
+  sessions()[1]!.respond({ user: profile }, 200, {
+    "X-Supporter-Viewer-Ref": "ABCDEFGHIJKLMNOPQRSTUV",
+  });
+  await flush();
+  expect(account.sessionViewerRef).toBe("ABCDEFGHIJKLMNOPQRSTUV");
+  expect(account.isConfirmedSession?.(account.user)).toBe(true);
 });
 
 test("アカウントメニューはプロフィール・マイページとログアウトを扱い、失敗後再試行できる", async () => {
@@ -107,10 +154,14 @@ test("アカウントメニューはプロフィール・マイページとロ�
   const replace = spyOn(window.location, "replace").mockImplementation(() => {});
   try {
     saveRegistrationReturn({ path: "/games/four-shogi" }, false);
+    saveSupporterCheckoutReturn("profile-a", "abcdefghijklmnopqrstuv");
+    saveSupporterSetupReturn("abcdefghijklmnopqrstuv");
     choose("ログアウト");
     requests.at(-1)!.respond({}, 200);
     await flush();
     expect(readRegistrationReturn()).toBeNull();
+    expect(sessionStorage.getItem("tetraboard:supporter-checkout")).toBeNull();
+    expect(sessionStorage.getItem("tetraboard:supporter-setup-return")).toBeNull();
     expect(replace).toHaveBeenCalledWith("/games/four-reversi");
   } finally {
     replace.mockRestore();

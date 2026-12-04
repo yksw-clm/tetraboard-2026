@@ -19,6 +19,14 @@ const value = {
   },
 };
 describe("登録後の復帰情報", () => {
+  test("サポーターの申込みには完全一致のパスだけを許可する", () => {
+    expect(registrationPath("/supporter")).toBe("/supporter");
+    expect(
+      parseRegistrationReturn({ ...value, path: "/supporter", entry: undefined }, now)?.path,
+    ).toBe("/supporter");
+    for (const path of ["/supporter?offer=1", "/supporter#terms", "/supporter/x", "/supporter/"])
+      expect(registrationPath(path)).toBeNull();
+  });
   test.each(["shogi", "reversi", "four-shogi", "four-reversi"])(
     "レート戦への復帰は固定のダイアログURLだけを許可する %s",
     (game) => {
