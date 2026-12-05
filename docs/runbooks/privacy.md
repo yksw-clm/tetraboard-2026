@@ -189,13 +189,17 @@
 3. 元・復元先でアカウントごとの現行版、画像キー、内容のハッシュ、公開画像の世代を双方向で照合します。画像のある現行版は、非公開 R2 に同じキーのオブジェクトが存在し、バイトのハッシュが一致することも確認します。削除済みの現行版は空を維持します。未確定の予約を現行版に昇格させず、回収対象と退会時の画像削除予約を引き継ぎます。復元先で退会者の公開参照を外す SQL は下記のとおりです。手順6へ進む条件は、現行版の欠落・余分・不一致と退会者の公開参照がすべて0件であることです。
 4. 照合完了後に手順6の `reopen` を実行します。元 DB の定期処理と公開経路を止めたまま、復元先の定期処理を再開します。退会ジョブとヘッダー回収は同じ定期処理で動きます。退会対象の画像キーが R2 から消え、対象の操作行が0件になったことと、現行版の再照合を確認してから、復元先の公開経路を開きます。画像のないアカウント、資格終了中、削除済み旧 URL、退会者の URL から画像が返らないことを確かめます。照合の記録には件数を残し、作業用に取り出したアカウントと画像キーの対応は、保護した場所で検証後に廃棄します。
 
-手順3では、固定元と復元先の操作記録から、退会者に紐づく画像キーの完全集合を保護した場所に控えます。固定元のみに残る退会対象の操作も、復元先に元の識別子・画像キーで引き継ぎます。同じ版またはキーが別の操作に対応する場合は隔離を維持します。次の2文を、台帳を取り込んだ隔離中の復元先で実行します。退会受付後のポインタを取り除き、画像キーは操作行に保持して再開後の回収へ渡します。
+手順3では、固定元と復元先の操作記録から、退会者に紐づく画像キーの完全集合を保護した場所に控えます。固定元のみに残る退会対象の操作も、復元先に元の識別子・画像キーで引き継ぎます。同じ版またはキーが別の操作に対応する場合は隔離を維持します。台帳を取り込み、現行ポインタを固定元の集合に合わせた後、次の SQL を隔離中の復元先で実行します。退会者のポインタを取り除き、退会前の画像と、ポインタの差し替えで現行版から外れた画像のキーを操作行に保持して再開後の回収へ渡します。
 
 ```sql
 UPDATE profile_header_operations SET state = 'retired'
 WHERE EXISTS (SELECT 1 FROM deleted_accounts AS d WHERE d.id = account_id);
 DELETE FROM profile_headers
 WHERE EXISTS (SELECT 1 FROM deleted_accounts AS d WHERE d.id = account_id);
+UPDATE profile_header_operations AS o SET state = 'retired'
+WHERE o.state = 'current' AND NOT EXISTS (
+  SELECT 1 FROM profile_headers AS h WHERE h.account_id = o.account_id AND h.version = o.version
+);
 ```
 
 次の抽出を固定元と復元先で別々に実行し、保護した作業環境で結果の差を両方向に取ります。画像の削除も現行版になるため、`object_key` が NULL の行を除外しません。
@@ -209,7 +213,7 @@ WHERE o.state = 'current'
 ORDER BY h.account_id;
 ```
 
-抽出の前に、復元先に本人と現行の操作があり、退会者のポインタが残っていないことを次の件数で確認します。固定元でも退会台帳にない人の本人と操作を照合します。復元先に本人が欠けている場合は正しいアカウントの復元を確認してから全体を再照合し、不一致を除外して再開することはありません。
+抽出の前に、復元先に本人と現行の操作があり、退会者のポインタが残っていないことを次の2つの件数がともに0であることを確認します。現行扱いの操作からもポインタを逆引きすることで、古いスナップショットだけに残った操作行を検出します。固定元でも退会台帳にない人の本人と操作を照合します。復元先に本人が欠けている場合は正しいアカウントの復元を確認してから全体を再照合し、不一致を除外して再開することはありません。
 
 ```sql
 SELECT COUNT(*) FROM profile_headers AS h
@@ -217,4 +221,9 @@ LEFT JOIN profile_header_operations AS o ON o.account_id = h.account_id AND o.ve
 LEFT JOIN user AS u ON u.id = h.account_id
 WHERE u.id IS NULL OR o.version IS NULL OR o.state <> 'current'
    OR EXISTS (SELECT 1 FROM deleted_accounts AS d WHERE d.id = h.account_id);
+
+SELECT COUNT(*) FROM profile_header_operations AS o
+WHERE o.state = 'current' AND NOT EXISTS (
+  SELECT 1 FROM profile_headers AS h WHERE h.account_id = o.account_id AND h.version = o.version
+);
 ```
