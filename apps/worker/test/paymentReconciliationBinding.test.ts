@@ -142,8 +142,8 @@ test.each(["mismatch", 401, 403, 503, "network"] as const)(
 );
 
 test("接続先を戻すと期限到達と再試行を処理し、同じ確認で定期全件照合も終える", async () => {
-  fixtureClockAndLog();
   const account = await prepareDuePayments();
+  fixtureClockAndLog();
   stripeHttp(wrongSandbox);
   await expect(cron(alternateSandbox)).rejects.toThrow(
     /^Scheduled maintenance failed: payment-reconcile$/,
