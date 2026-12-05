@@ -3,6 +3,7 @@ import {
   ownProfileHeaderSchema,
   profileHeaderImageLimit,
   profileHeaderMetadataUrl,
+  profileHeaderOperationId,
   publicProfileHeaderSchema,
   type ProfileHeaderOperation,
 } from "@tetraboard/protocol/profile-header";
@@ -42,7 +43,7 @@ async function readOwner(account: Account, settings: Env = env) {
 }
 async function operation(account: Account, action: ProfileHeaderOperation["action"] = "replace") {
   const { version, viewerRef } = await readOwner(account);
-  return { version, viewerRef, action, operationId: crypto.randomUUID() };
+  return { version, viewerRef, action, operationId: profileHeaderOperationId(Date.now()) };
 }
 function save(
   account: Account,
@@ -212,6 +213,22 @@ test("R2失敗とD1確定失敗は旧画像を保ち、同一操作の応答消�
   await expectBytes((await metadata(owner.metadata))!, blue);
   expect((await webRequest(oldUrl).response).status).toBe(404);
   expect((await save(owner, original)).status).toBe(409);
+
+  const expiredAt = Date.now() - 20 * 60_000;
+  const agedOperationId = profileHeaderOperationId(expiredAt);
+  await db
+    .prepare(
+      "UPDATE profile_header_operations SET operation_id=?, expires_at_ms=? WHERE account_id=? AND operation_id=?",
+    )
+    .bind(agedOperationId, expiredAt + 10 * 60_000, owner.id, change.operationId)
+    .run();
+  await db
+    .prepare("UPDATE payment_subscriptions SET member_until_ms=0 WHERE account_id=?")
+    .bind(owner.id)
+    .run();
+  const replay = await save(owner, { ...change, operationId: agedOperationId }, blue);
+  expect(replay.status).toBe(200);
+  expect(await replay.json()).toMatchObject({ hasImage: true, canReplace: false });
 });
 
 test("同一操作の遅着 PUT は、次の版を期待する作業中の予約を取り消さない", async () => {

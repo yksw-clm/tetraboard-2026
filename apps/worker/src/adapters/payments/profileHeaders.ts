@@ -1,4 +1,7 @@
-import type { ProfileHeaderOperation } from "@tetraboard/protocol/profile-header";
+import {
+  profileHeaderOperationIssuedAt,
+  type ProfileHeaderOperation,
+} from "@tetraboard/protocol/profile-header";
 import { oauthStartedAfterOpen } from "../account/oauthWriteBoundary";
 import { configuredEntitlementSql, configuredMembershipMode } from "./paymentMemberships";
 import {
@@ -13,6 +16,7 @@ export const profileHeaderPrefix = "profile-headers/";
 export const validProfileHeaderKey = (key: string) =>
   /^profile-headers\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.webp$/.test(key);
 const reservationLifetime = 10 * 60_000;
+const maxClockSkew = 60_000;
 const currentVersion = "(SELECT version FROM profile_headers WHERE account_id=?1)";
 
 type HeaderOperation = {
@@ -103,16 +107,18 @@ function findHeaderOperation({
 async function reserveHeaderOperation(mutation: HeaderMutation) {
   const { env, bindings } = mutation;
   const hasImage = bindings[5] !== null;
+  const issuedAt = profileHeaderOperationIssuedAt(bindings[2]);
   const key = hasImage ? `${profileHeaderPrefix}${crypto.randomUUID()}.webp` : null;
   const [, result] = await env.APP_DB.batch<HeaderOperation>([
     env.APP_DB.prepare(
       `INSERT INTO profile_header_operations
         (account_id, operation_id, viewer_ref, expected_version, content_hash,
          version, object_key, public_generation, state, created_at_ms, expires_at_ms)
-      SELECT ?1,?3,?5,?4,?6,?8,?9,?10,'pending',${databaseNow},${databaseNow}+${reservationLifetime}
+      SELECT ?1,?3,?5,?4,?6,?8,?9,?10,'pending',${databaseNow},?11+${reservationLifetime}
       WHERE ${mutationAllowed(env)} AND ${currentVersion} IS ?4
+        AND ?11 > ${databaseNow}-${reservationLifetime} AND ?11 <= ${databaseNow}+${maxClockSkew}
       ON CONFLICT(account_id, operation_id) DO NOTHING`,
-    ).bind(...bindings, crypto.randomUUID(), key, hasImage ? crypto.randomUUID() : null),
+    ).bind(...bindings, crypto.randomUUID(), key, hasImage ? crypto.randomUUID() : null, issuedAt),
     findHeaderOperation(mutation),
   ]);
   return result.results[0];
@@ -218,7 +224,8 @@ export async function applyProfileHeaderOperation(
   identity: SupporterIdentity,
   input: ProfileHeaderOperation,
   image: Uint8Array<ArrayBuffer> | null,
-): Promise<"saved" | "conflict" | "forbidden"> {
+  decode: (image: Uint8Array<ArrayBuffer>) => Promise<boolean>,
+): Promise<"saved" | "conflict" | "forbidden" | "invalid_image"> {
   const hash = image
     ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", image)), (byte) =>
         byte.toString(16).padStart(2, "0"),
@@ -236,10 +243,21 @@ export async function applyProfileHeaderOperation(
       membershipMode(env),
     ],
   };
-  const operation = await reserveHeaderOperation(mutation);
+  let operation = await findHeaderOperation(mutation).first<HeaderOperation>();
   if (!operation) {
     const own = await readOwnProfileHeader(env, identity);
-    return !own || (image && !own.canReplace) ? "forbidden" : "conflict";
+    if (!own || (image && !own.canReplace)) return "forbidden";
+    const issuedAt = profileHeaderOperationIssuedAt(input.operationId);
+    const now = Date.now();
+    if (
+      own.version !== input.version ||
+      issuedAt <= now - reservationLifetime ||
+      issuedAt > now + maxClockSkew
+    )
+      return "conflict";
+    if (image && !(await decode(image))) return "invalid_image";
+    operation = await reserveHeaderOperation(mutation);
+    if (!operation) return "conflict";
   }
   if (
     operation.viewer_ref !== input.viewerRef ||

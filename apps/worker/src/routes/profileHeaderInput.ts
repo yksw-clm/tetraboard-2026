@@ -4,7 +4,6 @@ import {
   profileHeaderOperationSchema,
   profileHeaderWidth,
 } from "@tetraboard/protocol/profile-header";
-import { decodesAsProfileHeader } from "./profileHeaderDecoder";
 import { readLimitedBody } from "./readLimitedBody";
 
 export async function readProfileHeaderInput(request: Request) {
@@ -34,9 +33,7 @@ export async function readProfileHeaderInput(request: Request) {
   } catch {
     return null;
   }
-  return validProfileHeaderWebp(data.image) && (await decodesAsProfileHeader(data.image))
-    ? data
-    : null;
+  return validProfileHeaderWebp(data.image) ? data : null;
 }
 
 function uint24(view: DataView, offset: number) {

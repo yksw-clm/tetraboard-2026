@@ -23,6 +23,7 @@ import {
   type SupporterIdentity,
 } from "../adapters/payments/supporterAccess";
 import { supporterViewerRef } from "../adapters/payments/supporterViewerRef";
+import { decodesAsProfileHeader } from "./profileHeaderDecoder";
 import { readProfileHeaderInput, validProfileHeaderWebp } from "./profileHeaderInput";
 
 export const ownProfileHeaderRoutes = new Hono<{ Bindings: Env }>();
@@ -65,6 +66,7 @@ ownProfileHeaderRoutes.get(profileHeaderAccountPath, async (c) => {
   const identity = await ownerIdentity(c.req.raw, c.env);
   if (!identity) return c.json({ code: "unauthorized" }, 401);
   const viewerRef = await supporterViewerRef(c.env, identity.accountId, identity.sessionId);
+  c.header("Date", new Date().toUTCString());
   const view = await ownerView(c.env, identity, viewerRef);
   return view ? c.json(view) : c.json({ code: "unauthorized" }, 401);
 });
@@ -77,9 +79,17 @@ ownProfileHeaderRoutes.post(profileHeaderAccountPath, async (c) => {
   const viewerRef = await supporterViewerRef(c.env, identity.accountId, identity.sessionId);
   if (data.input.viewerRef !== viewerRef) return c.json({ code: "session_changed" }, 409);
   if (!(await supporterWritesAvailable(c.env))) return c.json({ code: "unavailable" }, 503);
-  const result = await applyProfileHeaderOperation(c.env, identity, data.input, data.image);
+  const result = await applyProfileHeaderOperation(
+    c.env,
+    identity,
+    data.input,
+    data.image,
+    decodesAsProfileHeader,
+  );
+  if (result === "invalid_image") return c.json({ code: "invalid_input" }, 400);
   if (result === "conflict") return c.json({ code: "version_conflict" }, 409);
   if (result === "forbidden") return c.json({ code: "forbidden" }, 403);
+  c.header("Date", new Date().toUTCString());
   const view = await ownerView(c.env, identity, viewerRef);
   return view ? c.json(view) : c.json({ code: "unauthorized" }, 401);
 });

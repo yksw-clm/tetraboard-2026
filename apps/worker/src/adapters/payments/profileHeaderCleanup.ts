@@ -25,45 +25,27 @@ async function deleteRetiredHeaders(env: CleanupEnv, accountId?: string) {
   const select = db.prepare(
     `SELECT o.version, o.object_key FROM profile_header_operations o
     LEFT JOIN profile_headers h ON h.account_id=o.account_id
-    WHERE o.state='retired' AND h.version IS NOT o.version AND NOT (${uploadActive}) AND
-    ${
-      accountId === undefined
-        ? "(o.object_key IS NOT NULL OR o.expected_version IS NOT h.version)"
-        : "o.account_id=?"
-    }
+    WHERE o.state='retired' AND h.version IS NOT o.version AND NOT (${uploadActive})
+    ${accountId === undefined ? "" : "AND o.account_id=?"}
     ORDER BY o.expires_at_ms, o.version LIMIT ${pageSize}`,
   );
   const { results } = await (accountId === undefined ? select : select.bind(accountId)).all<{
     version: string;
     object_key: string | null;
   }>();
-  if (!results.length) return 0;
+  if (!results.length) return;
   const keys = results.flatMap(({ object_key }) =>
     object_key && validProfileHeaderKey(object_key) ? [object_key] : [],
   );
   if (keys.length) await env.OBJECT_STORAGE.delete(keys);
 
   const versions = results.map(({ version }) => version);
-  const selected = `state='retired' AND version IN (${versions.map(() => "?").join(",")})`;
-  if (accountId === undefined) {
-    // Preserve the operation binding while its expected version is still usable.
-    await db.batch([
-      db
-        .prepare(`UPDATE profile_header_operations SET object_key=NULL WHERE ${selected}`)
-        .bind(...versions),
-      db
-        .prepare(`DELETE FROM profile_header_operations WHERE ${selected}
-        AND expected_version IS NOT
-          (SELECT version FROM profile_headers h WHERE h.account_id=profile_header_operations.account_id)`)
-        .bind(...versions),
-    ]);
-  } else {
-    await db
-      .prepare(`DELETE FROM profile_header_operations WHERE ${selected}`)
-      .bind(...versions)
-      .run();
-  }
-  return results.length;
+  // Retirement means the UUID can no longer be admitted or its expected version has changed.
+  await db
+    .prepare(`DELETE FROM profile_header_operations
+    WHERE state='retired' AND version IN (${versions.map(() => "?").join(",")})`)
+    .bind(...versions)
+    .run();
 }
 
 export async function deleteWithdrawnProfileHeaders(env: CleanupEnv, accountId: string) {

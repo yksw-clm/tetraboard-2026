@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import {
   ownProfileHeaderSchema,
   profileHeaderImageUrl,
+  profileHeaderOperationId,
+  profileHeaderOperationIssuedAt,
   profileHeaderOperationSchema,
   publicProfileHeaderSchema,
 } from "../src/profileHeader";
@@ -26,11 +28,12 @@ test("公開ヘッダーの応答は同一オリジンの画像URLまたは空�
 test("本人用の版と操作IDの境界で保管キーや任意の更新を受理しない", () => {
   const operation = {
     action: "remove" as const,
-    operationId: version,
+    operationId: profileHeaderOperationId(1_790_899_200_000),
     version: null,
     viewerRef: "session",
   };
   expect(profileHeaderOperationSchema.parse(operation)).toEqual(operation);
+  expect(profileHeaderOperationIssuedAt(operation.operationId)).toBe(1_790_899_200_000);
   expect(profileHeaderOperationSchema.safeParse({ ...operation, objectKey: version }).success).toBe(
     false,
   );

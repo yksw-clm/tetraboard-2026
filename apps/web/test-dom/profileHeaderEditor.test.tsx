@@ -1,3 +1,4 @@
+import { profileHeaderOperationIssuedAt } from "@tetraboard/protocol/profile-header";
 import { expect, test } from "bun:test";
 import { MemoryRouter } from "react-router";
 import { ProfilePage } from "../src/features/account/AccountPages";
@@ -61,7 +62,12 @@ test("中央切り抜きをプレビューし、保存失敗後の再送と削�
   const pageView = render(page());
   press(pageView, "プロフィールを編集");
   await flush();
-  ownerRequests()[0]!.respond({ version: null, hasImage: false, canReplace: true, viewerRef });
+  const serverDate = "Sat, 05 Dec 2026 09:00:00 GMT";
+  ownerRequests()[0]!.respond(
+    { version: null, hasImage: false, canReplace: true, viewerRef },
+    200,
+    { Date: serverDate },
+  );
   await flush();
   expect(dialog().textContent).toContain("資格が戻ると自動で再公開");
   const name = dialog().querySelector<HTMLInputElement>('input[name="name"]')!;
@@ -100,6 +106,8 @@ test("中央切り抜きをプレビューし、保存失敗後の再送と削�
     version: null,
     viewerRef,
   });
+  const { operationId } = JSON.parse(String(firstData.get("operation"))) as { operationId: string };
+  expect(profileHeaderOperationIssuedAt(operationId)).toBe(Date.parse(serverDate));
   operations()[0]!.respond({}, 503);
   await flush();
   expect(headerPreview()).not.toBeNull();

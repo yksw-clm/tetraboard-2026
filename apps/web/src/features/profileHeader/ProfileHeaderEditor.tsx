@@ -1,6 +1,7 @@
 import {
   ownProfileHeaderSchema,
   profileHeaderAccountPath,
+  profileHeaderOperationId,
   profileHeaderSourceLimit,
   type OwnProfileHeader,
   type ProfileHeaderOperation,
@@ -14,6 +15,11 @@ const path = `/api${profileHeaderAccountPath}`;
 const requestTimeout = 15_000;
 const allowedHeaderImageTypes = ["image/jpeg", "image/png", "image/webp"];
 type Draft = { image: Blob; src: string } | "remove";
+
+function readServerTime(response: Response) {
+  const ms = Date.parse(response.headers.get("Date") ?? "");
+  return Number.isFinite(ms) ? { ms, capturedAt: performance.now() } : undefined;
+}
 
 type HeaderEditorProps = {
   currentImage?: string;
@@ -63,6 +69,7 @@ function HeaderEditor({
   const write = useRef<AbortController | undefined>(undefined);
   const conversion = useRef(0);
   const preview = useRef<string | undefined>(undefined);
+  const serverTime = useRef<{ ms: number; capturedAt: number } | undefined>(undefined);
   const ownBusy = processing || saving;
   useLayoutEffect(() => {
     onBusyChange(ownBusy);
@@ -107,6 +114,7 @@ function HeaderEditor({
           recheckSupporterSession?.();
           return;
         }
+        serverTime.current = readServerTime(response) ?? serverTime.current;
         setView(next);
         setReadFailed(false);
       } catch {
@@ -183,7 +191,11 @@ function HeaderEditor({
       return;
     const operation = attempt.current ?? {
       action: draft === "remove" ? "remove" : "replace",
-      operationId: crypto.randomUUID(),
+      operationId: profileHeaderOperationId(
+        serverTime.current
+          ? serverTime.current.ms + (performance.now() - serverTime.current.capturedAt)
+          : Date.now(),
+      ),
       version: view.version,
       viewerRef,
     };
@@ -252,6 +264,7 @@ function HeaderEditor({
         recheckSupporterSession?.();
         return;
       }
+      serverTime.current = readServerTime(response) ?? serverTime.current;
       setView(next);
       selectDraft();
       setMessage({
