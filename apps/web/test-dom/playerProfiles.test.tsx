@@ -4,7 +4,11 @@ import { PlayerProfileProvider } from "../src/features/players/PlayerProfileProv
 import { PlayerProfileTrigger } from "../src/features/players/PlayerProfileTrigger";
 import { PlayerProfileCard } from "../src/features/players/PlayerProfileCard";
 import type { PlayerProfile } from "@tetraboard/protocol";
-import { PlayerProfileStore, profileKey } from "../src/features/players/playerProfileStore";
+import {
+  emptyProfileState,
+  PlayerProfileStore,
+  profileKey,
+} from "../src/features/players/playerProfileStore";
 import { AppDialog } from "../src/shared/ui/AppDialog";
 import { PlayerCardView } from "../src/features/room/PlayerCardView";
 import { PlayerAvatar } from "../src/features/room/PlayerAvatar";
@@ -37,6 +41,28 @@ const trigger = (label = "プレイヤー", cpu = false) => (
   </PlayerProfileTrigger>
 );
 const region = () => document.querySelector<HTMLElement>('[role="region"]');
+
+test("プレイヤー情報カードの金色の枠はサーバーが返した場合だけ表示する", () => {
+  const plain = { ...profile, kind: "account", game: "four-reversi" } as const;
+  const gold = { ...plain, avatarFrame: "gold" } as const;
+  const card = (serverProfile?: PlayerProfile) =>
+    wrap(
+      <PlayerProfileCard
+        state={{ ...emptyProfileState, profile: serverProfile ?? null }}
+        localProfile={gold}
+        game="four-reversi"
+        mode="singles"
+        onRetry={() => {}}
+      />,
+    );
+  const selector = '[data-avatar-frame="gold"]';
+  const view = render(card());
+  expect(view.querySelector(selector)).toBeNull();
+  rerender(view, card(plain));
+  expect(view.querySelector(selector)).toBeNull();
+  rerender(view, card(gold));
+  expect(view.querySelector(selector)).not.toBeNull();
+});
 
 test.each([
   { path: "/games/four-shogi", kind: "登録者", newTab: false },

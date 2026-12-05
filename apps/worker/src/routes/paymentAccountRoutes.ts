@@ -1,16 +1,23 @@
 import { supporterMembership } from "@tetraboard/context-payments";
 import { Hono } from "hono";
 import {
+  supporterAvatarFrameInput,
   supporterCancellationInput,
   supporterCheckoutInput,
+  type SupporterAvatarFrame,
   type SupporterManagement,
   type SupporterMembership,
 } from "@tetraboard/protocol";
 import { z } from "zod";
 import { accountIdentityWithSession, accountSessionIdentity } from "../adapters/account/auth";
-import { paymentConfig } from "../adapters/payments/config";
-import { readD1SupporterMemberships } from "../adapters/payments/paymentMemberships";
-import { readRecordedStripeAccount } from "../adapters/payments/stripeAccountBinding";
+import {
+  readConfiguredSupporterMemberships,
+  readSupporterEntitlements,
+} from "../adapters/payments/paymentMemberships";
+import {
+  readSupporterAvatarFrame,
+  saveSupporterAvatarFrame,
+} from "../adapters/payments/supporterAvatarFrame";
 
 import {
   connectSupporter,
@@ -51,14 +58,10 @@ paymentAccountRoutes.get("/account/supporter", async (c) => {
   const { user, sessionId } = identity;
 
   const now = Date.now();
-  const config = paymentConfig(c.env);
-  const membership =
-    user.isAnonymous ||
-    c.env.PAYMENT_ACCOUNT_SETUP_ID ||
-    !config ||
-    !(await readRecordedStripeAccount(c.env.APP_DB, config.livemode))
-      ? supporterMembership([], false, now)
-      : (await readD1SupporterMemberships(c.env.APP_DB, [user.id], now)).get(user.id)!;
+  const memberships = user.isAnonymous
+    ? null
+    : await readConfiguredSupporterMemberships(c.env, [user.id], now);
+  const membership = memberships?.get(user.id) ?? supporterMembership([], false, now);
   return c.json({
     active: membership.active,
     until: membership.until === null ? null : new Date(membership.until).toISOString(),
@@ -83,6 +86,45 @@ paymentAccountRoutes.use(`${supporterBase}/*`, async (c, next) => {
   if (c.req.method === "POST" && c.req.header("Origin") !== c.env.APP_ORIGIN)
     return c.json({ code: "wrong_origin" }, 403);
   await next();
+});
+
+paymentAccountRoutes.get(`${supporterBase}/avatar-frame`, async (c) => {
+  const identity = await accountIdentityWithSession(c.req.raw, c.env);
+  if (!identity) return c.json(supporterSessionRequired, 401);
+  const { user, sessionId } = identity;
+  if (user.isAnonymous || !sessionId)
+    return c.json({ available: false, enabled: false } satisfies SupporterAvatarFrame);
+
+  const entitled = await readSupporterEntitlements(c.env, [user.id], Date.now());
+  const enabled = await readSupporterAvatarFrame(c.env.APP_DB, user.id);
+  const viewerRef = await supporterViewerRef(c.env, user.id, sessionId);
+  return c.json({
+    available: entitled.has(user.id),
+    enabled,
+    viewerRef,
+  } satisfies SupporterAvatarFrame);
+});
+
+paymentAccountRoutes.post(`${supporterBase}/avatar-frame`, async (c) => {
+  const identity = await accountIdentityWithSession(c.req.raw, c.env);
+  if (!identity) return c.json(supporterSessionRequired, 401);
+  const input = supporterAvatarFrameInput.safeParse(await readBoardJson(c.req.raw, 4096));
+  if (!input.success) return c.json({ code: "invalid_input" }, 400);
+  const { user, sessionId } = identity;
+  const forbidden = { message: "金色の枠の設定を変更できません。" };
+  if (user.isAnonymous || !sessionId) return c.json(forbidden, 403);
+
+  const viewerRef = await supporterViewerRef(c.env, user.id, sessionId);
+  if (input.data.viewerRef !== viewerRef) return c.json({ code: "session_changed" }, 409);
+  if (!(await supporterWritesAvailable(c.env))) return c.json(supporterStateUnavailable, 503);
+  const entitled = await readSupporterEntitlements(c.env, [user.id], Date.now());
+  if (!entitled.has(user.id)) return c.json(forbidden, 403);
+  const { enabled } = input.data;
+  if (!(await saveSupporterAvatarFrame(c.env, { accountId: user.id, sessionId }, enabled))) {
+    if (!(await supporterWritesAvailable(c.env))) return c.json(supporterStateUnavailable, 503);
+    return c.json(forbidden, 403);
+  }
+  return c.json({ available: true, enabled, viewerRef } satisfies SupporterAvatarFrame);
 });
 
 async function managementIdentity(request: Request, env: Env) {

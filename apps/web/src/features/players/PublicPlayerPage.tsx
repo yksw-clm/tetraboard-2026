@@ -346,6 +346,7 @@ function PlayerIdentity({
           <PlayerAvatar
             appearance={{ kind: "human", avatarUrl: profile.avatarUrl }}
             className="size-14"
+            frame={profile.avatarFrame}
           />
           <div className="min-w-0">
             <h1 className="m-0 text-xl font-bold wrap-anywhere">{profile.name}</h1>

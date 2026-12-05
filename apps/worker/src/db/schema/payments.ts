@@ -9,6 +9,16 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
+export const supporterAvatarFrames = sqliteTable(
+  "supporter_avatar_frames",
+  {
+    accountId: text("account_id").primaryKey(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull(),
+    updatedAtMs: integer("updated_at_ms").notNull(),
+  },
+  () => [check("supporter_avatar_frames_enabled", sql`enabled IN (0, 1)`)],
+);
+
 export const paymentAccounts = sqliteTable("payment_accounts", {
   accountId: text("account_id").primaryKey().notNull(),
   correlator: text("correlator").notNull().unique(),
