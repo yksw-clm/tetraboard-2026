@@ -1,4 +1,8 @@
-import { configuredMembershipMode } from "./paymentMemberships";
+import {
+  configuredEntitlementSql,
+  configuredMembershipMode,
+  matchedMembershipSql,
+} from "./paymentMemberships";
 import { accountNotDeletedSql } from "../../db/deletionGuard";
 import { databaseNow, paymentWritesOpen, supporterSessionSql } from "./supporterAccess";
 import type { SupporterIdentity } from "./supporterAccess";
@@ -28,10 +32,7 @@ export async function readPublicAvatarFrames(env: Env, accountIds: Iterable<stri
         WHERE u.id IN (${page.map(() => "?").join(",")})
           AND COALESCE(u.isAnonymous, 0) = 0 AND ${accountNotDeletedSql("u.id")}
           AND COALESCE(f.enabled, 1) = 1
-          AND EXISTS (SELECT 1 FROM payment_stripe_accounts p
-            WHERE p.id = 1 AND p.livemode = ? AND length(p.account_id) > 0)
-          AND EXISTS (SELECT 1 FROM payment_subscriptions s
-            WHERE s.account_id = u.id AND s.match_state = 'matched' AND s.member_until_ms > ?)`,
+          AND ${configuredEntitlementSql("u.id", "?", "?")}`,
       ).bind(...page, Number(livemode), now),
     );
   }
@@ -57,8 +58,7 @@ export async function saveSupporterAvatarFrame(
     `INSERT INTO supporter_avatar_frames (account_id,enabled,updated_at_ms)
     SELECT ?1,?3,${databaseNow}
     WHERE ${supporterSessionSql("?1", "?2")} AND ${paymentWritesOpen(env)}
-    AND EXISTS(SELECT 1 FROM payment_subscriptions WHERE account_id=?1
-      AND match_state='matched' AND member_until_ms > ${databaseNow})
+    AND ${matchedMembershipSql("?1", databaseNow)}
     ON CONFLICT(account_id) DO UPDATE
     SET enabled=excluded.enabled, updated_at_ms=excluded.updated_at_ms`,
   )

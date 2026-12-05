@@ -1,3 +1,4 @@
+import { deleteWithdrawnProfileHeaders } from "../../adapters/payments/profileHeaderCleanup";
 import { runDeletionJobs } from "@tetraboard/context-privacy";
 import { matchmakingQueueKeys } from "@tetraboard/protocol";
 import type { AuthEnv } from "../../adapters/account/auth";
@@ -27,6 +28,7 @@ export function processDeletions(env: AuthEnv, accountId?: string) {
         if (job.avatarKey && avatarKeyPattern.test(job.avatarKey))
           await env.OBJECT_STORAGE.delete(job.avatarKey);
         await deletePrivacyImages(env.APP_DB, env.OBJECT_STORAGE, job.id);
+        await deleteWithdrawnProfileHeaders(env, job.id);
       },
       revokeProviderToken: (revocation, claim, permitSend) =>
         revokeProviderToken(env, revocation, claim, permitSend),

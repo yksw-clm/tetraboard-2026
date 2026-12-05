@@ -1,3 +1,4 @@
+import { withdrawProfileHeaderStatements } from "../../adapters/payments/profileHeaderCleanup";
 import { retiredName } from "@tetraboard/context-privacy";
 import type { AuthEnv } from "../../adapters/account/auth";
 import { deactivateDeletedAccountStatements } from "../../adapters/account/deletionWrites";
@@ -24,6 +25,7 @@ export function deletionCascadeStatements(
     ...withdrawBoardStatements(db, deletion),
     ...hideDeletedRoomPlayersStatements(db, deletion, retiredName),
     ...queueDeletionImagesStatements(db, deletion),
+    ...withdrawProfileHeaderStatements(db, deletion),
     ...retireDeletedAccountClaimStatements(db, deletion),
     ...scrubDeletedAccountRecordsStatements(db, deletion),
     ...deactivateDeletedAccountStatements(db, deletion, retiredName),

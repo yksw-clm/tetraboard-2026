@@ -1,3 +1,5 @@
+import { ProfileHeaderImage } from "../profileHeader/ProfileHeaderImage";
+import { useProfileHeader } from "../profileHeader/useProfileHeader";
 import {
   getPlayerGameRatingsContract,
   avatarFramesHeaders,
@@ -163,7 +165,7 @@ function PublicPlayerContent({
   onModeChange: (mode: RoomMode) => void;
   onUnavailable: () => void;
 }) {
-  const { user } = useAccount();
+  const { user, identityGeneration, sessionViewerRef } = useAccount();
   const location = useLocation();
   const profile = usePublicPlayerRequest(
     playerProfileApiUrl(target, game, { includeRating: false }),
@@ -203,6 +205,10 @@ function PublicPlayerContent({
   const historyProfileId = player?.profileId ?? legacyProfileId;
   const ratingsRequestId = ratingProfileId ?? legacyProfileId;
   const leaving = ownProfile || redirectToCanonical;
+  const { src: headerImage } = useProfileHeader(
+    leaving ? null : playerProfileId,
+    `${identityGeneration ?? ""}:${sessionViewerRef ?? ""}`,
+  );
   const history = usePublicPlayerRequest(
     historyProfileId && !leaving
       ? `/api${listPlayerMatchesContract.path.replace(":profileId", historyProfileId)}?${playerGameQuery(game, mode)}`
@@ -248,6 +254,7 @@ function PublicPlayerContent({
     <>
       {!checkingOwnProfile && backButton}
       <AppCard>
+        <ProfileHeaderImage src={headerImage} />
         <PlayerIdentity
           profile={player}
           winsProfileId={player?.profileId ?? confirmedWinsProfileId}

@@ -1,3 +1,4 @@
+import { maintainProfileHeaders } from "./adapters/payments/profileHeaderCleanup";
 import { maintainSupporterWithdrawals } from "./adapters/payments/supporterWithdrawal";
 import { maintainSupporterOperations } from "./adapters/payments/supporterRecovery";
 import {
@@ -66,6 +67,7 @@ export async function runScheduledMaintenance(env: Env, scheduledAt?: number): P
     { name: "tournaments", run: () => recoverTournaments(env) },
     { name: "match-claims", run: () => retryPendingMatchClaims(env.APP_DB) },
     { name: "avatars", run: () => deleteUnusedAvatars(env) },
+    { name: "profile-headers", run: () => maintainProfileHeaders(env) },
     { name: "expired-credentials", run: () => deleteExpiredCredentials(env) },
     {
       name: "room-index-retention",
