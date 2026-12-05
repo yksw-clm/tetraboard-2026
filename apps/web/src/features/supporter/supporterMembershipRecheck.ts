@@ -1,4 +1,4 @@
-import type { BoardFocusRecheck, BoardHistory, SupporterSession } from "../account/useAccount";
+import type { BoardFocusRecheck, SupporterSession } from "../account/useAccount";
 
 export const membershipRequestTimeoutMs = 10_000;
 
@@ -14,10 +14,4 @@ export function beginSupporterFocusRecheck(session: SupporterSession, deadline: 
 
 export function finishSupporterFocusRecheck(session: SupporterSession) {
   focusRechecks.delete(session);
-}
-
-export function boardHistoryMembershipDeadline(history: BoardHistory | undefined) {
-  const check = history?.membership;
-  if (!check || history.hidden || check.finished) return undefined;
-  return (check.deadline ??= performance.now() + membershipRequestTimeoutMs);
 }

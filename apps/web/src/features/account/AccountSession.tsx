@@ -414,7 +414,7 @@ export function AccountLayout() {
       flushSync(() =>
         setState((previous) => ({
           ...previous,
-          boardHistory: { locationKey, hidden: true, membership: {} },
+          boardHistory: { locationKey, hidden: true },
         })),
       );
     };
@@ -426,7 +426,7 @@ export function AccountLayout() {
         advanceAccountRequestGeneration();
         setState((previous) => ({
           ...previous,
-          boardHistory: { locationKey, hidden: false, membership: {} },
+          boardHistory: { locationKey, hidden: false },
         }));
         void refresh(undefined, "history");
       });

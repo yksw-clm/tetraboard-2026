@@ -10,11 +10,13 @@ export default function BoardAppearanceVerification({
   standardShogi,
   saved,
   recheckWhileVisible,
+  boardMembershipDeadline,
   publish,
 }: {
   family: BoardAppearanceFamily;
   page: string;
   recheckWhileVisible: boolean;
+  boardMembershipDeadline?: number;
   publish: (settings: VerifiedBoardAppearance) => void;
   standardShogi: boolean;
   saved: string;
@@ -26,7 +28,7 @@ export default function BoardAppearanceVerification({
     assetScope,
     pending: checking,
     canPrepare,
-  } = useVerifiedBoardAppearance({ page, recheckWhileVisible });
+  } = useVerifiedBoardAppearance({ page, recheckWhileVisible, boardMembershipDeadline });
   const prepared = usePreparedBoardAppearance(
     assetScope,
     page,

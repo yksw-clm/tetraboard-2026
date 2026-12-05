@@ -6,7 +6,7 @@ import {
   accountRequestGeneration,
   isCurrentAccountRequest,
 } from "../features/account/accountRequestScope";
-import { boardHistoryMembershipDeadline } from "../features/supporter/supporterMembershipRecheck";
+import { membershipRequestTimeoutMs } from "../features/supporter/supporterMembershipRecheck";
 import type { BoardAppearanceFamily } from "./boardAppearance";
 import { boardAppearanceFamily } from "./boardAppearanceFamily";
 import { useSavedBoardAppearance } from "./boardAppearanceSettings";
@@ -163,8 +163,11 @@ function AccountBoardAppearance({
     !pending && settings && settings.appearance.selected !== "classic"
       ? supporterSession
       : undefined;
-  if (applied && !retained && (applied.view !== view || applied.session !== displaySession)) {
-    setApplied(undefined);
+  if (applied && !retained) {
+    if (applied.view !== view || applied.session !== displaySession) setApplied(undefined);
+    // 盤を表示していない間も、描画済みの外観には最新の資格期限を使います。
+    else if (settings && applied.expires !== settings.expires)
+      setApplied({ ...applied, expires: settings.expires });
   }
   const reportApplied = useCallback(() => {
     if (
@@ -207,31 +210,25 @@ function AccountBoardAppearance({
   const [boardWait, setBoardWait] = useState<{
     view: typeof view;
     phase: "verification" | "membership" | "assets";
+    deadline: number;
   }>();
   const previousPhase = boardWait?.view === view ? boardWait.phase : undefined;
   let phase: NonNullable<typeof boardWait>["phase"] | undefined;
-  if (pending) {
+  if (pending || (previousPhase === "membership" && waiting)) {
     if (previousPhase === "assets" || (eligible && settings?.assetsPending)) phase = "assets";
-    else if (previousPhase === "membership" || (boardHistory && settings?.checking))
-      phase = "membership";
-    else if (!Verify && (eligible || previousPhase === "verification")) phase = "verification";
+    else if (previousPhase === "membership" || (eligible && Verify)) phase = "membership";
+    else if (previousPhase === "verification" || eligible) phase = "verification";
   }
   if (phase !== previousPhase || (boardWait && boardWait.view !== view))
-    setBoardWait(phase ? { view, phase } : undefined);
+    setBoardWait(
+      phase ? { view, phase, deadline: recheckTime + membershipRequestTimeoutMs } : undefined,
+    );
 
   useEffect(() => {
     if (!boardWait) return;
-    const historyWait = boardWait.phase === "membership";
-    const deadline = historyWait
-      ? boardHistoryMembershipDeadline(boardWait.view.boardHistory)
-      : performance.now() + 10_000;
-    if (deadline === undefined) return;
     const timer = setTimeout(
-      () => {
-        if (!historyWait || !boardWait.view.boardHistory?.membership.finished)
-          setDisplayedView(boardWait.view);
-      },
-      Math.max(0, deadline - performance.now()),
+      () => setDisplayedView(boardWait.view),
+      Math.max(0, boardWait.deadline - performance.now()),
     );
     return () => clearTimeout(timer);
   }, [boardWait]);
@@ -263,6 +260,9 @@ function AccountBoardAppearance({
           standardShogi={game === "shogi"}
           saved={saved}
           recheckWhileVisible={boardVisible || settingsVisible}
+          boardMembershipDeadline={
+            boardWait?.phase === "membership" ? boardWait.deadline : undefined
+          }
           publish={publish}
         />
       )}

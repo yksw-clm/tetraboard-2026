@@ -5,10 +5,7 @@ import type { ReadRoomEntrySession, RoomEntryAccountScope } from "./accountApi";
 
 export type SupporterSession = Readonly<{ profileId: string; viewerRef: string }>;
 export type BoardFocusRecheck = Readonly<{ session: SupporterSession; deadline: number }>;
-export type BoardHistory = Readonly<{
-  hidden: boolean;
-  membership: { deadline?: number; finished?: boolean };
-}>;
+export type BoardHistory = Readonly<{ hidden: boolean }>;
 
 export const AccountContext = createContext<{
   user: AccountProfile | null;
