@@ -264,7 +264,7 @@ Done Whenは全駒・禁止手・詰み・千日手・持将棋・入玉・500�
 - 着手通信は `placeGomokuStone` と0〜14の座標、必須の `roundId`・`positionRevision` を使います。既存リバーシの `placeStone` と0〜7の契約を維持します。禁手設定は待機中のホストだけが変更でき、対局開始時の設定はゲーム状態・対局記録・直前局に保持します。
 - [gomokuMatchStore.ts](../apps/worker/src/adapters/record/gomokuMatchStore.ts) と [gomokuMatchData.ts](../apps/worker/src/adapters/record/gomokuMatchData.ts) が保存・読取り・公開／本人棋譜・集計を接続します。D1の既存テーブルと再送処理を使い、新しいマイグレーションはありません。規則版1の局面列は [replay.ts](../packages/gomoku/src/replay.ts) で全着手を再実行し、途中・最終局面を照合します。
 - [GomokuLobbyPage](../apps/web/src/features/lobby/GomokuLobbyPage.tsx)、[GomokuRoomDetail](../apps/web/src/features/room/GomokuRoomDetail.tsx)、[GomokuMatchReplayView](../apps/web/src/features/room/GomokuMatchReplayView.tsx) を登録します。SVGの15路盤・上下カード・紫テーマ・座標表記を専用の画面で扱い、接続・設定・チャット・スタンプ・棋譜操作を共用します。禁手はクライアントとサーバーで検査し、本人の3秒toastへ接続します。
-- 二人・四人の盤と設定の見本は `shared/gomokuAppearance.ts` の配色と `shared/ui/GomokuBoardSvg.tsx` の盤・石の描画を共用します。交点の入力、回転、最終手の判定は対局・棋譜用の `GomokuBoard` が扱います。
+- 二人・四人の盤と設定の見本は `shared/gomokuPalettes.ts` の配色と `shared/ui/GomokuBoardSvg.tsx` の盤・石の描画を共用します。対局・棋譜用の `GomokuBoard` は入力・回転・最終手を扱い、配色・SVGと同じチャンクに出力します。設定の見本とラジオはダイアログを開いたときに読み込みます。
 - 固定棋譜と境界の確認は[テスト文書](testing.md#五目並べの確認)にまとめています。実機の入力・寸法・音声は自動検証の対象外とし、PRで実施結果または未確認事項を報告します。
 
 ## 四人五目並べの実装

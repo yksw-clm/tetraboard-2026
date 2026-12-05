@@ -1,11 +1,7 @@
 import { Label, RadioGroup } from "@heroui/react";
 import { useId } from "react";
-import {
-  gomokuAppearanceIds,
-  gomokuAppearances,
-  isGomokuAppearanceId,
-  type GomokuAppearance,
-} from "../gomokuAppearance";
+import { gomokuAppearanceIds, isGomokuAppearanceId } from "../gomokuAppearance";
+import { gomokuPalettes, type GomokuAppearance } from "../gomokuPalettes";
 import { AppRadio } from "./AppRadio";
 import { GomokuBoardSvg, GomokuStone, gomokuGridStart } from "./GomokuBoardSvg";
 
@@ -58,7 +54,7 @@ export function GomokuAppearanceChoices({
       <Label className="text-sm text-ink font-[650]">五目並べの盤と石</Label>
       <div className="grid grid-cols-3 gap-2">
         {gomokuAppearanceIds.map((id) => {
-          const palette = gomokuAppearances[id];
+          const palette = gomokuPalettes[id];
           return (
             <AppRadio key={id} value={id} aria-label={palette.label} className="min-w-0">
               <AppRadio.Content className="w-full flex-col gap-1 rounded-control py-1 text-xs">

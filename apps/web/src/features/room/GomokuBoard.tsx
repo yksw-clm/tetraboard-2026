@@ -5,7 +5,7 @@ import type { GomokuState, Position } from "@tetraboard/gomoku";
 import type { QuarterTurn } from "./boardRotation";
 import { useBoardMotion } from "./useBoardMotion";
 import type { BoardMotionContext } from "./boardMotion";
-import { gomokuAppearances, isGomokuAppearanceId } from "../../shared/gomokuAppearance";
+import { getGomokuPalette, gomokuPalettes } from "../../shared/gomokuPalettes";
 import {
   GomokuBoardSvg,
   GomokuStone,
@@ -40,7 +40,7 @@ export function GomokuBoard({
     cells: game.board,
     destination: game.lastMove,
   });
-  const palette = gomokuAppearances[isGomokuAppearanceId(appearance) ? appearance : "classic"];
+  const palette = getGomokuPalette(appearance) ?? gomokuPalettes.classic;
   const stoneGradientId = useId();
   const display = (x: number, y: number) =>
     boardPositionForDisplay({ x, y }, boardSize, ((4 - rotation) % 4) as QuarterTurn);

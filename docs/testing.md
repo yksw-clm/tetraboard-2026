@@ -739,6 +739,8 @@ bun run --cwd apps/worker test test/testEnvironment.test.ts test/admin.test.ts t
 
 五目並べと四人五目並べの3セットは `apps/web/test-dom/gomokuAppearance.test.tsx` で盤と見本の配色、石の輪郭、五連と最終手の強調を照合します。手動確認は同じ保存棋譜の同じ局面でセットを切り替え、PC・狭幅で全席と盤の寸法、交点、回転後の表示を比較します。
 
+ビルドしたWebで、五目の選択欄のJSが404または応答待ちの状態で設定を開閉し、両ゲームで交点への着手、保存棋譜の前後送り、共通の効果音スイッチを操作できることを確認します。
+
 各色最終手の更新・入力不変・脱落時の保持・旧棋譜の復元は `packages/four-gomoku/test/replay.test.ts`、旧進行局の復元はWorkerの `fourGomokuRoom.test.ts` で確認します。Webの `fourGomoku.test.tsx` は各色の輪・最新手の点・前後操作と回転・初期局面・チーム案内の削除、`gomoku.test.tsx` は白黒とも最新1手だけの輪と点、`profileSelection.test.tsx` は四人五目並べのダブルスと選択復元を確認します。375px幅とPCでの文字・余白・輪の視認性、実タップ位置は手動確認対象です。
 
 | 確認する契約                                                                                                  | テストの入口                                                                             |

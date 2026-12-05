@@ -1,9 +1,5 @@
 import type { ReactNode } from "react";
-import {
-  gomokuStoneColors,
-  type GomokuAppearance,
-  type GomokuStoneColor,
-} from "../gomokuAppearance";
+import { gomokuStoneColors, type GomokuAppearance, type GomokuStoneColor } from "../gomokuPalettes";
 
 export const gomokuBoardSize = 15;
 export const gomokuBoardExtent = 15.75;
