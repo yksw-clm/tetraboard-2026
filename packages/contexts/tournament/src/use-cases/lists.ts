@@ -56,6 +56,7 @@ export async function publicTournamentList(
   cursor: string | undefined,
   now: number,
   readAvatarFrames?: (accounts: readonly string[]) => Promise<ReadonlySet<string>>,
+  tiedWinnersOnly = false,
 ): Promise<TournamentList> {
   const result = await ports.store.listRows(game, cursor);
   const rows = result.slice(0, 20);
@@ -70,13 +71,20 @@ export async function publicTournamentList(
     }
   }
   const frames = await readAvatarFrames?.(
-    [...winners.values()].flatMap((group) =>
-      group.flatMap(({ accountId }) => (accountId ? [accountId] : [])),
-    ),
+    [...winners.values()]
+      .filter((group) => !tiedWinnersOnly || group.length > 1)
+      .flatMap((group) => group.flatMap(({ accountId }) => (accountId ? [accountId] : []))),
   );
-  const tournaments = rows.map((row) =>
-    listItem(row, winners.get(row.key) ?? [], now, ports.policy, frames),
-  );
+  const tournaments = rows.map((row) => {
+    const group = winners.get(row.key) ?? [];
+    return listItem(
+      row,
+      group,
+      now,
+      ports.policy,
+      !tiedWinnersOnly || group.length > 1 ? frames : undefined,
+    );
+  });
   const last = rows.at(-1);
   return {
     tournaments,

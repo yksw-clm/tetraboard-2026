@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   avatarFrameMaxAgeMs,
   avatarFrameRefreshMs,
+  tiedWinnerAvatarFrames,
   type TournamentListItem,
 } from "@tetraboard/protocol";
 import type { GameId } from "@tetraboard/protocol/games";
@@ -49,6 +50,7 @@ export function useTournamentList(game: Game) {
   const request = useRef<AbortController | null>(null);
   const pageCount = useRef(1);
   const consumedCursors = useRef(new Set<string>());
+  const pagesWithTies = useRef(new Set<string | undefined>());
   const currentPage = page.game === game ? page : emptyPage(game);
 
   useEffect(() => {
@@ -89,36 +91,51 @@ export function useTournamentList(game: Game) {
     try {
       const collected = new Map<number, TimedTournament>();
       const seenCursors = new Set<string>();
+      const nextPagesWithTies = new Set<string | undefined>();
       let cursor: string | undefined;
       let nextCursor: string | null = null;
       let loadedPages = 0;
       do {
         if (cursor) seenCursors.add(cursor);
         const expiresAt = Date.now() + avatarFrameMaxAgeMs;
-        const data = await readTournamentList(game, cursor, controller.signal, readFrames);
+        const frameScope = readFrames
+          ? "1"
+          : !savingFrame.current && pagesWithTies.current.has(cursor)
+            ? tiedWinnerAvatarFrames
+            : undefined;
+        const data = await readTournamentList(game, cursor, controller.signal, frameScope);
         if (controller.signal.aborted) return;
         checkPage(game, data.tournaments, data.nextCursor, seenCursors);
-        for (const tournament of data.tournaments)
+        for (const tournament of data.tournaments) {
+          const tied = tournament.winners.length > 1;
+          if (tied) nextPagesWithTies.add(cursor);
           collected.set(tournament.id, {
             ...tournament,
-            ...(readFrames ? { winnerSnapshot: { winners: tournament.winners, expiresAt } } : {}),
+            ...(frameScope === "1" || (tied && frameScope === tiedWinnerAvatarFrames)
+              ? { winnerSnapshot: { winners: tournament.winners, expiresAt } }
+              : {}),
           });
+        }
         nextCursor = data.nextCursor;
         cursor = nextCursor ?? undefined;
         loadedPages++;
       } while (cursor && loadedPages < pageCount.current);
       pageCount.current = loadedPages;
       consumedCursors.current = seenCursors;
+      pagesWithTies.current = nextPagesWithTies;
       if (readFrames) nextFrameCheck.current = startedAt + avatarFrameRefreshMs;
       setPage((previous) => {
         const prior = new Map(previous.tournaments.map((item) => [item.id, item]));
         let recheckWinners = false;
         const tournaments = [...collected.values()].map((item) => {
-          if (readFrames || item.status !== "finished") return item;
+          if (item.winnerSnapshot || item.status !== "finished") return item;
+          // 同率の行順は公開IDの編集で変わるため、枠付き応答の行と結び付けられません。
+          if (item.winners.length > 1) return item;
           const snapshot = prior.get(item.id)?.winnerSnapshot;
-          // Retain the whole framed rendering from one response. A list update
-          // can invalidate that rendering, but never supplies its frame to a new row.
-          if (snapshot && winnerPresentation(item.winners) === winnerPresentation(snapshot.winners))
+          if (
+            snapshot?.winners.length === 1 &&
+            winnerPresentation(item.winners) === winnerPresentation(snapshot.winners)
+          )
             return { ...item, winnerSnapshot: snapshot };
           recheckWinners ||= Boolean(
             previous.loaded && !savingFrame.current && item.winners.length,
@@ -154,6 +171,7 @@ export function useTournamentList(game: Game) {
     nextFrameCheck.current = 0;
     pageCount.current = 1;
     consumedCursors.current = new Set();
+    pagesWithTies.current = new Set();
     const timeout = window.setTimeout(() => void refresh(), 0);
     const interval = window.setInterval(() => void refresh(), 5000);
     const reset = () => {
@@ -216,11 +234,18 @@ export function useTournamentList(game: Game) {
     try {
       const expiresAt = Date.now() + avatarFrameMaxAgeMs;
       const readFrames = !savingFrame.current;
-      const data = await readTournamentList(game, cursor, controller.signal, readFrames);
+      const data = await readTournamentList(
+        game,
+        cursor,
+        controller.signal,
+        readFrames ? "1" : undefined,
+      );
       if (controller.signal.aborted) return;
       const seenCursors = new Set([...consumedCursors.current, cursor]);
       checkPage(game, data.tournaments, data.nextCursor, seenCursors);
       consumedCursors.current = seenCursors;
+      if (data.tournaments.some((tournament) => tournament.winners.length > 1))
+        pagesWithTies.current.add(cursor);
       pageCount.current++;
       setPage((previous) => ({
         game,

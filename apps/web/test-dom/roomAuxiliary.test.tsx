@@ -13,7 +13,7 @@ import {
 } from "../test/fixtures/fourShogiFixtures";
 import { replayMatch } from "../test/fixtures/matchReplayFixtures";
 import { membership, waitingRoom } from "../test/fixtures/rooms";
-import { act, flush, requests, renderHook, render, rerender } from "./harness";
+import { act, clock, flush, requests, renderHook, render, rerender } from "./harness";
 
 test("チャットのアイコンは同名でも送信者IDで選び、画像なし・退室済みは仮アイコン", async () => {
   const images: HTMLImageElement[] = [];
@@ -114,6 +114,139 @@ test("チャットのアイコンは同名でも送信者IDで選び、画像な
   } finally {
     window.Image = NativeImage;
   }
+});
+
+test("退室後の発言は直前局で確認した発言にだけ金枠を表示する", async () => {
+  const { room } = finishedShogiRound();
+  const lastRound = room.lastRound!;
+  const sender = lastRound.players[0]!;
+  room.players = room.players.filter((player) => player.id !== sender.id);
+  const messages = ["前々局", "開始境界", "直前局", "終了境界", "局不明"].map((text, index) => ({
+    id: crypto.randomUUID(),
+    kind: "player" as const,
+    senderId: sender.id,
+    senderName: sender.name,
+    text,
+    sentAtMs: 1000 + index * 100,
+  }));
+  function Chat({ instanceId }: { instanceId: string }) {
+    const currentRoom = { ...room, instanceId };
+    const chat = useRoomChat({
+      room: currentRoom,
+      membership: null,
+      messages,
+      notifications: [],
+      connected: true,
+      remoteError: null,
+      sendChat: () => false,
+      clearRemoteError: () => {},
+    });
+    return (
+      <RoomChat
+        chat={chat}
+        visible
+        session={{
+          room: currentRoom,
+          chatMessages: messages,
+          membership: null,
+          authenticated: false,
+          connection: "接続済み",
+          interactionReady: false,
+          pendingStamp: false,
+        }}
+      />
+    );
+  }
+  const view = render(<Chat instanceId={room.instanceId} />);
+  clock.advance(0);
+  const first = requests.find(({ url }) => url === "/api/avatar-frames")!;
+  const batch = JSON.parse(String(first.init.body)) as { messageId?: string; source: string }[];
+  const gold = { avatarFrame: "gold" };
+  first.respond(
+    batch.map((item) =>
+      item.source === "result" || item.messageId === messages[2]!.id ? gold : {},
+    ),
+  );
+  await flush();
+  const framed = () =>
+    [...view.querySelectorAll("li[data-message-id]")]
+      .filter((row) => row.querySelector('[data-avatar-frame="gold"]'))
+      .map((row) => row.getAttribute("data-message-id"));
+  expect(framed()).toEqual([messages[2]!.id]);
+  rerender(view, <Chat instanceId={crypto.randomUUID()} />);
+  expect(framed()).toEqual([]);
+  clock.advance(0);
+  requests.at(-1)!.respond(batch.map(() => ({})));
+  await flush();
+  expect(framed()).toEqual([]);
+});
+
+test("続行中の退室通知で古い照合を破棄し、同じ部屋の局内発言だけに枠を戻す", async () => {
+  const room = playingShogiRoom();
+  const sender = room.players[0]!;
+  const sent = ["対局前", "対局中"].map((text, index) => ({
+    id: crypto.randomUUID(),
+    kind: "player" as const,
+    senderId: sender.id,
+    senderName: sender.name,
+    text,
+    sentAtMs: room.clock.turnStartedAt + (index === 0 ? -1 : 1),
+  }));
+  const departure = {
+    id: crypto.randomUUID(),
+    kind: "system" as const,
+    event: "left" as const,
+    text: "退室しました",
+    sentAtMs: room.clock.turnStartedAt + 2,
+  };
+  function Chat({ messages }: { messages: ChatEntry[] }) {
+    const chat = useRoomChat({
+      room,
+      membership: null,
+      messages,
+      notifications: [],
+      connected: true,
+      remoteError: null,
+      sendChat: () => false,
+      clearRemoteError: () => {},
+    });
+    return (
+      <RoomChat
+        chat={chat}
+        visible
+        session={{
+          room,
+          chatMessages: messages,
+          membership: null,
+          authenticated: false,
+          connection: "接続済み",
+          interactionReady: false,
+          pendingStamp: false,
+        }}
+      />
+    );
+  }
+  const view = render(<Chat messages={sent} />);
+  const gold = { avatarFrame: "gold" };
+  const frames = () =>
+    [...view.querySelectorAll("li[data-message-id]")]
+      .filter((row) => row.querySelector('[data-avatar-frame="gold"]'))
+      .map((row) => row.getAttribute("data-message-id"));
+  clock.advance(0);
+  requests[0]!.respond([gold, gold]);
+  await flush();
+  expect(frames()).toEqual(sent.map(({ id }) => id));
+  clock.advance(45_000);
+
+  rerender(view, <Chat messages={[...sent, departure]} />);
+  expect(frames()).toEqual([]);
+  clock.advance(0);
+  expect(requests).toHaveLength(3);
+  expect(requests[2]!.init.body).toEqual(requests[0]!.init.body);
+  requests[1]!.respond([gold, gold]);
+  requests[2]!.respond([{}, gold]);
+  await flush();
+  expect(frames()).toEqual([sent[1]!.id]);
 });
 
 test("チャットはタブ・resize相当の再描画で下書きを保持し、自己メッセージ確定だけで消す", () => {

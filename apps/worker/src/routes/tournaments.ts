@@ -1,6 +1,7 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import {
   avatarFramesHeader,
+  tiedWinnerAvatarFrames,
   tournamentIdSchema,
   tournamentLobbySectionsQuerySchema,
   tournamentLobbySectionsSchema,
@@ -63,6 +64,7 @@ async function recoverLobbyOverdue(
 tournamentRoutes.get("/tournaments", async (c) => {
   const query = tournamentListQuerySchema.safeParse(c.req.query());
   if (!query.success) return c.json({ message: "取得条件が正しくありません。" }, 400);
+  const frameScope = c.req.header(avatarFramesHeader);
   return c.json(
     tournamentListSchema.parse(
       await publicTournamentList(
@@ -70,9 +72,10 @@ tournamentRoutes.get("/tournaments", async (c) => {
         query.data.game,
         query.data.cursor,
         Date.now(),
-        c.req.header(avatarFramesHeader) === "1"
+        frameScope === "1" || frameScope === tiedWinnerAvatarFrames
           ? (ids) => tryPublicAvatarFrames(c.env, ids)
           : undefined,
+        frameScope === tiedWinnerAvatarFrames,
       ),
     ),
   );

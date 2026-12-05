@@ -1,4 +1,10 @@
-import { avatarFramesBatchSize, avatarFramesHeaders } from "@tetraboard/protocol";
+import {
+  avatarFramesBatchSize,
+  avatarFramesHeader,
+  avatarFramesHeaders,
+  avatarPresets,
+  tiedWinnerAvatarFrames,
+} from "@tetraboard/protocol";
 import { expect, test } from "vitest";
 import { writeMatch } from "../src/flows/matchSave/snapshot";
 import { markGoogleSession } from "./accountFixtures";
@@ -225,4 +231,77 @@ test("保存待ちの確認中に D1 へ公開された直前局は、同じ部�
   );
   expect(await archived.json()).toEqual([{ avatarFrame: "gold" }, {}]);
   expect(calls).toBe(1);
+});
+
+test("同じ名前と画像の同率優勝者は公開ID編集で並び替わり、枠付き応答だけが違いを表す", async () => {
+  const active = await supporter();
+  const plain = await registered();
+  const key = crypto.randomUUID();
+  const tournamentId = 104;
+  const preset = avatarPresets[0]!.id;
+  await db
+    .prepare(`INSERT INTO tournaments
+    (key,public_id,name,starts_at_ms,ends_at_ms,published,finalized_at_ms,created_at_ms,updated_at_ms)
+    VALUES (?,?,'同率優勝',1000,2000,1,3000,0,0)`)
+    .bind(key, tournamentId)
+    .run();
+  for (const [account, username, id] of [
+    [active, "a_tied_winner", "00000000-0000-4000-8000-000000000100"],
+    [plain, "b_tied_winner", "00000000-0000-4000-8000-000000000101"],
+  ] as const) {
+    await db.batch([
+      db
+        .prepare("UPDATE user SET username=?,avatarPresetId=? WHERE id=?")
+        .bind(username, preset, account.id),
+      db
+        .prepare(
+          "INSERT INTO tournament_entries(id,tournament_key,account_id,entered_at_ms) VALUES(?,?,?,0)",
+        )
+        .bind(id, key, account.id),
+      db
+        .prepare(
+          "INSERT INTO tournament_scores(entry_id,tournament_key,games,final_rank) VALUES(?,?,1,1)",
+        )
+        .bind(id, key),
+    ]);
+  }
+  const soloKey = crypto.randomUUID();
+  const soloEntry = crypto.randomUUID();
+  await db.batch([
+    db
+      .prepare(`INSERT INTO tournaments
+      (key,public_id,name,starts_at_ms,ends_at_ms,published,finalized_at_ms,created_at_ms,updated_at_ms)
+      VALUES (?,105,'単独優勝',1000,2000,1,3000,0,0)`)
+      .bind(soloKey),
+    db
+      .prepare(
+        "INSERT INTO tournament_entries(id,tournament_key,account_id,entered_at_ms) VALUES(?,?,?,0)",
+      )
+      .bind(soloEntry, soloKey, active.id),
+    db
+      .prepare(
+        "INSERT INTO tournament_scores(entry_id,tournament_key,games,final_rank) VALUES(?,?,1,1)",
+      )
+      .bind(soloEntry, soloKey),
+  ]);
+  async function readWinners(frameScope?: string, id = tournamentId) {
+    const response = await webRequest("/api/tournaments", {
+      headers: frameScope ? { [avatarFramesHeader]: frameScope } : {},
+    }).response;
+    expect(response.status).toBe(200);
+    const { tournaments } = await response.json<{
+      tournaments: { id: number; winners: unknown[] }[];
+    }>();
+    return tournaments.find((tournament) => tournament.id === id)!.winners;
+  }
+  const before = await readWinners();
+  const framed = await readWinners("1");
+  expect(before).toEqual(Array(2).fill({ name: "登録名", avatarUrl: expect.any(String) }));
+  expect(framed).toEqual([{ ...(before[0] as object), avatarFrame: "gold" }, before[1]]);
+  await db.prepare("UPDATE user SET username='z_tied_winner' WHERE id=?").bind(active.id).run();
+  expect(await readWinners()).toEqual(before);
+  expect(await readWinners("1")).toEqual([framed[1], framed[0]]);
+  expect(await readWinners(tiedWinnerAvatarFrames)).toEqual([framed[1], framed[0]]);
+  expect(await readWinners(tiedWinnerAvatarFrames, 105)).toEqual([before[0]]);
+  expect(await readWinners("1", 105)).toEqual([framed[0]]);
 });

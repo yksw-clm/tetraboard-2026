@@ -5,11 +5,17 @@ import { z } from "zod";
 import { resolveMatchParticipantsBatch } from "../record/matchProfiles";
 import { validPublicProfileInput } from "../account/profilePolicy";
 
-type RoomTarget = Extract<AvatarFrameTarget, { source: "room" | "result" }>;
+type RoomTarget = Extract<AvatarFrameTarget, { source: "room" | "result" | "room-chat" }>;
+type ResultTarget = Extract<RoomTarget, { source: "result" | "room-chat" }>;
 const markers = (values: readonly unknown[]) => values.map(() => "?").join(",");
 const unique = <T>(values: T[]) => [...new Set(values)];
 const roomKey = ({ roomId, instanceId }: RoomTarget) => `${roomId}:${instanceId}`;
-type MatchSubjects = MatchParticipantIdentityRecord & { roomId: string; instanceId: string };
+type MatchSubjects = MatchParticipantIdentityRecord & {
+  roomId: string;
+  instanceId: string;
+  startedAtMs: number | null;
+  endedAtMs: number | null;
+};
 const player = { id: z.uuid(), name: z.string() };
 const participantsSchema = z
   .array(
@@ -25,6 +31,12 @@ const participantsSchema = z
   )
   .max(4);
 
+function finishedResult(target: AvatarFrameTarget): target is ResultTarget {
+  return (
+    target.source === "result" || (target.source === "room-chat" && target.phase === "finished")
+  );
+}
+
 function readRooms(
   env: Env,
   targets: AvatarFrameTarget[],
@@ -32,7 +44,8 @@ function readRooms(
 ) {
   const groups = new Map<string, RoomTarget[]>();
   for (const target of targets) {
-    if (target.source !== "room" && target.source !== "result") continue;
+    if (target.source !== "room" && target.source !== "result" && target.source !== "room-chat")
+      continue;
     if (target.source === "result" && matchesById.has(target.matchId)) continue;
     const key = roomKey(target);
     const group = groups.get(key);
@@ -43,10 +56,15 @@ function readRooms(
     [...groups].map(async ([key, group]) => {
       const { roomId, instanceId } = group[0]!;
       const matches = unique(
-        group.flatMap((target) => (target.source === "result" ? [target.matchId] : [])),
+        group.flatMap((target) =>
+          finishedResult(target) && !matchesById.has(target.matchId) ? [target.matchId] : [],
+        ),
+      );
+      const messages = unique(
+        group.flatMap((target) => (target.source === "room-chat" ? [target.messageId] : [])),
       );
       const subjects = await env.GAME_ROOM.getByName(roomId)
-        .readAvatarFrameSubjects(instanceId, matches)
+        .readAvatarFrameSubjects(instanceId, matches, messages)
         .catch(() => null);
       return [key, subjects] as const;
     }),
@@ -60,11 +78,13 @@ async function readMatches(db: D1Database, ids: string[]) {
     .prepare(
       `SELECT id, json_extract(record_json, '$.roomId') AS roomId,
         json_extract(record_json, '$.instanceId') AS instanceId,
+        json_extract(record_json, '$.startedAtMs') AS startedAtMs,
+        json_extract(record_json, '$.endedAtMs') AS endedAtMs,
         json_extract(record_json, '$.participants') AS participants
       FROM matches WHERE id IN (${markers(ids)})`,
     )
     .bind(...ids)
-    .all<{ id: string; roomId: string; instanceId: string; participants: string | null }>();
+    .all<Omit<MatchSubjects, "participants"> & { participants: string | null }>();
   for (const { participants, ...row } of rows.results) {
     const parsed = participantsSchema.safeParse(participants && JSON.parse(participants));
     matches.set(row.id, { ...row, participants: parsed.success ? parsed.data : [] });
@@ -124,14 +144,19 @@ async function resolveMatchSubjects(
 
 async function readMatchAndRoomSubjects(env: Env, targets: AvatarFrameTarget[]) {
   const db = env.APP_DB;
-  const ids = unique(targets.flatMap((target) => ("matchId" in target ? [target.matchId] : [])));
+  const ids = unique(
+    targets.flatMap((target) =>
+      target.source === "match" || finishedResult(target) ? [target.matchId] : [],
+    ),
+  );
   const matches = await readMatches(db, ids);
   const rooms = await readRooms(env, targets, matches);
   const missing = unique(
     targets.flatMap((target) =>
-      target.source === "result" &&
+      finishedResult(target) &&
       !matches.has(target.matchId) &&
-      rooms.get(roomKey(target))?.result?.id !== target.matchId
+      rooms.get(roomKey(target))?.result?.id !== target.matchId &&
+      (target.source === "result" || rooms.get(roomKey(target))?.chat?.matchId === target.matchId)
         ? [target.matchId]
         : [],
     ),
@@ -142,9 +167,53 @@ async function readMatchAndRoomSubjects(env: Env, targets: AvatarFrameTarget[]) 
   return { matches, rooms, pending };
 }
 
+type RoomAndMatchSubjects = Awaited<ReturnType<typeof readMatchAndRoomSubjects>>;
+
+function resultInRoom(target: ResultTarget, { matches, pending }: RoomAndMatchSubjects) {
+  const record = matches.get(target.matchId) ?? pending.get(roomKey(target))?.record;
+  if (
+    record?.id === target.matchId &&
+    record.roomId === target.roomId &&
+    record.instanceId === target.instanceId
+  )
+    return record;
+}
+
+function accountForParticipant(record: MatchSubjects | undefined, playerId: string) {
+  const player = record?.participants.find((participant) => participant.id === playerId);
+  return player?.kind === "human" && !player.retired ? (player.accountId ?? undefined) : undefined;
+}
+
+function accountForRoomChat(
+  target: Extract<RoomTarget, { source: "room-chat" }>,
+  sources: RoomAndMatchSubjects,
+) {
+  const room = sources.rooms.get(roomKey(target));
+  if (!room?.chat || room.chat.matchId !== target.matchId || room.chat.phase !== target.phase)
+    return;
+  const message = room.chat.messages.find(({ id }) => id === target.messageId);
+  if (!message) return;
+  if (target.phase === "playing")
+    return room.seats.find(({ playerId }) => playerId === message.senderId)?.accountId;
+  const result = resultInRoom(target, sources);
+  if (!result) return;
+  const { startedAtMs, endedAtMs } = result;
+  // 開始・終了と同じ時刻の発言は、時刻だけでは局に属するか判断できません。
+  if (
+    typeof startedAtMs !== "number" ||
+    typeof endedAtMs !== "number" ||
+    !Number.isSafeInteger(startedAtMs) ||
+    !Number.isSafeInteger(endedAtMs) ||
+    startedAtMs <= 0 ||
+    !(message.sentAtMs > startedAtMs && message.sentAtMs < endedAtMs)
+  )
+    return;
+  return accountForParticipant(result, message.senderId);
+}
+
 export async function resolveAvatarFrameSubjects(env: Env, targets: AvatarFrameTarget[]) {
   const db = env.APP_DB;
-  const [profiles, authors, { matches, rooms, pending }] = await Promise.all([
+  const [profiles, authors, sources] = await Promise.all([
     readProfiles(
       db,
       unique(targets.flatMap((target) => (target.source === "profile" ? [target.profileId] : []))),
@@ -161,28 +230,16 @@ export async function resolveAvatarFrameSubjects(env: Env, targets: AvatarFrameT
         return profiles.get(target.profileId);
       case "chat":
         return authors.get(`${target.tournamentId}:${target.messageId}`);
+      case "room-chat":
+        return accountForRoomChat(target, sources);
       case "room":
-        return rooms.get(roomKey(target))?.seats.find((seat) => seat.playerId === target.playerId)
-          ?.accountId;
+        return sources.rooms
+          .get(roomKey(target))
+          ?.seats.find((seat) => seat.playerId === target.playerId)?.accountId;
       case "match":
-      case "result": {
-        const record = matches.get(target.matchId);
-        const pendingRecord =
-          target.source === "result" ? pending.get(roomKey(target))?.record : undefined;
-        if (
-          record &&
-          target.source === "result" &&
-          (record.roomId !== target.roomId || record.instanceId !== target.instanceId)
-        )
-          return;
-        const participants =
-          record?.participants ??
-          (pendingRecord?.id === target.matchId ? pendingRecord.participants : []);
-        const player = participants.find((p) => p.id === target.playerId);
-        return player?.kind === "human" && !player.retired
-          ? (player.accountId ?? undefined)
-          : undefined;
-      }
+        return accountForParticipant(sources.matches.get(target.matchId), target.playerId);
+      case "result":
+        return accountForParticipant(resultInRoom(target, sources), target.playerId);
     }
   });
 }

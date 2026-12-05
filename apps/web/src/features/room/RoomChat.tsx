@@ -2,7 +2,7 @@ import { registrationMatchId } from "../account/guestRegistration";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppTextField } from "../../shared/ui/AppTextField";
-import { chatCharacterLimit, countCharacters } from "@tetraboard/protocol";
+import { chatCharacterLimit, countCharacters, type AvatarFrameTarget } from "@tetraboard/protocol";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppAvatar } from "../../shared/ui/AppAvatar";
 import { AppIcon } from "../../shared/ui/AppIcon";
@@ -37,6 +37,9 @@ export function RoomChat({
   const [expandedMessage, setExpandedMessage] = useState<string | null>(null);
   const { room, chatMessages: messages, membership, authenticated, connection } = session;
   const lastMatchId = registrationMatchId(room);
+  const lastDepartureId = messages.findLast(
+    (message) => message.kind === "system" && message.event === "left",
+  )?.id;
   const count = countCharacters(chat.input);
   const canSend =
     authenticated &&
@@ -130,6 +133,34 @@ export function RoomChat({
               );
             const hidden = chat.hiddenSenders.includes(message.senderId);
             const sender = room.players.find((player) => player.id === message.senderId);
+            const scope = { roomId: room.id, instanceId: room.instanceId };
+            let frameTarget: AvatarFrameTarget | undefined;
+            if (connection === "接続済み") {
+              if (sender?.kind === "human" && !sender.retired) {
+                frameTarget =
+                  room.status === "playing"
+                    ? {
+                        source: "room-chat",
+                        ...scope,
+                        phase: "playing",
+                        matchId: room.roundId,
+                        messageId: message.id,
+                      }
+                    : { source: "room", ...scope, playerId: sender.id };
+              } else if (
+                !sender &&
+                lastMatchId &&
+                room.lastRound?.players.some((player) => player.id === message.senderId)
+              ) {
+                frameTarget = {
+                  source: "room-chat",
+                  ...scope,
+                  phase: "finished",
+                  matchId: lastMatchId,
+                  messageId: message.id,
+                };
+              }
+            }
             return (
               <li
                 key={message.id}
@@ -160,28 +191,8 @@ export function RoomChat({
                 </div>
                 <AppAvatar
                   src={sender?.kind === "human" && !sender.retired ? sender.avatarUrl : null}
-                  frameTarget={
-                    connection === "接続済み"
-                      ? sender?.kind === "human" && !sender.retired
-                        ? {
-                            source: "room",
-                            roomId: room.id,
-                            instanceId: room.instanceId,
-                            playerId: sender.id,
-                          }
-                        : !sender &&
-                            lastMatchId &&
-                            room.lastRound?.players.some((player) => player.id === message.senderId)
-                          ? {
-                              source: "result",
-                              roomId: room.id,
-                              instanceId: room.instanceId,
-                              matchId: lastMatchId,
-                              playerId: message.senderId,
-                            }
-                          : undefined
-                      : undefined
-                  }
+                  frameTarget={frameTarget}
+                  frameRevision={frameTarget?.source === "room-chat" ? lastDepartureId : undefined}
                   label={`${message.senderName}のアイコン`}
                   className="col-start-1 row-start-1 row-span-2 self-start size-[34px] [&_svg]:size-5"
                 />

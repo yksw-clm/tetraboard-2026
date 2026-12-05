@@ -206,8 +206,8 @@ export class GameRoom extends DurableObject<Env> {
     return profiles.resolvePlayerProfile(this.runtime, instanceId, playerId);
   }
 
-  async readAvatarFrameSubjects(instanceId: string, roundIds: string[]) {
-    return avatarFrameSubjects(this.runtime, instanceId, roundIds);
+  async readAvatarFrameSubjects(instanceId: string, roundIds: string[], messageIds: string[] = []) {
+    return avatarFrameSubjects(this.runtime, instanceId, roundIds, messageIds);
   }
 
   async refreshLobbyIndex(expectedInstanceId: string | null, expectedRevision: number) {

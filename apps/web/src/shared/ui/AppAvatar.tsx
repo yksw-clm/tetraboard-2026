@@ -9,14 +9,16 @@ export function AppAvatar({
   label = "",
   frame,
   frameTarget,
+  frameRevision,
 }: {
   src: string | null;
   className?: string;
   label?: string;
   frame?: "gold";
   frameTarget?: AvatarFrameTarget;
+  frameRevision?: string;
 }) {
-  const currentFrame = usePublicAvatarFrame(frameTarget) ?? frame;
+  const currentFrame = usePublicAvatarFrame(frameTarget, frameRevision) ?? frame;
   return (
     <Avatar
       data-avatar-frame={currentFrame}

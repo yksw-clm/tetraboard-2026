@@ -84,3 +84,84 @@ test("復元と切断で古い応答を破棄し、ルーム世代の照合後�
   await flush();
   expect(view.querySelector(selector)).toBeNull();
 });
+
+const roomSeat = {
+  source: "room",
+  roomId: "12345",
+  instanceId: "10000000-0000-4000-8000-000000000003",
+  playerId: "10000000-0000-4000-8000-000000000004",
+} as const;
+
+function roomChatTarget(index: number) {
+  return {
+    source: "room-chat",
+    roomId: roomSeat.roomId,
+    instanceId: roomSeat.instanceId,
+    matchId: "10000000-0000-4000-8000-000000000005",
+    phase: "playing",
+    messageId: `20000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+  } as const;
+}
+
+const targetsFor = (query: ReturnType<typeof queries>[number]) =>
+  JSON.parse(String(query.init.body)) as AvatarFrameTarget[];
+
+test("旧 Worker が室内チャットの照会を拒んでも、同じ画面の席とプロフィールの枠は表示する", async () => {
+  const view = render(
+    <>
+      <div data-avatar="seat">
+        <AppAvatar src={null} frameTarget={roomSeat} />
+      </div>
+      <div data-avatar="chat">
+        <AppAvatar src={null} frameTarget={roomChatTarget(1)} />
+      </div>
+      <div data-avatar="profile">
+        <AppAvatar src={null} frameTarget={player} />
+      </div>
+    </>,
+  );
+  clock.advance(0);
+  for (const query of queries()) {
+    const targets = targetsFor(query);
+    if (targets.some((item) => item.source === "room-chat")) query.respond({}, 400);
+    else query.respond(targets.map(() => gold));
+  }
+  await flush();
+  expect(view.querySelector(`[data-avatar="seat"] ${selector}`)).not.toBeNull();
+  expect(view.querySelector(`[data-avatar="profile"] ${selector}`)).not.toBeNull();
+  expect(view.querySelector(`[data-avatar="chat"] ${selector}`)).toBeNull();
+  expect(queries().map(targetsFor)).toEqual([[roomSeat, player], [roomChatTarget(1)]]);
+});
+
+test("続けて届く発言は一括で照会し、100件の履歴も要求上限でだけ分割する", async () => {
+  const avatars = (indexes: number[]) =>
+    indexes.map((index) => (
+      <AppAvatar key={index} src={null} frameTarget={roomChatTarget(index)} />
+    ));
+  const indexes = [1];
+  const view = render(avatars(indexes));
+  clock.advance(0);
+  queries()[0]!.respond([gold]);
+  await flush();
+  for (let index = 2; index <= 6; index++) {
+    clock.advance(100);
+    indexes.push(index);
+    rerender(view, avatars(indexes));
+    clock.advance(0);
+  }
+  expect(queries()).toHaveLength(1);
+  clock.advance(500);
+  expect(queries()).toHaveLength(2);
+  expect(targetsFor(queries()[1]!)).toEqual(indexes.slice(1).map(roomChatTarget));
+  queries()[1]!.respond(indexes.slice(1).map(() => gold));
+  await flush();
+  expect(view.querySelectorAll(selector)).toHaveLength(6);
+
+  rerender(view, avatars(Array.from({ length: 100 }, (_, index) => index + 10)));
+  clock.advance(1000);
+  const history = queries().slice(2).map(targetsFor);
+  expect(history.map((targets) => targets.length)).toEqual([96, 4]);
+  expect(history.flat()).toEqual(
+    Array.from({ length: 100 }, (_, index) => roomChatTarget(index + 10)),
+  );
+});

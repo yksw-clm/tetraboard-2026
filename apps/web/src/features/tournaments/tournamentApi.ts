@@ -1,5 +1,6 @@
 import {
-  avatarFramesHeaders,
+  avatarFramesHeader,
+  tiedWinnerAvatarFrames,
   tournamentControllerResponseSchema,
   tournamentDetailSchema,
   tournamentListSchema,
@@ -24,7 +25,7 @@ export async function readTournamentList(
   game: GameId | "all",
   cursor?: string,
   signal?: AbortSignal,
-  avatarFrames = false,
+  frameScope?: "1" | typeof tiedWinnerAvatarFrames,
 ) {
   const query = new URLSearchParams({ game });
   if (cursor) query.set("cursor", cursor);
@@ -32,7 +33,7 @@ export async function readTournamentList(
     tournamentListSchema,
     await accountRequest(`/api/tournaments?${query}`, {
       signal: requestSignal(signal),
-      ...(avatarFrames ? { headers: avatarFramesHeaders } : {}),
+      ...(frameScope ? { headers: { [avatarFramesHeader]: frameScope } } : {}),
     }),
   );
 }

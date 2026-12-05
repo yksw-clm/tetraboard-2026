@@ -14,6 +14,8 @@ type Frame = "gold" | undefined;
 type Subscriber = () => void;
 type Pending = readonly [string, Entry];
 type Entry = {
+  target: string;
+  roomChat: boolean;
   listeners: Set<Subscriber>;
   frame: Frame;
   expiresAt: number;
@@ -24,6 +26,8 @@ type Entry = {
 
 const entries = new Map<string, Entry>();
 const active = new Set<AbortController>();
+const roomChatBatchIntervalMs = 1_000;
+let nextRoomChatBatchAt = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let suspended = false;
 let offline = false;
@@ -41,12 +45,16 @@ function publish(entry: Entry, frame: Frame, expiresAt = 0) {
   if (changed) for (const listener of entry.listeners) listener();
 }
 
+function nextRequestAt(entry: Entry) {
+  return entry.roomChat ? Math.max(entry.dueAt, nextRoomChatBatchAt) : entry.dueAt;
+}
+
 function schedule() {
   clearTimeout(timer);
   if (!entries.size || !visible()) return;
   let next = Infinity;
   for (const entry of entries.values()) {
-    if (!entry.request) next = Math.min(next, entry.dueAt);
+    if (!entry.request) next = Math.min(next, nextRequestAt(entry));
     if (entry.frame) next = Math.min(next, entry.expiresAt);
   }
   if (next < Infinity) timer = setTimeout(refresh, Math.max(next - Date.now(), 0));
@@ -55,12 +63,27 @@ function schedule() {
 function refresh() {
   if (!visible()) return;
   const startedAt = Date.now();
-  let batch: Pending[] = [];
-  const rooms = new Set<string>();
+  const regular: Pending[] = [];
+  const roomChat: Pending[] = [];
   for (const [key, entry] of entries) {
     if (entry.expiresAt <= startedAt) publish(entry, undefined);
-    if (entry.request || entry.dueAt > startedAt) continue;
-    const scope = entry.roomScope;
+    if (entry.request || nextRequestAt(entry) > startedAt) continue;
+    (entry.roomChat ? roomChat : regular).push([key, entry]);
+  }
+  // 旧Workerが新しい発言参照を拒んでも、既存の参照は照会できます。
+  requestFrameBatches(regular, startedAt);
+  if (roomChat.length) {
+    nextRoomChatBatchAt = startedAt + roomChatBatchIntervalMs;
+    requestFrameBatches(roomChat, startedAt);
+  }
+  schedule();
+}
+
+function requestFrameBatches(targets: Pending[], startedAt: number) {
+  let batch: Pending[] = [];
+  const rooms = new Set<string>();
+  for (const pending of targets) {
+    const scope = pending[1].roomScope;
     if (
       batch.length === avatarFramesBatchSize ||
       (scope && !rooms.has(scope) && rooms.size === avatarFrameRoomBatchSize)
@@ -69,11 +92,10 @@ function refresh() {
       batch = [];
       rooms.clear();
     }
-    batch.push([key, entry]);
+    batch.push(pending);
     if (scope) rooms.add(scope);
   }
   if (batch.length) void requestFrames(batch, startedAt);
-  schedule();
 }
 
 async function requestFrames(batch: Pending[], startedAt: number) {
@@ -104,7 +126,7 @@ async function requestFrames(batch: Pending[], startedAt: number) {
       cache: "no-store",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: `[${batch.map(([key]) => key).join(",")}]`,
+      body: `[${batch.map(([, entry]) => entry.target).join(",")}]`,
       signal: controller.signal,
     });
     const body: unknown = response.ok ? await response.json() : undefined;
@@ -117,6 +139,7 @@ async function requestFrames(batch: Pending[], startedAt: number) {
 }
 
 function invalidate() {
+  nextRoomChatBatchAt = 0;
   for (const request of active) request.abort();
   active.clear();
   for (const entry of entries.values()) {
@@ -162,11 +185,25 @@ function stopWatchingPage() {
   invalidate();
 }
 
-function subscribe(key: string, roomScope: string | undefined, listener: Subscriber) {
+function subscribe(
+  key: string,
+  target: string,
+  roomScope: string | undefined,
+  roomChat: boolean,
+  listener: Subscriber,
+) {
   if (!entries.size) watchPage();
   let entry = entries.get(key);
   if (!entry) {
-    entry = { frame: undefined, dueAt: 0, expiresAt: 0, roomScope, listeners: new Set() };
+    entry = {
+      target,
+      roomChat,
+      frame: undefined,
+      dueAt: 0,
+      expiresAt: 0,
+      roomScope,
+      listeners: new Set(),
+    };
     entries.set(key, entry);
   }
   entry.listeners.add(listener);
@@ -199,20 +236,23 @@ export function frameTarget(target?: PlayerProfileTarget | null): AvatarFrameTar
 
 export const RoomAvatarFramesConnected = createContext(true);
 
-export function usePublicAvatarFrame(target?: AvatarFrameTarget): Frame {
+export function usePublicAvatarFrame(target?: AvatarFrameTarget, revision?: string): Frame {
   const connected = useContext(RoomAvatarFramesConnected);
-  const key = target && connected ? JSON.stringify(target) : undefined;
+  const serialized = target && connected ? JSON.stringify(target) : undefined;
+  const key = serialized && revision ? `${revision}:${serialized}` : serialized;
+  const roomChat = target?.source === "room-chat";
   const roomScope =
     target && "roomId" in target ? `${target.roomId}:${target.instanceId}` : undefined;
   const store = useMemo(
     () => ({
-      subscribe: (listener: Subscriber) => (key ? subscribe(key, roomScope, listener) : () => {}),
+      subscribe: (listener: Subscriber) =>
+        key && serialized ? subscribe(key, serialized, roomScope, roomChat, listener) : () => {},
       getSnapshot: () => {
         const entry = key ? entries.get(key) : undefined;
         return entry && entry.expiresAt > Date.now() && visible() ? entry.frame : undefined;
       },
     }),
-    [key, roomScope],
+    [key, roomChat, roomScope, serialized],
   );
   return useSyncExternalStore(store.subscribe, store.getSnapshot, () => undefined);
 }
