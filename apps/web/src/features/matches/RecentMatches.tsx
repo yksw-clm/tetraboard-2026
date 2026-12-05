@@ -107,6 +107,11 @@ function MatchPreview({ match, nowMs }: { match: MatchSummary; nowMs: number }) 
       className={`flex min-w-0 items-center gap-3 text-ink no-underline hover:bg-surface-muted ${matchPreviewRowHeight}`}
     >
       <PlayerAvatar
+        frameTarget={
+          first?.kind === "human" && !first.retired
+            ? { source: "match", matchId: match.id, playerId: first.id }
+            : undefined
+        }
         appearance={
           first?.kind === "cpu"
             ? {

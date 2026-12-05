@@ -2,6 +2,7 @@ import { z } from "zod";
 import { gameIdSchema, gameScopeSchema } from "./gameSchemas";
 import { roomTimeControlSchema } from "./rooms";
 import { gameCatalog } from "./games";
+import { avatarFrameSchema } from "./avatarFrames";
 
 export const tournamentRules = {
   version: 1,
@@ -182,11 +183,13 @@ export const tournamentListQuerySchema = z.strictObject({
     .refine((cursor) => cursor.split(":").every((part) => Number.isSafeInteger(Number(part))))
     .optional(),
 });
-export const tournamentWinnerSchema = tournamentStandingSchema.pick({
-  name: true,
-  avatarUrl: true,
-  isGuest: true,
-});
+export const tournamentWinnerSchema = tournamentStandingSchema
+  .pick({
+    name: true,
+    avatarUrl: true,
+    isGuest: true,
+  })
+  .extend({ avatarFrame: avatarFrameSchema });
 export const tournamentListItemSchema = tournamentPublicBaseSchema
   .pick({ id: true, name: true, startsAtMs: true, endsAtMs: true, status: true, entryCount: true })
   .extend({
@@ -261,6 +264,7 @@ export const tournamentAdminListSchema = z.strictObject({
   nextCursor: z.string().nullable(),
 });
 export const tournamentAdminEntrySchema = z.strictObject({
+  avatarFrame: avatarFrameSchema,
   name: z.string(),
   username: z.string().nullable(),
   isGuest: z.boolean().optional(),

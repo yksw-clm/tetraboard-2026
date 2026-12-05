@@ -32,6 +32,11 @@ export function TournamentPlayer({
       <span className="flex items-center gap-1.5 [@media(max-width:400px)]:gap-1">
         <AppAvatar
           src={row.avatarUrl}
+          frameTarget={
+            row.profileId && !row.isGuest
+              ? { source: "profile", profileId: row.profileId }
+              : undefined
+          }
           className={large ? "size-11" : "size-6 [@media(max-width:400px)]:size-5"}
         />
         <span className="inline-block shrink-0 font-semibold whitespace-nowrap">{row.name}</span>

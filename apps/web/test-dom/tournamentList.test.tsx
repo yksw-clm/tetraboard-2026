@@ -293,3 +293,121 @@ test("追加取得の失敗や循環cursorでは取得済みの大会と続き�
   expect(view.querySelector('[role="alert"]')).toBeNull();
   expect(view.querySelector("button")).toBeNull();
 });
+
+test("大会一覧は5秒で更新し、優勝者の枠は個別の期限で確認して別の優勝行に移さない", async () => {
+  const winner = { name: "確認済みの優勝者", avatarUrl: null };
+  const gold = { ...winner, avatarFrame: "gold" as const };
+  const selector = '[data-avatar-frame="gold"]';
+  const view = render(wrap()(<TournamentList game="all" />));
+  const requestedFrame = () => new Headers(latest().init.headers).get("X-Tetraboard-Avatar-Frames");
+  clock.advance(0);
+  expect(requestedFrame()).toBe("1");
+  latest().respond(page([tournament(2, "finished", [gold])]));
+  await flush();
+  expect(card(view, 2).querySelector(selector)).not.toBeNull();
+
+  clock.advance(5000);
+  expect(requestedFrame()).toBeNull();
+  latest().respond(page([tournament(2, "finished", [winner])]));
+  await flush();
+  expect(card(view, 2).querySelector(selector)).not.toBeNull();
+
+  for (let iteration = 0; iteration < 7; iteration++) {
+    clock.advance(5000);
+    expect(requestedFrame()).toBeNull();
+    latest().respond(page([tournament(2, "finished", [winner])]));
+    await flush();
+  }
+  clock.advance(5000);
+  expect(requestedFrame()).toBe("1");
+  latest().respond(page([tournament(2, "finished", [gold])]));
+  await flush();
+  clock.advance(5000);
+  expect(requestedFrame()).toBeNull();
+  const replacement = { ...winner, name: "別の優勝者" };
+  latest().respond(page([tournament(2, "finished", [replacement])]));
+  await flush();
+  expect(card(view, 2).textContent).toContain(replacement.name);
+  expect(card(view, 2).querySelector(selector)).toBeNull();
+
+  clock.advance(0);
+  expect(requestedFrame()).toBe("1");
+  latest().respond(page([tournament(2, "finished", [replacement])]));
+  await flush();
+  expect(card(view, 2).querySelector(selector)).toBeNull();
+});
+
+test("同じ表示の同率優勝者は通常更新で枠を外し、枠付き一覧で新しい行順を確定する", async () => {
+  const winner = { name: "同じ名前", avatarUrl: "/api/avatars/same" };
+  const plain = [winner, winner];
+  const framed = (index: number) =>
+    plain.map((entry, row) => (row === index ? { ...entry, avatarFrame: "gold" as const } : entry));
+  const view = render(wrap()(<TournamentList game="all" />));
+  const show = (winners: TournamentListItem["winners"]) =>
+    latest().respond(page([tournament(2, "finished", winners)]));
+  const shownFrames = () =>
+    [...card(view, 2).querySelectorAll("li")].map(
+      (row) => row.querySelector('[data-avatar-frame="gold"]') !== null,
+    );
+  const frameHeader = () => new Headers(latest().init.headers).get("X-Tetraboard-Avatar-Frames");
+
+  clock.advance(0);
+  expect(frameHeader()).toBe("1");
+  show(framed(0));
+  await flush();
+  expect(shownFrames()).toEqual([true, false]);
+
+  clock.advance(5000);
+  // 旧Workerの同率指定への応答は、同じ表示の枠なし応答です。
+  show(plain);
+  await flush();
+  expect(shownFrames()).toEqual([false, false]);
+  expect(frameHeader()).toBe("tied-winners");
+  clock.advance(0);
+  expect(requests).toHaveLength(2);
+
+  for (let index = 0; index < 7; index++) {
+    clock.advance(5000);
+    expect(frameHeader()).toBe("tied-winners");
+    show(framed(1));
+    await flush();
+    expect(shownFrames()).toEqual([false, true]);
+    clock.advance(0);
+    expect(requests).toHaveLength(index + 3);
+  }
+  clock.advance(5000);
+  expect(frameHeader()).toBe("1");
+  show(framed(1));
+  await flush();
+  expect(shownFrames()).toEqual([false, true]);
+});
+
+test("5秒更新の追加照合は同率優勝を含む読み込み済みページに限る", async () => {
+  const winner = { name: "単独優勝者", avatarUrl: null };
+  const gold = { ...winner, avatarFrame: "gold" as const };
+  const tied = [
+    { ...gold, name: "同率" },
+    { ...winner, name: "同率" },
+  ];
+  const view = render(wrap()(<TournamentList game="all" />));
+  const frameHeader = () => new Headers(latest().init.headers).get("X-Tetraboard-Avatar-Frames");
+  clock.advance(0);
+  latest().respond(page([tournament(23, "finished", [gold])], cursor));
+  await flush();
+  press(view, "もっと見る");
+  latest().respond(page([tournament(21, "finished", tied)]));
+  await flush();
+
+  clock.advance(5000);
+  expect(latest().url).toBe(url);
+  expect(frameHeader()).toBeNull();
+  latest().respond(page([tournament(23, "finished", [winner])], cursor));
+  await flush();
+  expect(latest().url).toBe(moreUrl);
+  expect(frameHeader()).toBe("tied-winners");
+  latest().respond(page([tournament(21, "finished", tied)]));
+  await flush();
+  expect(card(view, 23).querySelector('[data-avatar-frame="gold"]')).not.toBeNull();
+  expect(card(view, 21).querySelector('[data-avatar-frame="gold"]')).not.toBeNull();
+  expect(requests).toHaveLength(4);
+});

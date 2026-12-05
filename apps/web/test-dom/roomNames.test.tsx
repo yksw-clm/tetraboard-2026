@@ -86,6 +86,6 @@ for (const game of [undefined, "four-reversi"] as const) {
     await flush();
     expect(view.textContent).toContain("レート戦 #123456789");
     expect(view.textContent).toContain("誰でもどうぞ");
-    expect(requests.length).toBe(2);
+    expect(requests.filter(({ url }) => url !== "/api/avatar-frames")).toHaveLength(2);
   });
 }

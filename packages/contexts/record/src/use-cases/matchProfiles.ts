@@ -4,6 +4,7 @@ import {
   indexMatchClaims,
   participantAccountIds,
   type MatchParticipantClaim,
+  type MatchParticipantIdentityRecord,
 } from "../domain/matchProfiles";
 
 export interface MatchParticipantReader {
@@ -17,7 +18,9 @@ type RedactParticipants<R> = (
 ) => R;
 
 /** 保存済み JSON は変えず、一覧の本人関係と退会状態を読取り用に重ねます。 */
-export async function resolveMatchParticipantList<D extends ReadableRecordMatch>(
+export async function resolveMatchParticipantList<
+  D extends { record: MatchParticipantIdentityRecord },
+>(
   reader: MatchParticipantReader,
   records: D[],
   redact: RedactParticipants<D["record"]>,

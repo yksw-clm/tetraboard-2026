@@ -2,6 +2,7 @@ import { guestStorageNotice } from "./guestStorageNotice";
 import { AppAvatar } from "../../shared/ui/AppAvatar";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppTextField } from "../../shared/ui/AppTextField";
+import { useOwnAvatarFrame } from "./useSupporterAvatarFrame";
 import { useAccount } from "./useAccount";
 import { avatarPresets, avatarPresetUrl, type AvatarPresetId } from "@tetraboard/protocol";
 import { Tooltip } from "@heroui/react";
@@ -26,6 +27,7 @@ export function RoomIdentityFields({
   onAvatarChange?: (preset: AvatarPresetId) => void;
 }) {
   const account = useAccount();
+  const frame = useOwnAvatarFrame();
   const [announcement, setAnnouncement] = useState("");
   if (account.loading && !account.error)
     return (
@@ -54,7 +56,7 @@ export function RoomIdentityFields({
   if (profile)
     return (
       <div className="flex items-center gap-3 min-w-0" aria-label="参加するアカウント">
-        <AppAvatar src={profile.avatarUrl} label={profile.name} />
+        <AppAvatar src={profile.avatarUrl} label={profile.name} frame={frame} />
         <div className="min-w-0">
           <strong className="block wrap-anywhere">{profile.name}</strong>
           <p className="text-muted text-xs">

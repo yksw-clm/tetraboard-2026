@@ -1,4 +1,5 @@
 import { env as bindings } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
 import {
   createRoomContract,
   getPlayerProfileContract,
@@ -7,6 +8,11 @@ import {
 } from "@tetraboard/protocol";
 import { legalVersion } from "@tetraboard/protocol/privacy";
 import { expect, test, vi } from "vitest";
+import { roomStorageKey } from "../src/adapters/room/games/progressHelpers";
+import {
+  currentRoomStateVersion,
+  roomStateVersionKey,
+} from "../src/adapters/room/roomStateVersion";
 import { queueDeletionStatements } from "../src/adapters/privacy/deletionRequest";
 import { writeMatch } from "../src/flows/matchSave/snapshot";
 import { accountFixture } from "./accountFixtures";
@@ -20,6 +26,7 @@ import {
   supporterPath,
   webRequest,
 } from "./paymentFixtures";
+import { addEntitlement, batchFrames, profileIdFor, supporter } from "./avatarFrameFixtures";
 import { post, registered } from "./supporterOperationFixtures";
 
 paymentFixtures();
@@ -47,28 +54,6 @@ async function setFrame(
 ) {
   const viewerRef = await frameViewerRef(account.cookie);
   return post(account, "avatar-frame", { enabled, viewerRef }, settings);
-}
-
-const profileIdFor = async (accountId: string) =>
-  (await db
-    .prepare("SELECT publicProfileId FROM user WHERE id=?")
-    .bind(accountId)
-    .first<string>("publicProfileId"))!;
-
-async function supporter() {
-  const account = await registered();
-  const contract = `sub_${account.id}`;
-  await addEntitlement(account.id, contract);
-  return { ...account, contract };
-}
-
-async function addEntitlement(accountId: string, contract: string) {
-  await db
-    .prepare(`INSERT INTO payment_subscriptions
-    (subscription_id,account_id,match_state,status,member_until_ms,updated_at_ms)
-    VALUES (?,?,'matched','active',?,0)`)
-    .bind(contract, accountId, Date.now() + 60_000)
-    .run();
 }
 
 const lookup = (target: PlayerProfileQueryTarget, settings = env as Env) =>
@@ -139,6 +124,25 @@ test("公開参照UUID・公開ID・部屋・棋譜から資格のある未設�
       },
       "gold",
     );
+    const target = {
+      source: "room",
+      roomId: room.id,
+      instanceId: room.instanceId,
+      playerId: membership.playerId,
+    } as const;
+    const stub = bindings.GAME_ROOM.getByName(room.id);
+    const oldVersion = currentRoomStateVersion - 1;
+    const saved = await runInDurableObject(stub, (_, state) => {
+      state.storage.kv.put(roomStateVersionKey, oldVersion);
+      return state.storage.kv.get(roomStorageKey);
+    });
+    const batch = await batchFrames([target, { ...target, instanceId: crypto.randomUUID() }]);
+    expect(await batch.json()).toEqual([{ avatarFrame: "gold" }, {}]);
+    const after = await runInDurableObject(stub, (_, state) => ({
+      version: state.storage.kv.get(roomStateVersionKey),
+      room: state.storage.kv.get(roomStorageKey),
+    }));
+    expect(after).toEqual({ version: oldVersion, room: saved });
   } finally {
     await webRequest(
       `/api/rooms/${room.id}/leave`,
@@ -311,10 +315,18 @@ test("資格なし・初回設定前・プロバイダー連携なしを拒み�
   expect(await frameSetting(account.id)).toBeNull();
 });
 
-function withPrepare(prepare: (query: string) => D1PreparedStatement): Env {
+function withPrepare(
+  prepare: (query: string) => D1PreparedStatement,
+  beforeBatch?: () => Promise<void>,
+): Env {
   const proxy = new Proxy(db, {
     get(target, key) {
       if (key === "prepare") return prepare;
+      if (key === "batch" && beforeBatch)
+        return async (statements: D1PreparedStatement[]) => {
+          await beforeBatch();
+          return target.batch(statements);
+        };
       const value = Reflect.get(target, key, target);
       return typeof value === "function" ? value.bind(target) : value;
     },
@@ -326,7 +338,11 @@ test("資格の取得失敗を本人には503、公開には枠を省いて200�
   const account = await supporter();
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   const failing = withPrepare((query) => {
-    if (query.includes("LEFT JOIN payment_subscriptions")) throw new Error(account.id);
+    if (
+      query.includes("LEFT JOIN payment_subscriptions") ||
+      query.includes("LEFT JOIN supporter_avatar_frames")
+    )
+      throw new Error(account.id);
     return db.prepare(query);
   });
   await expectFrame(
@@ -345,28 +361,27 @@ test("資格の取得失敗を本人には503、公開には枠を省いて200�
   expect(JSON.stringify(log.mock.calls)).not.toContain(account.id);
 });
 
-test("公開用の資格の取得後に退会が受理されても、消えたオフ設定を既定のオンとして扱わない", async () => {
+test("公開照合の直前に退会が受理されても、消えたオフ設定を既定のオンとして扱わない", async () => {
   const account = await supporter();
   expect((await setFrame(account, false)).status).toBe(200);
-  const retiring = withPrepare((query) => {
-    const statement = db.prepare(query);
-    if (!query.includes("LEFT JOIN payment_subscriptions")) return statement;
-    return {
-      bind: (...params: unknown[]) => ({
-        all: async () => {
-          const terms = await statement.bind(...params).all();
-          await markDeleted(account.id);
-          await db.batch(
-            queueDeletionStatements(db, {
-              accountId: account.id,
-              batchReceipt: `receipt-${account.id}`,
-            }),
-          );
-          return terms;
-        },
-      }),
-    } as unknown as D1PreparedStatement;
-  });
+  let readingFrames = false;
+  const retiring = withPrepare(
+    (query) => {
+      if (query.includes("LEFT JOIN supporter_avatar_frames")) readingFrames = true;
+      return db.prepare(query);
+    },
+    async () => {
+      if (!readingFrames) return;
+      readingFrames = false;
+      await markDeleted(account.id);
+      await db.batch(
+        queueDeletionStatements(db, {
+          accountId: account.id,
+          batchReceipt: `receipt-${account.id}`,
+        }),
+      );
+    },
+  );
   await expectFrame(
     { source: "profile", profileId: await profileIdFor(account.id) },
     undefined,

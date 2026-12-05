@@ -16,7 +16,7 @@ export const AccountContext = createContext<{
   sessionLost?: boolean;
   recoverUnauthorized?: (generation: number) => Promise<AccountRecoveryResult>;
   refresh: (source?: string) => Promise<void>;
-  update: (user: AccountProfile | null) => void;
+  update: (user: AccountProfile | null, source?: "profile-save") => void;
 } | null>(null);
 export function useAccount() {
   const account = useContext(AccountContext);

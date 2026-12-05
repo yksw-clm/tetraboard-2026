@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { playerProfileReferenceSchema } from "./playerProfiles";
+import { avatarFrameSchema } from "./avatarFrames";
 
 export const adminGoogleReauthCode = "google_reauth_required";
 export const adminGoogleReauthPath = "/login?destination=admin&reauth=google";
@@ -33,6 +34,7 @@ const adminUsersQuerySchema = z
     return { status, cursor: { createdAtMs: Number(createdAtMs), rowId: Number(rowId) } };
   });
 const adminUserSchema = z.strictObject({
+  avatarFrame: avatarFrameSchema,
   name: z.string().nullable(),
   username: z.string().nullable(),
   avatarUrl: z.string().regex(/^\/api\/avatars\/[0-9a-f-]{36}$/),

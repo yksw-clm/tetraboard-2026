@@ -125,7 +125,7 @@ export function useProfileDraft({
   }
   function acceptSaved(saved: AccountProfile) {
     profiles?.store.invalidate(saved.profileId ? { profileId: saved.profileId } : {});
-    update(saved);
+    update(saved, "profile-save");
     setName(saved.name);
     setUsername(saved.username ?? "");
     setProfileMessage(saved.profileMessage ?? "");

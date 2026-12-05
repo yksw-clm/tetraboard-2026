@@ -82,7 +82,7 @@ for (const game of gameIds) {
       expect(selected(view)).toBe("レート");
       expect(view.textContent).toContain("1680");
     } else expect(Boolean(view.querySelector('[role="tablist"]'))).toBe(false);
-    expect(requests).toHaveLength(rated ? 2 : 1);
+    expect(requests.filter(({ url }) => url.includes("/rankings"))).toHaveLength(rated ? 2 : 1);
   });
 }
 
@@ -219,7 +219,7 @@ test("レート0件・取得失敗は自動切替せず、再試行はレート�
   expect(selected(view)).toBe("レート");
   expect(view.textContent).toContain("レートランキングを取得できませんでした。");
   press(view, "再試行");
-  expect(requests).toHaveLength(3);
+  expect(requests.filter(({ url }) => url.includes("/rankings"))).toHaveLength(3);
   ratingRequest().respond({ entries: [] });
   await flush();
   expect(view.textContent).toContain("まだ認定を完了したプレイヤーがいません。");
@@ -291,5 +291,5 @@ test("レートの更新失敗時は順位を保持し、件数の成功を妨�
   await flush();
   expect(dialog.textContent).toContain("1680");
   expect(dialog.textContent).toContain("レートランキングを取得できませんでした。");
-  expect(requests).toHaveLength(4);
+  expect(requests.filter(({ url }) => url.includes("/rankings"))).toHaveLength(4);
 });

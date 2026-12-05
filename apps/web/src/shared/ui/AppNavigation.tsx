@@ -3,6 +3,7 @@ import { useContext, useEffect, useSyncExternalStore, type MouseEvent } from "re
 import { Link, useLocation } from "react-router";
 import { cn } from "@heroui/react";
 import { defaultGameId, gameCatalog, type GameId } from "@tetraboard/protocol/games";
+import { useOwnAvatarFrame } from "../../features/account/useSupporterAvatarFrame";
 import { AccountContext } from "../../features/account/useAccount";
 import { createAccountSelection } from "../../features/account/useAccountSelection";
 import {
@@ -40,6 +41,7 @@ export function AppNavigation({
   );
   const game = rulesGameForNavigation(path) ?? lastGame;
   const account = useContext(AccountContext);
+  const frame = useOwnAvatarFrame();
   const user = account?.user;
   const accountAvatar = user?.avatarUrl ?? null;
   const accountTo = user
@@ -145,8 +147,8 @@ export function AppNavigation({
               : "text-muted hover:bg-surface-hover",
           )}
         >
-          {accountAvatar ? (
-            <AppAvatar src={accountAvatar} className="size-6 [&_svg]:size-4" />
+          {accountAvatar || (user && !user.isGuest) ? (
+            <AppAvatar src={accountAvatar} frame={frame} className="size-6 [&_svg]:size-4" />
           ) : (
             <span className="grid size-6 place-items-center rounded-full bg-surface-hover">
               <AppIcon name="user" className="size-4" />

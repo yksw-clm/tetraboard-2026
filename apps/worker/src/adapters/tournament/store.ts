@@ -32,7 +32,10 @@ export const publicTournamentList = (
   game: GameScope,
   cursor: string | undefined,
   now: number,
-) => tournament.publicTournamentList(ports(db), game, cursor, now);
+  readAvatarFrames?: (accounts: readonly string[]) => Promise<ReadonlySet<string>>,
+  tiedWinnersOnly = false,
+) =>
+  tournament.publicTournamentList(ports(db), game, cursor, now, readAvatarFrames, tiedWinnersOnly);
 export const publicTournamentPages = (db: D1Database, now = Date.now()) =>
   tournament.publicTournamentPages(new D1TournamentReader(db), policy, now);
 export const publicFinalStandings = (db: D1Database, row: TournamentRow) =>

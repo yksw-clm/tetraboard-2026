@@ -181,3 +181,32 @@ for (const status of [401, 403])
     expect(view.querySelector('nav[aria-label="管理画面"]')).toBeNull();
     expect(view.querySelector('[role="alert"]')?.textContent).toBe("管理画面を利用できません。");
   });
+
+test("金色の枠の更新後は最新の利用者とカーソルでページを進み、全行が消えた場合は空を表示する", async () => {
+  const view = render(<Users />);
+  const gold = { ...user, avatarFrame: "gold" };
+  userRequests()[0]!.respond({ ...firstPage, users: [gold] });
+  await flush();
+  expect(view.querySelector('[data-avatar-frame="gold"]')).not.toBeNull();
+  clock.advance(45_000);
+  const nextCursor = "linked:1796223540000:15";
+  const currentUser = { ...user, name: "新しい先頭行" };
+  userRequests()[1]!.respond({ users: [currentUser], nextCursor });
+  await flush();
+  expect(view.textContent).not.toContain(user.name);
+  expect(view.textContent).toContain(currentUser.name);
+  expect(view.querySelector('[data-avatar-frame="gold"]')).toBeNull();
+  press(view, "次へ");
+  expect(new URL(userRequests()[2]!.url, location.origin).searchParams.get("cursor")).toBe(
+    nextCursor,
+  );
+  userRequests()[2]!.respond(lastPage);
+  await flush();
+  expect(view.querySelectorAll("tbody tr")).toHaveLength(1);
+  clock.advance(45_000);
+  userRequests()[3]!.respond(emptyPage);
+  await flush();
+  expect(view.textContent).toContain("このページに表示するユーザーはいません");
+  expect(view.querySelector("tbody tr")).toBeNull();
+  expect(button(view, "次へ").getAttribute("aria-disabled")).toBe("true");
+});

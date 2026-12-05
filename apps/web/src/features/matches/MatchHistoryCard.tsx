@@ -39,6 +39,11 @@ function Participant({ player, match }: { player: MatchHistoryParticipant; match
       ) : (
         <AppAvatar
           src={player.avatarUrl}
+          frameTarget={
+            !player.retired
+              ? { source: "match", matchId: match.id, playerId: player.id }
+              : undefined
+          }
           label={`${player.name}のアイコン`}
           className="size-6 [&_svg]:size-4"
         />

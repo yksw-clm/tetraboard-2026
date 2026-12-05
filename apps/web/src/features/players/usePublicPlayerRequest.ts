@@ -6,6 +6,7 @@ export function usePublicPlayerRequest<T>(
   url: string | null,
   schema: { parse(value: unknown): T },
   onUnavailable?: () => void,
+  headers?: HeadersInit,
 ) {
   const [request, setRequest] = useState<{ url: string | null; background?: boolean }>({ url });
   if (request.url !== url) setRequest({ url });
@@ -24,7 +25,7 @@ export function usePublicPlayerRequest<T>(
     };
     void (async () => {
       try {
-        const reply = await fetch(url, { cache: "no-store", signal: controller.signal });
+        const reply = await fetch(url, { cache: "no-store", signal: controller.signal, headers });
         if (controller.signal.aborted) return;
         if (!reply.ok) {
           complete({ status: "error" });
@@ -35,7 +36,7 @@ export function usePublicPlayerRequest<T>(
       }
     })();
     return () => controller.abort();
-  }, [request, schema]);
+  }, [request, schema, headers]);
   const result: PublicPlayerRequest<T> =
     request.url === url &&
     response &&

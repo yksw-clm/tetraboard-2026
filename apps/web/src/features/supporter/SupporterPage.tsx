@@ -343,6 +343,9 @@ function SupporterPurchase() {
             </ul>
           </section>
         )}
+        <p className="text-sm leading-relaxed text-muted">
+          サポーターの資格がある間は、初期設定で対局や棋譜、チャット、掲示板、大会、ランキング、公開プロフィールなどのアイコンに金色の枠が付きます。ログインしていない人にも枠が見えます。マイページでいつでもオン・オフを切り替えられます。
+        </p>
       </div>
       <AppCard className="min-w-0">
         <AppCard.Content className="flex flex-col gap-4">

@@ -1,14 +1,11 @@
 import { hasProfileRating } from "@tetraboard/context-rating";
 import { roomIdleMs } from "@tetraboard/context-room";
 import type { ProfileRatings } from "@tetraboard/protocol";
-import { roomSchema } from "@tetraboard/protocol";
 import { profileRatingsKey } from "../../adapters/rating/profileRatings";
-import { isHumanParticipant, migrateStoredRoom, playerTokenHash } from "../../adapters/room/state";
+import { inspectStoredRoom, isHumanParticipant, playerTokenHash } from "../../adapters/room/state";
 import { storedAccount } from "../../flows/accountSeats/seats";
 import { registrationForPlayer } from "../../flows/guestRegistration/records";
 import type { MatchmakingRoomReservation } from "@tetraboard/context-matchmaking";
-import { roomStorageKey } from "../../adapters/room/games/progressHelpers";
-import { currentRoomStateVersion, roomStateVersionKey } from "../../adapters/room/roomStateVersion";
 import type { RoomRuntime } from "./runtime";
 import { hasOpenConnection } from "./socket/membership";
 import { disconnectedAtKey, reconnectGraceMs } from "./storageKeys";
@@ -16,14 +13,8 @@ import { getRoom } from "./queries";
 
 export async function getShareMetadata(runtime: RoomRuntime, instanceId: string) {
   // ルームの進行や期限処理を呼ばず、クローラーの取得で対局・時計・保存を変更しません。
-  const saved = runtime.ctx.storage.kv.get(roomStorageKey);
-  const version = runtime.ctx.storage.kv.get<number>(roomStateVersionKey) ?? 0;
-  const parsed =
-    version >= currentRoomStateVersion
-      ? roomSchema.safeParse(saved)
-      : migrateStoredRoom(runtime, saved, version);
-  if (!parsed.success) return null;
-  const room = parsed.data;
+  const room = inspectStoredRoom(runtime);
+  if (!room) return null;
   const now = Date.now();
   if (room.instanceId !== instanceId || room.lastActivityAtMs + roomIdleMs <= now) return null;
   const retained = room.players.some((player) => {

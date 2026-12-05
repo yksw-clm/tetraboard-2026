@@ -3,7 +3,7 @@ import {
   type ReversiLastRound,
   type ReversiRatingResult,
 } from "@tetraboard/protocol";
-import { PlayerAvatar } from "./PlayerAvatar";
+import { ResultAvatar } from "./ResultAvatar";
 import { RatingResultLabel } from "../matchmaking/RatingResultLabel";
 import { Stone } from "./Stone";
 export function ReversiResult({
@@ -40,7 +40,7 @@ export function ReversiResult({
           </strong>
           <Stone color={p.color} className="size-5 shrink-0" />
           <span className="w-8 text-sm tabular-nums">{game.result.stoneCounts[p.color]}</span>
-          <PlayerAvatar appearance={p.appearance ?? null} className="size-7" />
+          <ResultAvatar playerId={p.id} appearance={p.appearance ?? null} className="size-7" />
           <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="text-sm font-semibold wrap-anywhere">{p.name}</span>
             <RatingResultLabel

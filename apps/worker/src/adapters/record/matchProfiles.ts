@@ -2,6 +2,7 @@ import {
   readMatchProfiles,
   resolveMatchParticipantList,
   type MatchParticipantClaim,
+  type MatchParticipantIdentityRecord,
   type MatchParticipantReader,
 } from "@tetraboard/context-record";
 import { readCurrentProfiles } from "@tetraboard/context-account";
@@ -23,21 +24,35 @@ function matchParticipantReader(db: D1Database): MatchParticipantReader {
       return rows.results;
     },
     async readDeleted(accountIds) {
-      const rows = await db
-        .prepare(
-          `SELECT id FROM deleted_accounts WHERE id IN (${accountIds.map(() => "?").join(",")})`,
-        )
-        .bind(...accountIds)
-        .all<{ id: string }>();
-      return rows.results.map((row) => row.id);
+      const statements = [];
+      for (let offset = 0; offset < accountIds.length; offset += 100) {
+        const page = accountIds.slice(offset, offset + 100);
+        statements.push(
+          db
+            .prepare(
+              `SELECT id FROM deleted_accounts WHERE id IN (${page.map(() => "?").join(",")})`,
+            )
+            .bind(...page),
+        );
+      }
+      return (await db.batch<{ id: string }>(statements)).flatMap(({ results }) =>
+        results.map(({ id }) => id),
+      );
     },
   };
 }
 
 export function resolveMatchParticipants(db: D1Database, record: ReadableMatch): Promise<void> {
+  return resolveMatchParticipantsBatch(db, [record]);
+}
+
+export function resolveMatchParticipantsBatch<T extends { record: MatchParticipantIdentityRecord }>(
+  db: D1Database,
+  records: T[],
+) {
   return resolveMatchParticipantList(
     matchParticipantReader(db),
-    [record],
+    records,
     redactRetiredParticipants,
   );
 }

@@ -4,7 +4,7 @@ import {
   type ShogiRatingResult,
 } from "@tetraboard/protocol";
 import { impassePoints } from "@tetraboard/shogi";
-import { PlayerAvatar } from "./PlayerAvatar";
+import { ResultAvatar } from "./ResultAvatar";
 import { RatingResultLabel } from "../matchmaking/RatingResultLabel";
 const reasons = {
   resigned: "投了",
@@ -45,7 +45,8 @@ export function ShogiResult({
           const rating = p.id === selfId ? rated : rated?.opponent;
           return (
             <div key={p.id} className="flex items-center gap-3 rounded-lg bg-surface-muted p-3">
-              <PlayerAvatar
+              <ResultAvatar
+                playerId={p.id}
                 appearance={p.appearance ?? { kind: "human", avatarUrl: null }}
                 className="size-8"
               />

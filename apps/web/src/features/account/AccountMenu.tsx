@@ -3,6 +3,7 @@ import { gameCatalog, defaultGameId, type GameId } from "@tetraboard/protocol/ga
 import { Dropdown } from "@heroui/react";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { useOwnAvatarFrame } from "./useSupporterAvatarFrame";
 import { AppAvatar } from "../../shared/ui/AppAvatar";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppPendingIndicator, pendingButtonClasses } from "../../shared/ui/AppPendingIndicator";
@@ -17,6 +18,7 @@ import {
   saveRegistrationReturn,
 } from "./registrationReturn";
 export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
+  const frame = useOwnAvatarFrame();
   const { user, loading, error, pendingSource, refresh, update, beginSignOut } = useAccount();
   const navigate = useNavigate();
   const location = useLocation();
@@ -92,7 +94,7 @@ export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
           isDisabled={busy}
           className="flex min-h-12 max-w-[290px] items-center gap-3 rounded-full border border-solid border-line bg-white p-1.5 pr-3 text-ink cursor-pointer [@media(max-width:650px)]:gap-1.5 [@media(max-width:650px)]:pr-2"
         >
-          <AppAvatar src={user.avatarUrl} />
+          <AppAvatar src={user.avatarUrl} frame={frame} />
           <span className="min-w-0 text-left [@media(max-width:1023px)]:hidden">
             <span className="block truncate text-[15px] font-bold leading-tight">
               {user.name || "プロフィール未設定"}

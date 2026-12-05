@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@heroui/react";
-import { PlayerAvatar } from "./PlayerAvatar";
+import { ResultAvatar } from "./ResultAvatar";
 import { PlayerRankBadge } from "./PlayerRankBadge";
 import type { ResultPlayer } from "./gameResultPresentation";
 
@@ -15,7 +15,7 @@ export function ResultParticipant({
 }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-2" data-player-id={player.id}>
-      <PlayerAvatar appearance={player.appearance} className="size-8" />
+      <ResultAvatar playerId={player.id} appearance={player.appearance} className="size-8" />
       <span className="inline-flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="min-w-0 text-sm font-bold [overflow-wrap:anywhere]">{player.name}</span>
         {rating}

@@ -2,7 +2,7 @@ import type { FourGomokuLastRound } from "@tetraboard/protocol";
 import { teamForColor } from "@tetraboard/four-gomoku";
 import { formatClock } from "./roomCommonPresentation";
 import { standingReasons } from "./fourGomokuPresentation";
-import { PlayerAvatar } from "./PlayerAvatar";
+import { ResultAvatar } from "./ResultAvatar";
 import { Stone } from "./Stone";
 export function FourGomokuResult({ lastRound }: { lastRound: FourGomokuLastRound }) {
   const { game, players, settings } = lastRound;
@@ -50,7 +50,7 @@ export function FourGomokuResult({ lastRound }: { lastRound: FourGomokuLastRound
                     : "敗北"}
             </strong>
             <Stone color={p.color} className="size-5 shrink-0" />
-            <PlayerAvatar appearance={p.appearance ?? null} className="size-7" />
+            <ResultAvatar playerId={p.id} appearance={p.appearance ?? null} className="size-7" />
             <span className="text-sm font-semibold wrap-anywhere">{p.name}</span>
             {standing && (
               <span className="text-xs text-muted">{standingReasons[standing.reason]}</span>

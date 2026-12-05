@@ -166,7 +166,7 @@ export function SupporterAvatarFrameSetting({
           </Switch.Control>
         </Switch.Content>
         <Description className="ps-0 text-sm leading-relaxed text-muted">
-          オンの間は、ログインしていない人を含め、公開プロフィールとプレイヤー情報カードでアイコンに金色の枠が付き、サポーターであることが分かります。
+          オンの間は、ログインしていない人を含め、対局や棋譜、チャット、掲示板、大会、ランキング、公開プロフィールなどのアイコンに金色の枠が付き、サポーターであることが分かります。
         </Description>
       </Switch>
       {saveStatus && (
