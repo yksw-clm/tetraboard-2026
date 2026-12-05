@@ -3,24 +3,46 @@
 }
 
 @supports (background-image: conic-gradient(#000, #fff)) and
-  (mask-image: radial-gradient(circle, transparent, #000)) {
+  (mask-image: radial-gradient(circle, transparent, #000)) and (container-type: inline-size) and
+  (box-shadow: 0 0 0 1cqi #000) {
   .avatar-frame-gold {
+    container-type: inline-size;
     isolation: isolate;
+    box-shadow: none;
   }
 
+  /* HeroUI の円形クリップを画像と代替表示に移し、外縁を描けるようにします。 */
+  .avatar-frame-gold.avatar {
+    overflow: visible;
+  }
+
+  .avatar-frame-gold > :is(.avatar__image, .avatar__fallback) {
+    overflow: hidden;
+    border-radius: inherit;
+  }
+
+  .avatar-frame-gold::before,
   .avatar-frame-gold::after {
     content: "";
     position: absolute;
     inset: 0;
-    z-index: 1;
     border-radius: inherit;
     pointer-events: none;
+  }
+
+  .avatar-frame-gold::before {
+    box-shadow: 0 0 0 calc(100cqi / 56) #6b4a12;
+  }
+
+  .avatar-frame-gold::after {
+    z-index: 1;
+    /* 直径 56px の見た目を基準に、半径 28px に対する位置を指定します。 */
     background:
       radial-gradient(
         circle closest-side,
-        #5c330b80 calc(100% - 3.5px),
-        transparent calc(100% - 2px),
-        transparent calc(100% - 1px),
+        #5c330b80 87.5%,
+        transparent calc(100% * 26 / 28),
+        transparent calc(100% * 27 / 28),
         #fff2b85c 100%
       ),
       conic-gradient(
@@ -42,10 +64,6 @@
         #8a5a14 322deg,
         #bd8218 360deg
       );
-    mask-image: radial-gradient(
-      circle closest-side,
-      transparent calc(100% - 3.5px),
-      #000 calc(100% - 3px)
-    );
+    mask-image: radial-gradient(circle closest-side, transparent 87.5%, #000 calc(100% * 25 / 28));
   }
 }
