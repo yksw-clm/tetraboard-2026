@@ -17,6 +17,7 @@ const BoardAppearanceSetting = lazy<ComponentType<BoardAppearanceSettingProps>>(
 
 export type BrowserSettingsDialogContentProps = {
   appearanceScope: BoardAppearanceSettingProps["scope"] | "none";
+  appearanceVisit?: BoardAppearanceSettingProps["appearanceVisit"];
 };
 
 function renderStorageScope(appearanceVisible: boolean) {
@@ -31,6 +32,7 @@ function renderStorageScope(appearanceVisible: boolean) {
 
 export default function BrowserSettingsDialogContent({
   appearanceScope,
+  appearanceVisit,
 }: BrowserSettingsDialogContentProps) {
   const { soundEnabled, boardAnimationsEnabled } = useBrowserSettings();
   return (
@@ -53,7 +55,7 @@ export default function BrowserSettingsDialogContent({
       </div>
       {appearanceScope !== "none" ? (
         <Suspense fallback={renderStorageScope(false)}>
-          <BoardAppearanceSetting scope={appearanceScope}>
+          <BoardAppearanceSetting scope={appearanceScope} appearanceVisit={appearanceVisit}>
             {renderStorageScope}
           </BoardAppearanceSetting>
         </Suspense>

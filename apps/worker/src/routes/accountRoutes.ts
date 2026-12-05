@@ -18,6 +18,8 @@ import {
   type StoredProfile,
 } from "../adapters/account/auth";
 import { supporterViewerRef } from "../adapters/payments/supporterViewerRef";
+import { accountSessionRef } from "../adapters/account/authTokens";
+import { guestTokenHash } from "./guestSession";
 import { D1ProfileWriter } from "../adapters/account/profileWrites";
 import { avatarRoutes, deleteUnusedAvatars } from "./accountAvatars";
 import { loginProviderRoutes } from "./loginProviderRoutes";
@@ -50,6 +52,14 @@ accountRoutes.get("/account/session", async (c) => {
       "X-Supporter-Viewer-Ref",
       await supporterViewerRef(c.env, identity.user.id, identity.sessionId),
     );
+  }
+  if (identity?.sessionId === null && identity.user.isAnonymous) {
+    const hash = await guestTokenHash(c.req.raw);
+    if (hash)
+      c.header(
+        "X-Room-Entry-Session-Ref",
+        await accountSessionRef(c.env, "room-entry-guest", identity.user.id, hash),
+      );
   }
   return c.json(accountSessionSchema.parse({ user: user ? publicProfile(user) : null }));
 });

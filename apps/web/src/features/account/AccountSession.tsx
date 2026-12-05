@@ -9,17 +9,33 @@ import { publicPlayerPagePathPattern, type AccountProfile } from "@tetraboard/pr
 import {
   accountRequestGeneration,
   advanceAccountRequestGeneration,
+  StaleAccountRequestError,
   type AccountRecoveryResult,
 } from "./accountRequestScope";
 import { OwnAvatarFrameProvider } from "./OwnAvatarFrameProvider";
-import { AccountContext } from "./useAccount";
-import { readAccountSession } from "./accountApi";
+import { AccountContext, type SupporterSession } from "./useAccount";
+import { readAccountSessionWithTimeout, type ReadRoomEntrySession } from "./accountApi";
 import { RegistrationCompletion } from "./RegistrationCompletion";
 import { BadgeNotificationProvider } from "../badges/BadgeNotificationProvider";
 import { LastLobbyGameTracker } from "../../shared/ui/AppNavigation";
 import { boardPagePathPattern, isGameViewPath } from "../../shared/siteNavigation";
 function accountIdentity(user: AccountProfile | null) {
   return user?.profileId ?? user?.username ?? null;
+}
+
+type RoomEntrySession = Readonly<{ profileId: string; reference: string; guest: boolean }>;
+
+function matchesRoomEntrySession(
+  session: RoomEntrySession | undefined,
+  user: AccountProfile | null,
+  reference: string | undefined,
+) {
+  return (
+    session &&
+    session.profileId === user?.profileId &&
+    session.reference === reference &&
+    session.guest === Boolean(user?.isGuest)
+  );
 }
 
 const AccountSettingsReturn = lazy(async () => ({
@@ -34,6 +50,8 @@ export function AccountLayout() {
     pendingSource: string | null;
     generation: number;
     sessionViewerRef?: string;
+    supporterSession?: SupporterSession;
+    roomEntrySessionChanged?: boolean;
     identityGeneration: number;
     sessionLost: boolean;
   }>({
@@ -46,14 +64,18 @@ export function AccountLayout() {
     sessionLost: false,
   });
   const userRef = useRef<AccountProfile | null>(null);
+  const supporterSessionRef = useRef<SupporterSession>(undefined);
+  const roomEntrySessionRef = useRef<RoomEntrySession>(undefined);
   const confirmed = useRef(false);
   const signingOut = useRef(false);
   const supporterRecheckUsed = useRef(false);
   const supportsFrameSession = useRef(false);
   const version = useRef(0);
+  const entryOperation = useRef(0);
   const active = useRef<{
     controller: AbortController;
     promise: Promise<AccountRecoveryResult>;
+    fromFocus: boolean;
   } | null>(null);
   const recovery = useRef<{ generation: number; promise: Promise<AccountRecoveryResult> } | null>(
     null,
@@ -70,15 +92,47 @@ export function AccountLayout() {
     location.pathname.replace(/\/$/, "") === "/account" &&
     (params.has("supporter") || location.state?.supporterCheckoutReturn === true);
   const confirm = useCallback(
-    (user: AccountProfile | null, preserveSessionLoss: boolean, sessionViewerRef?: string) => {
-      const sessionLost = preserveSessionLoss && Boolean(userRef.current && !user);
+    (
+      user: AccountProfile | null,
+      preserveSessionLoss: boolean,
+      {
+        viewerRef: sessionViewerRef,
+        roomEntryRef,
+      }: { viewerRef?: string; roomEntryRef?: string } = {},
+      roomEntry = false,
+    ) => {
+      const previousUser = userRef.current;
+      const sessionLost = preserveSessionLoss && Boolean(previousUser && !user);
       userRef.current = user;
       confirmed.current = true;
       if (sessionViewerRef) supportsFrameSession.current = true;
+      const previousSession = supporterSessionRef.current;
+      const profileId = user?.profileId;
+      if (!matchesRoomEntrySession(roomEntrySessionRef.current, user, roomEntryRef)) {
+        roomEntrySessionRef.current =
+          profileId && roomEntryRef
+            ? { profileId, reference: roomEntryRef, guest: Boolean(user?.isGuest) }
+            : undefined;
+      }
+      const supporterSession =
+        user && !user.isGuest && profileId && sessionViewerRef
+          ? previousSession?.profileId === profileId &&
+            previousSession.viewerRef === sessionViewerRef
+            ? previousSession
+            : { profileId, viewerRef: sessionViewerRef }
+          : undefined;
+      supporterSessionRef.current = supporterSession;
+      const roomEntrySessionChanged =
+        roomEntry &&
+        Boolean(previousUser) &&
+        (previousSession !== supporterSession ||
+          accountIdentity(previousUser) !== accountIdentity(user));
       const generation = advanceAccountRequestGeneration();
       setState((previous) => ({
         user,
         sessionViewerRef,
+        supporterSession,
+        roomEntrySessionChanged,
         loading: false,
         error: null,
         pendingSource: null,
@@ -97,8 +151,34 @@ export function AccountLayout() {
     (user: AccountProfile | null) => confirmed.current && user === userRef.current,
     [],
   );
+  const isCurrentSupporterSession = useCallback(
+    (session: SupporterSession) => confirmed.current && supporterSessionRef.current === session,
+    [],
+  );
+  const roomEntryScope = useCallback(() => {
+    const accountVersion = version.current;
+    const generation = accountRequestGeneration();
+    const operation = entryOperation.current;
+    const session = roomEntrySessionRef.current;
+    const sameEntry = () => operation === entryOperation.current && !signingOut.current;
+    return {
+      isCurrent: () =>
+        sameEntry() &&
+        confirmed.current &&
+        (session
+          ? roomEntrySessionRef.current === session
+          : accountVersion === version.current && generation === accountRequestGeneration()),
+      pendingFocus: () =>
+        session &&
+        sameEntry() &&
+        roomEntrySessionRef.current === session &&
+        active.current?.fromFocus
+          ? active.current.promise
+          : undefined,
+    };
+  }, []);
   const verify = useCallback(
-    (source?: string) => {
+    (source?: string, fromFocus = false) => {
       if (signingOut.current)
         return Promise.resolve<AccountRecoveryResult>({
           status: "stale",
@@ -108,33 +188,30 @@ export function AccountLayout() {
       active.current?.controller.abort();
       const controller = new AbortController();
       confirmed.current = false;
+      if (!fromFocus) {
+        supporterSessionRef.current = undefined;
+        roomEntrySessionRef.current = undefined;
+      }
       setState((previous) => ({
         ...previous,
         loading: true,
         sessionViewerRef: undefined,
+        supporterSession: undefined,
         pendingSource: source ?? null,
         error: source ? previous.error : null,
       }));
       const promise = (async (): Promise<AccountRecoveryResult> => {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        let onAbort: (() => void) | undefined;
         try {
-          const stopped = new Promise<never>((_, reject) => {
-            onAbort = () => reject(new DOMException("Session request canceled", "AbortError"));
-            controller.signal.addEventListener("abort", onAbort, { once: true });
-            timer = setTimeout(() => controller.abort(), 10000);
-          });
-          const { user, viewerRef } = await Promise.race([
-            readAccountSession(controller.signal),
-            stopped,
-          ]);
+          const { user, ...session } = await readAccountSessionWithTimeout(controller);
           if (current !== version.current)
             return { status: "stale", generation: accountRequestGeneration() };
-          const generation = confirm(user, true, viewerRef);
+          const generation = confirm(user, true, session);
           return { status: user ? "authenticated" : "signed-out", generation };
         } catch {
           if (current !== version.current)
             return { status: "stale", generation: accountRequestGeneration() };
+          supporterSessionRef.current = undefined;
+          roomEntrySessionRef.current = undefined;
           setState((previous) => ({
             ...previous,
             loading: false,
@@ -143,15 +220,59 @@ export function AccountLayout() {
           }));
           return { status: "unavailable", generation: accountRequestGeneration() };
         } finally {
-          clearTimeout(timer);
-          if (onAbort) controller.signal.removeEventListener("abort", onAbort);
           if (active.current?.controller === controller) active.current = null;
         }
       })();
-      active.current = { controller, promise };
+      active.current = { controller, promise, fromFocus };
       return promise;
     },
     [confirm],
+  );
+  const confirmRoomEntry = useCallback(
+    async (isCurrent?: () => boolean, readSession?: ReadRoomEntrySession) => {
+      if (signingOut.current || active.current) return null;
+      entryOperation.current++;
+      const current = ++version.current;
+      const originalSession = roomEntrySessionRef.current;
+      const originalScope = roomEntryScope();
+      const isActive = () => current === version.current && isCurrent?.() !== false;
+      try {
+        const { user, ...session } = await (readSession
+          ? readSession(() => {
+              if (!isActive()) throw new StaleAccountRequestError();
+            })
+          : readAccountSessionWithTimeout());
+        if (!isActive()) {
+          if (readSession || !matchesRoomEntrySession(originalSession, user, session.roomEntryRef))
+            return null;
+          // フォーカス照会の途中で本人確認が途切れた場合、元のセッションは復活しません。
+          while (isCurrent?.() !== false) {
+            const focus = originalScope.pendingFocus();
+            if (!focus) break;
+            await focus;
+          }
+          if (!originalScope.isCurrent() || isCurrent?.() === false) return null;
+          return { user: userRef.current, ...originalScope };
+        }
+        recovery.current = null;
+        supporterRecheckUsed.current = !session.viewerRef;
+        confirm(user, false, session, true);
+        return { user, ...roomEntryScope() };
+      } catch (error) {
+        if (!isActive()) return null;
+        supporterSessionRef.current = undefined;
+        roomEntrySessionRef.current = undefined;
+        const generation = advanceAccountRequestGeneration();
+        setState((previous) => ({
+          ...previous,
+          sessionViewerRef: undefined,
+          supporterSession: undefined,
+          generation,
+        }));
+        throw error;
+      }
+    },
+    [confirm, roomEntryScope],
   );
   const update = useCallback(
     (user: AccountProfile | null, source?: "profile-save") => {
@@ -167,21 +288,28 @@ export function AccountLayout() {
     [confirm, verify],
   );
   const refresh = useCallback(
-    async (source?: string) => {
+    async (source?: string, fromFocus = false) => {
       if (source !== "supporter-session") supporterRecheckUsed.current = false;
       recovery.current = null;
-      await verify(source);
+      await verify(source, fromFocus);
     },
     [verify],
   );
   const beginSignOut = useCallback(() => {
     signingOut.current = true;
     confirmed.current = false;
+    supporterSessionRef.current = undefined;
+    roomEntrySessionRef.current = undefined;
     version.current++;
     active.current?.controller.abort();
     recovery.current = null;
     const generation = advanceAccountRequestGeneration();
-    setState((previous) => ({ ...previous, sessionViewerRef: undefined, generation }));
+    setState((previous) => ({
+      ...previous,
+      sessionViewerRef: undefined,
+      supporterSession: undefined,
+      generation,
+    }));
     return () => {
       signingOut.current = false;
       void refresh();
@@ -235,7 +363,7 @@ export function AccountLayout() {
     // 外部のセッション取得結果を画面へ同期します。
     // eslint-disable-next-line react/set-state-in-effect
     void refresh();
-    const onFocus = () => void refresh();
+    const onFocus = () => void refresh(undefined, true);
     const onPageShow = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       // 復元前の認証世代の応答は、本人の再確認を待たずに無効にします。
@@ -311,8 +439,11 @@ export function AccountLayout() {
         ...state,
         refresh,
         update,
+        confirmRoomEntry,
+        roomEntryScope,
         recoverUnauthorized,
         isConfirmedSession,
+        isCurrentSupporterSession,
         beginSignOut,
         recheckSupporterSession,
         acceptSupporterSession,

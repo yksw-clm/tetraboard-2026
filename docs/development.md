@@ -334,11 +334,11 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 `shared/ui/BrowserSettings.tsx` の設定ボタンをヘッダー、ルーム情報、保存棋譜で共用します。共通の3スイッチとブラウザ保存の案内は、設定を開いた時点で操作・確認できます。会員向けの選択欄は別に読み込みます。スタンプ表示スイッチと保存時の補足はスタンプパネルでも使います。ルームは `RoomViewShell` の既存ダイアログ状態に設定を追加し、結果自動表示・スタンプパネルとの競合を抑止します。`RoomInfoCard` の見出し行では、部屋番号と24pxの設定ボタンを右側にまとめ、PCライブの見出しを残りの幅で折り返します。パネルの幅は244pxを基本とし、6種類の選択を3列2行で中央に残し、その下へ表示設定を置きます。送信制限とパネルを開く操作を分離し、送信待ち・制限中でも設定を変更できます。
 
-将棋・リバーシ・五目並べの盤の外観は、`features/supporter/useActiveSupporterMembership.ts` が本人のセッションと会員資格を照合してから、`shared/boardAppearanceSettings.ts` のアカウント別設定を適用します。ルーム参加などで確認済みセッションの `sessionViewerRef` がなくなったときは、既存の `recheckSupporterSession` で一度だけ取り直し、会員資格の応答が本人と一致したら `acceptSupporterSession` を呼びます。`shared/BoardAppearanceProvider.tsx` は標準のビューを先に表示します。別に読み込む `BoardAppearanceVerification` が本人の資格と選択を確認してから、同じ盤に選択を反映します。リバーシの追加セットは外観CSSの読み込み完了後に適用します。`shared/boardAppearanceFamily.ts` でゲームと外観の系統を対応付け、`shared/boardAppearance.ts` で系統ごとに保存値のIDを検証します。`shared/ui/BoardAppearanceSetting.tsx` は資格を確認してから、設定画面に対応する系統の選択欄を読み込みます。
+入室時の本人確認では、ロビーと招待画面が共通の確認処理を呼びます。`AccountSession` はセッション応答のプロフィールと照合用の参照を組で確定します。登録者は既存の `viewerRef`、ゲストは有効なゲスト資格からWorkerが導出する入室照合専用の `X-Room-Entry-Session-Ref` を使います。ゲストの参照はタブのメモリ内で入室の継続判断だけに使います。本人と参照が一致したときだけ確認済みセッションを引き継ぎます。`features/supporter/useActiveSupporterMembership.ts` はセッションごとにタブのメモリで資格を共有します。入室の応答を使う前に、操作を始めた画面からの遷移と本人の切り替わりを確認します。通常のフォーカス確認と重なった場合は、本人とセッションが一致すれば同じ入室を完了します。定期照会の間隔と応答待ちの上限は経過時間で測り、サーバーが返した資格期限は絶対時刻で判定します。
 
-資格照会は盤面と開いている設定欄で共有します。定期照会の間隔と応答待ちの上限は経過時間で測り、サーバーが返した資格期限は絶対時刻で判定します。タブの非表示や画面切替で定期照会を止めても、通知済みの期限は有効です。
+外観の保存値は `shared/boardAppearanceSettings.ts` でアカウント別・系統別に読みます。`shared/BoardAppearanceProvider.tsx` が照合結果と素材の準備状態を各盤へ渡し、最初の盤を待つ間は盤の描画領域に読み込み表示を置きます。接続や局面、時計、棋譜の手順は既存のビューが管理します。`shared/ui/BoardAppearanceSetting.tsx` は資格を確認してから、設定画面に対応する系統の選択欄を読み込みます。
 
-盤の色・強調・駒の表示寸法は `packages/shogi-ui/src/shogiAppearance.ts` で調整します。`ShogiAppearanceProvider` は追加セットの対応表を遅延読み込みし、必要な駒を `shogiImageStore` で準備してから、盤と駒を一度に切り替えます。素材の出典は [将棋の盤と駒の素材](../packages/shogi-ui/assets/sets/PROVENANCE.md) を参照します。確認は[表示・サウンド設定の確認](testing.md#表示サウンド設定の確認)に従います。
+`shared/boardAppearanceAssets.ts` は設定画面と盤で素材の準備結果を共有します。リバーシは追加セットのCSS、将棋は `shogiImageStore` で二人用・四人用それぞれに必要な駒の画像を準備します。盤の色・強調・駒の表示寸法は `packages/shogi-ui/src/shogiAppearance.ts` で調整します。素材の出典は [将棋の盤と駒の素材](../packages/shogi-ui/assets/sets/PROVENANCE.md)、確認方法は[表示・サウンド設定の確認](testing.md#表示サウンド設定の確認)を参照してください。
 
 音声はストアの初期値・購読を既存 `SoundPlayer.setEnabled` へつなぎ、OFF中はAudioContextの有効化も行いません。スタンプは表示を即時に空へ切り替え、共有ストアの購読でタイマーと演出を破棄します。受信時には最新の設定を参照し、transportの通知ID消費・重複抑止を継続します。
 

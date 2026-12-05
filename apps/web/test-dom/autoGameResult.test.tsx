@@ -20,6 +20,7 @@ import {
 import { gameCatalog } from "@tetraboard/protocol/games";
 import { legalAcknowledgement, legalVersion } from "@tetraboard/protocol/privacy";
 import { AccountContext } from "../src/features/account/useAccount";
+import { advanceAccountRequestGeneration } from "../src/features/account/accountRequestScope";
 import { FourGomokuLobbyPage } from "../src/features/lobby/FourGomokuLobbyPage";
 import { FourReversiLobbyPage } from "../src/features/lobby/FourReversiLobbyPage";
 import { FourShogiLobbyPage } from "../src/features/lobby/FourShogiLobbyPage";
@@ -1003,6 +1004,29 @@ test.each(["別の画面", "同じロビーの別の履歴項目", "離れた後
       await flush();
       expect(router.state.location).toBe(location);
       expect(readRoomMembershipToken(created.id)).toBe(newToken);
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    } finally {
+      router.dispose();
+    }
+  },
+);
+
+test.each(["本人切替", "保存済みの席"])(
+  "ロビーを離れた後の作成応答は%sの資格に上書きしない",
+  async (scenario) => {
+    const { router, finished, leaveForLobby } = await openCpuResult(rounds()[0]!);
+    try {
+      await leaveForLobby();
+      accountRequests()[0]!.respond({ user: friendRoomProfile });
+      await flush();
+      await act(() => router.navigate("/other"));
+      const existing = scenario === "保存済みの席" ? token : null;
+      if (existing) saveRoomMembershipToken("54321", existing);
+      else advanceAccountRequestGeneration();
+      const { created } = respondWithCreatedRoom(finished);
+      await flush();
+      expect(readRoomMembershipToken(created.id)).toBe(existing);
+      expect(router.state.location.pathname).toBe("/other");
       expect(document.querySelector('[role="dialog"]')).toBeNull();
     } finally {
       router.dispose();

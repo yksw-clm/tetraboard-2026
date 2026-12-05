@@ -1,6 +1,10 @@
 import { createContext, useContext } from "react";
 import type { AccountProfile } from "@tetraboard/protocol";
 import type { AccountRecoveryResult } from "./accountRequestScope";
+import type { ReadRoomEntrySession, RoomEntryAccountScope } from "./accountApi";
+
+export type SupporterSession = Readonly<{ profileId: string; viewerRef: string }>;
+
 export const AccountContext = createContext<{
   user: AccountProfile | null;
   loading: boolean;
@@ -8,6 +12,14 @@ export const AccountContext = createContext<{
   pendingSource?: string | null;
   generation?: number;
   sessionViewerRef?: string;
+  supporterSession?: SupporterSession;
+  isCurrentSupporterSession?: (session: SupporterSession) => boolean;
+  roomEntrySessionChanged?: boolean;
+  roomEntryScope?: () => RoomEntryAccountScope;
+  confirmRoomEntry?: (
+    isCurrent?: () => boolean,
+    readSession?: ReadRoomEntrySession,
+  ) => Promise<({ user: AccountProfile | null } & RoomEntryAccountScope) | null>;
   recheckSupporterSession?: () => boolean;
   acceptSupporterSession?: () => void;
   identityGeneration?: number;

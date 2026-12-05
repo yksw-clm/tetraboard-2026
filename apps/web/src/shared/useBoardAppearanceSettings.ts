@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect } from "react";
+import type { ShogiSprites } from "@tetraboard/shogi-ui/images";
 import type { BoardAppearanceFamily } from "./boardAppearance";
 
 type BoardAppearanceSettings = {
@@ -9,14 +10,27 @@ type BoardAppearanceSettings = {
 export type VerifiedBoardAppearance = BoardAppearanceSettings & {
   selected: string;
   expires: number;
+  pending: boolean;
+  assetsPending: boolean;
+  shogiSprites?: ShogiSprites;
 };
 
-export const loadBoardAppearanceVerification = () => import("./BoardAppearanceVerification");
+type VerificationModule = typeof import("./BoardAppearanceVerification");
+const verificationModules = new WeakMap<object, VerificationModule>();
+export const boardAppearanceVerification = (scope: object) => verificationModules.get(scope);
+export async function loadBoardAppearanceVerification(scope: object) {
+  const loaded =
+    boardAppearanceVerification(scope) ?? (await import("./BoardAppearanceVerification"));
+  verificationModules.set(scope, loaded);
+  return loaded;
+}
 
 export const BoardAppearanceSettingsContext = createContext<
   | (BoardAppearanceSettings & {
       family: BoardAppearanceFamily;
       selected: string;
+      pending: boolean;
+      shogiSprites?: ShogiSprites;
       setBoardVisible: (visible: boolean) => void;
       setSettingsVisible: (visible: boolean) => void;
     })
@@ -25,6 +39,10 @@ export const BoardAppearanceSettingsContext = createContext<
 
 export function useBoardAppearanceSelection(): string {
   return useContext(BoardAppearanceSettingsContext)?.selected ?? "classic";
+}
+
+export function useBoardAppearancePending(): boolean {
+  return useContext(BoardAppearanceSettingsContext)?.pending ?? false;
 }
 
 export function useBoardAppearanceVisibility(source: "board" | "settings", visible: boolean) {

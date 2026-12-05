@@ -58,7 +58,8 @@ test.each(["gomoku", "four-gomoku"] as const)(
     );
     const face = () => view.querySelector('[aria-label$="の盤面"] svg rect')?.getAttribute("fill");
     const radios = () => [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-    expect(face()).toBe("#e7c48c");
+    expect(face()).toBeUndefined();
+    expect(view.textContent).toContain("盤面を読み込んでいます…");
     act(() => view.querySelector<HTMLButtonElement>('[aria-label="表示・サウンド設定"]')!.click());
     await act(async () => {
       await import("../src/shared/BoardAppearanceVerification");

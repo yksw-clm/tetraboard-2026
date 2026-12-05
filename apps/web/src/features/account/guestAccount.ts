@@ -5,23 +5,38 @@ import {
   type AvatarPresetId,
 } from "@tetraboard/protocol";
 import { legalVersion } from "@tetraboard/protocol/legal-consent";
-import { accountRequest, readAccount } from "./accountApi";
+import {
+  accountRequest,
+  readAccountSessionWithTimeout,
+  type readAccountSession,
+  type createRoomEntryScope,
+} from "./accountApi";
 import { getRoomEntryProfile } from "./roomEntryProfile";
 
-let pending: Promise<AccountProfile> | null = null;
+type RoomEntrySession = Awaited<ReturnType<typeof readAccountSession>> & { user: AccountProfile };
+let pending: Promise<RoomEntrySession> | null = null;
 export async function ensureGuestAccount(
   name: string,
   user: AccountProfile | null,
   avatarPresetId?: AvatarPresetId,
 ): Promise<AccountProfile> {
-  const profile = getRoomEntryProfile(user);
-  if (profile) return profile;
+  return getRoomEntryProfile(user) ?? (await ensureGuestSession(name, avatarPresetId)).user;
+}
+
+async function ensureGuestSession(
+  name: string,
+  avatarPresetId?: AvatarPresetId,
+  assertCurrent?: () => void,
+): Promise<RoomEntrySession> {
   const parsed = profileInputSchema.shape.name.safeParse(name);
   if (!parsed.success) throw new Error("ニックネームを1〜10文字で入力してください。");
   if (pending) return pending;
   const create = async () => {
-    const current = getRoomEntryProfile(await readAccount(AbortSignal.timeout(10000)));
-    if (current) return current;
+    assertCurrent?.();
+    const session = await readAccountSessionWithTimeout();
+    assertCurrent?.();
+    const current = getRoomEntryProfile(session.user);
+    if (current) return { ...session, user: current };
     const result = accountProfileSchema.parse(
       await accountRequest("/api/account/guest", {
         method: "POST",
@@ -30,10 +45,11 @@ export async function ensureGuestAccount(
         signal: AbortSignal.timeout(10000),
       }),
     );
-    const confirmed = await readAccount(AbortSignal.timeout(10000));
-    if (!confirmed || confirmed.profileId !== result.profileId)
+    assertCurrent?.();
+    const confirmed = await readAccountSessionWithTimeout();
+    if (!confirmed.user || confirmed.user.profileId !== result.profileId)
       throw new Error("ゲストの認証情報を保存できません。Cookieの設定を確認してください。");
-    return confirmed;
+    return { ...confirmed, user: confirmed.user };
   };
   // 別タブから同時に初参加しても、同じブラウザでは先に作成したゲストを使います。
   pending = (
@@ -51,13 +67,21 @@ export async function prepareRoomGuest(
   name: string,
   user: AccountProfile | null,
   avatarPresetId: AvatarPresetId | undefined,
-  update: (user: AccountProfile) => void,
+  scope: ReturnType<typeof createRoomEntryScope>,
 ): Promise<AccountProfile> {
-  const profile = await ensureGuestAccount(name, user, avatarPresetId);
-  update(profile);
+  const profile =
+    getRoomEntryProfile(user) ??
+    (
+      await scope.confirm((assertCurrent) =>
+        ensureGuestSession(name, avatarPresetId, assertCurrent),
+      )
+    )?.user;
   if (
-    avatarPresetId !== undefined &&
-    (!profile.isGuest || profile.name !== name.trim() || profile.avatarPresetId !== avatarPresetId)
+    !profile ||
+    (avatarPresetId !== undefined &&
+      (!profile.isGuest ||
+        profile.name !== name.trim() ||
+        profile.avatarPresetId !== avatarPresetId))
   )
     throw new Error(guestIdentityChangedMessage);
   return profile;

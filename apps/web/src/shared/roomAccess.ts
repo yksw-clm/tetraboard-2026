@@ -44,7 +44,14 @@ export function roomInvitationPath(room: Pick<Room, "id" | "instanceId">): strin
   return roomSharePath(room);
 }
 
-export async function fetchRoom(id: string, signal?: AbortSignal, instanceId?: string) {
+type EntryScope = { waitCurrent: () => Promise<void>; assertCurrent: () => void };
+
+export async function fetchRoom(
+  id: string,
+  signal?: AbortSignal,
+  instanceId?: string,
+  scope?: EntryScope,
+) {
   const path = `/api${getRoomContract.pathFor(id)}?stamps=1&eliminatedHands=1`;
   const response = await fetch(path, {
     method: getRoomContract.method,
@@ -52,6 +59,8 @@ export async function fetchRoom(id: string, signal?: AbortSignal, instanceId?: s
     signal,
   });
   const body: unknown = await response.json();
+  if (scope) await scope.waitCurrent();
+  scope?.assertCurrent();
   if (!response.ok) {
     if (!getRoomContract.error.safeParse(body).success) {
       throw new Response("ルーム情報の応答が不正です。", { status: 502 });
@@ -80,7 +89,7 @@ export async function joinRoom(
   id: string,
   name: string | undefined,
   instanceId?: string,
-  beforeJoin?: () => Promise<void>,
+  { beforeJoin, scope }: { beforeJoin?: () => Promise<void>; scope?: EntryScope } = {},
 ): Promise<
   | { joined: false }
   | {
@@ -95,12 +104,18 @@ export async function joinRoom(
     );
   }
   // 資格の再利用より先に、招待先の部屋が同じ世代か確認します。
-  if (instanceId !== undefined) await fetchRoom(id, undefined, instanceId);
-  const membership = await fetchRoomMembership(id);
+  if (scope) await scope.waitCurrent();
+  scope?.assertCurrent();
+  if (instanceId !== undefined) await fetchRoom(id, undefined, instanceId, scope);
+  const membership = await fetchRoomMembership(id, undefined, scope);
+  if (scope) await scope.waitCurrent();
+  scope?.assertCurrent();
   if (membership !== null) return { joined: false };
   const request = joinRoomContract.request.safeParse({ name, instanceId });
   if (!request.success) throw new RoomEntryError("ニックネームを1〜10文字で入力してください。");
   await beforeJoin?.();
+  if (scope) await scope.waitCurrent();
+  scope?.assertCurrent();
   const response = await fetch(`/api${joinRoomContract.pathFor(id)}?snapshot=1`, {
     method: joinRoomContract.method,
     headers: {
@@ -110,6 +125,9 @@ export async function joinRoom(
     body: JSON.stringify(request.data),
   });
   const body: unknown = await response.json();
+  const receivedAt = performance.now();
+  if (scope) await scope.waitCurrent();
+  scope?.assertCurrent();
   if (!response.ok) {
     const error = joinRoomContract.error.parse(body).error;
     if (error === "room_changed") throw new Response(roomChangedMessage, { status: 410 });
@@ -133,7 +151,6 @@ export async function joinRoom(
         "ルームに参加できませんでした。もう一度お試しください。",
     );
   }
-  const receivedAt = performance.now();
   const { entry, initial } = splitRoomEntryResponse(body);
   const result = joinRoomContract.response.parse(entry);
   assertRoomIdentity(result.room, id, instanceId);
