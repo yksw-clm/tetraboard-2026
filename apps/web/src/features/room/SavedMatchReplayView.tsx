@@ -104,7 +104,7 @@ export function SavedMatchReplayView({
       </section>
       <RoomLayout
         statusBelowBoard
-        recheckShogiMembership
+        recheckBoardMembership
         desktop={desktop}
         tab={tab}
         onTabChange={setTab}

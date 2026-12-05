@@ -211,9 +211,5 @@ export function ShogiRoomView({
       }
     />
   );
-  return (
-    <ShogiRoomAppearance page={room.instanceId} standard>
-      {view}
-    </ShogiRoomAppearance>
-  );
+  return <ShogiRoomAppearance standard>{view}</ShogiRoomAppearance>;
 }

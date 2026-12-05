@@ -2,13 +2,13 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { type ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import {
-  fourReversiMatchDetailSchema,
+  publicGomokuMatchDetailSchema,
   isShogiRoom,
   type AccountProfile,
 } from "@tetraboard/protocol";
 import { FourShogiBoardLayout } from "@tetraboard/shogi-ui/board";
 import * as shogiImages from "@tetraboard/shogi-ui/images";
-import { reversiArchives } from "../../../test-fixtures/matches";
+import gomokuArchive from "../../../test-fixtures/matches/gomoku-on-five.json";
 import { AccountLayout } from "../src/features/account/AccountSession";
 import { AccountContext, useAccount } from "../src/features/account/useAccount";
 import {
@@ -17,14 +17,15 @@ import {
 } from "../src/features/account/accountRequestScope";
 import { ShogiRoomAppearance } from "../src/features/room/ShogiRoomAppearance";
 import { RoomInfoCard } from "../src/features/room/RoomInfo";
-import FourReversiMatchReplayView from "../src/features/room/FourReversiMatchReplayView";
+import GomokuMatchReplayView from "../src/features/room/GomokuMatchReplayView";
 import FourShogiRoomDetail from "../src/features/room/FourShogiRoomDetail";
 import ShogiMatchReplayView from "../src/features/room/ShogiMatchReplayView";
 import ShogiRoomDetail from "../src/features/room/ShogiRoomDetail";
 import { createShogiReplayFrame } from "../src/features/room/standardShogiReplayV1";
 import { useActiveSupporterMembership } from "../src/features/supporter/useActiveSupporterMembership";
 import { AppHeader } from "../src/shared/ui/AppHeader";
-import { appearanceSettingsKey } from "../src/shared/shogiAppearanceSettings";
+import { appearanceSettingsKey } from "../src/shared/boardAppearanceSettings";
+import { BoardAppearanceProvider } from "../src/shared/BoardAppearanceProvider";
 import { profile } from "../test/fixtures/account";
 import {
   initialShogiState,
@@ -97,21 +98,23 @@ function account(
 function room(page = "shogi-room", standard = false) {
   const settings = standard ? standardWaitingRoom().settings : waitingShogiRoom().settings;
   return (
-    <ShogiRoomAppearance page={page} standard={standard}>
-      <RoomInfoCard roomId="12345" settings={settings}>
-        {null}
-      </RoomInfoCard>
-      <FourShogiBoardLayout
-        standard={standard}
-        game={publicShogiState(initialShogiState())}
-        canPlay={false}
-        viewerSide="south"
-        revision="initial"
-        legalActions={[]}
-        playerCards={{}}
-        onAction={() => {}}
-      />
-    </ShogiRoomAppearance>
+    <BoardAppearanceProvider game={settings.game} page={page}>
+      <ShogiRoomAppearance standard={standard}>
+        <RoomInfoCard roomId="12345" settings={settings}>
+          {null}
+        </RoomInfoCard>
+        <FourShogiBoardLayout
+          standard={standard}
+          game={publicShogiState(initialShogiState())}
+          canPlay={false}
+          viewerSide="south"
+          revision="initial"
+          legalActions={[]}
+          playerCards={{}}
+          onAction={() => {}}
+        />
+      </ShogiRoomAppearance>
+    </BoardAppearanceProvider>
   );
 }
 
@@ -153,11 +156,13 @@ function liveRoom(game: "shogi" | "four-shogi", playing = true) {
   };
   const view = render(
     account(
-      isShogiRoom(initialRoom) ? (
-        <ShogiRoomDetail initialRoom={initialRoom} {...options} />
-      ) : (
-        <FourShogiRoomDetail initialRoom={initialRoom} {...options} />
-      ),
+      <BoardAppearanceProvider game={initialRoom.settings.game} page={initialRoom.instanceId}>
+        {isShogiRoom(initialRoom) ? (
+          <ShogiRoomDetail initialRoom={initialRoom} {...options} />
+        ) : (
+          <FourShogiRoomDetail initialRoom={initialRoom} {...options} />
+        )}
+      </BoardAppearanceProvider>,
     ),
   );
   const socket = Socket.instances.at(-1)!;
@@ -183,7 +188,7 @@ function radios() {
 function expectStorageScope(appearanceVisible: boolean) {
   const common = "このブラウザで共通の設定です。";
   const account =
-    "効果音・スタンプ表示・着手アニメーションは、このブラウザで共通の設定です。将棋の盤と駒は、このブラウザにアカウントごとに保存します。";
+    "効果音・スタンプ表示・着手アニメーションは、このブラウザで共通の設定です。盤の外観は、このブラウザにアカウントごとに保存します。";
   const paragraphs = [...document.querySelectorAll('[role="dialog"] p')].map((p) => p.textContent);
   expect(paragraphs).toContain(appearanceVisible ? account : common);
   expect(paragraphs).not.toContain(appearanceVisible ? common : account);
@@ -281,19 +286,36 @@ test("共通ヘッダーは有資格者だけに見本とラジオを出し、�
     "標準",
     "二文字",
     "ダーク",
+    "標準",
+    "ウォールナット",
+    "スレート",
   ]);
   expect(radios()[1]!.checked).toBe(true);
   expectStorageScope(true);
   act(() => radios()[2]!.click());
   expect(localStorage.getItem(appearanceSettingsKey(user.profileId!))).toBe('{"shogi":"dark"}');
   expect(radios()[2]!.checked).toBe(true);
+  act(() => radios()[4]!.click());
+  expect(localStorage.getItem(appearanceSettingsKey(user.profileId!))).toBe(
+    '{"shogi":"dark","reversi":"walnut"}',
+  );
+  expect(radios()[2]!.checked).toBe(true);
+  expect(radios()[4]!.checked).toBe(true);
+  expect(reads()).toHaveLength(1);
   expect(load).not.toHaveBeenCalled();
 });
 
 test("他のゲームのルームには選択欄を出さず会員資格も取得しない", async () => {
   const view = render(
     account(
-      <RoomInfoCard roomId="12345" settings={waitingRoom().settings}>
+      <RoomInfoCard
+        roomId="12345"
+        settings={{
+          timeControl: waitingRoom().settings.timeControl,
+          game: "gomoku",
+          forbiddenRules: true,
+        }}
+      >
         {null}
       </RoomInfoCard>,
     ),
@@ -740,10 +762,12 @@ test.each(["公開", "本人用"])(
     const path = publicReplay ? `/matches/${match.id}` : `/account/matches/${match.id}`;
     const view = render(
       account(
-        <ShogiMatchReplayView
-          match={publicReplay ? { ...match, selfPlayerId: undefined } : match}
-          frames={[createShogiReplayFrame(standardInitialState())]}
-        />,
+        <BoardAppearanceProvider game="shogi" page={match.id}>
+          <ShogiMatchReplayView
+            match={publicReplay ? { ...match, selfPlayerId: undefined } : match}
+            frames={[createShogiReplayFrame(standardInitialState())]}
+          />
+        </BoardAppearanceProvider>,
         user,
         "initial-session",
         true,
@@ -765,10 +789,12 @@ test.each(["公開", "本人用"])(
 );
 
 test("他のゲームの保存棋譜では盤面や設定を表示しても資格を照会しない", async () => {
-  const match = fourReversiMatchDetailSchema.parse(reversiArchives[0]!.detail);
+  const match = publicGomokuMatchDetailSchema.parse(gomokuArchive.detail);
   const view = render(
     account(
-      <FourReversiMatchReplayView match={match} />,
+      <BoardAppearanceProvider game="gomoku" page={match.id}>
+        <GomokuMatchReplayView match={match} />
+      </BoardAppearanceProvider>,
       user,
       "initial-session",
       true,

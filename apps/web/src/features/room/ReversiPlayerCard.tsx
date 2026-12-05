@@ -3,6 +3,7 @@ import type { ReversiState } from "@tetraboard/reversi";
 import { PlayerCardView, PlayerReadyBadge } from "./PlayerCardView";
 import { PlayerStoneCount } from "./PlayerStoneCount";
 import { reversiPlayerClock } from "./playerClocks";
+import { useBoardAppearanceSelection } from "../../shared/useBoardAppearanceSettings";
 export function ReversiPlayerCard({
   player,
   position,
@@ -24,6 +25,7 @@ export function ReversiPlayerCard({
   now?: number;
   profileTarget?: PlayerProfileTarget;
 }) {
+  const appearance = useBoardAppearanceSelection();
   const color = room?.status === "waiting" ? null : player?.color;
   const state = game ?? (room?.status === "playing" ? room.game : null);
   const clock = room ? reversiPlayerClock(room, color ?? null, now) : null;
@@ -51,6 +53,7 @@ export function ReversiPlayerCard({
               <PlayerStoneCount
                 color={color}
                 count={state.board.flat().filter((c) => c === color).length}
+                reversiAppearance={appearance}
               />
             )
       }

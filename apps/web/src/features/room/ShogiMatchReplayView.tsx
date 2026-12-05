@@ -113,9 +113,5 @@ export default function ShogiMatchReplayView({
       result={<ShogiResult lastRound={lastRound} />}
     />
   );
-  return (
-    <ShogiRoomAppearance page={match.id} standard>
-      {view}
-    </ShogiRoomAppearance>
-  );
+  return <ShogiRoomAppearance standard>{view}</ShogiRoomAppearance>;
 }

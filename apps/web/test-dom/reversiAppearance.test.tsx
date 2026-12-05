@@ -1,0 +1,328 @@
+import { beforeEach, expect, test } from "bun:test";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { createInitialState } from "@tetraboard/reversi";
+import {
+  publicReversiMatchDetailSchema,
+  reversiRoomSchema,
+  roomTimeControl,
+  type AccountProfile,
+  type Room,
+} from "@tetraboard/protocol";
+import gomokuArchive from "../../../test-fixtures/matches/gomoku-on-five.json";
+import reversiArchive from "../../../test-fixtures/matches/reversi-standard-draw.json";
+import { AccountContext } from "../src/features/account/useAccount";
+import { accountRequestGeneration } from "../src/features/account/accountRequestScope";
+import { MatchReplayPage } from "../src/features/room/MatchReplayPage";
+import "../src/features/room/FourReversiRoomDetail";
+import "../src/features/room/ReversiRoomDetail";
+import "../src/features/room/GomokuMatchReplayView";
+import "../src/features/room/FourReversiMatchReplayView";
+import "../src/features/room/ReversiMatchReplayView";
+import { matchReplayLoader, publicMatchReplayLoader } from "../src/features/room/matchReplayLoader";
+import { RoomPage } from "../src/features/room/RoomPage";
+import { roomLoader } from "../src/features/room/roomLoader";
+import { appearanceSettingsKey } from "../src/shared/boardAppearanceSettings";
+import "../src/shared/BoardAppearanceProvider";
+import { saveRoomMembershipToken } from "../src/shared/roomMembership";
+import { profile } from "../test/fixtures/account";
+import { replayMatch } from "../test/fixtures/matchReplayFixtures";
+import {
+  membership,
+  now,
+  playerIds,
+  playingRoom,
+  token,
+  waitingRoom,
+} from "../test/fixtures/rooms";
+import { act, clock, flush, render, requests } from "./harness";
+import { installSocket, Socket } from "./socket";
+
+let user: AccountProfile;
+let key: string;
+beforeEach(() => {
+  user = { ...profile, profileId: crypto.randomUUID() };
+  key = appearanceSettingsKey(user.profileId!);
+  localStorage.setItem(key, '{"shogi":"dark","reversi":"walnut"}');
+});
+
+function route(pathname: string) {
+  const router = createMemoryRouter(
+    [
+      { path: "/rooms/:id", loader: roomLoader, Component: RoomPage, HydrateFallback: () => null },
+      {
+        path: "/matches/:matchId",
+        loader: publicMatchReplayLoader,
+        Component: MatchReplayPage,
+        HydrateFallback: () => null,
+      },
+      {
+        path: "/account/matches/:matchId",
+        loader: matchReplayLoader,
+        Component: MatchReplayPage,
+        HydrateFallback: () => null,
+      },
+    ],
+    { initialEntries: [pathname] },
+  );
+  const ready = new Promise<void>((resolve) => {
+    if (router.state.initialized) resolve();
+    else {
+      const unsubscribe = router.subscribe((state) => {
+        if (!state.initialized) return;
+        unsubscribe();
+        resolve();
+      });
+    }
+  });
+  return async () => {
+    await ready;
+    const view = render(
+      <AccountContext.Provider
+        value={{
+          user,
+          generation: accountRequestGeneration(),
+          sessionViewerRef: "appearance-session",
+          loading: false,
+          error: null,
+          refresh: async () => {},
+          update: () => {},
+          isConfirmedSession: (candidate) => candidate === user,
+        }}
+      >
+        <RouterProvider router={router} />
+      </AccountContext.Provider>,
+    );
+    await flush();
+    return view;
+  };
+}
+
+function reads() {
+  return requests.filter(({ url }) => url === "/api/account/supporter");
+}
+
+function qualify() {
+  reads()
+    .at(-1)!
+    .respond({
+      active: true,
+      until: new Date(Date.now() + 600_000).toISOString(),
+      cancelAtPeriodEnd: false,
+      firstPaidAt: null,
+      viewerRef: "appearance-session",
+    });
+}
+
+function board(view: HTMLElement) {
+  return view.querySelector<HTMLElement>('[role="group"][aria-label$="リバーシの盤面"]')!;
+}
+
+function expectAppearance(view: HTMLElement, id: string, cards: number) {
+  expect(board(view).dataset.reversiAppearance).toBe(id);
+  const scores = [...view.querySelectorAll<HTMLElement>('[data-testid="player-stone-count"]')];
+  expect(scores).toHaveLength(cards);
+  expect(scores.map((score) => score.dataset.reversiAppearance)).toEqual(
+    Array.from({ length: cards }, () => id),
+  );
+}
+
+function button(root: ParentNode, label: string) {
+  return root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+}
+
+async function connect(room: Room, host: boolean) {
+  if (host) saveRoomMembershipToken(room.id, token);
+  const mount = route(`/rooms/${room.id}${host ? "" : "?watch=1"}`);
+  requests
+    .find(({ url }) => url.startsWith(`/api/rooms/${room.id}?`))!
+    .respond({
+      room,
+      presence: { hostPlayerId: playerIds[0], connectedPlayerIds: room.players.map((p) => p.id) },
+      serverNowMs: now,
+    });
+  await flush();
+  if (host) {
+    requests.find(({ url }) => url === `/api/rooms/${room.id}/me`)!.respond(membership);
+    await flush();
+  }
+  const view = await mount();
+  const socket = Socket.instances.at(-1)!;
+  socket.open();
+  socket.snapshot(room);
+  if (host) socket.receive({ type: "room.authenticated", membership });
+  return { view, socket };
+}
+
+test("四人リバーシの対局中は設定を共有し、切替後も合法手だけを一度送信する", async () => {
+  const restore = installSocket();
+  try {
+    const room = playingRoom();
+    const { view, socket } = await connect(room, true);
+    expectAppearance(view, "classic", 4);
+    act(() => view.querySelector<HTMLElement>('[role="tab"][data-key="room"]')!.click());
+    const settings = button(view, "表示・サウンド設定");
+    act(() => settings.click());
+    await flush();
+    expect(document.querySelectorAll('input[type="radio"]')).toHaveLength(0);
+    expect(reads()).toHaveLength(1);
+
+    qualify();
+    await flush();
+    expectAppearance(view, "walnut", 4);
+    expect(
+      [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((radio) =>
+        radio.getAttribute("aria-label"),
+      ),
+    ).toEqual(["標準", "ウォールナット", "スレート"]);
+    expect(
+      document.querySelector<HTMLInputElement>('input[aria-label="ウォールナット"]')?.checked,
+    ).toBe(true);
+    act(() => document.querySelector<HTMLInputElement>('input[aria-label="スレート"]')!.click());
+    expectAppearance(view, "slate", 4);
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ shogi: "dark", reversi: "slate" });
+    act(() => button(document, "閉じる").click());
+    await flush();
+    clock.advance(16);
+    expect(document.activeElement === settings).toBe(true);
+    act(() => view.querySelector<HTMLElement>('[role="tab"][data-key="board"]')!.click());
+
+    const occupied = board(view).querySelector<HTMLButtonElement>("button[data-disabled]")!;
+    const legal = board(view).querySelector<HTMLButtonElement>('button[aria-label$="置けます"]')!;
+    expect(occupied.disabled).toBe(true);
+    expect(legal.disabled).toBe(false);
+    expect(legal.querySelector(".reversi-legal-move")).not.toBeNull();
+    const coordinate = legal.getAttribute("aria-label")!;
+    act(() => {
+      occupied.click();
+      legal.click();
+    });
+    expect(socket.sent.filter((message) => message.type === "room.game.action")).toEqual([
+      {
+        type: "room.game.action",
+        action: {
+          type: "placeStone",
+          position: { x: coordinate.charCodeAt(0) - 65, y: Number(coordinate[1]) - 1 },
+        },
+        roundId: room.roundId,
+        positionRevision: room.positionRevision,
+      },
+    ]);
+
+    clock.advance(60_000);
+    expect(reads()).toHaveLength(2);
+    expectAppearance(view, "slate", 4);
+    clock.advance(10_000);
+    expect(reads()[1]!.init.signal?.aborted).toBe(true);
+    expectAppearance(view, "classic", 4);
+    expect(JSON.parse(localStorage.getItem(key)!).reversi).toBe("slate");
+  } finally {
+    restore();
+  }
+});
+
+test("二人リバーシの観戦から直前局へ移ってもテーマと座標を保ち、別タブの変更を反映する", async () => {
+  const restore = installSocket();
+  try {
+    const match = publicReversiMatchDetailSchema.parse(reversiArchive.detail);
+    const room = reversiRoomSchema.parse({
+      ...waitingRoom(),
+      settings: match.settings,
+      status: "playing",
+      roundId: match.id,
+      players: waitingRoom()
+        .players.slice(0, 2)
+        .map((player, seat) => ({
+          ...player,
+          color: seat === 0 ? "black" : "white",
+        })),
+      game: createInitialState(),
+      clock: {
+        remainingMainMs: { black: 300000, white: 300000 },
+        turnStartedAt: now,
+        turnExpiresAt: now + 330000,
+      },
+    });
+    const { view, socket } = await connect(room, false);
+    qualify();
+    await flush();
+    expectAppearance(view, "walnut", 2);
+    expect(board(view).querySelectorAll("button:enabled")).toHaveLength(0);
+    const firstSquare = () => board(view).querySelector("button")!.getAttribute("aria-label");
+    expect(firstSquare()).toMatch(/^A1：/);
+    act(() => button(view, "盤面を時計回りに180度回転").click());
+    expect(firstSquare()).toMatch(/^H8：/);
+
+    socket.snapshot(
+      reversiRoomSchema.parse({
+        ...room,
+        status: "waiting",
+        roundId: null,
+        clock: null,
+        game: null,
+        settings: { game: "reversi", timeControl: roomTimeControl },
+        players: room.players.map((player) => ({ ...player, color: null })),
+        lastRound: {
+          game: match.game,
+          replay: match.replay,
+          players: match.participants.map(({ id, name, color }) => ({ id, name, color })),
+        },
+      }),
+    );
+    expect(board(view).querySelector('button[aria-label$="直前の手"]')).not.toBeNull();
+    expectAppearance(view, "walnut", 0);
+    act(() =>
+      window.dispatchEvent(
+        new window.StorageEvent("storage", {
+          key,
+          newValue: '{"shogi":"dark","reversi":"slate"}',
+          storageArea: localStorage,
+        }),
+      ),
+    );
+    expectAppearance(view, "slate", 0);
+    expect(firstSquare()).toMatch(/^H8：/);
+    expect(reads()).toHaveLength(1);
+  } finally {
+    restore();
+  }
+});
+
+test.each([
+  { name: "二人の公開棋譜", match: reversiArchive.detail, publicView: true, cards: 2 },
+  { name: "四人の本人用棋譜", match: replayMatch("doubles"), publicView: false, cards: 4 },
+])(
+  "保存棋譜は閲覧者の選択を使い、設定を一系統に絞る（$name）",
+  async ({ match, publicView, cards }) => {
+    const path = `${publicView ? "" : "/account"}/matches/${match.id}`;
+    const mount = route(path);
+    requests.find(({ url }) => url === `/api${path}?includeMatchKind=1`)!.respond({ match });
+    const view = await mount();
+    expectAppearance(view, "classic", cards);
+    qualify();
+    await flush();
+    expectAppearance(view, "walnut", cards);
+
+    act(() => button(view, "表示・サウンド設定").click());
+    await flush();
+    expect(document.querySelectorAll('input[type="radio"]')).toHaveLength(3);
+    act(() => document.querySelector<HTMLInputElement>('input[aria-label="スレート"]')!.click());
+    expectAppearance(view, "slate", cards);
+    expect(reads()).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ shogi: "dark", reversi: "slate" });
+  },
+);
+
+test("五目並べの公開棋譜では会員資格を照会せず、リバーシの設定も表示しない", async () => {
+  const match = gomokuArchive.detail;
+  const path = `/matches/${match.id}`;
+  const mount = route(path);
+  requests.find(({ url }) => url === `/api${path}?includeMatchKind=1`)!.respond({ match });
+  const view = await mount();
+  act(() => button(view, "表示・サウンド設定").click());
+  await flush();
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("効果音");
+  expect(document.querySelectorAll('input[type="radio"]')).toHaveLength(0);
+  expect(view.querySelector("[data-reversi-appearance]")).toBeNull();
+  clock.advance(120_000);
+  expect(reads()).toHaveLength(0);
+});

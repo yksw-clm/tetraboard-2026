@@ -8,6 +8,7 @@ import type { FourReversiState } from "@tetraboard/four-reversi";
 import { playerClock, playerRank, replayPlayerDetails } from "./roomPresentation";
 import { PlayerStoneCount } from "./PlayerStoneCount";
 import { PlayerCardView, PlayerReadyBadge } from "./PlayerCardView";
+import { useBoardAppearanceSelection } from "../../shared/useBoardAppearanceSettings";
 export { PlayerCardView, PlayerReadyBadge } from "./PlayerCardView";
 export function PlayerCard({
   player,
@@ -34,6 +35,7 @@ export function PlayerCard({
       replay: { game: FourReversiState; eliminations: FourReversiMatchDetail["eliminations"] };
     }
 )) {
+  const appearance = useBoardAppearanceSelection();
   const color = replay ? player?.color : room.status === "playing" ? player?.color : null;
   const replayDetails =
     replay && color ? replayPlayerDetails(replay.game, color, replay.eliminations) : null;
@@ -64,7 +66,7 @@ export function PlayerCard({
       score={
         room?.status === "waiting"
           ? player && "ready" in player && player.ready && <PlayerReadyBadge />
-          : color && <PlayerStoneCount color={color} count={count} />
+          : color && <PlayerStoneCount color={color} count={count} reversiAppearance={appearance} />
       }
     />
   );

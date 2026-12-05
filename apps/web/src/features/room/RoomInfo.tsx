@@ -11,6 +11,7 @@ import { roomCardHostLabel, roomCardMatchTitle } from "../../shared/roomCardName
 import { formatClock } from "./roomCommonPresentation";
 import type { SharedRoomSession } from "./useRoomTransport";
 import { BrowserSettingsButton } from "../../shared/ui/BrowserSettings";
+import { boardAppearanceFamily } from "../../shared/boardAppearanceFamily";
 
 const joinNoticeLabels = {
   default: "参加を通知する",
@@ -70,7 +71,7 @@ export function RoomInfo({
         <BrowserSettingsButton
           compact
           theme={gameThemes[room.settings.game]}
-          shogiAppearance={room.settings.game === "shogi" || room.settings.game === "four-shogi"}
+          appearanceScope={boardAppearanceFamily(room.settings.game) ? "board" : "none"}
           isOpen={settingsOpen}
           onOpenChange={onSettingsOpenChange}
           disabled={settingsDisabled}
@@ -192,7 +193,7 @@ export function RoomInfoCard({
             <BrowserSettingsButton
               compact
               theme={gameThemes[settings.game]}
-              shogiAppearance={settings.game === "shogi" || settings.game === "four-shogi"}
+              appearanceScope={boardAppearanceFamily(settings.game) ? "board" : "none"}
             />
           )}
         </div>
