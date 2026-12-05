@@ -410,7 +410,7 @@ test.each([
   },
 );
 
-test("五目並べの公開棋譜では会員資格を照会せず、リバーシの設定も表示しない", async () => {
+test("五目並べの公開棋譜では会員資格を確認し、五目並べの設定だけを表示する", async () => {
   const match = gomokuArchive.detail;
   const path = `/matches/${match.id}`;
   const mount = route(path);
@@ -420,7 +420,21 @@ test("五目並べの公開棋譜では会員資格を照会せず、リバー�
   await flush();
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("効果音");
   expect(document.querySelectorAll('input[type="radio"]')).toHaveLength(0);
+  expect(reads()).toHaveLength(1);
+
+  qualify();
+  await act(async () => {
+    await import("../src/shared/ui/GomokuAppearanceChoices");
+  });
+  await flush();
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("五目並べの盤と石");
+  expect(dialog.textContent).not.toContain("リバーシの盤と石");
+  expect(
+    [...dialog.querySelectorAll('input[type="radio"]')].map((radio) =>
+      radio.getAttribute("aria-label"),
+    ),
+  ).toEqual(["標準", "青磁", "夜藍"]);
   expect(view.querySelector("[data-reversi-appearance]")).toBeNull();
-  clock.advance(120_000);
-  expect(reads()).toHaveLength(0);
+  expect(reads()).toHaveLength(1);
 });

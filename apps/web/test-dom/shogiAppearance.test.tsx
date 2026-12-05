@@ -292,6 +292,9 @@ test("共通ヘッダーは有資格者だけに見本とラジオを出し、�
     "標準",
     "ウォールナット",
     "スレート",
+    "標準",
+    "青磁",
+    "夜藍",
   ]);
   expect(radios()[1]!.checked).toBe(true);
   expectStorageScope(true);
@@ -805,24 +808,32 @@ test.each(["公開", "本人用"])(
   },
 );
 
-test("他のゲームの保存棋譜では盤面や設定を表示しても資格を照会しない", async () => {
-  const match = publicGomokuMatchDetailSchema.parse(gomokuArchive.detail);
-  const view = render(
-    account(
-      <BoardAppearanceProvider game="gomoku" page={match.id}>
-        <GomokuMatchReplayView match={match} />
-      </BoardAppearanceProvider>,
-      user,
-      "initial-session",
-      true,
-      `/account/matches/${match.id}`,
-    ),
-  );
-  await settle();
-  clock.advance(recheckAfter * 2);
-  open(view);
-  await settle();
-  clock.advance(recheckAfter * 2);
-  expect(radios()).toHaveLength(0);
-  expect(reads()).toHaveLength(0);
-});
+test.each(["未ログイン", "ゲスト"])(
+  "%s で五目並べの公開棋譜を開くと標準の盤を表示し、会員資格を照会しない",
+  async (kind) => {
+    const match = publicGomokuMatchDetailSchema.parse(gomokuArchive.detail);
+    const viewer = kind === "ゲスト" ? { ...user, isGuest: true } : null;
+    const view = render(
+      account(
+        <BoardAppearanceProvider game="gomoku" page={match.id}>
+          <GomokuMatchReplayView match={match} />
+        </BoardAppearanceProvider>,
+        viewer,
+        "initial-session",
+        true,
+        `/matches/${match.id}`,
+      ),
+    );
+    expect(view.querySelector('[aria-label="五目並べの盤面"] svg rect')?.getAttribute("fill")).toBe(
+      "#e7c48c",
+    );
+    await settle();
+    clock.advance(recheckAfter * 2);
+    open(view);
+    await settle();
+    clock.advance(recheckAfter * 2);
+    expectStorageScope(false);
+    expect(radios()).toHaveLength(0);
+    expect(reads()).toHaveLength(0);
+  },
+);

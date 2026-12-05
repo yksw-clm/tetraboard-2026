@@ -13,6 +13,7 @@ import {
   gomokuBoardSize as boardSize,
   gomokuGridStart as gridStart,
 } from "../../shared/ui/GomokuBoardSvg";
+import { useBoardAppearanceSelection } from "../../shared/useBoardAppearanceSettings";
 
 const columns = "ABCDEFGHIJKLMNO";
 
@@ -40,7 +41,8 @@ export function GomokuBoard({
     cells: game.board,
     destination: game.lastMove,
   });
-  const palette = getGomokuPalette(appearance) ?? gomokuPalettes.classic;
+  const selection = useBoardAppearanceSelection();
+  const palette = getGomokuPalette(appearance ?? selection) ?? gomokuPalettes.classic;
   const stoneGradientId = useId();
   const display = (x: number, y: number) =>
     boardPositionForDisplay({ x, y }, boardSize, ((4 - rotation) % 4) as QuarterTurn);

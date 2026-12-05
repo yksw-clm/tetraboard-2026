@@ -19,6 +19,9 @@ const choices = {
   reversi: lazy<ComponentType<BoardAppearanceChoicesProps>>(() =>
     import("./ReversiAppearanceChoices").catch(() => ({ default: () => null })),
   ),
+  gomoku: lazy<ComponentType<BoardAppearanceChoicesProps>>(() =>
+    import("./GomokuAppearanceChoices").catch(() => ({ default: () => null })),
+  ),
 } satisfies Record<BoardAppearanceFamily, ComponentType<BoardAppearanceChoicesProps>>;
 
 type Settings = Pick<ReturnType<typeof useVerifiedBoardAppearance>, "profileId" | "select">;
