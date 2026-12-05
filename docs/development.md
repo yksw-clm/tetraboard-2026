@@ -335,6 +335,8 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 将棋と四人将棋の盤と駒は、`features/supporter/useActiveSupporterMembership.ts` が本人のセッションと会員資格を照合してから、`shared/shogiAppearanceSettings.ts` のアカウント別設定を適用します。ルーム参加などで確認済みセッションの `sessionViewerRef` がなくなったときは、既存の `recheckSupporterSession` で一度だけ取り直し、会員資格の応答が本人と一致したら `acceptSupporterSession` を呼びます。`features/room/ShogiRoomAppearance.tsx` がルームと保存棋譜に同じ設定を渡し、`shared/ui/ShogiAppearanceSetting.tsx` がダイアログのラジオと見本を表示します。
 
+資格照会は盤面と開いている設定欄で共有します。定期照会の間隔と応答待ちの上限は経過時間で測り、サーバーが返した資格期限は絶対時刻で判定します。タブの非表示や画面切替で定期照会を止めても、通知済みの期限は有効です。
+
 盤の色・強調・駒の表示寸法は `packages/shogi-ui/src/shogiAppearance.ts` で調整します。`ShogiAppearanceProvider` は追加セットの対応表を遅延読み込みし、必要な駒を `shogiImageStore` で準備してから、盤と駒を一度に切り替えます。素材の出典は [将棋の盤と駒の素材](../packages/shogi-ui/assets/sets/PROVENANCE.md) を参照します。確認は[表示・サウンド設定の確認](testing.md#表示サウンド設定の確認)に従います。
 
 音声はストアの初期値・購読を既存 `SoundPlayer.setEnabled` へつなぎ、OFF中はAudioContextの有効化も行いません。スタンプは表示を即時に空へ切り替え、共有ストアの購読でタイマーと演出を破棄します。受信時には最新の設定を参照し、transportの通知ID消費・重複抑止を継続します。

@@ -10,6 +10,7 @@ import { AccountContext } from "../../features/account/useAccount";
 import {
   ShogiAppearanceSettingsContext,
   useShogiAppearanceSettings,
+  useShogiAppearanceVisibility,
 } from "../useShogiAppearanceSettings";
 import { AppRadio } from "./AppRadio";
 
@@ -25,6 +26,7 @@ function ShogiAppearanceChoices({
 }: ShogiAppearanceSettingProps & {
   settings: ReturnType<typeof useShogiAppearanceSettings>;
 }) {
+  useShogiAppearanceVisibility("settings", settings.available);
   if (!settings.available) return children(false);
   return (
     <>
@@ -71,7 +73,7 @@ function ShogiAppearanceChoices({
 
 function HeaderShogiAppearanceSetting({ children }: ShogiAppearanceSettingProps) {
   return (
-    <ShogiAppearanceChoices settings={useShogiAppearanceSettings()}>
+    <ShogiAppearanceChoices settings={useShogiAppearanceSettings({ recheckWhileVisible: true })}>
       {children}
     </ShogiAppearanceChoices>
   );

@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { type ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
-import { type AccountProfile } from "@tetraboard/protocol";
+import {
+  fourReversiMatchDetailSchema,
+  isShogiRoom,
+  type AccountProfile,
+} from "@tetraboard/protocol";
 import { FourShogiBoardLayout } from "@tetraboard/shogi-ui/board";
 import * as shogiImages from "@tetraboard/shogi-ui/images";
+import { reversiArchives } from "../../../test-fixtures/matches";
 import { AccountLayout } from "../src/features/account/AccountSession";
 import { AccountContext, useAccount } from "../src/features/account/useAccount";
 import {
@@ -12,18 +17,37 @@ import {
 } from "../src/features/account/accountRequestScope";
 import { ShogiRoomAppearance } from "../src/features/room/ShogiRoomAppearance";
 import { RoomInfoCard } from "../src/features/room/RoomInfo";
+import FourReversiMatchReplayView from "../src/features/room/FourReversiMatchReplayView";
+import FourShogiRoomDetail from "../src/features/room/FourShogiRoomDetail";
+import ShogiMatchReplayView from "../src/features/room/ShogiMatchReplayView";
+import ShogiRoomDetail from "../src/features/room/ShogiRoomDetail";
+import { createShogiReplayFrame } from "../src/features/room/standardShogiReplayV1";
 import { useActiveSupporterMembership } from "../src/features/supporter/useActiveSupporterMembership";
 import { AppHeader } from "../src/shared/ui/AppHeader";
 import { appearanceSettingsKey } from "../src/shared/shogiAppearanceSettings";
 import { profile } from "../test/fixtures/account";
 import {
   initialShogiState,
+  playingShogiRoom,
   waitingShogiRoom,
   publicShogiState,
 } from "../test/fixtures/fourShogiFixtures";
-import { standardWaitingRoom } from "../test/fixtures/standardShogiFixtures";
-import { waitingRoom } from "../test/fixtures/rooms";
+import {
+  standardInitialState,
+  standardPlayingRoom,
+  standardSavedRound,
+  standardWaitingRoom,
+} from "../test/fixtures/standardShogiFixtures";
+import {
+  membership as hostMembership,
+  now,
+  playerIds,
+  token,
+  waitingRoom,
+} from "../test/fixtures/rooms";
+import { saveRoomMembershipToken } from "../src/shared/roomMembership";
 import { act, clock, flush, press, render, requests, rerender } from "./harness";
+import { installSocket, Socket } from "./socket";
 
 let user: AccountProfile;
 let load: ReturnType<typeof spyOn<typeof shogiImages, "loadShogiSprites">>;
@@ -48,9 +72,10 @@ function account(
   viewer = user as AccountProfile | null,
   viewerRef = "initial-session",
   confirmed = true,
+  pathname = "/",
 ) {
   return (
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[pathname]}>
       <AccountContext.Provider
         value={{
           user: viewer,
@@ -102,6 +127,44 @@ function membership(viewerRef: string | undefined = "initial-session", active = 
     firstPaidAt: null,
     viewerRef,
   };
+}
+const recheckAfter = 60_000;
+const requestTimeout = 10_000;
+
+function liveRoom(game: "shogi" | "four-shogi", playing = true) {
+  const initialRoom =
+    game === "shogi"
+      ? playing
+        ? standardPlayingRoom()
+        : standardWaitingRoom()
+      : playing
+        ? playingShogiRoom()
+        : waitingShogiRoom();
+  const spectator = game === "four-shogi";
+  if (!spectator) saveRoomMembershipToken(initialRoom.id, token);
+  const options = {
+    invited: false,
+    initialMembership: spectator ? null : hostMembership,
+    initialServerNowMs: now,
+    initialPresence: {
+      hostPlayerId: playerIds[0],
+      connectedPlayerIds: initialRoom.players.map(({ id }) => id),
+    },
+  };
+  const view = render(
+    account(
+      isShogiRoom(initialRoom) ? (
+        <ShogiRoomDetail initialRoom={initialRoom} {...options} />
+      ) : (
+        <FourShogiRoomDetail initialRoom={initialRoom} {...options} />
+      ),
+    ),
+  );
+  const socket = Socket.instances.at(-1)!;
+  socket.open();
+  socket.snapshot(initialRoom);
+  if (!spectator) socket.receive({ type: "room.authenticated", membership: hostMembership });
+  return view;
 }
 
 async function settle() {
@@ -174,6 +237,8 @@ test.each(["確認中", "401", "503", "通信失敗", "非会員", "旧形式", 
     expect(load).not.toHaveBeenCalled();
     expect(prepare.mock.calls.every(([src]) => !src.includes("/assets/sets/"))).toBe(true);
     expect(document.querySelector('[role="dialog"] img')).toBeNull();
+    clock.advance(recheckAfter * 2);
+    expect(reads()).toHaveLength(1);
   },
 );
 
@@ -238,6 +303,8 @@ test("他のゲームのルームには選択欄を出さず会員資格も取�
   expect(reads()).toHaveLength(0);
   expect(radios()).toHaveLength(0);
   expectStorageScope(false);
+  clock.advance(recheckAfter * 2);
+  expect(reads()).toHaveLength(0);
 });
 
 function EnterTestRoom() {
@@ -427,21 +494,30 @@ test("別アカウント・同じアカウントの再ログインを別要求�
   await settle();
   expectBoard(view, "classic");
   expect(load).not.toHaveBeenCalled();
-  reads()[1]!.respond(membership("other-session"));
+  reads()[1]!.respond(membership("other-session", true, recheckAfter * 4));
   await settle();
   expectBoard(view, "dark");
+  open(view);
+  await settle();
+  clock.advance(recheckAfter);
+  expect(reads()).toHaveLength(3);
+  const periodic = reads()[2]!;
 
   advanceAccountRequestGeneration();
   rerender(view, account(room(), other, "new-session"));
   expectBoard(view, "classic");
-  reads()[2]!.respond(membership("new-session"));
+  expect(periodic.init.signal?.aborted).toBe(true);
+  periodic.respond(membership("other-session"));
   await settle();
-  expectBoard(view, "dark");
-
-  advanceAccountRequestGeneration();
-  rerender(view, account(room(), other, "new-session"));
   expectBoard(view, "classic");
   reads()[3]!.respond(membership("new-session"));
+  await settle();
+  expectBoard(view, "dark");
+
+  advanceAccountRequestGeneration();
+  rerender(view, account(room(), other, "new-session"));
+  expectBoard(view, "classic");
+  reads()[4]!.respond(membership("new-session"));
   await settle();
   expectBoard(view, "dark");
 });
@@ -472,4 +548,238 @@ test("準備後に駒画像の表示が失敗すると、そのページでは�
   await settle();
   expectBoard(view, "classic");
   expect(load).toHaveBeenCalledTimes(1);
+});
+
+test.each(["shogi", "four-shogi"] as const)(
+  "%s の表示中は再確認で盤を保ち、期限より早い資格終了で標準に戻す",
+  async (game) => {
+    const restore = installSocket();
+    try {
+      const view = liveRoom(game);
+      reads()[0]!.respond(membership("initial-session", true, recheckAfter * 4));
+      await settle();
+      expectBoard(view, "futamoji");
+
+      clock.advance(recheckAfter - 1);
+      expect(reads()).toHaveLength(1);
+      clock.advance(1);
+      expect(reads()).toHaveLength(2);
+      expectBoard(view, "futamoji");
+      reads()[1]!.respond(membership("initial-session", true, recheckAfter * 3));
+      await settle();
+      expectBoard(view, "futamoji");
+      expect(load).toHaveBeenCalledTimes(1);
+
+      clock.advance(recheckAfter);
+      expect(reads()).toHaveLength(3);
+      reads()[2]!.respond(membership("initial-session", false));
+      await settle();
+      expectBoard(view, "classic");
+      clock.advance(recheckAfter * 4);
+      expect(reads()).toHaveLength(3);
+    } finally {
+      restore();
+    }
+  },
+);
+
+test.each(["期限あり", "期限なし"])(
+  "選択欄の再確認に応答がなければ待機を打ち切り、遅着を破棄する（%s）",
+  async (term) => {
+    const view = render(account(room()));
+    open(view);
+    const valid = membership("initial-session", true, recheckAfter * 4);
+    const response = term === "期限なし" ? { ...valid, until: null } : valid;
+    reads()[0]!.respond(response);
+    await settle();
+    expectBoard(view, "futamoji");
+    expect(radios()).toHaveLength(3);
+
+    clock.advance(recheckAfter);
+    expect(reads()).toHaveLength(2);
+    const pending = reads()[1]!;
+    clock.advance(requestTimeout - 1);
+    expectBoard(view, "futamoji");
+    expect(radios()).toHaveLength(3);
+    clock.advance(1);
+    expect(pending.init.signal?.aborted).toBe(true);
+    expectBoard(view, "classic");
+    expect(radios()).toHaveLength(0);
+
+    pending.respond(response);
+    await settle();
+    expectBoard(view, "classic");
+    clock.advance(recheckAfter * 4);
+    expect(reads()).toHaveLength(2);
+  },
+);
+
+test("タブを隠すと開始済みの定期照会も中止し、復帰イベントが重なっても一度だけ照会する", async () => {
+  const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+  function changeVisibility(value: DocumentVisibilityState) {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  }
+  const view = render(account(room()));
+  open(view);
+  reads()[0]!.respond(membership("initial-session", true, recheckAfter * 6));
+  await settle();
+  clock.advance(recheckAfter);
+  expect(reads()).toHaveLength(2);
+  const periodic = reads()[1]!;
+  try {
+    changeVisibility("hidden");
+    expect(periodic.init.signal?.aborted).toBe(true);
+    clock.advance(recheckAfter * 2);
+    expect(reads()).toHaveLength(2);
+
+    changeVisibility("visible");
+    expect(reads()).toHaveLength(3);
+    periodic.respond(membership("initial-session", false));
+    await settle();
+    expectBoard(view, "futamoji");
+    reads()[2]!.reject(new Error("offline"));
+    await settle();
+    expectBoard(view, "classic");
+    expect(radios()).toHaveLength(0);
+    clock.advance(recheckAfter * 4);
+    expect(reads()).toHaveLength(3);
+  } finally {
+    if (visibility) Object.defineProperty(document, "visibilityState", visibility);
+    else Reflect.deleteProperty(document, "visibilityState");
+  }
+});
+
+test.each([recheckAfter, recheckAfter + 5000])(
+  "定期照会と期限（%dms）が重なると期限で標準に戻し、期限の照会を一度だけ行う",
+  async (expires) => {
+    const view = render(account(room()));
+    open(view);
+    reads()[0]!.respond(membership("initial-session", true, expires));
+    await settle();
+    clock.advance(expires - 1);
+    const periodic = expires > recheckAfter ? reads()[1]! : null;
+    expect(reads()).toHaveLength(periodic ? 2 : 1);
+    expectBoard(view, "futamoji");
+
+    clock.advance(1);
+    expectBoard(view, "classic");
+    expect(reads()).toHaveLength(periodic ? 3 : 2);
+    if (periodic) {
+      expect(periodic.init.signal?.aborted).toBe(true);
+      periodic.respond(membership("initial-session", true, recheckAfter * 4));
+      await settle();
+      expectBoard(view, "classic");
+    }
+    reads().at(-1)!.reject(new Error("offline"));
+    await settle();
+    clock.advance(recheckAfter * 2);
+    expect(reads()).toHaveLength(periodic ? 3 : 2);
+    expectBoard(view, "classic");
+  },
+);
+
+test("対局中でも盤面タブを離れると定期照会を止め、選択欄を表示すると再開する", async () => {
+  const restore = installSocket();
+  const matchMedia = window.matchMedia.bind(window);
+  const mobile = spyOn(window, "matchMedia").mockImplementation((query) =>
+    query === "(min-width: 1280px)"
+      ? (Object.assign(new EventTarget(), { media: query, matches: false }) as MediaQueryList)
+      : matchMedia(query),
+  );
+  try {
+    const view = liveRoom("shogi");
+    reads()[0]!.respond(membership("initial-session", true, recheckAfter * 5));
+    await settle();
+    expectBoard(view, "futamoji");
+
+    act(() => view.querySelector<HTMLElement>('[role="tab"][data-key="room"]')!.click());
+    clock.advance(recheckAfter * 2);
+    expect(reads()).toHaveLength(1);
+    open(view);
+    await settle();
+    expect(radios()).toHaveLength(3);
+    clock.advance(0);
+    expect(reads()).toHaveLength(2);
+    const periodic = reads()[1]!;
+
+    act(() => document.querySelector<HTMLButtonElement>('[aria-label="閉じる"]')!.click());
+    await settle();
+    expect(radios()).toHaveLength(0);
+    expect(periodic.init.signal?.aborted).toBe(true);
+    clock.advance(recheckAfter);
+    expect(reads()).toHaveLength(2);
+  } finally {
+    mobile.mockRestore();
+    restore();
+  }
+});
+
+test("対局前の待機画面では、選択欄を開いていなければ定期照会しない", async () => {
+  const restore = installSocket();
+  try {
+    const view = liveRoom("four-shogi", false);
+    reads()[0]!.respond(membership("initial-session", true, recheckAfter * 4));
+    await settle();
+    expectBoard(view, "futamoji");
+    clock.advance(recheckAfter * 2);
+    expect(reads()).toHaveLength(1);
+  } finally {
+    restore();
+  }
+});
+
+test.each(["公開", "本人用"])(
+  "保存棋譜の盤面を表示中に資格を再確認し、早期失効で標準に戻す（%s）",
+  async (kind) => {
+    const match = standardSavedRound().match;
+    const publicReplay = kind === "公開";
+    const path = publicReplay ? `/matches/${match.id}` : `/account/matches/${match.id}`;
+    const view = render(
+      account(
+        <ShogiMatchReplayView
+          match={publicReplay ? { ...match, selfPlayerId: undefined } : match}
+          frames={[createShogiReplayFrame(standardInitialState())]}
+        />,
+        user,
+        "initial-session",
+        true,
+        path,
+      ),
+    );
+    reads()[0]!.respond(membership("initial-session", true, recheckAfter * 4));
+    await settle();
+    expectBoard(view, "futamoji");
+    clock.advance(recheckAfter);
+    expect(reads()).toHaveLength(2);
+    expectBoard(view, "futamoji");
+    reads()[1]!.respond(membership("initial-session", false));
+    await settle();
+    expectBoard(view, "classic");
+    clock.advance(recheckAfter * 2);
+    expect(reads()).toHaveLength(2);
+  },
+);
+
+test("他のゲームの保存棋譜では盤面や設定を表示しても資格を照会しない", async () => {
+  const match = fourReversiMatchDetailSchema.parse(reversiArchives[0]!.detail);
+  const view = render(
+    account(
+      <FourReversiMatchReplayView match={match} />,
+      user,
+      "initial-session",
+      true,
+      `/account/matches/${match.id}`,
+    ),
+  );
+  await settle();
+  clock.advance(recheckAfter * 2);
+  open(view);
+  await settle();
+  clock.advance(recheckAfter * 2);
+  expect(radios()).toHaveLength(0);
+  expect(reads()).toHaveLength(0);
 });

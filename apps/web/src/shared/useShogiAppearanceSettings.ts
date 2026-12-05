@@ -1,4 +1,4 @@
-import { createContext, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
 import type { ShogiAppearanceId } from "@tetraboard/shogi-ui/presentation";
 import { useAccount } from "../features/account/useAccount";
 import {
@@ -14,12 +14,34 @@ type AppearanceSettings = {
   select: (value: ShogiAppearanceId) => void;
 };
 
-export const ShogiAppearanceSettingsContext = createContext<AppearanceSettings | null>(null);
+export const ShogiAppearanceSettingsContext = createContext<
+  | (AppearanceSettings & {
+      setBoardVisible: (visible: boolean) => void;
+      setSettingsVisible: (visible: boolean) => void;
+    })
+  | null
+>(null);
 const classic = () => "classic" as const;
 
-export function useShogiAppearanceSettings(page?: string): AppearanceSettings {
+export function useShogiAppearanceVisibility(source: "board" | "settings", visible: boolean) {
+  const settings = useContext(ShogiAppearanceSettingsContext);
+  const setVisible = source === "board" ? settings?.setBoardVisible : settings?.setSettingsVisible;
+  useEffect(() => {
+    if (!setVisible || !visible) return;
+    setVisible(true);
+    return () => setVisible(false);
+  }, [setVisible, visible]);
+}
+
+export function useShogiAppearanceSettings({
+  page,
+  recheckWhileVisible = false,
+}: { page?: string; recheckWhileVisible?: boolean } = {}): AppearanceSettings {
   const { user, generation = accountRequestGeneration(), isConfirmedSession } = useAccount();
-  const membership = useActiveSupporterMembership(page);
+  const membership = useActiveSupporterMembership({
+    page,
+    recheckWhileVisible: recheckWhileVisible && Boolean(user?.profileId),
+  });
   const profileId = membership ? (user?.profileId ?? null) : null;
   const selected = useSyncExternalStore(
     shogiAppearanceSettings.subscribe,

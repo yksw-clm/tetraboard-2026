@@ -1,12 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { SupporterMembership } from "@tetraboard/protocol";
 import { accountRequestGeneration, isCurrentAccountRequest } from "../account/accountRequestScope";
 import { useAccount } from "../account/useAccount";
 import { matchesSupporterSession, readSupporterMembership } from "./supporterApi";
 
 const maximumTimerDelay = 2_147_483_647;
+const recheckIntervalMs = 60_000;
+const requestTimeoutMs = 10_000;
 
-export function useActiveSupporterMembership(page?: string): SupporterMembership | null {
+export function useActiveSupporterMembership({
+  page,
+  recheckWhileVisible = false,
+}: { page?: string; recheckWhileVisible?: boolean } = {}): SupporterMembership | null {
   const {
     user,
     loading,
@@ -30,6 +35,10 @@ export function useActiveSupporterMembership(page?: string): SupporterMembership
     membership: SupporterMembership;
     expires: number;
   }>();
+  const canRecheck = useEffectEvent(
+    () => recheckWhileVisible && document.visibilityState === "visible",
+  );
+  const updateSchedule = useRef<() => void>(undefined);
 
   useEffect(() => {
     const current = (signal?: AbortSignal) =>
@@ -41,55 +50,116 @@ export function useActiveSupporterMembership(page?: string): SupporterMembership
       return;
     }
 
-    let controller: AbortController | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let request:
+      | { controller: AbortController; periodic: boolean; timeout: ReturnType<typeof setTimeout> }
+      | undefined;
+    let checkTimer: ReturnType<typeof setTimeout> | undefined;
+    let expires = Infinity;
+    let recheckAt = Infinity;
 
-    async function check() {
+    function cancelRequest() {
+      if (!request) return;
+      const { controller, timeout } = request;
+      request = undefined;
+      clearTimeout(timeout);
+      controller.abort();
+    }
+
+    function clearMembership() {
+      expires = Infinity;
+      recheckAt = Infinity;
+      setSnapshot(undefined);
+    }
+
+    function schedule() {
+      clearTimeout(checkTimer);
       if (!current()) return;
-      controller?.abort();
-      controller = new AbortController();
+      const recheckDelay = !request && canRecheck() ? recheckAt - performance.now() : Infinity;
+      const delay = Math.min(expires - Date.now(), recheckDelay);
+      if (Number.isFinite(delay)) {
+        checkTimer = setTimeout(onCheckDue, Math.min(Math.max(0, delay), maximumTimerDelay));
+      }
+    }
+
+    function onCheckDue() {
+      if (expires <= Date.now()) void check();
+      else if (!request && canRecheck() && recheckAt <= performance.now())
+        void check({ periodic: true });
+      else schedule();
+    }
+
+    async function check({ periodic = false } = {}) {
+      if (!current()) return;
+      // 期限前に始めた照会が残っていても、期限に達した時点で表示を戻します。
+      if (expires <= Date.now()) {
+        clearMembership();
+        cancelRequest();
+      }
+      if (request) return;
+
+      const controller = new AbortController();
       const { signal } = controller;
+      const startedAt = performance.now();
+      const timeout = setTimeout(() => {
+        cancelRequest();
+        if (!current()) return;
+        if (!periodic || canRecheck()) clearMembership();
+        schedule();
+      }, requestTimeoutMs);
+      request = { controller, periodic, timeout };
+      schedule();
+
       const membership = await readSupporterMembership(signal).catch(() => null);
       if (!current(signal)) return;
+      clearTimeout(timeout);
+      request = undefined;
+      if (periodic && !canRecheck()) {
+        schedule();
+        return;
+      }
 
-      // 再確認中も、確認済みの結果には元の期限を適用します。
-      clearTimeout(timer);
       if (
-        !membership ||
-        !matchesSupporterSession(scope.user, scope.sessionViewerRef, membership.viewerRef)
+        performance.now() - startedAt < requestTimeoutMs &&
+        membership &&
+        matchesSupporterSession(scope.user, scope.sessionViewerRef, membership.viewerRef)
       ) {
-        setSnapshot(undefined);
-        return;
+        acceptSupporterSession?.();
+        const until = membership.until === null ? Infinity : Date.parse(membership.until);
+        if (membership.active === true && until > Date.now()) {
+          expires = until;
+          recheckAt = startedAt + recheckIntervalMs;
+          setSnapshot({ scope, membership, expires });
+          schedule();
+          return;
+        }
       }
-      acceptSupporterSession?.();
-      const expires = membership.until === null ? Infinity : Date.parse(membership.until);
-      if (membership.active !== true || !(expires > Date.now())) {
-        setSnapshot(undefined);
-        return;
-      }
+      clearMembership();
+      schedule();
+    }
 
-      setSnapshot({ scope, membership, expires });
-      if (expires !== Infinity) scheduleExpiry();
-      function scheduleExpiry() {
-        const remaining = expires - Date.now();
-        if (remaining <= 0) {
-          setSnapshot(undefined);
-          void check();
-        } else timer = setTimeout(scheduleExpiry, Math.min(remaining, maximumTimerDelay));
-      }
+    function onRecheckVisibilityChange() {
+      if (!canRecheck() && request?.periodic) cancelRequest();
+      schedule();
     }
 
     function onVisibility() {
       if (document.visibilityState === "visible") void check();
+      else onRecheckVisibilityChange();
     }
+    updateSchedule.current = onRecheckVisibilityChange;
     document.addEventListener("visibilitychange", onVisibility);
     void check();
     return () => {
-      controller?.abort();
-      clearTimeout(timer);
+      updateSchedule.current = undefined;
+      cancelRequest();
+      clearTimeout(checkTimer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [scope, isConfirmedSession, recheckSupporterSession, acceptSupporterSession]);
+
+  useEffect(() => {
+    updateSchedule.current?.();
+  }, [recheckWhileVisible]);
 
   return confirmed &&
     sessionViewerRef &&

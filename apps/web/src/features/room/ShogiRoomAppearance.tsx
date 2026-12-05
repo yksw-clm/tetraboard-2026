@@ -1,4 +1,4 @@
-import { useContext, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { AccountContext } from "../account/useAccount";
 import { ShogiAppearanceProvider } from "@tetraboard/shogi-ui/board";
 import {
@@ -18,9 +18,16 @@ export function ShogiRoomAppearance(props: Props) {
 }
 
 function AccountShogiRoomAppearance({ page, standard, children }: Props) {
-  const settings = useShogiAppearanceSettings(page);
+  const [boardVisible, setBoardVisible] = useState(false);
+  const [settingsVisible, setSettingsVisible] = useState(false);
+  const settings = useShogiAppearanceSettings({
+    page,
+    recheckWhileVisible: boardVisible || settingsVisible,
+  });
   return (
-    <ShogiAppearanceSettingsContext.Provider value={settings}>
+    <ShogiAppearanceSettingsContext.Provider
+      value={{ ...settings, setBoardVisible, setSettingsVisible }}
+    >
       <ShogiAppearanceProvider selected={settings.selected} standard={standard}>
         {children}
       </ShogiAppearanceProvider>

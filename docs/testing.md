@@ -712,7 +712,7 @@ bun run --cwd apps/worker test test/testEnvironment.test.ts test/admin.test.ts t
 | 全音源と予約の停止、時計音のOFF／ONと5秒境界、音声未有効化・中断・再生失敗、既存の着手・終局・復帰と通知済み記録                                                     | `apps/web/test-dom/soundPlayer.test.ts`・`clockWarning.test.tsx`・`roomSounds.test.tsx`、`apps/web/test/clockWarning.test.ts` |
 
 | 将棋の盤と駒のアカウント別保存・復元、不正値、保存失敗、別タブ同期、ゲスト・未ログインでの読み書き抑止 | `apps/web/test/shogiAppearanceSettings.test.ts` |
-| 本人と資格の照合、期限・復帰・再ログイン・再加入と遅着、選択欄の表示条件、追加セットの遅延読み込みと画像失敗時の標準表示 | `apps/web/test-dom/shogiAppearance.test.tsx` |
+| 本人と資格の照合、表示中の早期失効・応答待ち上限・通知済み期限、非表示中の定期照会停止、復帰・再ログイン・再加入と遅着、選択欄の表示条件、追加セットの遅延読み込みと画像失敗時の標準表示 | `apps/web/test-dom/shogiAppearance.test.tsx` |
 | 駒画像の対応表、Contextなしの標準表示、セット別の盤・罫線・星・座標・強調 | `packages/shogi-ui/test-dom/shogiAppearance.test.tsx` |
 
 将棋と四人将棋では、320〜390px幅で二文字駒と、ダーク盤の直前手・合法手を確認します。対局・観戦・保存棋譜・直前局の棋譜モードでセットを切り替え、持ち駒や盤上の駒の見え方と、盤やカード・持ち駒欄などの外寸を比較します。
