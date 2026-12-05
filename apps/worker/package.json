@@ -30,6 +30,7 @@
     "wrangler": "^4.145.0"
   },
   "dependencies": {
+    "@jsquash/webp": "1.5.0",
     "@tetraboard/context-account": "workspace:*",
     "@tetraboard/context-community": "workspace:*",
     "@tetraboard/context-matchmaking": "workspace:*",

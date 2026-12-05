@@ -887,6 +887,10 @@ Webの `notificationCenter.test.tsx` はベルの配置と赤丸、更新アイ�
 
 ## 決済の確認
 
+プロフィールのヘッダー画像は、本人の保存と公開側のメタデータ・画像本体を同じローカル D1・R2 で照合します。差し替え前の URL、資格終了中、退会後の直接取得と HEAD、再加入、資格のない本人による削除を確認します。応答消失後の再送、同じ版の同時更新、退会と遅着 PUT、回収失敗の再試行では、公開中の画像と回収後に残るオブジェクトをそれぞれ検証します。
+
+PC・スマホの実ブラウザーでは 4 対 1 のプレビューと保存後の切り抜き、未ログインでの公開範囲、編集失敗時の下書き、本人やページの切り替えを確かめます。開いたままの画面は公開可否の確認期限と復帰時の表示、旧 Worker と組み合わせた新 Web は既存プロフィールの表示を確認します。
+
 - 金色の枠は `mise exec -- bun run --cwd apps/worker test test/supporterAvatarFrame.test.ts test/publicAvatarFrames.test.ts test/roomAvatarFrames.test.ts` で、本人の設定と会員資格、退会との競合、退室後も対局が続く席、局をまたぐ発言、部屋・棋譜の参照、一覧の旧形式と公開用の一括判定を確認します。`mise exec -- bun test --cwd apps/web --preload ../../test-support/dom.ts ./test-dom/avatarFrames.test.tsx ./test-dom/roomAuxiliary.test.tsx ./test-dom/tournamentList.test.tsx ./test-dom/supporterAvatarFrame.test.tsx ./test-dom/playerProfiles.test.tsx ./test-dom/publicPlayerPage.test.tsx` で、本人のセッション照合、保存と再試行、同じ表示の同率優勝者の順序変更、他人の枠の有効期間、通信失敗・画面復帰・表示対象の切り替えを確認します。
 - `mise exec -- bun run --cwd packages/contexts/payments check` で資格の期限境界、複数契約、照合要求と再試行を確認します。
 - `mise exec -- bun run --cwd apps/worker test test/paymentWebhook.test.ts test/paymentReconciliation.test.ts test/paymentReconciliationRuns.test.ts test/paymentMemberships.test.ts test/paymentEvidence.test.ts test/paymentSubscriptionProgress.test.ts test/paymentLateInvoices.test.ts test/paymentMissingSubscriptions.test.ts test/paymentStripeAccount.test.ts test/paymentMembershipRestriction.test.ts test/paymentFullReconciliationBinding.test.ts test/paymentReconciliationBinding.test.ts` で署名と本文サイズ、設定とモード、重複受付とロールバック、順不同・占有・再照合、管理者認証、2段の全件復元と D1 全体の件数、誤った sandbox や Stripe 障害による個別・全件照合の停止と書き込み抑止、署名済み Webhook の受付と後続の再試行、定期処理と Webhook の接続先確認の回数、元の接続先での復元、定期処理の開始時刻・カーソルと書き込み競合、支払い証跡の正負例と遅延入金の全履歴照合、20秒の予算で中断した請求書・明細・アカウント候補の再開と占有失効、初回登録用 Secret の照合と設定中の停止、消失確認の認証・誤った sandbox への接続・確認済みのスキップ・再発見後の同じアカウントでの再確認、走査前の資格制限と世代・占有の競合、本人の読み取りと退会、ログに個人情報が出ないことを確認します。テスト専用 D1 と stripe-node の HTTP スタブを使います。

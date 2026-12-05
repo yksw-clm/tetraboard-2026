@@ -1,3 +1,4 @@
+import { ownProfileHeaderRoutes } from "./profileHeaderRoutes";
 import { supporterMembership } from "@tetraboard/context-payments";
 import { Hono } from "hono";
 import {
@@ -87,6 +88,8 @@ paymentAccountRoutes.use(`${supporterBase}/*`, async (c, next) => {
     return c.json({ code: "wrong_origin" }, 403);
   await next();
 });
+
+paymentAccountRoutes.route("/", ownProfileHeaderRoutes);
 
 paymentAccountRoutes.get(`${supporterBase}/avatar-frame`, async (c) => {
   const identity = await accountIdentityWithSession(c.req.raw, c.env);

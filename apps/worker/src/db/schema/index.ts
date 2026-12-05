@@ -16,3 +16,4 @@ export * from "./board";
 export * from "./payments";
 export * from "./paymentInvestigations";
 export * from "./paymentWithdrawals";
+export * from "./profileHeaders";

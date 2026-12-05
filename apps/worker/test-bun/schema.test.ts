@@ -54,8 +54,8 @@ const uniqueNames = new Set(
     .filter((name) => name !== undefined),
 );
 
-test("全 migration の 103 テーブルを適用します", () => {
-  expect(tableNames(migrated)).toHaveLength(103);
+test("全 migration の 106 テーブルを適用します", () => {
+  expect(tableNames(migrated)).toHaveLength(106);
   expect(tableNames(defined)).toEqual(tableNames(migrated));
 });
 

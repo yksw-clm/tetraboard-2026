@@ -60,6 +60,7 @@ export function workerTestConfig(extraBindings: Record<string, string> = {}) {
             TOURNAMENT_COORDINATOR: { className: "TournamentCoordinator", useSQLite: true },
           },
           r2Buckets: ["OBJECT_STORAGE"],
+          modulesRules: [{ type: "CompiledWasm", include: ["**/webp_dec.wasm"] }],
           d1Databases: {
             APP_DB: "app-tests",
             PAYMENT_TEST_DB: "payment-tests",

@@ -1,3 +1,5 @@
+import { ProfileHeaderImage } from "../profileHeader/ProfileHeaderImage";
+import { useProfileHeader } from "../profileHeader/useProfileHeader";
 import {
   SupporterAvatarFrameSetting,
   SupporterCheckoutStatus,
@@ -17,6 +19,8 @@ import { gameCatalog } from "@tetraboard/protocol/games";
 import { MatchHistory } from "./MatchHistory";
 import { AccountStats } from "./AccountStats";
 import {
+  lazy,
+  Suspense,
   useContext,
   useEffect,
   useId,
@@ -49,6 +53,11 @@ import {
   saveRegistrationReturn,
 } from "./registrationReturn";
 import { useNavigate } from "react-router";
+const ProfileHeaderEditor = lazy(async () => {
+  const editor = await import("../profileHeader/ProfileHeaderEditor").catch(() => null);
+  return { default: editor?.ProfileHeaderEditor ?? (() => null) };
+});
+
 export { AccountPageShell } from "./AccountPageShell";
 
 export function AccountStatus() {
@@ -243,6 +252,18 @@ function AccountProfilePage({
   checkoutReturned: SupporterCheckoutReturn | null | undefined;
 }) {
   const supporter = useProfileSupporter(checkoutReturned);
+  const session = useAccount();
+  const viewer = session.sessionViewerRef;
+  const header = useProfileHeader(
+    !user.isGuest &&
+      viewer &&
+      !session.loading &&
+      !session.error &&
+      session.isConfirmedSession?.(user)
+      ? (user.profileId ?? null)
+      : null,
+    viewer ?? "",
+  );
   const avatarFrame = useContext(SupporterFrameContext);
   const showGameRatings = !user.isGuest;
   const ratings = useLobbyGameRatings(showGameRatings);
@@ -250,6 +271,7 @@ function AccountProfilePage({
   const mobile = useSyncExternalStore(subscribeAccountMobile, isAccountMobile, () => false);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [headerBusy, setHeaderBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const editButton = (
     <AppButton
@@ -279,6 +301,7 @@ function AccountProfilePage({
               editButton={editButton}
               mobile={mobile}
               frame={avatarFrame?.frame}
+              headerImage={header.src}
             />
           </>
         }
@@ -363,14 +386,23 @@ function AccountProfilePage({
         <AppDialog
           title="プロフィールを編集"
           theme={gameThemes[game]}
-          busy={busy}
+          busy={busy || headerBusy}
           onClose={() => setEditing(false)}
         >
+          <Suspense fallback={null}>
+            <ProfileHeaderEditor
+              currentImage={header.src}
+              disabled={busy}
+              onBusyChange={setHeaderBusy}
+              onChange={header.refresh}
+            />
+          </Suspense>
           <ProfileForm
             user={user}
             setup={false}
             theme={gameThemes[game]}
             onBusyChange={setBusy}
+            locked={headerBusy}
             onSaved={() => {
               setEditing(false);
               setNotice("プロフィールを保存しました。");
@@ -388,16 +420,19 @@ function AccountProfileCard({
   editButton,
   mobile,
   frame,
+  headerImage,
 }: {
   user: AccountProfile;
   notice: string | null;
   editButton: ReactNode;
   mobile: boolean;
   frame?: "gold";
+  headerImage?: string;
 }) {
   const { refresh } = useAccount();
   return (
     <AppCard data-testid="account-profile-card">
+      <ProfileHeaderImage src={headerImage} />
       <div className="grid grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-x-4 [@media(max-width:650px)]:grid-cols-[64px_minmax(0,1fr)]">
         <AppAvatar
           frame={frame}

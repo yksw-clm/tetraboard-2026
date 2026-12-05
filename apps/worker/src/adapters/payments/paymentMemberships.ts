@@ -56,6 +56,15 @@ export function configuredMembershipMode(env: Env) {
   return env.PAYMENT_ACCOUNT_SETUP_ID ? undefined : paymentConfig(env)?.livemode;
 }
 
+export const matchedMembershipSql = (accountId: string, now: string) =>
+  `EXISTS(SELECT 1 FROM payment_subscriptions s WHERE s.account_id=${accountId}
+    AND s.match_state='matched' AND s.member_until_ms > ${now})`;
+
+export const configuredEntitlementSql = (accountId: string, livemode: string, now: string) =>
+  `EXISTS(SELECT 1 FROM payment_stripe_accounts p
+    WHERE p.id=1 AND p.livemode=${livemode} AND length(p.account_id)>0)
+  AND ${matchedMembershipSql(accountId, now)}`;
+
 export async function readConfiguredSupporterMemberships(
   env: Env,
   accountIds: readonly string[],
