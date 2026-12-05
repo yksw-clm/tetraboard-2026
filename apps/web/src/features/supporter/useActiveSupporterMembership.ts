@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useSyncExternalStore } from "react";
 import type { SupporterMembership } from "@tetraboard/protocol";
 import { accountRequestGeneration, isCurrentAccountRequest } from "../account/accountRequestScope";
-import { useAccount, type SupporterSession } from "../account/useAccount";
+import { useAccount, type BoardHistory, type SupporterSession } from "../account/useAccount";
+import {
+  boardHistoryMembershipDeadline,
+  finishSupporterFocusRecheck,
+  membershipRequestTimeoutMs,
+  supporterMembershipInvalidators,
+} from "./supporterMembershipRecheck";
 import { readSupporterMembership } from "./supporterApi";
 
 const maximumTimerDelay = 2_147_483_647;
 const recheckIntervalMs = 60_000;
-const requestTimeoutMs = 10_000;
 
 type ConfirmedMembership = { membership: SupporterMembership; expires: number };
 type Snapshot = ConfirmedMembership | null | undefined;
 type Observer = {
+  boardHistory: () => BoardHistory | undefined;
   current: () => boolean;
   canRecheck: () => boolean;
   acceptSession: () => void;
@@ -27,6 +33,7 @@ function createMembershipCheck(session: SupporterSession) {
   let recheckAt = Infinity;
 
   function publish(next: Snapshot) {
+    if (next !== undefined) finishSupporterFocusRecheck(session);
     snapshot = next;
     for (const listener of listeners) listener();
   }
@@ -73,17 +80,32 @@ function createMembershipCheck(session: SupporterSession) {
     const observer = [...observers].find((candidate) => candidate.current());
     if (request || !observer) return;
 
+    const startedAt = performance.now();
+    const history = observer.boardHistory();
+    const historyDeadline = boardHistoryMembershipDeadline(history);
+    const deadline = Math.min(startedAt + membershipRequestTimeoutMs, historyDeadline ?? Infinity);
+    const finishHistoryCheck = () => {
+      if (historyDeadline !== undefined && history) history.membership.finished = true;
+    };
+    if (startedAt >= deadline) {
+      finishHistoryCheck();
+      recheckAt = Infinity;
+      publish(null);
+      schedule();
+      return;
+    }
+
     const controller = new AbortController();
     const { signal } = controller;
-    const startedAt = performance.now();
     const timeout = setTimeout(() => {
       cancelRequest();
       if (observer.current() && (!periodic || canRecheck())) {
+        finishHistoryCheck();
         recheckAt = Infinity;
         publish(null);
       }
       schedule();
-    }, requestTimeoutMs);
+    }, deadline - startedAt);
     request = { controller, periodic, timeout };
     schedule();
 
@@ -96,10 +118,8 @@ function createMembershipCheck(session: SupporterSession) {
       return;
     }
 
-    if (
-      performance.now() - startedAt < requestTimeoutMs &&
-      membership?.viewerRef === session.viewerRef
-    ) {
+    finishHistoryCheck();
+    if (performance.now() < deadline && membership?.viewerRef === session.viewerRef) {
       observer.acceptSession();
       const expires = membership.until === null ? Infinity : Date.parse(membership.until);
       if (membership.active === true && expires > Date.now()) {
@@ -126,6 +146,12 @@ function createMembershipCheck(session: SupporterSession) {
 
   return {
     getSnapshot: () => snapshot,
+    invalidate() {
+      cancelRequest();
+      recheckAt = Infinity;
+      publish(undefined);
+      schedule();
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
@@ -162,6 +188,7 @@ function membershipCheck(session: SupporterSession) {
   if (existing) return existing;
   const check = createMembershipCheck(session);
   checks.set(session, check);
+  supporterMembershipInvalidators.set(session, check.invalidate);
   return check;
 }
 
@@ -176,6 +203,7 @@ export function useSupporterMembershipCheck({
     generation = accountRequestGeneration(),
     sessionViewerRef,
     supporterSession,
+    boardHistory,
     isCurrentSupporterSession,
     isConfirmedSession,
     recheckSupporterSession,
@@ -197,6 +225,7 @@ export function useSupporterMembershipCheck({
   );
   const canRecheck = useEffectEvent(() => recheckWhileVisible);
   const acceptSession = useEffectEvent(() => acceptSupporterSession?.());
+  const currentBoardHistory = useEffectEvent(() => boardHistory);
   const canPrepare = useCallback(() => {
     const active = check?.getSnapshot();
     return Boolean(
@@ -217,6 +246,7 @@ export function useSupporterMembershipCheck({
       return;
     }
     return check?.connect({
+      boardHistory: () => currentBoardHistory(),
       current,
       canRecheck: () => canRecheck(),
       acceptSession: () => acceptSession(),

@@ -48,8 +48,19 @@ export default function BoardAppearanceVerification({
       select,
       appearance: { selected, shogiSprites },
       pending,
+      checking,
       assetsPending,
     });
-  }, [profileId, expires, select, selected, shogiSprites, pending, assetsPending, publish]);
+  }, [
+    profileId,
+    expires,
+    select,
+    selected,
+    shogiSprites,
+    pending,
+    checking,
+    assetsPending,
+    publish,
+  ]);
   return null;
 }

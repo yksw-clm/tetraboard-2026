@@ -6,6 +6,7 @@ import {
   accountRequestGeneration,
   isCurrentAccountRequest,
 } from "../features/account/accountRequestScope";
+import { boardHistoryMembershipDeadline } from "../features/supporter/supporterMembershipRecheck";
 import type { BoardAppearanceFamily } from "./boardAppearance";
 import { boardAppearanceFamily } from "./boardAppearanceFamily";
 import { useSavedBoardAppearance } from "./boardAppearanceSettings";
@@ -84,6 +85,7 @@ function AccountBoardAppearance({
   const [snapshot, setSnapshot] = useState<{
     scope: typeof scope;
     view: typeof view;
+    recheck: typeof boardFocusRecheck;
     settings: VerifiedBoardAppearance;
   }>();
   const [applied, setApplied] = useState<{
@@ -117,15 +119,13 @@ function AccountBoardAppearance({
   }, [eligible, loadedVerification, scope, verification]);
 
   const publish = useCallback(
-    (settings: VerifiedBoardAppearance) => setSnapshot({ scope, view, settings }),
-    [scope, view],
+    (settings: VerifiedBoardAppearance) =>
+      setSnapshot({ scope, view, recheck: boardFocusRecheck, settings }),
+    [scope, view, boardFocusRecheck],
   );
-  if (
-    snapshot &&
-    (snapshot.view !== view ||
-      (snapshot.scope !== scope && snapshot.scope !== boardFocusRecheck?.session))
-  )
-    setSnapshot(undefined);
+  const currentSnapshot =
+    snapshot?.scope === scope && snapshot.view === view && snapshot.recheck === boardFocusRecheck;
+  if (snapshot && !currentSnapshot) setSnapshot(undefined);
 
   // eslint-disable-next-line react/purity -- タイマーが遅れても期限切れの表示を防ぎます。
   const now = Date.now();
@@ -133,8 +133,7 @@ function AccountBoardAppearance({
   const recheckTime = performance.now();
   const settings =
     eligible &&
-    snapshot?.scope === scope &&
-    snapshot.view === view &&
+    currentSnapshot &&
     isCurrentAccountRequest(generation) &&
     snapshot.settings.expires > now
       ? snapshot.settings
@@ -142,7 +141,7 @@ function AccountBoardAppearance({
   const retained =
     boardFocusRecheck &&
     recheckTime < boardFocusRecheck.deadline &&
-    loading &&
+    (loading || (scope === boardFocusRecheck.session && (settings?.checking ?? true))) &&
     !boardHistory?.hidden &&
     applied?.view === view &&
     applied.session === boardFocusRecheck.session &&
@@ -205,13 +204,37 @@ function AccountBoardAppearance({
   }, [boardFocusRecheck, retained]);
   const Verify =
     loadedVerification?.default ?? (verification === "failed" ? undefined : verification?.default);
-  const assetWait =
-    pending && eligible && (!Verify ? "verification" : settings?.assetsPending ? "assets" : null);
+  const [boardWait, setBoardWait] = useState<{
+    view: typeof view;
+    phase: "verification" | "membership" | "assets";
+  }>();
+  const previousPhase = boardWait?.view === view ? boardWait.phase : undefined;
+  let phase: NonNullable<typeof boardWait>["phase"] | undefined;
+  if (pending) {
+    if (previousPhase === "assets" || (eligible && settings?.assetsPending)) phase = "assets";
+    else if (previousPhase === "membership" || (boardHistory && settings?.checking))
+      phase = "membership";
+    else if (!Verify && (eligible || previousPhase === "verification")) phase = "verification";
+  }
+  if (phase !== previousPhase || (boardWait && boardWait.view !== view))
+    setBoardWait(phase ? { view, phase } : undefined);
+
   useEffect(() => {
-    if (!assetWait) return;
-    const timer = setTimeout(() => setDisplayedView(view), 10_000);
+    if (!boardWait) return;
+    const historyWait = boardWait.phase === "membership";
+    const deadline = historyWait
+      ? boardHistoryMembershipDeadline(boardWait.view.boardHistory)
+      : performance.now() + 10_000;
+    if (deadline === undefined) return;
+    const timer = setTimeout(
+      () => {
+        if (!historyWait || !boardWait.view.boardHistory?.membership.finished)
+          setDisplayedView(boardWait.view);
+      },
+      Math.max(0, deadline - performance.now()),
+    );
     return () => clearTimeout(timer);
-  }, [assetWait, view]);
+  }, [boardWait]);
   const appearance = retained?.appearance ?? settings?.appearance;
   return (
     <BoardAppearanceSettingsContext.Provider

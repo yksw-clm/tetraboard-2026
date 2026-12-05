@@ -362,6 +362,88 @@ test.each(["別セッション", "本人照会の打ち切り", "資格照会の
   },
 );
 
+test.each(["資格", "照合JS", "外観CSS"])(
+  "履歴復元で%sを待つ間にフォーカスが重なっても最初の待機から10秒で操作できる",
+  async (phase) => {
+    const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+    const headers = { "X-Supporter-Viewer-Ref": "appearance-session" };
+    const verification =
+      Promise.withResolvers<typeof import("../src/shared/BoardAppearanceVerification")>();
+    const css = Promise.withResolvers<boolean>();
+    const loadVerification = spyOn(appearanceVerification, "loadBoardAppearanceVerification");
+    const loadCss = spyOn(reversiAppearance, "loadReversiAppearanceStyles");
+    try {
+      const match = reversiArchive.detail;
+      const path = `/matches/${match.id}`;
+      const mount = route(`${path}?position=0`, true);
+      requests.find(({ url }) => url === `/api${path}?includeMatchKind=1`)!.respond({ match });
+      const view = await mount();
+      sessions()[0]!.respond({ user: null });
+      await flush();
+      expectAppearance(view, "classic", 2);
+
+      if (phase === "照合JS") loadVerification.mockReturnValue(verification.promise);
+      if (phase === "外観CSS") loadCss.mockReturnValue(css.promise);
+      act(() => window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })));
+      act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+      sessions()[1]!.respond({ user }, 200, headers);
+      await flush();
+      if (phase === "外観CSS") {
+        qualify();
+        await flush();
+        expect(loadCss).toHaveBeenCalled();
+      }
+      expectBoardLoading(view);
+
+      for (const index of [2, 3]) {
+        clock.advance(4_100);
+        const previousMembership = reads().at(-1);
+        act(() => window.dispatchEvent(new Event("focus")));
+        sessions()[index]!.respond({ user }, 200, headers);
+        await flush();
+        if (phase === "外観CSS") {
+          qualify();
+          await flush();
+        }
+        if (phase === "資格") {
+          expect(previousMembership!.init.signal?.aborted).toBe(true);
+          expect(reads()).toHaveLength(index);
+        }
+        expectBoardLoading(view);
+      }
+
+      clock.advance(1_799);
+      expectBoardLoading(view);
+      clock.advance(1);
+      await flush();
+      expectAppearance(view, "classic", 2);
+      const lastMove = () => board(view).querySelector('button[aria-label$="直前の手"]');
+      const before = lastMove();
+      act(() => button(view, "棋譜を1つ進む").click());
+      expect(lastMove()).not.toBe(before);
+
+      if (phase === "資格") {
+        expect(reads().every(({ init }) => init.signal?.aborted)).toBe(true);
+        for (const request of reads()) {
+          request.respond({ active: true, until: null, viewerRef: "appearance-session" });
+        }
+      } else if (phase === "照合JS") {
+        await act(async () => {
+          verification.resolve(await import("../src/shared/BoardAppearanceVerification"));
+        });
+        qualify();
+      } else {
+        await act(async () => css.resolve(true));
+      }
+      await flush();
+      expectAppearance(view, phase === "資格" ? "classic" : "walnut", 2);
+    } finally {
+      loadVerification.mockRestore();
+      loadCss.mockRestore();
+    }
+  },
+);
+
 test.each(["標準", "未設定"])("外観が%sなら資格照合JSを待たず着手できる", async (kind) => {
   if (kind === "標準") localStorage.setItem(key, '{"reversi":"classic"}');
   else localStorage.removeItem(key);

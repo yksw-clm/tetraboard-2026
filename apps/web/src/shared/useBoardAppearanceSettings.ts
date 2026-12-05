@@ -16,6 +16,7 @@ export type VerifiedBoardAppearance = BoardAppearanceSettings & {
   appearance: BoardAppearanceDisplay;
   expires: number;
   pending: boolean;
+  checking: boolean;
   assetsPending: boolean;
 };
 

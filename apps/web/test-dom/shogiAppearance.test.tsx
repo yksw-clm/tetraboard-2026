@@ -781,6 +781,41 @@ test("フォーカスが重なっても最初の本人照会から10秒で外観
   expectBoard(view, "classic");
 });
 
+test("同じ本人を確認できても資格の応答を待つ間は最初の復帰から10秒で標準に戻す", async () => {
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const headers = { "X-Supporter-Viewer-Ref": "initial-session" };
+  const view = render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="/" element={room()} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user }, 200, headers);
+  await settle();
+  reads()[0]!.respond(membership());
+  await settle();
+  open(view);
+  await settle();
+
+  act(() => window.dispatchEvent(new Event("focus")));
+  clock.advance(7_000);
+  sessions()[1]!.respond({ user }, 200, headers);
+  await settle();
+  expectBoard(view, "futamoji");
+  clock.advance(2_999);
+  expectBoard(view, "futamoji");
+  clock.advance(1);
+  expectBoard(view, "classic");
+  expect(radios()).toHaveLength(0);
+  reads()[1]!.respond(membership());
+  await settle();
+  expectBoard(view, "futamoji");
+  expect(radios()[1]!.checked).toBe(true);
+});
+
 test("盤のタブを表示する前に準備した外観は本人の再確認中に適用しない", async () => {
   function HiddenBoard() {
     const [tab, setTab] = useState("room");
@@ -814,8 +849,78 @@ test("盤のタブを表示する前に準備した外観は本人の再確認�
   expectBoard(view, "classic");
   sessions()[1]!.respond({ user }, 200, headers);
   await settle();
+  expectBoard(view, "classic");
+  reads()[1]!.respond(membership());
+  await settle();
   expectBoard(view, "futamoji");
 });
+
+test.each(["盤", "共通ヘッダー"])(
+  "%sの設定は復帰後の新しい資格応答を待ち、盤には適用済みの駒を表示する",
+  async (settings) => {
+    const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+    const headers = { "X-Supporter-Viewer-Ref": "initial-session" };
+    const view = render(
+      <MemoryRouter>
+        <Routes>
+          <Route element={<AccountLayout />}>
+            <Route
+              path="/"
+              element={
+                <>
+                  {settings === "共通ヘッダー" && <AppHeader homeTo="/" homeLabel="ロビー" />}
+                  {room()}
+                </>
+              }
+            />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    sessions()[0]!.respond({ user }, 200, headers);
+    await settle();
+    reads()[0]!.respond(membership());
+    await settle();
+    open(view);
+    await settle();
+    expect(radios()[1]!.checked).toBe(true);
+    expectBoard(view, "futamoji");
+    const piece = view.querySelector('[data-testid="shogi-piece"]');
+    const prepared = prepare.mock.calls.length;
+
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    const oldMembership = reads()[1]!;
+    act(() => window.dispatchEvent(new Event("focus")));
+    const key = appearanceSettingsKey(user.profileId!);
+    const changed = '{"shogi":"dark"}';
+    localStorage.setItem(key, changed);
+    act(() => window.dispatchEvent(new window.StorageEvent("storage", { key, newValue: changed })));
+    await settle();
+    expect(radios()).toHaveLength(0);
+    expectBoard(view, "futamoji");
+
+    sessions()[1]!.respond({ user }, 200, headers);
+    await settle();
+    expect(reads()).toHaveLength(3);
+    expect(oldMembership.init.signal?.aborted).toBe(true);
+    oldMembership.respond(membership());
+    await settle();
+    expect(radios()).toHaveLength(0);
+    expectStorageScope(false);
+    expectBoard(view, "futamoji");
+    expect(view.querySelector('[data-testid="shogi-piece"]')).toBe(piece);
+    expect(load.mock.calls.map(([appearance]) => appearance)).toEqual(["futamoji"]);
+    expect(prepare.mock.calls).toHaveLength(prepared);
+    expect(localStorage.getItem(key)).toBe(changed);
+
+    reads()[2]!.respond(membership());
+    await settle();
+    expect(radios()[2]!.checked).toBe(true);
+    expectStorageScope(true);
+    expectBoard(view, "dark");
+    expect(localStorage.getItem(key)).toBe(changed);
+  },
+);
 
 test("本人の照会中に別のルームを開いて戻ると以前の盤を表示しない", async () => {
   function BoardRoute() {
@@ -942,6 +1047,62 @@ test("ブラウザの履歴キャッシュ復元では同じ本人参照でも�
   await act(async () => decoded.resolve());
   await settle();
   expectBoard(view, "futamoji");
+});
+
+test("履歴キャッシュ復元後に画面を離れ、通常の戻る操作で標準の盤をすぐ表示する", async () => {
+  function Navigation() {
+    const navigate = useNavigate();
+    return (
+      <>
+        <Link to="/other">別の画面</Link>
+        <button type="button" onClick={() => void navigate(-1)}>
+          前の画面に戻る
+        </button>
+      </>
+    );
+  }
+  localStorage.setItem(appearanceSettingsKey(user.profileId!), '{"shogi":"classic"}');
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const headers = { "X-Supporter-Viewer-Ref": "initial-session" };
+  const view = render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route
+            path="/"
+            element={
+              <>
+                <Navigation />
+                {room()}
+              </>
+            }
+          />
+          <Route path="/other" element={<Navigation />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user }, 200, headers);
+  await settle();
+  reads()[0]!.respond(membership("initial-session", false));
+  await settle();
+  expectBoard(view, "classic");
+
+  act(() => window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })));
+  act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+  sessions()[1]!.respond({ user }, 200, headers);
+  await settle();
+  expectBoardLoading(view);
+  reads()[1]!.respond(membership("initial-session", false));
+  await settle();
+  expectBoard(view, "classic");
+
+  act(() => view.querySelector<HTMLAnchorElement>('[href="/other"]')!.click());
+  await settle();
+  press(view, "前の画面に戻る");
+  await settle();
+  expect(reads()).toHaveLength(3);
+  expectBoard(view, "classic");
 });
 
 test.each(["本人参照あり", "本人参照なし"])(
