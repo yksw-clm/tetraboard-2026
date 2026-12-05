@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from "bun:test";
+import { beforeEach, expect, spyOn, test } from "bun:test";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { createInitialState } from "@tetraboard/reversi";
 import {
@@ -23,6 +23,10 @@ import { RoomPage } from "../src/features/room/RoomPage";
 import { roomLoader } from "../src/features/room/roomLoader";
 import { appearanceSettingsKey } from "../src/shared/boardAppearanceSettings";
 import "../src/shared/BoardAppearanceProvider";
+import "../src/shared/BoardAppearanceVerification";
+import * as appearanceVerification from "../src/shared/useBoardAppearanceSettings";
+import * as reversiAppearance from "../src/shared/reversiAppearance";
+import { browserSettingsKey } from "../src/shared/browserSettings";
 import { saveRoomMembershipToken } from "../src/shared/roomMembership";
 import { profile } from "../test/fixtures/account";
 import { replayMatch } from "../test/fixtures/matchReplayFixtures";
@@ -162,6 +166,10 @@ test("四人リバーシの対局中は設定を共有し、切替後も合法�
     act(() => view.querySelector<HTMLElement>('[role="tab"][data-key="room"]')!.click());
     const settings = button(view, "表示・サウンド設定");
     act(() => settings.click());
+    expect(document.querySelectorAll('[role="dialog"] [role="switch"]')).toHaveLength(3);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "このブラウザで共通の設定です。",
+    );
     await flush();
     expect(document.querySelectorAll('input[type="radio"]')).toHaveLength(0);
     expect(reads()).toHaveLength(1);
@@ -219,6 +227,96 @@ test("四人リバーシの対局中は設定を共有し、切替後も合法�
     restore();
   }
 });
+
+test.each([true, false])(
+  "資格照合のJSが保留でも着手でき、取得結果（%s）で盤や接続を作り直さない",
+  async (loaded) => {
+    const verification =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof appearanceVerification.loadBoardAppearanceVerification>>
+      >();
+    const load = spyOn(
+      appearanceVerification,
+      "loadBoardAppearanceVerification",
+    ).mockReturnValueOnce(verification.promise);
+    const restore = installSocket();
+    try {
+      const { view, socket } = await connect(playingRoom(), true);
+      const standardBoard = board(view);
+      expectAppearance(view, "classic", 4);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(reads()).toHaveLength(0);
+      act(() =>
+        standardBoard.querySelector<HTMLButtonElement>('button[aria-label$="置けます"]')!.click(),
+      );
+      expect(socket.sent.filter((message) => message.type === "room.game.action")).toHaveLength(1);
+
+      if (loaded) {
+        await act(async () => {
+          verification.resolve(await import("../src/shared/BoardAppearanceVerification"));
+        });
+        qualify();
+      } else {
+        verification.reject(new Error("verification 404"));
+      }
+      await flush();
+      expectAppearance(view, loaded ? "walnut" : "classic", 4);
+      expect(board(view) === standardBoard).toBe(true);
+      expect(Socket.instances).toHaveLength(1);
+      expect(socket.sent.filter((message) => message.type === "room.game.action")).toHaveLength(1);
+    } finally {
+      load.mockRestore();
+      restore();
+    }
+  },
+);
+
+test.each([true, false])(
+  "追加CSSが保留でも棋譜送りと共通設定を使え、取得結果（%s）で局面を失わない",
+  async (loaded) => {
+    const css = Promise.withResolvers<boolean>();
+    const load = spyOn(reversiAppearance, "loadReversiAppearanceStyles").mockReturnValue(
+      css.promise,
+    );
+    try {
+      const match = reversiArchive.detail;
+      const path = `/matches/${match.id}`;
+      const mount = route(`${path}?position=0`);
+      requests.find(({ url }) => url === `/api${path}?includeMatchKind=1`)!.respond({ match });
+      const view = await mount();
+      qualify();
+      await flush();
+      expect(load).toHaveBeenCalled();
+      expectAppearance(view, "classic", 2);
+      const standardBoard = board(view);
+      const lastMove = () => standardBoard.querySelector('button[aria-label$="直前の手"]');
+      expect(lastMove()).toBeNull();
+      act(() => button(view, "棋譜を1つ進む").click());
+      const firstMove = lastMove()?.getAttribute("aria-label");
+      expect(firstMove).toBeTruthy();
+
+      act(() => button(view, "表示・サウンド設定").click());
+      const dialog = document.querySelector('[role="dialog"]')!;
+      expect(dialog.querySelectorAll('[role="switch"]')).toHaveLength(3);
+      expect(dialog.textContent).toContain("このブラウザで共通の設定です。");
+      act(() =>
+        dialog.querySelector<HTMLInputElement>('input[aria-label="着手アニメーション"]')!.click(),
+      );
+      expect(JSON.parse(localStorage.getItem(browserSettingsKey)!).boardAnimationsEnabled).toBe(
+        false,
+      );
+      await act(async () => css.resolve(loaded));
+      expectAppearance(view, loaded ? "walnut" : "classic", 2);
+      expect(board(view) === standardBoard).toBe(true);
+      expect(lastMove()?.getAttribute("aria-label")).toBe(firstMove);
+      act(() => button(document, "閉じる").click());
+      act(() => button(view, "棋譜を1つ進む").click());
+      expect(lastMove()?.getAttribute("aria-label")).not.toBe(firstMove);
+    } finally {
+      load.mockRestore();
+    }
+  },
+);
 
 test("二人リバーシの観戦から直前局へ移ってもテーマと座標を保ち、別タブの変更を反映する", async () => {
   const restore = installSocket();

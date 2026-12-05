@@ -1,4 +1,3 @@
-import { Label, Switch } from "@heroui/react";
 import { browserSettings } from "../browserSettings";
 import { useBrowserSettings } from "../useBrowserSettings";
 
@@ -11,23 +10,46 @@ export function SettingsStorageNotice() {
   ) : null;
 }
 
+export function BrowserSettingSwitch({
+  label,
+  selected,
+  onChange,
+  compact = false,
+}: {
+  label: string;
+  selected: boolean;
+  onChange: (selected: boolean) => void;
+  compact?: boolean;
+}) {
+  return (
+    <label
+      data-selected={selected}
+      className={`switch switch__content w-full flex-row items-center justify-between gap-3 rounded-control [--switch-control-bg-checked:var(--color-brand)] [--switch-control-bg-checked-hover:var(--color-brand-hover)] ${compact ? "min-h-10 px-2 text-xs" : "min-h-12 text-sm"}`}
+    >
+      <input
+        type="checkbox"
+        role="switch"
+        aria-label={label}
+        className="peer sr-only"
+        checked={selected}
+        onChange={(event) => onChange(event.currentTarget.checked)}
+      />
+      <span className="text-ink font-[650]">{label}</span>
+      <span aria-hidden="true" className="switch__control peer-focus-visible:status-focused">
+        <span className="switch__thumb" />
+      </span>
+    </label>
+  );
+}
+
 export function StampVisibilitySetting({ compact = false }: { compact?: boolean }) {
   const { stampsVisible } = useBrowserSettings();
   return (
-    <Switch
-      aria-label="カード上のスタンプ表示"
-      isSelected={stampsVisible}
+    <BrowserSettingSwitch
+      label="カード上のスタンプ表示"
+      selected={stampsVisible}
       onChange={(stampsVisible) => browserSettings.update({ stampsVisible })}
-      className="w-full [--switch-control-bg-checked:var(--color-brand)] [--switch-control-bg-checked-hover:var(--color-brand-hover)]"
-    >
-      <Switch.Content
-        className={`w-full justify-between gap-3 rounded-control ${compact ? "min-h-10 px-2 text-xs" : "min-h-12 text-sm"}`}
-      >
-        <Label className="text-ink font-[650]">カード上のスタンプ表示</Label>
-        <Switch.Control>
-          <Switch.Thumb />
-        </Switch.Control>
-      </Switch.Content>
-    </Switch>
+      compact={compact}
+    />
   );
 }

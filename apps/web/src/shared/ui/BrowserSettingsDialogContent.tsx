@@ -1,9 +1,19 @@
-import { Label, Switch } from "@heroui/react";
+import { lazy, Suspense, type ComponentType } from "react";
 import { browserSettings } from "../browserSettings";
 import { useBrowserSettings } from "../useBrowserSettings";
 import { roomSounds } from "../soundEffects";
-import BoardAppearanceSetting, { type BoardAppearanceSettingProps } from "./BoardAppearanceSetting";
-import { SettingsStorageNotice, StampVisibilitySetting } from "./BrowserSettingsControls";
+import type { BoardAppearanceSettingProps } from "./BoardAppearanceSetting";
+import {
+  BrowserSettingSwitch,
+  SettingsStorageNotice,
+  StampVisibilitySetting,
+} from "./BrowserSettingsControls";
+
+const BoardAppearanceSetting = lazy<ComponentType<BoardAppearanceSettingProps>>(() =>
+  import("./BoardAppearanceSetting").catch(() => ({
+    default: ({ children }) => children(false),
+  })),
+);
 
 export type BrowserSettingsDialogContentProps = {
   appearanceScope: BoardAppearanceSettingProps["scope"] | "none";
@@ -26,41 +36,27 @@ export default function BrowserSettingsDialogContent({
   return (
     <>
       <div className="divide-y divide-line">
-        <Switch
-          aria-label="効果音"
-          isSelected={soundEnabled}
+        <BrowserSettingSwitch
+          label="効果音"
+          selected={soundEnabled}
           onChange={(soundEnabled) => {
             browserSettings.update({ soundEnabled });
             if (soundEnabled) roomSounds.activate();
           }}
-          className="w-full [--switch-control-bg-checked:var(--color-brand)] [--switch-control-bg-checked-hover:var(--color-brand-hover)]"
-        >
-          <Switch.Content className="w-full min-h-12 justify-between gap-3 rounded-control text-sm">
-            <Label className="text-ink font-[650]">効果音</Label>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-          </Switch.Content>
-        </Switch>
+        />
         <StampVisibilitySetting />
-        <Switch
-          aria-label="着手アニメーション"
-          isSelected={boardAnimationsEnabled}
+        <BrowserSettingSwitch
+          label="着手アニメーション"
+          selected={boardAnimationsEnabled}
           onChange={(boardAnimationsEnabled) => browserSettings.update({ boardAnimationsEnabled })}
-          className="w-full [--switch-control-bg-checked:var(--color-brand)] [--switch-control-bg-checked-hover:var(--color-brand-hover)]"
-        >
-          <Switch.Content className="w-full min-h-12 justify-between gap-3 rounded-control text-sm">
-            <Label className="text-ink font-[650]">着手アニメーション</Label>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-          </Switch.Content>
-        </Switch>
+        />
       </div>
       {appearanceScope !== "none" ? (
-        <BoardAppearanceSetting scope={appearanceScope}>
-          {renderStorageScope}
-        </BoardAppearanceSetting>
+        <Suspense fallback={renderStorageScope(false)}>
+          <BoardAppearanceSetting scope={appearanceScope}>
+            {renderStorageScope}
+          </BoardAppearanceSetting>
+        </Suspense>
       ) : (
         renderStorageScope(false)
       )}

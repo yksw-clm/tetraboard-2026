@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { useAccount } from "../features/account/useAccount";
 import {
   accountRequestGeneration,
@@ -34,18 +34,19 @@ export function useVerifiedBoardAppearance({
     recheckWhileVisible: recheckWhileVisible && Boolean(user?.profileId),
   });
   const profileId = membership ? (user?.profileId ?? null) : null;
-  return {
-    profileId,
-    select(family: BoardAppearanceFamily, value: string) {
+  const expires = membership?.until ? Date.parse(membership.until) : Infinity;
+  const select = useCallback(
+    (family: BoardAppearanceFamily, value: string) => {
       if (
         !profileId ||
-        !membership ||
-        (membership.until !== null && Date.parse(membership.until) <= Date.now()) ||
+        expires <= Date.now() ||
         isConfirmedSession?.(user) !== true ||
         !isCurrentAccountRequest(generation)
       )
         return;
       boardAppearanceSettings.update(profileId, family, value);
     },
-  };
+    [profileId, expires, isConfirmedSession, user, generation],
+  );
+  return { profileId, expires, select };
 }

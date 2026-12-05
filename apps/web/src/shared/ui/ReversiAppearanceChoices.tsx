@@ -1,7 +1,7 @@
 import { Label, RadioGroup } from "@heroui/react";
+import { use } from "react";
 import { Stone } from "../../features/room/Stone";
-import { reversiAppearanceLabels } from "../reversiAppearance";
-import "../reversiAppearance.css";
+import { loadReversiAppearanceStyles, reversiAppearanceLabels } from "../reversiAppearance";
 import { AppRadio } from "./AppRadio";
 import type { BoardAppearanceChoicesProps } from "./BoardAppearanceSetting";
 
@@ -9,6 +9,7 @@ export default function ReversiAppearanceChoices({
   selected,
   onSelect,
 }: BoardAppearanceChoicesProps) {
+  if (!use(loadReversiAppearanceStyles())) return null;
   return (
     <RadioGroup
       orientation="horizontal"

@@ -6,7 +6,6 @@ import { colorNames } from "./stonePresentation";
 import { useBoardMotion } from "./useBoardMotion";
 import type { BoardMotionContext } from "./boardMotion";
 import { useBoardAppearanceSelection } from "../../shared/useBoardAppearanceSettings";
-import "../../shared/reversiAppearance.css";
 
 export function FourReversiBoard({
   game,

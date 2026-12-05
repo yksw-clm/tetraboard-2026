@@ -21,7 +21,7 @@ const choices = {
   ),
 } satisfies Record<BoardAppearanceFamily, ComponentType<BoardAppearanceChoicesProps>>;
 
-type Settings = ReturnType<typeof useVerifiedBoardAppearance>;
+type Settings = Pick<ReturnType<typeof useVerifiedBoardAppearance>, "profileId" | "select">;
 export type BoardAppearanceSettingProps = {
   scope: "header" | "board";
   children: (visible: boolean) => ReactNode;

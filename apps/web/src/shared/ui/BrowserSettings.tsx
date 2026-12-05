@@ -1,19 +1,11 @@
-import { lazy, Suspense, useRef, useState, type ComponentType } from "react";
+import { useRef, useState } from "react";
 import { AppButton } from "./AppButton";
 import { AppDialog } from "./AppDialog";
 import { AppIcon } from "./AppIcon";
-import type { BrowserSettingsDialogContentProps } from "./BrowserSettingsDialogContent";
+import BrowserSettingsDialogContent, {
+  type BrowserSettingsDialogContentProps,
+} from "./BrowserSettingsDialogContent";
 import type { AppTheme } from "./appTheme";
-
-const BrowserSettingsDialogContent = lazy<ComponentType<BrowserSettingsDialogContentProps>>(() =>
-  import("./BrowserSettingsDialogContent").catch(() => ({
-    default: () => (
-      <p role="status" className="text-sm text-muted">
-        設定を読み込めませんでした。ページを再読み込みしてください。
-      </p>
-    ),
-  })),
-);
 
 export function BrowserSettingsButton({
   theme = "default",
@@ -61,15 +53,7 @@ export function BrowserSettingsButton({
           size="compact"
           onClose={() => setOpen(false)}
         >
-          <Suspense
-            fallback={
-              <p role="status" className="text-sm text-muted">
-                設定を読み込んでいます…
-              </p>
-            }
-          >
-            <BrowserSettingsDialogContent appearanceScope={appearanceScope} />
-          </Suspense>
+          <BrowserSettingsDialogContent appearanceScope={appearanceScope} />
         </AppDialog>
       )}
     </>

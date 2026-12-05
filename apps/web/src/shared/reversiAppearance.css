@@ -33,11 +33,6 @@
   background-color: var(--reversi-hover);
 }
 
-.reversi-board > .reversi-square:focus-visible {
-  outline: 3px solid var(--reversi-focus, #fff4a8);
-  outline-offset: -4px;
-}
-
 .reversi-board:is([data-reversi-appearance="walnut"], [data-reversi-appearance="slate"])
   .reversi-legal-move {
   background-color: var(--reversi-hint);

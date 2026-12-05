@@ -6,6 +6,13 @@ type BoardAppearanceSettings = {
   select: (family: BoardAppearanceFamily, value: string) => void;
 };
 
+export type VerifiedBoardAppearance = BoardAppearanceSettings & {
+  selected: string;
+  expires: number;
+};
+
+export const loadBoardAppearanceVerification = () => import("./BoardAppearanceVerification");
+
 export const BoardAppearanceSettingsContext = createContext<
   | (BoardAppearanceSettings & {
       family: BoardAppearanceFamily;

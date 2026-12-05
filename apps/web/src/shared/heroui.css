@@ -39,3 +39,8 @@
 
 @import "./effects.css" layer(components);
 @import "./ui/avatarFrame.css" layer(components);
+
+.reversi-board > .reversi-square:focus-visible {
+  outline: 3px solid var(--reversi-focus, #fff4a8);
+  outline-offset: -4px;
+}
