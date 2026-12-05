@@ -14,6 +14,7 @@ export function BrowserSettingsButton({
   onOpenChange,
   disabled = false,
   appearanceScope = "header",
+  appearanceVisit,
 }: {
   theme?: AppTheme;
   compact?: boolean;
@@ -21,6 +22,7 @@ export function BrowserSettingsButton({
   onOpenChange?: (open: boolean) => void;
   disabled?: boolean;
   appearanceScope?: BrowserSettingsDialogContentProps["appearanceScope"];
+  appearanceVisit?: BrowserSettingsDialogContentProps["appearanceVisit"];
 }) {
   const [localOpen, setLocalOpen] = useState(false);
   const open = isOpen ?? localOpen;
@@ -53,7 +55,10 @@ export function BrowserSettingsButton({
           size="compact"
           onClose={() => setOpen(false)}
         >
-          <BrowserSettingsDialogContent appearanceScope={appearanceScope} />
+          <BrowserSettingsDialogContent
+            appearanceScope={appearanceScope}
+            appearanceVisit={appearanceVisit}
+          />
         </AppDialog>
       )}
     </>

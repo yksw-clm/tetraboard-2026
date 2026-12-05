@@ -23,6 +23,21 @@ function accountIdentity(user: AccountProfile | null) {
   return user?.profileId ?? user?.username ?? null;
 }
 
+type RoomEntrySession = Readonly<{ profileId: string; reference: string; guest: boolean }>;
+
+function matchesRoomEntrySession(
+  session: RoomEntrySession | undefined,
+  user: AccountProfile | null,
+  reference: string | undefined,
+) {
+  return (
+    session &&
+    session.profileId === user?.profileId &&
+    session.reference === reference &&
+    session.guest === Boolean(user?.isGuest)
+  );
+}
+
 const AccountSettingsReturn = lazy(async () => ({
   default: (await import("./AccountSettingsReturn")).AccountSettingsReturn,
 }));
@@ -50,6 +65,7 @@ export function AccountLayout() {
   });
   const userRef = useRef<AccountProfile | null>(null);
   const supporterSessionRef = useRef<SupporterSession>(undefined);
+  const roomEntrySessionRef = useRef<RoomEntrySession>(undefined);
   const confirmed = useRef(false);
   const signingOut = useRef(false);
   const supporterRecheckUsed = useRef(false);
@@ -60,10 +76,6 @@ export function AccountLayout() {
     controller: AbortController;
     promise: Promise<AccountRecoveryResult>;
     fromFocus: boolean;
-  } | null>(null);
-  const focusVerification = useRef<{
-    version: number;
-    promise: Promise<AccountRecoveryResult>;
   } | null>(null);
   const recovery = useRef<{ generation: number; promise: Promise<AccountRecoveryResult> } | null>(
     null,
@@ -83,7 +95,10 @@ export function AccountLayout() {
     (
       user: AccountProfile | null,
       preserveSessionLoss: boolean,
-      sessionViewerRef?: string,
+      {
+        viewerRef: sessionViewerRef,
+        roomEntryRef,
+      }: { viewerRef?: string; roomEntryRef?: string } = {},
       roomEntry = false,
     ) => {
       const previousUser = userRef.current;
@@ -93,6 +108,12 @@ export function AccountLayout() {
       if (sessionViewerRef) supportsFrameSession.current = true;
       const previousSession = supporterSessionRef.current;
       const profileId = user?.profileId;
+      if (!matchesRoomEntrySession(roomEntrySessionRef.current, user, roomEntryRef)) {
+        roomEntrySessionRef.current =
+          profileId && roomEntryRef
+            ? { profileId, reference: roomEntryRef, guest: Boolean(user?.isGuest) }
+            : undefined;
+      }
       const supporterSession =
         user && !user.isGuest && profileId && sessionViewerRef
           ? previousSession?.profileId === profileId &&
@@ -138,19 +159,19 @@ export function AccountLayout() {
     const accountVersion = version.current;
     const generation = accountRequestGeneration();
     const operation = entryOperation.current;
-    const session = supporterSessionRef.current;
+    const session = roomEntrySessionRef.current;
     const sameEntry = () => operation === entryOperation.current && !signingOut.current;
     return {
       isCurrent: () =>
         sameEntry() &&
         confirmed.current &&
         (session
-          ? supporterSessionRef.current === session
+          ? roomEntrySessionRef.current === session
           : accountVersion === version.current && generation === accountRequestGeneration()),
       pendingFocus: () =>
         session &&
         sameEntry() &&
-        supporterSessionRef.current === session &&
+        roomEntrySessionRef.current === session &&
         active.current?.fromFocus
           ? active.current.promise
           : undefined,
@@ -167,7 +188,10 @@ export function AccountLayout() {
       active.current?.controller.abort();
       const controller = new AbortController();
       confirmed.current = false;
-      if (!fromFocus) supporterSessionRef.current = undefined;
+      if (!fromFocus) {
+        supporterSessionRef.current = undefined;
+        roomEntrySessionRef.current = undefined;
+      }
       setState((previous) => ({
         ...previous,
         loading: true,
@@ -178,15 +202,16 @@ export function AccountLayout() {
       }));
       const promise = (async (): Promise<AccountRecoveryResult> => {
         try {
-          const { user, viewerRef } = await readAccountSessionWithTimeout(controller);
+          const { user, ...session } = await readAccountSessionWithTimeout(controller);
           if (current !== version.current)
             return { status: "stale", generation: accountRequestGeneration() };
-          const generation = confirm(user, true, viewerRef);
+          const generation = confirm(user, true, session);
           return { status: user ? "authenticated" : "signed-out", generation };
         } catch {
           if (current !== version.current)
             return { status: "stale", generation: accountRequestGeneration() };
           supporterSessionRef.current = undefined;
+          roomEntrySessionRef.current = undefined;
           setState((previous) => ({
             ...previous,
             loading: false,
@@ -199,7 +224,6 @@ export function AccountLayout() {
         }
       })();
       active.current = { controller, promise, fromFocus };
-      focusVerification.current = fromFocus ? { version: current, promise } : null;
       return promise;
     },
     [confirm],
@@ -209,45 +233,35 @@ export function AccountLayout() {
       if (signingOut.current || active.current) return null;
       entryOperation.current++;
       const current = ++version.current;
+      const originalSession = roomEntrySessionRef.current;
+      const originalScope = roomEntryScope();
       const isActive = () => current === version.current && isCurrent?.() !== false;
       try {
-        const { user, viewerRef } = await (readSession
+        const { user, ...session } = await (readSession
           ? readSession(() => {
               if (!isActive()) throw new StaleAccountRequestError();
             })
           : readAccountSessionWithTimeout());
         if (!isActive()) {
-          // 通常のフォーカス確認だけは、両方の応答が同じ本人・セッションを示せば引き継げます。
-          const focus = focusVerification.current;
-          if (
-            readSession ||
-            focus?.version !== current + 1 ||
-            focus.version !== version.current ||
-            !user?.profileId ||
-            !viewerRef ||
-            isCurrent?.() === false
-          )
+          if (readSession || !matchesRoomEntrySession(originalSession, user, session.roomEntryRef))
             return null;
-          const result = await focus.promise;
-          const session = supporterSessionRef.current;
-          if (
-            focus.version !== version.current ||
-            result.status !== "authenticated" ||
-            result.generation !== accountRequestGeneration() ||
-            session?.profileId !== user.profileId ||
-            session.viewerRef !== viewerRef ||
-            isCurrent?.() === false
-          )
-            return null;
-          return { user: userRef.current, ...roomEntryScope() };
+          // フォーカス照会の途中で本人確認が途切れた場合、元のセッションは復活しません。
+          while (isCurrent?.() !== false) {
+            const focus = originalScope.pendingFocus();
+            if (!focus) break;
+            await focus;
+          }
+          if (!originalScope.isCurrent() || isCurrent?.() === false) return null;
+          return { user: userRef.current, ...originalScope };
         }
         recovery.current = null;
-        supporterRecheckUsed.current = !viewerRef;
-        confirm(user, false, viewerRef, true);
+        supporterRecheckUsed.current = !session.viewerRef;
+        confirm(user, false, session, true);
         return { user, ...roomEntryScope() };
       } catch (error) {
         if (!isActive()) return null;
         supporterSessionRef.current = undefined;
+        roomEntrySessionRef.current = undefined;
         const generation = advanceAccountRequestGeneration();
         setState((previous) => ({
           ...previous,
@@ -285,6 +299,7 @@ export function AccountLayout() {
     signingOut.current = true;
     confirmed.current = false;
     supporterSessionRef.current = undefined;
+    roomEntrySessionRef.current = undefined;
     version.current++;
     active.current?.controller.abort();
     recovery.current = null;

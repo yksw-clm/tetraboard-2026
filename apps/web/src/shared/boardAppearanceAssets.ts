@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { isShogiAppearanceId, type ShogiAppearanceId } from "@tetraboard/shogi-ui/presentation";
 import type { ShogiSprites } from "@tetraboard/shogi-ui/images";
 import type { BoardAppearanceFamily } from "./boardAppearance";
 import { loadReversiAppearanceStyles } from "./reversiAppearance";
+import { boardAppearanceSettings } from "./boardAppearanceSettings";
 
 type Prepared = true | ShogiSprites;
 type PreparationResult = Prepared | false | undefined;
@@ -15,7 +16,10 @@ function assetKey(family: BoardAppearanceFamily, selected: string, standard: boo
 
 function createAssetStore() {
   const assets = new Map<string, Prepared>();
-  const pending = new Map<string, Promise<PreparationResult>>();
+  const pending = new Map<
+    string,
+    { task: Promise<PreparationResult>; consumers: Set<() => boolean> }
+  >();
   const shogiSets = new Map<ExtraShogiAppearance, Promise<ShogiSprites>>();
   const listeners = new Set<() => void>();
 
@@ -61,18 +65,27 @@ function createAssetStore() {
       const cached = assets.get(key);
       if (cached) return Promise.resolve(cached);
       const existing = pending.get(key);
-      if (existing) return existing;
-      const task = load(family, selected, standard, canPrepare)
-        .catch(() => false as const)
-        .then((result) => {
-          pending.delete(key);
-          if (result) {
-            assets.set(key, result);
-            for (const listener of listeners) listener();
-          }
-          return result;
-        });
-      pending.set(key, task);
+      if (existing) {
+        existing.consumers.add(canPrepare);
+        return existing.task;
+      }
+      const consumers = new Set([canPrepare]);
+      const stillRequested = () => [...consumers].some((current) => current());
+      const task = (async () => {
+        let result: PreparationResult;
+        do {
+          result = await load(family, selected, standard, stillRequested).catch(
+            () => false as const,
+          );
+        } while (result === undefined && stillRequested());
+        pending.delete(key);
+        if (result && stillRequested()) {
+          assets.set(key, result);
+          for (const listener of listeners) listener();
+        }
+        return result;
+      })();
+      pending.set(key, { task, consumers });
       return task;
     },
   };
@@ -94,12 +107,15 @@ export function prepareSavedAppearance(
   scope: object,
   family: BoardAppearanceFamily,
   selected: string,
+  standardShogi: boolean | undefined,
   canPrepare: () => boolean,
 ) {
   if (!needsAssets(family, selected)) return;
   const store = assetStore(scope);
-  void store.prepare(family, selected, false, canPrepare);
-  if (family === "shogi") void store.prepare(family, selected, true, canPrepare);
+  if (family !== "shogi" || standardShogi !== true)
+    void store.prepare(family, selected, false, canPrepare);
+  if (family === "shogi" && standardShogi !== false)
+    void store.prepare(family, selected, true, canPrepare);
 }
 
 const noSubscription = () => () => {};
@@ -110,6 +126,7 @@ export function usePreparedBoardAppearance(
   family: BoardAppearanceFamily,
   selected: string,
   standard: boolean,
+  profileId: string | null,
   canPrepare: () => boolean,
 ): Prepared | false | undefined {
   const store = useMemo(() => scope && assetStore(scope), [scope]);
@@ -122,11 +139,15 @@ export function usePreparedBoardAppearance(
     () => (needsPreparation ? store?.get(key) : true),
     ready,
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!needsPreparation || !store || failed) return;
     let current = true;
-    void store.prepare(family, selected, standard, canPrepare).then((result) => {
-      if (result !== false || !current || !canPrepare()) return;
+    const stillRequested = () =>
+      current &&
+      canPrepare() &&
+      boardAppearanceSettings.getSnapshot(profileId, family) === selected;
+    void store.prepare(family, selected, standard, stillRequested).then((result) => {
+      if (result !== false || !stillRequested()) return;
       setFailure((previous) => ({
         store,
         page,
@@ -136,6 +157,17 @@ export function usePreparedBoardAppearance(
     return () => {
       current = false;
     };
-  }, [canPrepare, failed, family, key, needsPreparation, page, selected, standard, store]);
+  }, [
+    canPrepare,
+    failed,
+    family,
+    key,
+    needsPreparation,
+    page,
+    profileId,
+    selected,
+    standard,
+    store,
+  ]);
   return failed ? false : prepared;
 }

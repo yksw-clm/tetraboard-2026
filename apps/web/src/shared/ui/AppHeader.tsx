@@ -10,6 +10,7 @@ import { BrowserSettingsButton } from "./BrowserSettings";
 import { appThemeClasses, gameThemes, type AppTheme } from "./appTheme";
 import { useActiveTournaments } from "../../features/tournaments/useActiveTournaments";
 import { AppIcon } from "./AppIcon";
+import { useRoomEntryVisit } from "../useRoomEntryVisit";
 
 export function AppHeader({
   homeTo,
@@ -27,6 +28,7 @@ export function AppHeader({
   theme?: AppTheme;
 }) {
   const { tournaments } = useActiveTournaments();
+  const appearanceVisit = useRoomEntryVisit();
   const active = tournaments[0];
   return (
     <>
@@ -92,7 +94,7 @@ export function AppHeader({
             )}
             <div className="[@media(max-width:767px)]:hidden">{children ?? <AccountMenu />}</div>
             <NotificationBell />
-            <BrowserSettingsButton theme={theme} />
+            <BrowserSettingsButton theme={theme} appearanceVisit={appearanceVisit} />
           </div>
         </div>
       </header>

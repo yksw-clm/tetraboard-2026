@@ -35,10 +35,12 @@ export async function readAccount(signal?: AbortSignal) {
 export async function readAccountSession(signal?: AbortSignal) {
   const { body, headers } = await readAccountResponse("/api/account/session", { signal });
   const { user } = accountSessionSchema.parse(body);
+  const viewerRef =
+    user && !user.isGuest ? headers.get("X-Supporter-Viewer-Ref") || undefined : undefined;
   return {
     user,
-    viewerRef:
-      user && !user.isGuest ? headers.get("X-Supporter-Viewer-Ref") || undefined : undefined,
+    viewerRef,
+    roomEntryRef: user?.isGuest ? headers.get("X-Room-Entry-Session-Ref") || undefined : viewerRef,
   };
 }
 export type ReadRoomEntrySession = (
@@ -81,12 +83,15 @@ export function createRoomEntryScope(
   const assertCurrent = (target: "entry" | "account" = "entry") => {
     if (!isCurrent(target)) throw new StaleAccountRequestError();
   };
-  async function waitCurrent(target: "entry" | "account" = "entry") {
+  async function waitForFocus(target: "entry" | "account") {
     while (target === "account" || isEntryActive()) {
       const pending = identity.pendingFocus?.();
       if (!pending) break;
       await pending;
     }
+  }
+  async function waitCurrent(target: "entry" | "account" = "entry") {
+    await waitForFocus(target);
     assertCurrent(target);
   }
   return {
@@ -98,9 +103,10 @@ export function createRoomEntryScope(
       if (account.confirmRoomEntry) {
         try {
           const session = await account.confirmRoomEntry(isEntryActive, readSession);
-          if (!session?.isCurrent() || !isEntryActive()) return null;
+          if (!session || !isEntryActive()) return null;
           identity = session;
-          return session;
+          await waitForFocus("entry");
+          return isCurrent() ? session : null;
         } catch (error) {
           identity = accountScope();
           throw error;

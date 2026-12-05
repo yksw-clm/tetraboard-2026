@@ -33,6 +33,7 @@ export default function BoardAppearanceVerification({
     family,
     profileId ? saved : "classic",
     standardShogi,
+    profileId,
     canPrepare,
   );
   const selected = profileId && prepared ? saved : "classic";

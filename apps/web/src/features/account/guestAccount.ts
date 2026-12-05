@@ -8,11 +8,12 @@ import { legalVersion } from "@tetraboard/protocol/legal-consent";
 import {
   accountRequest,
   readAccountSessionWithTimeout,
+  type readAccountSession,
   type createRoomEntryScope,
 } from "./accountApi";
 import { getRoomEntryProfile } from "./roomEntryProfile";
 
-type RoomEntrySession = { user: AccountProfile; viewerRef: string | undefined };
+type RoomEntrySession = Awaited<ReturnType<typeof readAccountSession>> & { user: AccountProfile };
 let pending: Promise<RoomEntrySession> | null = null;
 export async function ensureGuestAccount(
   name: string,
@@ -35,7 +36,7 @@ async function ensureGuestSession(
     const session = await readAccountSessionWithTimeout();
     assertCurrent?.();
     const current = getRoomEntryProfile(session.user);
-    if (current) return { user: current, viewerRef: session.viewerRef };
+    if (current) return { ...session, user: current };
     const result = accountProfileSchema.parse(
       await accountRequest("/api/account/guest", {
         method: "POST",
@@ -48,7 +49,7 @@ async function ensureGuestSession(
     const confirmed = await readAccountSessionWithTimeout();
     if (!confirmed.user || confirmed.user.profileId !== result.profileId)
       throw new Error("ゲストの認証情報を保存できません。Cookieの設定を確認してください。");
-    return { user: confirmed.user, viewerRef: confirmed.viewerRef };
+    return { ...confirmed, user: confirmed.user };
   };
   // 別タブから同時に初参加しても、同じブラウザでは先に作成したゲストを使います。
   pending = (

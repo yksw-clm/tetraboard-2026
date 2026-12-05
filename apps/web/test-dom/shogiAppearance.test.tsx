@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { type ReactNode } from "react";
-import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
+import { Link, MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import {
   publicGomokuMatchDetailSchema,
   isShogiRoom,
@@ -1201,5 +1201,83 @@ test.each(["未ログイン", "ゲスト"])(
     expectStorageScope(false);
     expect(radios()).toHaveLength(0);
     expect(reads()).toHaveLength(0);
+  },
+);
+
+test.each([
+  { destination: "同じロビー", prepares: 30 },
+  { destination: "お知らせ", prepares: 0 },
+  { destination: "四人将棋の部屋", prepares: 18 },
+  { destination: "選び直し", prepares: 0 },
+])(
+  "駒セットの遅着は現在の表示先に必要な分だけ取得する（$destination）",
+  async ({ destination, prepares }) => {
+    localStorage.setItem(appearanceSettingsKey(user.profileId!), '{"shogi":"classic"}');
+    const sprites = await shogiImages.loadShogiSprites("futamoji");
+    const pending = Promise.withResolvers<shogiImages.ShogiSprites>();
+    load.mockClear();
+    load.mockReturnValueOnce(pending.promise);
+    const view = render(
+      <MemoryRouter initialEntries={["/games/shogi"]}>
+        <Routes>
+          <Route element={<AccountLayout />}>
+            <Route
+              path="/games/shogi"
+              element={
+                <>
+                  <AppHeader homeTo="/" homeLabel="ロビー" />
+                  <Link to="/updates">お知らせへ</Link>
+                  <Link to="/rooms/12345">四人将棋へ</Link>
+                </>
+              }
+            />
+            <Route path="/updates" element={<p>お知らせを表示中</p>} />
+            <Route path="/rooms/:id" element={room()} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    requests
+      .find(({ url }) => url === "/api/account/session")!
+      .respond({ user }, 200, { "X-Supporter-Viewer-Ref": "initial-session" });
+    await flush();
+    open(view);
+    await flush();
+    reads()[0]!.respond(membership());
+    await settle();
+    act(() =>
+      radios()
+        .find((radio) => radio.getAttribute("aria-label") === "二文字")!
+        .click(),
+    );
+    await flush();
+    expect(load.mock.calls.map(([id]) => id)).toEqual(["futamoji"]);
+
+    if (destination === "選び直し") {
+      act(() =>
+        radios()
+          .find((radio) => radio.getAttribute("aria-label") === "ダーク")!
+          .click(),
+      );
+      await flush();
+    }
+    act(() => document.querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')!.click());
+    if (destination === "お知らせ" || destination === "四人将棋の部屋") {
+      act(() =>
+        view
+          .querySelector<HTMLAnchorElement>(
+            destination === "お知らせ" ? 'a[href="/updates"]' : 'a[href="/rooms/12345"]',
+          )!
+          .click(),
+      );
+      await flush();
+    }
+    await act(async () => pending.resolve(sprites));
+    await settle();
+    expect(
+      prepare.mock.calls.filter(([src]) => src.includes("/assets/sets/futamoji/")),
+    ).toHaveLength(prepares);
+    if (destination === "お知らせ") expect(view.textContent).toContain("お知らせを表示中");
+    if (destination === "四人将棋の部屋") expectBoard(view, "futamoji");
   },
 );

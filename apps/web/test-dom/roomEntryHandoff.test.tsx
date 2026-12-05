@@ -377,6 +377,8 @@ const lobbyPath = gameCatalog["four-reversi"].lobbyPath;
 const roomPath = `/rooms/${room.id}`;
 const entryUser = { ...profile, profileId: "00000000-0000-4000-8000-000000000030" };
 const sessionHeaders = { "X-Supporter-Viewer-Ref": "entry-session" };
+const guestEntryUser = guestProfile();
+const guestSessionHeaders = { "X-Room-Entry-Session-Ref": "guest-entry-session" };
 const accountSessions = () => requests.filter(({ url }) => url === "/api/account/session");
 const roomCreations = () => requests.filter(({ url }) => url === "/api/rooms?snapshot=1");
 
@@ -423,13 +425,17 @@ function EntryRoom() {
 async function mountAccountEntry({
   entryPoint = "quick",
   otherLoader,
+  user = entryUser,
+  headers = sessionHeaders,
 }: {
   entryPoint?: "friend" | "quick" | "lobby-join" | "invitation";
   otherLoader?: () => Promise<null>;
+  user?: AccountProfile;
+  headers?: Record<string, string>;
 } = {}) {
   const state =
     entryPoint === "friend"
-      ? createFriendRoomIntent(room.settings, { profileId: entryUser.profileId, legalVersion })
+      ? createFriendRoomIntent(room.settings, { profileId: user.profileId ?? null, legalVersion })
       : undefined;
   const initialPath = entryPoint === "invitation" ? "/invited" : lobbyPath;
   const router = createMemoryRouter(
@@ -451,7 +457,7 @@ async function mountAccountEntry({
     { initialEntries: [{ pathname: initialPath, state }] },
   );
   const view = render(<RouterProvider router={router} />);
-  accountSessions()[0]!.respond({ user: entryUser }, 200, sessionHeaders);
+  accountSessions()[0]!.respond({ user }, 200, headers);
   await flush();
   if (entryPoint !== "friend") press(view, entryPoint === "quick" ? "CPUと遊ぶ" : "参加する");
   expect(accountSessions()).toHaveLength(2);
@@ -559,6 +565,161 @@ test.each(["入室", "フォーカス"])(
     expect(readRoomMembershipToken(room.id)).toBe(token);
     expect(roomCreations()).toHaveLength(1);
     expect(accountSessions()).toHaveLength(3);
+  },
+);
+
+const focusAccounts = [
+  { label: "登録者", user: entryUser, headers: sessionHeaders },
+  { label: "ゲスト", user: guestEntryUser, headers: guestSessionHeaders },
+] as const;
+const focusEntryCases = focusAccounts.flatMap((account) =>
+  (["quick", "lobby-join", "invitation"] as const).flatMap((entryPoint) =>
+    (["GET", "POST"] as const).flatMap((phase) =>
+      [true, false].map((entryFirst) => ({ ...account, entryPoint, phase, entryFirst })),
+    ),
+  ),
+);
+
+test.each(focusEntryCases)(
+  "$label の $entryPoint は連続フォーカスと競合する $phase を1回だけ反映する（入室側先着 $entryFirst）",
+  async ({ user, headers, entryPoint, phase, entryFirst }) => {
+    const { router, view } = await mountAccountEntry({ entryPoint, user, headers });
+    const preflight = accountSessions()[1]!;
+    const join = entryPoint !== "quick";
+    const posts = () =>
+      requests.filter(
+        ({ url }) =>
+          url === (join ? `/api${roomPath}/players?snapshot=1` : "/api/rooms?snapshot=1"),
+      );
+    const member = join
+      ? { ...currentMembership, playerId: room.players[1]!.id, role: "player" as const }
+      : currentMembership;
+    const respondToPost = () =>
+      posts()[0]!.respond(
+        {
+          ...entry,
+          membership: { playerId: member.playerId, role: member.role, token },
+          currentMembership: member,
+        },
+        201,
+      );
+    const respondToGet = () => preflight.respond({ user }, 200, headers);
+    async function finishRoomIdentityCheck() {
+      await flush();
+      if (entryPoint === "invitation") {
+        requests
+          .find(({ url }) => url === `/api${roomPath}?stamps=1&eliminatedHands=1`)!
+          .respond(snapshot);
+        await flush();
+      }
+    }
+    if (phase === "POST") {
+      respondToGet();
+      await finishRoomIdentityCheck();
+      expect(posts()).toHaveLength(1);
+    }
+
+    const focus = () => act(() => window.dispatchEvent(new Event("focus")));
+    focus();
+    accountSessions()[2]!.respond({ user }, 200, headers);
+    await flush();
+    focus();
+    if (entryFirst) {
+      if (phase === "GET") respondToGet();
+      else respondToPost();
+      await flush();
+      expect(posts()).toHaveLength(phase === "GET" ? 0 : 1);
+      expect(readRoomMembershipToken(room.id)).toBeNull();
+    }
+    focus();
+    expect(accountSessions()[3]!.init.signal?.aborted).toBe(true);
+    accountSessions()[3]!.respond({ user: null });
+    accountSessions()[4]!.respond({ user }, 200, headers);
+    await flush();
+    if (!entryFirst) {
+      if (phase === "GET") respondToGet();
+      else respondToPost();
+    }
+    if (phase === "GET") {
+      await finishRoomIdentityCheck();
+      respondToPost();
+    }
+    await flush();
+    expect(router.state.location.pathname).toBe(roomPath);
+    expect(view.querySelector("output")?.textContent).toBe(member.playerId);
+    expect(readRoomMembershipToken(room.id)).toBe(token);
+    expect(posts()).toHaveLength(1);
+    expect(accountSessions()).toHaveLength(5);
+  },
+);
+
+test.each(
+  focusAccounts.flatMap((account) =>
+    ["別セッション", "照会失敗", "プロフィール不一致", "ログアウト", "履歴キャッシュ"].flatMap(
+      (boundary) => (["GET", "POST"] as const).map((phase) => ({ ...account, boundary, phase })),
+    ),
+  ),
+)(
+  "$label の $phase は途中の $boundary 後に元の参照を確認しても引き継がない",
+  async ({ user, headers, boundary, phase }) => {
+    const { router, view } = await mountAccountEntry({ user, headers });
+    const preflight = accountSessions()[1]!;
+    if (phase === "POST") {
+      preflight.respond({ user }, 200, headers);
+      await flush();
+      expect(roomCreations()).toHaveLength(1);
+    }
+    if (boundary === "ログアウト") press(view, "ログアウト");
+    if (boundary === "履歴キャッシュ") {
+      act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+    } else {
+      act(() => window.dispatchEvent(new Event("focus")));
+    }
+    const header = user.isGuest ? "X-Room-Entry-Session-Ref" : "X-Supporter-Viewer-Ref";
+    accountSessions()[2]!.respond(
+      { user: boundary === "プロフィール不一致" ? { ...user, profileId: otherInstance } : user },
+      boundary === "照会失敗" ? 503 : 200,
+      boundary === "別セッション" ? { [header]: "other-session" } : headers,
+    );
+    await flush();
+    act(() => window.dispatchEvent(new Event("focus")));
+    accountSessions()[3]!.respond({ user }, 200, headers);
+    await flush();
+    if (phase === "GET") preflight.respond({ user }, 200, headers);
+    else roomCreations()[0]!.respond(entry, 201);
+    await flush();
+    expect(roomCreations()).toHaveLength(phase === "GET" ? 0 : 1);
+    expect(router.state.location.pathname).toBe(lobbyPath);
+    expect(readRoomMembershipToken(room.id)).toBeNull();
+  },
+);
+
+test.each([...focusAccounts])(
+  "$label は同じセッションの既存席をフォーカス確認後も使う",
+  async ({ user, headers }) => {
+    saveRoomMembershipToken(room.id, token);
+    const { router, view } = await mountAccountEntry({ entryPoint: "lobby-join", user, headers });
+    accountSessions()[1]!.respond({ user }, 200, headers);
+    await flush();
+    const membershipReads = () => requests.filter(({ url }) => url === `/api${roomPath}/me`);
+    act(() => window.dispatchEvent(new Event("focus")));
+    membershipReads()[0]!.respond(currentMembership);
+    await flush();
+    expect(router.state.location.pathname).toBe(lobbyPath);
+    accountSessions()[2]!.respond({ user }, 200, headers);
+    await flush();
+    requests
+      .find(({ url }) => url === `/api${roomPath}?stamps=1&eliminatedHands=1`)!
+      .respond(snapshot);
+    await flush();
+    membershipReads()[1]!.respond(currentMembership);
+    await flush();
+    expect(router.state.location.pathname).toBe(roomPath);
+    expect(view.querySelector("output")?.textContent).toBe(membership.playerId);
+    expect(readRoomMembershipToken(room.id)).toBe(token);
+    expect(
+      requests.filter(({ url, init }) => url.startsWith("/api/rooms") && init.method === "POST"),
+    ).toHaveLength(0);
   },
 );
 
