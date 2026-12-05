@@ -3,7 +3,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { roomStampIds, roomStamps, type RoomStampId } from "@tetraboard/protocol";
 import { AppButton } from "../../shared/ui/AppButton";
 import { appThemeClasses, type AppTheme } from "../../shared/ui/appTheme";
-import { StampVisibilitySetting, SettingsStorageNotice } from "../../shared/ui/BrowserSettings";
+import {
+  StampVisibilitySetting,
+  SettingsStorageNotice,
+} from "../../shared/ui/BrowserSettingsControls";
 import { AppPendingIndicator } from "../../shared/ui/AppPendingIndicator";
 
 export function RoomStampPicker({

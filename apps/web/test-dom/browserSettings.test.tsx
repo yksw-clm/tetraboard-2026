@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { BrowserSettingsButton, StampVisibilitySetting } from "../src/shared/ui/BrowserSettings";
+import { BrowserSettingsButton } from "../src/shared/ui/BrowserSettings";
+import { StampVisibilitySetting } from "../src/shared/ui/BrowserSettingsControls";
 import { AppHeader } from "../src/shared/ui/AppHeader";
 import { browserSettings, browserSettingsKey } from "../src/shared/browserSettings";
 import { roomSounds } from "../src/shared/soundEffects";
@@ -24,7 +25,6 @@ function open(view: HTMLElement) {
 test("共通ヘッダーのゲスト向け入口から保存し、閉じても維持してフォーカスを戻す", async () => {
   const view = render(wrap()(<AppHeader homeTo="/games/shogi" homeLabel="ロビー" theme="shogi" />));
   open(view);
-  await flush();
   expect(switches()).toHaveLength(3);
   expect(switches().every((button) => button.checked)).toBe(true);
   act(() => switches()[0]!.click());
@@ -39,7 +39,6 @@ test("共通ヘッダーのゲスト向け入口から保存し、閉じても�
   await flush();
   expect(document.activeElement).toBe(view.querySelector('[aria-label="表示・サウンド設定"]'));
   open(view);
-  await flush();
   expect(switches()[0]!.checked).toBe(false);
 });
 
@@ -54,7 +53,6 @@ test("共通設定とパネル用設定を共有し、別タブのOFFで再生�
       </>,
     );
     open(view);
-    await flush();
     const raw = '{"soundEnabled":false,"stampsVisible":false,"boardAnimationsEnabled":false}';
     localStorage.setItem(browserSettingsKey, raw);
     act(() =>
@@ -73,20 +71,12 @@ test("共通設定とパネル用設定を共有し、別タブのOFFで再生�
       ),
     );
     expect(activate).not.toHaveBeenCalled();
-    act(() =>
-      switches()
-        .find((button) =>
-          button.closest("[data-slot=switch-content]")?.textContent?.includes("カード上"),
-        )!
-        .click(),
+    const stamps = switches().filter(
+      (button) => button.getAttribute("aria-label") === "カード上のスタンプ表示",
     );
-    expect(
-      switches()
-        .filter((button) =>
-          button.closest("[data-slot=switch-content]")?.textContent?.includes("カード上"),
-        )
-        .every((button) => button.checked),
-    ).toBe(true);
+    expect(stamps).toHaveLength(2);
+    act(() => stamps[0]!.click());
+    expect(stamps.every((button) => button.checked)).toBe(true);
   } finally {
     stop.mockRestore();
     activate.mockRestore();
@@ -96,7 +86,6 @@ test("共通設定とパネル用設定を共有し、別タブのOFFで再生�
 test("保存不能でも切替・閉鎖・復帰で値を保持し、次の保存成功で補足を消す", async () => {
   const view = render(<BrowserSettingsButton />);
   open(view);
-  await flush();
   const original = localStorage.setItem;
   Object.defineProperty(localStorage, "setItem", {
     configurable: true,
@@ -124,7 +113,6 @@ test("保存不能でも切替・閉鎖・復帰で値を保持し、次の保�
 test("着手アニメーションを設定からOFFにして保存し、開き直しても維持する", async () => {
   const view = render(<BrowserSettingsButton />);
   open(view);
-  await flush();
   const animation = switches().find(
     (input) => input.getAttribute("aria-label") === "着手アニメーション",
   )!;
@@ -141,7 +129,6 @@ test("着手アニメーションを設定からOFFにして保存し、開き�
   clock.advance(500);
   await flush();
   open(view);
-  await flush();
   expect(
     switches().find((input) => input.getAttribute("aria-label") === "着手アニメーション")!.checked,
   ).toBe(false);

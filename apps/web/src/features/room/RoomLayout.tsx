@@ -2,7 +2,7 @@ import { type ReactNode } from "react";
 import { RoomBoardGroup, RoomBoardStatusProvider } from "./RoomBoardGroup";
 import { AppTabs } from "../../shared/ui/AppTabs";
 import { AppIcon } from "../../shared/ui/AppIcon";
-import { useShogiAppearanceVisibility } from "../../shared/useShogiAppearanceSettings";
+import { useBoardAppearanceVisibility } from "../../shared/useBoardAppearanceSettings";
 const tabLabels = { board: "盤面", room: "ルーム", chat: "チャット" } as const;
 export function RoomBoardLayout({
   children,
@@ -36,7 +36,7 @@ export function RoomLayout({
   replay,
   showChatTab = true,
   statusBelowBoard = false,
-  recheckShogiMembership = false,
+  recheckBoardMembership = false,
 }: {
   desktop: boolean;
   tab: string;
@@ -50,9 +50,9 @@ export function RoomLayout({
   replay: ReactNode;
   showChatTab?: boolean;
   statusBelowBoard?: boolean;
-  recheckShogiMembership?: boolean;
+  recheckBoardMembership?: boolean;
 }) {
-  useShogiAppearanceVisibility("board", recheckShogiMembership && (desktop || tab === "board"));
+  useBoardAppearanceVisibility("board", recheckBoardMembership && (desktop || tab === "board"));
   return (
     <>
       {desktop ? (

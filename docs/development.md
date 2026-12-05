@@ -331,9 +331,9 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 着手アニメーションは同じストアの `boardAnimationsEnabled` を `useBoardMotion` が購読します。OFFで再生中の演出を破棄し、OFF中も表示局面を記録するため、ONへ戻しても見送った着手を再演しません。旧保存値にこの項目がない場合はONで補います。
 
-`shared/ui/BrowserSettings.tsx` の設定ボタン・スイッチ・保存補足をヘッダー、ルーム情報、保存棋譜、スタンプパネルで共用します。ルームは `RoomViewShell` の既存ダイアログ状態に設定を追加し、結果自動表示・スタンプパネルとの競合を抑止します。`RoomInfoCard` の見出し行では、部屋番号と24pxの設定ボタンを右側にまとめ、PCライブの見出しを残りの幅で折り返します。パネルの幅は244pxを基本とし、6種類の選択を3列2行で中央に残し、その下へ表示設定を置きます。送信制限とパネルを開く操作を分離し、送信待ち・制限中でも設定を変更できます。
+`shared/ui/BrowserSettings.tsx` の設定ボタンをヘッダー、ルーム情報、保存棋譜で共用します。共通の3スイッチとブラウザ保存の案内は、設定を開いた時点で操作・確認できます。会員向けの選択欄は別に読み込みます。スタンプ表示スイッチと保存時の補足はスタンプパネルでも使います。ルームは `RoomViewShell` の既存ダイアログ状態に設定を追加し、結果自動表示・スタンプパネルとの競合を抑止します。`RoomInfoCard` の見出し行では、部屋番号と24pxの設定ボタンを右側にまとめ、PCライブの見出しを残りの幅で折り返します。パネルの幅は244pxを基本とし、6種類の選択を3列2行で中央に残し、その下へ表示設定を置きます。送信制限とパネルを開く操作を分離し、送信待ち・制限中でも設定を変更できます。
 
-将棋と四人将棋の盤と駒は、`features/supporter/useActiveSupporterMembership.ts` が本人のセッションと会員資格を照合してから、`shared/shogiAppearanceSettings.ts` のアカウント別設定を適用します。ルーム参加などで確認済みセッションの `sessionViewerRef` がなくなったときは、既存の `recheckSupporterSession` で一度だけ取り直し、会員資格の応答が本人と一致したら `acceptSupporterSession` を呼びます。`features/room/ShogiRoomAppearance.tsx` がルームと保存棋譜に同じ設定を渡し、`shared/ui/ShogiAppearanceSetting.tsx` がダイアログのラジオと見本を表示します。
+将棋系とリバーシ系の盤の外観は、`features/supporter/useActiveSupporterMembership.ts` が本人のセッションと会員資格を照合してから、`shared/boardAppearanceSettings.ts` のアカウント別設定を適用します。ルーム参加などで確認済みセッションの `sessionViewerRef` がなくなったときは、既存の `recheckSupporterSession` で一度だけ取り直し、会員資格の応答が本人と一致したら `acceptSupporterSession` を呼びます。`shared/BoardAppearanceProvider.tsx` は標準のビューを先に表示します。別に読み込む `BoardAppearanceVerification` が本人の資格と選択を確認してから、同じ盤に選択を反映します。リバーシの追加セットは外観CSSの読み込み完了後に適用します。`shared/boardAppearanceFamily.ts` でゲームと外観の系統を対応付け、`shared/boardAppearance.ts` で系統ごとに保存値のIDを検証します。`shared/ui/BoardAppearanceSetting.tsx` は資格を確認してから、設定画面に対応する系統の選択欄を読み込みます。
 
 資格照会は盤面と開いている設定欄で共有します。定期照会の間隔と応答待ちの上限は経過時間で測り、サーバーが返した資格期限は絶対時刻で判定します。タブの非表示や画面切替で定期照会を止めても、通知済みの期限は有効です。
 
