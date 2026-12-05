@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext, type ComponentType, type ReactNode } from "react";
+import { Suspense, useContext, type ReactNode } from "react";
 import { AccountContext } from "../../features/account/useAccount";
 import type { BoardAppearanceFamily } from "../boardAppearance";
 import { useSavedBoardAppearance, useVerifiedBoardAppearance } from "../useVerifiedBoardAppearance";
@@ -6,20 +6,9 @@ import {
   BoardAppearanceSettingsContext,
   useBoardAppearanceVisibility,
 } from "../useBoardAppearanceSettings";
+import { boardAppearanceChoices } from "./boardAppearanceChoices";
 
-export type BoardAppearanceChoicesProps = {
-  selected: string;
-  onSelect: (value: string) => void;
-};
-
-const choices = {
-  shogi: lazy<ComponentType<BoardAppearanceChoicesProps>>(() =>
-    import("./ShogiAppearanceChoices").catch(() => ({ default: () => null })),
-  ),
-  reversi: lazy<ComponentType<BoardAppearanceChoicesProps>>(() =>
-    import("./ReversiAppearanceChoices").catch(() => ({ default: () => null })),
-  ),
-} satisfies Record<BoardAppearanceFamily, ComponentType<BoardAppearanceChoicesProps>>;
+export type { BoardAppearanceChoicesProps } from "./boardAppearanceChoices";
 
 type Settings = Pick<ReturnType<typeof useVerifiedBoardAppearance>, "profileId" | "select">;
 export type BoardAppearanceSettingProps = {
@@ -35,41 +24,49 @@ function FamilyChoices({
   settings: Settings;
 }) {
   const selected = useSavedBoardAppearance(settings.profileId, family);
-  const Choices = choices[family];
+  const Choices = boardAppearanceChoices[family];
   return <Choices selected={selected} onSelect={(value) => settings.select(family, value)} />;
 }
 
 function VisibleChoices({
-  families,
+  family,
   settings,
   children,
 }: {
-  families: BoardAppearanceFamily[];
+  family?: BoardAppearanceFamily;
   settings: Settings;
   children: (visible: boolean) => ReactNode;
 }) {
   const available = settings.profileId !== null;
   useBoardAppearanceVisibility("settings", available);
   if (!available) return children(false);
+  if (family) {
+    return (
+      <Suspense fallback={children(false)}>
+        <div className="mt-3 grid gap-3">
+          <FamilyChoices family={family} settings={settings} />
+        </div>
+        {children(true)}
+      </Suspense>
+    );
+  }
   return (
-    <Suspense fallback={children(false)}>
-      <div className="mt-3 grid gap-3">
-        {families.map((family) => (
-          <FamilyChoices key={family} family={family} settings={settings} />
+    <>
+      <div className="mt-3 grid gap-3 empty:hidden">
+        {(Object.keys(boardAppearanceChoices) as BoardAppearanceFamily[]).map((family) => (
+          <Suspense key={family} fallback={null}>
+            <FamilyChoices family={family} settings={settings} />
+          </Suspense>
         ))}
       </div>
       {children(true)}
-    </Suspense>
+    </>
   );
 }
 
 function HeaderAppearanceSetting({ children }: Pick<BoardAppearanceSettingProps, "children">) {
   const settings = useVerifiedBoardAppearance({ recheckWhileVisible: true });
-  return (
-    <VisibleChoices families={Object.keys(choices) as BoardAppearanceFamily[]} settings={settings}>
-      {children}
-    </VisibleChoices>
-  );
+  return <VisibleChoices settings={settings}>{children}</VisibleChoices>;
 }
 
 export default function BoardAppearanceSetting({ scope, children }: BoardAppearanceSettingProps) {
@@ -77,7 +74,7 @@ export default function BoardAppearanceSetting({ scope, children }: BoardAppeara
   const account = useContext(AccountContext);
   if (scope === "board") {
     return settings ? (
-      <VisibleChoices families={[settings.family]} settings={settings}>
+      <VisibleChoices family={settings.family} settings={settings}>
         {children}
       </VisibleChoices>
     ) : (

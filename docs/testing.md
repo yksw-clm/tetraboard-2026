@@ -713,7 +713,7 @@ bun run --cwd apps/worker test test/testEnvironment.test.ts test/admin.test.ts t
 
 | 盤の外観の系統別・アカウント別保存と復元、不正値、保存失敗、別タブ同期、ゲスト・未ログインでの読み書き抑止 | `apps/web/test/boardAppearanceSettings.test.ts` |
 | 本人と資格の照合、表示中の早期失効・応答待ち上限・通知済み期限、非表示中の定期照会停止、復帰・再ログイン・再加入と遅着、選択欄の表示条件、追加セットの遅延読み込みと画像失敗時の標準表示 | `apps/web/test-dom/shogiAppearance.test.tsx` |
-| リバーシの対局・観戦・直前局・保存棋譜の盤とカード、合法手の送信、資格失効と別タブ同期、五目並べの適用外 | `apps/web/test-dom/reversiAppearance.test.tsx` |
+| リバーシの対局・観戦・直前局・保存棋譜の盤とカード、合法手の送信、資格失効と別タブ同期、五目並べの棋譜でリバーシ用の選択欄を表示しないこと | `apps/web/test-dom/reversiAppearance.test.tsx` |
 | 駒画像の対応表、Contextなしの標準表示、セット別の盤・罫線・星・座標・強調 | `packages/shogi-ui/test-dom/shogiAppearance.test.tsx` |
 
 製品ビルドでは、会員向けの画面部品・選択欄のJavaScriptと外観CSSの応答を個別に保留し、404と正常応答の両方を確認します。応答前と失敗後に共通の3設定を保存・再表示でき、標準盤で着手・棋譜送りができること、正常応答後も接続数・棋譜の手順・盤の向きを保つことを確認します。
@@ -736,6 +736,10 @@ bun run --cwd apps/worker test test/testEnvironment.test.ts test/admin.test.ts t
 画面寸法・位置・タブ位置、絵文字の実描画とフェード、実フォーカス・タッチ・ドラッグは自動テストへ追加しません。全6ゲームを320×640、390×844、768×1024、1280×800で確認し、通常将棋で投了・持将棋・入玉宣言とスタンプが並ぶ状態を重点ケースにします。実施結果と未確認事項はPR本文へ記載します。
 
 ## 四人五目並べの確認
+
+五目並べと四人五目並べの3セットは `apps/web/test-dom/gomokuAppearance.test.tsx` で盤と見本の配色、石の輪郭、五連と最終手の強調を照合します。手動確認は同じ保存棋譜の同じ局面でセットを切り替え、PC・狭幅で全席と盤の寸法、交点、回転後の表示を比較します。
+
+ビルドしたWebで、五目の選択欄のJSが404または応答待ちの状態で設定を開閉し、両ゲームで交点への着手、保存棋譜の前後送り、共通の効果音スイッチを操作できることを確認します。
 
 各色最終手の更新・入力不変・脱落時の保持・旧棋譜の復元は `packages/four-gomoku/test/replay.test.ts`、旧進行局の復元はWorkerの `fourGomokuRoom.test.ts` で確認します。Webの `fourGomoku.test.tsx` は各色の輪・最新手の点・前後操作と回転・初期局面・チーム案内の削除、`gomoku.test.tsx` は白黒とも最新1手だけの輪と点、`profileSelection.test.tsx` は四人五目並べのダブルスと選択復元を確認します。375px幅とPCでの文字・余白・輪の視認性、実タップ位置は手動確認対象です。
 

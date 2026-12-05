@@ -1,4 +1,4 @@
-import { gameChunks } from "./build/gameChunks.ts";
+import { gameChunks, gomokuBoardChunkGroup } from "./build/gameChunks.ts";
 import { initialJsBudget } from "./build/initialJsBudget.ts";
 import { webpAssets } from "./build/webpAssets.ts";
 import { webAnalytics } from "./build/webAnalytics.ts";
@@ -31,7 +31,7 @@ export default defineConfig({
       output: {
         codeSplitting: {
           // 初回に共通で読むモジュールをまとめ、遅延ルート追加時の細分化を抑えます。
-          groups: [{ name: "initial-app", tags: ["$initial"] }],
+          groups: [gomokuBoardChunkGroup, { name: "initial-app", tags: ["$initial"] }],
         },
       },
     },

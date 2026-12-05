@@ -6,6 +6,8 @@ const families: Partial<Record<GameId, BoardAppearanceFamily>> = {
   "four-shogi": "shogi",
   reversi: "reversi",
   "four-reversi": "reversi",
+  gomoku: "gomoku",
+  "four-gomoku": "gomoku",
 };
 
 export function boardAppearanceFamily(game: GameId): BoardAppearanceFamily | undefined {

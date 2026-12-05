@@ -1,6 +1,18 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import type { Plugin } from "vite";
 
+const gomokuBoardModules = [
+  "/features/room/GomokuBoard.tsx",
+  "/shared/ui/GomokuBoardSvg.tsx",
+  "/shared/gomokuPalettes.ts",
+];
+
+export const gomokuBoardChunkGroup = {
+  name: "GomokuBoard",
+  test: (id: string) => gomokuBoardModules.some((suffix) => id.endsWith(suffix)),
+  includeDependenciesRecursively: false,
+};
+
 /** ビルドされた静的依存を検査し、ゲーム画面の遅延読み込みを維持する。 */
 function hasImplementation(code: string | null | undefined): boolean {
   // Rolldownはtree-shake済みモジュールにもregionとReact Compilerの共通runtime初期化を記録する。
@@ -61,6 +73,30 @@ export function gameChunks(): Plugin {
       const main = chunks.find((chunk) => chunk.isEntry);
       if (!main) this.error("Missing Web entry chunk");
       const initialModules = modulesFor(main.fileName);
+      const gomokuBoard = chunks.find((chunk) =>
+        Object.keys(chunk.modules).some(gomokuBoardChunkGroup.test),
+      );
+      if (
+        !gomokuBoard ||
+        !gomokuBoardModules.every((suffix) =>
+          Object.entries(gomokuBoard.modules).some(
+            ([id, info]) => id.endsWith(suffix) && hasImplementation(info.code),
+          ),
+        ) ||
+        gomokuBoard.viteMetadata?.importedCss.size
+      ) {
+        this.error("GomokuBoard must contain its SVG and palettes without a separate stylesheet");
+      }
+      const gomokuChoices = chunks.find((chunk) =>
+        Object.keys(chunk.modules).some((id) => id.endsWith("/GomokuAppearanceChoices.tsx")),
+      );
+      if (
+        gomokuChoices &&
+        (!gomokuChoices.isDynamicEntry ||
+          chunks.some((chunk) => chunk.imports.includes(gomokuChoices.fileName)))
+      ) {
+        this.error("The Gomoku appearance choices must be a lazy entry");
+      }
       // ロビー自体も遅延読み込みされるため、各ページの静的依存まで調べます。
       const lobbyModules = chunks
         .filter((chunk) =>
@@ -84,6 +120,9 @@ export function gameChunks(): Plugin {
         );
         if (!chunk?.isDynamicEntry || initialModules.some((id) => id.endsWith(suffix)))
           this.error(`${entry} must be a lazy entry`);
+        if (entry.includes("Gomoku") && !dependencies(chunk.fileName).has(gomokuBoard.fileName)) {
+          this.error(`${entry} must use the shared GomokuBoard chunk`);
+        }
         const own = entry.startsWith("FourGomoku")
           ? "four-gomoku"
           : entry.startsWith("Gomoku")

@@ -264,6 +264,7 @@ Done Whenは全駒・禁止手・詰み・千日手・持将棋・入玉・500�
 - 着手通信は `placeGomokuStone` と0〜14の座標、必須の `roundId`・`positionRevision` を使います。既存リバーシの `placeStone` と0〜7の契約を維持します。禁手設定は待機中のホストだけが変更でき、対局開始時の設定はゲーム状態・対局記録・直前局に保持します。
 - [gomokuMatchStore.ts](../apps/worker/src/adapters/record/gomokuMatchStore.ts) と [gomokuMatchData.ts](../apps/worker/src/adapters/record/gomokuMatchData.ts) が保存・読取り・公開／本人棋譜・集計を接続します。D1の既存テーブルと再送処理を使い、新しいマイグレーションはありません。規則版1の局面列は [replay.ts](../packages/gomoku/src/replay.ts) で全着手を再実行し、途中・最終局面を照合します。
 - [GomokuLobbyPage](../apps/web/src/features/lobby/GomokuLobbyPage.tsx)、[GomokuRoomDetail](../apps/web/src/features/room/GomokuRoomDetail.tsx)、[GomokuMatchReplayView](../apps/web/src/features/room/GomokuMatchReplayView.tsx) を登録します。SVGの15路盤・上下カード・紫テーマ・座標表記を専用の画面で扱い、接続・設定・チャット・スタンプ・棋譜操作を共用します。禁手はクライアントとサーバーで検査し、本人の3秒toastへ接続します。
+- 二人・四人の盤と設定の見本は `shared/gomokuPalettes.ts` の配色と `shared/ui/GomokuBoardSvg.tsx` の盤・石の描画を共用します。対局・棋譜用の `GomokuBoard` は入力・回転・最終手を扱い、配色・SVGと同じチャンクに出力します。設定の見本とラジオはダイアログを開いたときに読み込みます。
 - 固定棋譜と境界の確認は[テスト文書](testing.md#五目並べの確認)にまとめています。実機の入力・寸法・音声は自動検証の対象外とし、PRで実施結果または未確認事項を報告します。
 
 ## 四人五目並べの実装
@@ -333,7 +334,7 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 `shared/ui/BrowserSettings.tsx` の設定ボタンをヘッダー、ルーム情報、保存棋譜で共用します。共通の3スイッチとブラウザ保存の案内は、設定を開いた時点で操作・確認できます。会員向けの選択欄は別に読み込みます。スタンプ表示スイッチと保存時の補足はスタンプパネルでも使います。ルームは `RoomViewShell` の既存ダイアログ状態に設定を追加し、結果自動表示・スタンプパネルとの競合を抑止します。`RoomInfoCard` の見出し行では、部屋番号と24pxの設定ボタンを右側にまとめ、PCライブの見出しを残りの幅で折り返します。パネルの幅は244pxを基本とし、6種類の選択を3列2行で中央に残し、その下へ表示設定を置きます。送信制限とパネルを開く操作を分離し、送信待ち・制限中でも設定を変更できます。
 
-将棋系とリバーシ系の盤の外観は、`features/supporter/useActiveSupporterMembership.ts` が本人のセッションと会員資格を照合してから、`shared/boardAppearanceSettings.ts` のアカウント別設定を適用します。ルーム参加などで確認済みセッションの `sessionViewerRef` がなくなったときは、既存の `recheckSupporterSession` で一度だけ取り直し、会員資格の応答が本人と一致したら `acceptSupporterSession` を呼びます。`shared/BoardAppearanceProvider.tsx` は標準のビューを先に表示します。別に読み込む `BoardAppearanceVerification` が本人の資格と選択を確認してから、同じ盤に選択を反映します。リバーシの追加セットは外観CSSの読み込み完了後に適用します。`shared/boardAppearanceFamily.ts` でゲームと外観の系統を対応付け、`shared/boardAppearance.ts` で系統ごとに保存値のIDを検証します。`shared/ui/BoardAppearanceSetting.tsx` は資格を確認してから、設定画面に対応する系統の選択欄を読み込みます。
+将棋・リバーシ・五目並べの盤の外観は、`features/supporter/useActiveSupporterMembership.ts` が本人のセッションと会員資格を照合してから、`shared/boardAppearanceSettings.ts` のアカウント別設定を適用します。ルーム参加などで確認済みセッションの `sessionViewerRef` がなくなったときは、既存の `recheckSupporterSession` で一度だけ取り直し、会員資格の応答が本人と一致したら `acceptSupporterSession` を呼びます。`shared/BoardAppearanceProvider.tsx` は標準のビューを先に表示します。別に読み込む `BoardAppearanceVerification` が本人の資格と選択を確認してから、同じ盤に選択を反映します。リバーシの追加セットは外観CSSの読み込み完了後に適用します。`shared/boardAppearanceFamily.ts` でゲームと外観の系統を対応付け、`shared/boardAppearance.ts` で系統ごとに保存値のIDを検証します。`shared/ui/BoardAppearanceSetting.tsx` は資格を確認してから、設定画面に対応する系統の選択欄を読み込みます。
 
 資格照会は盤面と開いている設定欄で共有します。定期照会の間隔と応答待ちの上限は経過時間で測り、サーバーが返した資格期限は絶対時刻で判定します。タブの非表示や画面切替で定期照会を止めても、通知済みの期限は有効です。
 
