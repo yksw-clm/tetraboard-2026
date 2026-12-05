@@ -333,6 +333,12 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 `shared/ui/BrowserSettings.tsx` の設定ボタン・スイッチ・保存補足をヘッダー、ルーム情報、保存棋譜、スタンプパネルで共用します。ルームは `RoomViewShell` の既存ダイアログ状態に設定を追加し、結果自動表示・スタンプパネルとの競合を抑止します。`RoomInfoCard` の見出し行では、部屋番号と24pxの設定ボタンを右側にまとめ、PCライブの見出しを残りの幅で折り返します。パネルの幅は244pxを基本とし、6種類の選択を3列2行で中央に残し、その下へ表示設定を置きます。送信制限とパネルを開く操作を分離し、送信待ち・制限中でも設定を変更できます。
 
+将棋と四人将棋の盤と駒は、`features/supporter/useActiveSupporterMembership.ts` が本人のセッションと会員資格を照合してから、`shared/shogiAppearanceSettings.ts` のアカウント別設定を適用します。ルーム参加などで確認済みセッションの `sessionViewerRef` がなくなったときは、既存の `recheckSupporterSession` で一度だけ取り直し、会員資格の応答が本人と一致したら `acceptSupporterSession` を呼びます。`features/room/ShogiRoomAppearance.tsx` がルームと保存棋譜に同じ設定を渡し、`shared/ui/ShogiAppearanceSetting.tsx` がダイアログのラジオと見本を表示します。
+
+資格照会は盤面と開いている設定欄で共有します。定期照会の間隔と応答待ちの上限は経過時間で測り、サーバーが返した資格期限は絶対時刻で判定します。タブの非表示や画面切替で定期照会を止めても、通知済みの期限は有効です。
+
+盤の色・強調・駒の表示寸法は `packages/shogi-ui/src/shogiAppearance.ts` で調整します。`ShogiAppearanceProvider` は追加セットの対応表を遅延読み込みし、必要な駒を `shogiImageStore` で準備してから、盤と駒を一度に切り替えます。素材の出典は [将棋の盤と駒の素材](../packages/shogi-ui/assets/sets/PROVENANCE.md) を参照します。確認は[表示・サウンド設定の確認](testing.md#表示サウンド設定の確認)に従います。
+
 音声はストアの初期値・購読を既存 `SoundPlayer.setEnabled` へつなぎ、OFF中はAudioContextの有効化も行いません。スタンプは表示を即時に空へ切り替え、共有ストアの購読でタイマーと演出を破棄します。受信時には最新の設定を参照し、transportの通知ID消費・重複抑止を継続します。
 
 部分検証は `bun test --cwd apps/web ./test/browserSettings.test.ts` と `bun test --cwd apps/web --preload ../../test-support/dom.ts ./test-dom/browserSettings.test.tsx ./test-dom/roomStamps.test.tsx ./test-dom/soundPlayer.test.ts ./test-dom/clockWarning.test.tsx` を使います。寸法比較・スクリーンショット用の一時的な表示確認はリポジトリの自動テストへ追加しません。

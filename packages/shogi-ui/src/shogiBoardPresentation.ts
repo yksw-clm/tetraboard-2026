@@ -113,3 +113,10 @@ export function shogiActionChoices(
 export function shogiDragThresholdReached(start: Position, current: Position): boolean {
   return Math.hypot(current.x - start.x, current.y - start.y) >= 8;
 }
+
+export {
+  isShogiAppearanceId,
+  shogiAppearanceIds,
+  shogiAppearances,
+  type ShogiAppearanceId,
+} from "./shogiAppearance";

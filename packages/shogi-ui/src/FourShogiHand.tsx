@@ -1,5 +1,7 @@
 import type { Hand, HandPieceKind } from "./shogiUiTypes";
-import type { MouseEvent, PointerEvent } from "react";
+import type { CSSProperties, MouseEvent, PointerEvent } from "react";
+import { useShogiAppearance } from "./ShogiAppearanceProvider";
+import { shogiAppearances } from "./shogiAppearance";
 import { ShogiPiece } from "./ShogiPiece";
 import {
   shogiPieceNames,
@@ -42,6 +44,8 @@ export function FourShogiHand({
   onPointerCancel: () => void;
   onLostPointerCapture: () => void;
 }) {
+  const { id } = useShogiAppearance();
+  const appearance = shogiAppearances[id];
   const order: readonly HandPieceKind[] = standard
     ? ["pawn", "lance", "knight", "silver", "gold", "bishop", "rook"]
     : ["pawn", "silver", "gold", "rook"];
@@ -61,6 +65,14 @@ export function FourShogiHand({
       aria-label={label}
       data-testid="shogi-hand"
       data-hand-direction={direction}
+      style={
+        {
+          "--shogi-hand-base-width": "var(--shogi-piece-width)",
+          "--shogi-hand-hover": appearance.handHover,
+          "--shogi-hand-selection": appearance.handSelection.fill,
+          "--shogi-hand-selection-border": appearance.handSelection.border,
+        } as CSSProperties
+      }
       className={`flex ${layoutClasses} [@media(max-width:767px)]:w-full [@media(max-width:767px)]:min-h-[calc(var(--shogi-piece-width)_*_148_/_140_+_6px)] gap-[2px] rounded-[6px] border border-solid border-[#a77b37] bg-[#d9b676] p-[3px] [@media(max-width:767px)]:py-px shadow-[inset_0_1px_3px_#72451020] bg-[repeating-linear-gradient(95deg,#8c582915_0px,#8c582915_1px,transparent_1px,transparent_7px)]`}
     >
       {(reverseOrder ? order.toReversed() : order).map((kind) => {
@@ -77,7 +89,7 @@ export function FourShogiHand({
             aria-pressed={selected}
             data-hand-kind={kind}
             data-dragging={draggingKind === kind || undefined}
-            className={`group/shogi-piece relative grid shrink-0 place-items-center ${pieceWidth} h-[calc(var(--shogi-piece-width)_*_148_/_140_+_6px)] [@media(max-width:767px)]:h-[calc(var(--shogi-piece-width)_*_148_/_140_+_2px)] p-0 rounded-[4px] border-0 bg-transparent focus-visible:outline-[3px] focus-visible:outline-focus focus-visible:outline-offset-[-2px] ${available ? "touch-none cursor-pointer enabled:hover:bg-[#fff6d16b]" : "touch-auto cursor-default"}${selected ? " ring-2 ring-inset ring-[#bd7d10] bg-[#ffe3919c]" : ""}`}
+            className={`group/shogi-piece relative grid shrink-0 place-items-center ${pieceWidth} h-[calc(var(--shogi-piece-width)_*_148_/_140_+_6px)] [@media(max-width:767px)]:h-[calc(var(--shogi-piece-width)_*_148_/_140_+_2px)] p-0 rounded-[4px] border-0 bg-transparent focus-visible:outline-[3px] focus-visible:outline-focus focus-visible:outline-offset-[-2px] ${available ? "touch-none cursor-pointer enabled:hover:bg-(--shogi-hand-hover)" : "touch-auto cursor-default"}${selected ? " ring-2 ring-inset ring-(--shogi-hand-selection-border) bg-(--shogi-hand-selection)" : ""}`}
             onClick={(event) => onSelect(kind, event)}
             onPointerDown={(event) => onPointerDown(event, kind)}
             onPointerMove={onPointerMove}
@@ -86,6 +98,13 @@ export function FourShogiHand({
             onLostPointerCapture={onLostPointerCapture}
           >
             <span
+              style={
+                appearance.handScale !== 1
+                  ? ({
+                      "--shogi-piece-width": `min(calc(var(--shogi-hand-base-width) * ${appearance.handScale}), calc(var(--shogi-hand-base-width) + ${appearance.handExtraWidth}px))`,
+                    } as CSSProperties)
+                  : undefined
+              }
               className={
                 draggingKind === kind
                   ? "invisible"
