@@ -11,9 +11,11 @@ import { boardAppearanceSettings } from "./boardAppearanceSettings";
 export function useVerifiedBoardAppearance({
   page,
   recheckWhileVisible,
+  boardMembershipDeadline,
 }: {
   page?: string;
   recheckWhileVisible: boolean;
+  boardMembershipDeadline?: number;
 }) {
   const {
     user,
@@ -24,6 +26,7 @@ export function useVerifiedBoardAppearance({
   const { snapshot, canPrepare } = useSupporterMembershipCheck({
     page,
     recheckWhileVisible: recheckWhileVisible && Boolean(user?.profileId),
+    boardMembershipDeadline,
   });
   const profileId = snapshot ? (user?.profileId ?? null) : null;
   const expires = snapshot?.expires ?? Infinity;
@@ -32,13 +35,14 @@ export function useVerifiedBoardAppearance({
       if (
         !profileId ||
         expires <= Date.now() ||
+        !canPrepare() ||
         isConfirmedSession?.(user) !== true ||
         !isCurrentAccountRequest(generation)
       )
         return;
       boardAppearanceSettings.update(profileId, family, value);
     },
-    [profileId, expires, isConfirmedSession, user, generation],
+    [profileId, expires, canPrepare, isConfirmedSession, user, generation],
   );
   return {
     profileId,

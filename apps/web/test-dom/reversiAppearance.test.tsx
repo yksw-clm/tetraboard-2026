@@ -11,6 +11,7 @@ import {
 import gomokuArchive from "../../../test-fixtures/matches/gomoku-on-five.json";
 import reversiArchive from "../../../test-fixtures/matches/reversi-standard-draw.json";
 import { AccountContext } from "../src/features/account/useAccount";
+import { AccountLayout } from "../src/features/account/AccountSession";
 import { accountRequestGeneration } from "../src/features/account/accountRequestScope";
 import { MatchReplayPage } from "../src/features/room/MatchReplayPage";
 import "../src/features/room/FourReversiRoomDetail";
@@ -49,24 +50,27 @@ beforeEach(() => {
   localStorage.setItem(key, '{"shogi":"dark","reversi":"walnut"}');
 });
 
-function route(pathname: string) {
+function route(pathname: string, verifyAccount = false) {
+  const routes = [
+    { path: "/rooms/:id", loader: roomLoader, Component: RoomPage, HydrateFallback: () => null },
+    {
+      path: "/matches/:matchId",
+      loader: publicMatchReplayLoader,
+      Component: MatchReplayPage,
+      HydrateFallback: () => null,
+    },
+    {
+      path: "/account/matches/:matchId",
+      loader: matchReplayLoader,
+      Component: MatchReplayPage,
+      HydrateFallback: () => null,
+    },
+  ];
   const router = createMemoryRouter(
-    [
-      { path: "/rooms/:id", loader: roomLoader, Component: RoomPage, HydrateFallback: () => null },
-      {
-        path: "/matches/:matchId",
-        loader: publicMatchReplayLoader,
-        Component: MatchReplayPage,
-        HydrateFallback: () => null,
-      },
-      {
-        path: "/account/matches/:matchId",
-        loader: matchReplayLoader,
-        Component: MatchReplayPage,
-        HydrateFallback: () => null,
-      },
-    ],
-    { initialEntries: [pathname] },
+    verifyAccount ? [{ Component: AccountLayout, children: routes }] : routes,
+    {
+      initialEntries: [pathname],
+    },
   );
   const ready = new Promise<void>((resolve) => {
     if (router.state.initialized) resolve();
@@ -80,6 +84,11 @@ function route(pathname: string) {
   });
   return async () => {
     await ready;
+    if (verifyAccount) {
+      const view = render(<RouterProvider router={router} />);
+      await flush();
+      return view;
+    }
     const view = render(
       <AccountContext.Provider
         value={{
@@ -105,7 +114,7 @@ function reads() {
   return requests.filter(({ url }) => url === "/api/account/supporter");
 }
 
-function qualify() {
+function qualify(viewerRef = "appearance-session") {
   reads()
     .at(-1)!
     .respond({
@@ -113,7 +122,7 @@ function qualify() {
       until: new Date(Date.now() + 600_000).toISOString(),
       cancelAtPeriodEnd: false,
       firstPaidAt: null,
-      viewerRef: "appearance-session",
+      viewerRef,
     });
 }
 
@@ -278,6 +287,216 @@ test.each(["正常", "404", "10秒後に成功"])(
     } finally {
       load.mockRestore();
       restore();
+    }
+  },
+);
+
+test.each(["別セッション", "本人照会の打ち切り", "資格照会の打ち切り"])(
+  "履歴復元後に%sでも棋譜送りと盤の向きを保って標準を使える",
+  async (outcome) => {
+    const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+    const match = reversiArchive.detail;
+    const path = `/matches/${match.id}`;
+    const mount = route(`${path}?position=0`, true);
+    requests.find(({ url }) => url === `/api${path}?includeMatchKind=1`)!.respond({ match });
+    const view = await mount();
+    expectBoardLoading(view);
+    sessions()[0]!.respond({ user }, 200, { "X-Supporter-Viewer-Ref": "appearance-session" });
+    await flush();
+    qualify();
+    await flush();
+    expectAppearance(view, "walnut", 2);
+    act(() => button(view, "棋譜を1つ進む").click());
+    act(() => button(view, "盤面を時計回りに180度回転").click());
+    const firstSquare = () => board(view).querySelector("button")?.getAttribute("aria-label");
+    const lastMove = () =>
+      board(view).querySelector('button[aria-label$="直前の手"]')?.getAttribute("aria-label");
+    const originalMove = lastMove();
+    const originalSquare = firstSquare();
+    expect(originalMove).toBeTruthy();
+    expect(originalSquare).toMatch(/^H8：/);
+
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+      expectBoardLoading(view);
+    });
+    act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+    expectBoardLoading(view);
+    const restored = sessions()[1]!;
+    if (outcome !== "本人照会の打ち切り") {
+      restored.respond({ user }, 200, { "X-Supporter-Viewer-Ref": "other-session" });
+      await flush();
+      expectBoardLoading(view);
+    }
+    const qualification = reads()[1];
+    if (outcome === "別セッション") {
+      qualification!.respond({
+        active: false,
+        until: null,
+        cancelAtPeriodEnd: false,
+        firstPaidAt: null,
+        viewerRef: "other-session",
+      });
+    } else {
+      clock.advance(9_999);
+      expectBoardLoading(view);
+      clock.advance(1);
+      expect((qualification ?? restored).init.signal?.aborted).toBe(true);
+      restored.respond({ user }, 200, { "X-Supporter-Viewer-Ref": "appearance-session" });
+      qualification?.respond({
+        active: true,
+        until: null,
+        cancelAtPeriodEnd: false,
+        firstPaidAt: null,
+        viewerRef: "other-session",
+      });
+    }
+    await flush();
+    expectAppearance(view, "classic", 2);
+    expect(firstSquare()).toBe(originalSquare);
+    expect(lastMove()).toBe(originalMove);
+    act(() => button(view, "棋譜を1つ進む").click());
+    expect(lastMove()).not.toBe(originalMove);
+    expect(requests.filter(({ url }) => url.startsWith(`/api${path}?`))).toHaveLength(1);
+    expect(localStorage.getItem(key)).toBe('{"shogi":"dark","reversi":"walnut"}');
+  },
+);
+
+test.each([
+  ["初回表示", "appearance-session"],
+  ["初回表示", "new-session"],
+  ["履歴復元", "appearance-session"],
+  ["履歴復元", "new-session"],
+])(
+  "%sの盤の待機終了後に本人が確定したら別セッションの資格だけを新たに確認する（%s）",
+  async (start, viewerRef) => {
+    const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+    const match = reversiArchive.detail;
+    const path = `/matches/${match.id}`;
+    const mount = route(`${path}?position=0`, true);
+    requests.find(({ url }) => url === `/api${path}?includeMatchKind=1`)!.respond({ match });
+    const view = await mount();
+    if (start === "履歴復元") {
+      sessions()[0]!.respond({ user: null });
+      await flush();
+      expectAppearance(view, "classic", 2);
+      act(() => window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })));
+      act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+    }
+    sessions().at(-1)!.respond({ user }, 200, { "X-Supporter-Viewer-Ref": "appearance-session" });
+    await flush();
+    expectBoardLoading(view);
+    expect(reads()).toHaveLength(1);
+    const original = reads()[0]!;
+
+    clock.advance(9_000);
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(original.init.signal?.aborted).toBe(true);
+    clock.advance(999);
+    expectBoardLoading(view);
+    clock.advance(1);
+    expectAppearance(view, "classic", 2);
+    const lastMove = () => board(view).querySelector('button[aria-label$="直前の手"]');
+    const before = lastMove();
+    act(() => button(view, "棋譜を1つ進む").click());
+    expect(lastMove()).not.toBe(before);
+
+    clock.advance(1_000);
+    sessions().at(-1)!.respond({ user }, 200, { "X-Supporter-Viewer-Ref": viewerRef });
+    original.respond({ active: true, until: null, viewerRef: "appearance-session" });
+    await flush();
+    expectAppearance(view, "classic", 2);
+    if (viewerRef === "appearance-session") {
+      expect(reads()).toHaveLength(1);
+    } else {
+      expect(reads()).toHaveLength(2);
+      clock.advance(9_999);
+      expectAppearance(view, "classic", 2);
+      qualify(viewerRef);
+      await flush();
+      expectAppearance(view, "walnut", 2);
+    }
+  },
+);
+
+test.each(["資格", "照合JS", "外観CSS"])(
+  "履歴復元で%sを待つ間にフォーカスが重なっても最初の待機から10秒で操作できる",
+  async (phase) => {
+    const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+    const headers = { "X-Supporter-Viewer-Ref": "appearance-session" };
+    const verification =
+      Promise.withResolvers<typeof import("../src/shared/BoardAppearanceVerification")>();
+    const css = Promise.withResolvers<boolean>();
+    const loadVerification = spyOn(appearanceVerification, "loadBoardAppearanceVerification");
+    const loadCss = spyOn(reversiAppearance, "loadReversiAppearanceStyles");
+    try {
+      const match = reversiArchive.detail;
+      const path = `/matches/${match.id}`;
+      const mount = route(`${path}?position=0`, true);
+      requests.find(({ url }) => url === `/api${path}?includeMatchKind=1`)!.respond({ match });
+      const view = await mount();
+      sessions()[0]!.respond({ user: null });
+      await flush();
+      expectAppearance(view, "classic", 2);
+
+      if (phase === "照合JS") loadVerification.mockReturnValue(verification.promise);
+      if (phase === "外観CSS") loadCss.mockReturnValue(css.promise);
+      act(() => window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })));
+      act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+      sessions()[1]!.respond({ user }, 200, headers);
+      await flush();
+      if (phase === "外観CSS") {
+        qualify();
+        await flush();
+        expect(loadCss).toHaveBeenCalled();
+      }
+      expectBoardLoading(view);
+
+      for (const index of [2, 3]) {
+        clock.advance(4_100);
+        const previousMembership = reads().at(-1);
+        act(() => window.dispatchEvent(new Event("focus")));
+        sessions()[index]!.respond({ user }, 200, headers);
+        await flush();
+        if (phase === "外観CSS") {
+          qualify();
+          await flush();
+        }
+        if (phase === "資格") {
+          expect(previousMembership!.init.signal?.aborted).toBe(true);
+          expect(reads()).toHaveLength(index);
+        }
+        expectBoardLoading(view);
+      }
+
+      clock.advance(1_799);
+      expectBoardLoading(view);
+      clock.advance(1);
+      await flush();
+      expectAppearance(view, "classic", 2);
+      const lastMove = () => board(view).querySelector('button[aria-label$="直前の手"]');
+      const before = lastMove();
+      act(() => button(view, "棋譜を1つ進む").click());
+      expect(lastMove()).not.toBe(before);
+
+      if (phase === "資格") {
+        expect(reads().every(({ init }) => init.signal?.aborted)).toBe(true);
+        for (const request of reads()) {
+          request.respond({ active: true, until: null, viewerRef: "appearance-session" });
+        }
+      } else if (phase === "照合JS") {
+        await act(async () => {
+          verification.resolve(await import("../src/shared/BoardAppearanceVerification"));
+        });
+        qualify();
+      } else {
+        await act(async () => css.resolve(true));
+      }
+      await flush();
+      expectAppearance(view, phase === "資格" ? "classic" : "walnut", 2);
+    } finally {
+      loadVerification.mockRestore();
+      loadCss.mockRestore();
     }
   },
 );

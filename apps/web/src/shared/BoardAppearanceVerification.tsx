@@ -10,11 +10,13 @@ export default function BoardAppearanceVerification({
   standardShogi,
   saved,
   recheckWhileVisible,
+  boardMembershipDeadline,
   publish,
 }: {
   family: BoardAppearanceFamily;
   page: string;
   recheckWhileVisible: boolean;
+  boardMembershipDeadline?: number;
   publish: (settings: VerifiedBoardAppearance) => void;
   standardShogi: boolean;
   saved: string;
@@ -26,7 +28,7 @@ export default function BoardAppearanceVerification({
     assetScope,
     pending: checking,
     canPrepare,
-  } = useVerifiedBoardAppearance({ page, recheckWhileVisible });
+  } = useVerifiedBoardAppearance({ page, recheckWhileVisible, boardMembershipDeadline });
   const prepared = usePreparedBoardAppearance(
     assetScope,
     page,
@@ -39,10 +41,28 @@ export default function BoardAppearanceVerification({
   const selected = profileId && prepared ? saved : "classic";
   const shogiSprites = typeof prepared === "object" ? prepared : undefined;
   const assetsPending = prepared === undefined;
-  const pending = saved !== "classic" && (checking || assetsPending);
+  const pending = checking || assetsPending;
 
   useLayoutEffect(() => {
-    publish({ profileId, expires, select, selected, shogiSprites, pending, assetsPending });
-  }, [profileId, expires, select, selected, shogiSprites, pending, assetsPending, publish]);
+    publish({
+      profileId,
+      expires,
+      select,
+      appearance: { selected, shogiSprites },
+      pending,
+      checking,
+      assetsPending,
+    });
+  }, [
+    profileId,
+    expires,
+    select,
+    selected,
+    shogiSprites,
+    pending,
+    checking,
+    assetsPending,
+    publish,
+  ]);
   return null;
 }

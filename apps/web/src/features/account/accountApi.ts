@@ -51,6 +51,8 @@ export type RoomEntryAccountScope = {
   pendingFocus?: () => Promise<unknown> | undefined;
 };
 
+export const accountSessionTimeoutMs = 10_000;
+
 export async function readAccountSessionWithTimeout(controller = new AbortController()) {
   const { signal } = controller;
   signal.throwIfAborted();
@@ -59,7 +61,7 @@ export async function readAccountSessionWithTimeout(controller = new AbortContro
     abort = () => reject(signal.reason);
     signal.addEventListener("abort", abort, { once: true });
   });
-  const timer = setTimeout(() => controller.abort(), 10_000);
+  const timer = setTimeout(() => controller.abort(), accountSessionTimeoutMs);
   try {
     return await Promise.race([readAccountSession(signal), stopped]);
   } finally {
