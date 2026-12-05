@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { type ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import {
@@ -24,6 +24,10 @@ import ShogiRoomDetail from "../src/features/room/ShogiRoomDetail";
 import { createShogiReplayFrame } from "../src/features/room/standardShogiReplayV1";
 import { useActiveSupporterMembership } from "../src/features/supporter/useActiveSupporterMembership";
 import { AppHeader } from "../src/shared/ui/AppHeader";
+import {
+  boardAppearanceChoices,
+  lazyBoardAppearanceChoices,
+} from "../src/shared/ui/boardAppearanceChoices";
 import { appearanceSettingsKey } from "../src/shared/boardAppearanceSettings";
 import "../src/shared/BoardAppearanceVerification";
 import { BoardAppearanceProvider } from "../src/shared/BoardAppearanceProvider";
@@ -275,41 +279,140 @@ test.each(["ゲスト", "未ログイン", "本人未確認"])(
   },
 );
 
-test("共通ヘッダーは有資格者だけに見本とラジオを出し、選択を保存する", async () => {
-  const view = render(account(<AppHeader homeTo="/" homeLabel="ロビー" />));
-  expect(reads()).toHaveLength(0);
-  open(view);
-  await settle();
-  expect(radios()).toHaveLength(0);
-  expectStorageScope(false);
-  await flush();
-  reads()[0]!.respond(membership());
-  await settle();
-  expect(radios().map((radio) => radio.getAttribute("aria-label"))).toEqual([
-    "標準",
-    "二文字",
-    "ダーク",
-    "標準",
-    "ウォールナット",
-    "スレート",
-    "標準",
-    "青磁",
-    "夜藍",
-  ]);
-  expect(radios()[1]!.checked).toBe(true);
-  expectStorageScope(true);
-  act(() => radios()[2]!.click());
-  expect(localStorage.getItem(appearanceSettingsKey(user.profileId!))).toBe('{"shogi":"dark"}');
-  expect(radios()[2]!.checked).toBe(true);
-  act(() => radios()[4]!.click());
-  expect(localStorage.getItem(appearanceSettingsKey(user.profileId!))).toBe(
-    '{"shogi":"dark","reversi":"walnut"}',
-  );
-  expect(radios()[2]!.checked).toBe(true);
-  expect(radios()[4]!.checked).toBe(true);
-  expect(reads()).toHaveLength(1);
-  expect(load).not.toHaveBeenCalled();
-});
+test.each(["404", "遅着"])(
+  "五目の選択欄が保留の共通ヘッダーで将棋・リバーシを保存でき、%s 後も設定とフォーカスを保つ",
+  async (outcome) => {
+    const pending =
+      Promise.withResolvers<typeof import("../src/shared/ui/GomokuAppearanceChoices")>();
+    const loadGomoku = mock(() => pending.promise);
+    const original = boardAppearanceChoices.gomoku;
+    boardAppearanceChoices.gomoku = lazyBoardAppearanceChoices(loadGomoku);
+    try {
+      const key = appearanceSettingsKey(user.profileId!);
+      const view = render(account(<AppHeader homeTo="/" homeLabel="ロビー" />));
+      expect(reads()).toHaveLength(0);
+      expect(loadGomoku).not.toHaveBeenCalled();
+      open(view);
+      await act(async () => {
+        await import("../src/shared/ui/BoardAppearanceSetting");
+      });
+      expect(radios()).toHaveLength(0);
+      expectStorageScope(false);
+      expect(loadGomoku).not.toHaveBeenCalled();
+      expect(reads()).toHaveLength(1);
+
+      await act(async () => {
+        reads()[0]!.respond(membership());
+        await Promise.all([
+          import("../src/shared/ui/ShogiAppearanceChoices"),
+          import("../src/shared/ui/ReversiAppearanceChoices"),
+        ]);
+      });
+      await settle();
+      expect(loadGomoku).toHaveBeenCalledTimes(1);
+      const ready = radios();
+      expect(ready.map((radio) => radio.getAttribute("aria-label"))).toEqual([
+        "標準",
+        "二文字",
+        "ダーク",
+        "標準",
+        "ウォールナット",
+        "スレート",
+      ]);
+      expectStorageScope(true);
+      expect(ready[1].checked).toBe(true);
+      for (const radio of [ready[1], ready[3]]) {
+        act(() => {
+          radio.focus();
+          radio.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+        });
+      }
+      expect(localStorage.getItem(key)).toBe('{"shogi":"dark","reversi":"walnut"}');
+      const switches = [
+        ...document.querySelectorAll<HTMLInputElement>('[role="dialog"] [role="switch"]'),
+      ];
+      expect(switches).toHaveLength(3);
+      for (const control of switches) {
+        expect(control.checked).toBe(true);
+        act(() => control.click());
+        expect(control.checked).toBe(false);
+      }
+      act(() => ready[4].focus());
+
+      await act(async () => {
+        if (outcome === "404") pending.reject(new Error("404"));
+        else pending.resolve(await import("../src/shared/ui/GomokuAppearanceChoices"));
+      });
+      expect(radios()).toHaveLength(outcome === "404" ? 6 : 9);
+      expect(radios()[4]).toBe(ready[4]);
+      expect(document.activeElement).toBe(ready[4]);
+      expect(ready[2].checked).toBe(true);
+      expect(ready[4].checked).toBe(true);
+      expectStorageScope(true);
+      expect(switches.every((control) => !control.checked)).toBe(true);
+      expect(reads()).toHaveLength(1);
+      expect(localStorage.getItem(key)).toBe('{"shogi":"dark","reversi":"walnut"}');
+      expect(load).not.toHaveBeenCalled();
+
+      act(() => document.querySelector<HTMLButtonElement>('[aria-label="閉じる"]')!.click());
+      clock.advance(500);
+      await flush();
+      expect(document.activeElement).toBe(view.querySelector('[aria-label="表示・サウンド設定"]'));
+    } finally {
+      boardAppearanceChoices.gomoku = original;
+    }
+  },
+);
+
+test.each(["ルーム", "保存棋譜"])(
+  "%s の選択欄が保留の間は共通の保存案内を表示する",
+  async (page) => {
+    const pending =
+      Promise.withResolvers<typeof import("../src/shared/ui/ShogiAppearanceChoices")>();
+    const loadChoices = mock(() => pending.promise);
+    const original = boardAppearanceChoices.shogi;
+    boardAppearanceChoices.shogi = lazyBoardAppearanceChoices(loadChoices);
+    try {
+      const match = standardSavedRound().match;
+      const replay = page === "保存棋譜";
+      const view = render(
+        replay
+          ? account(
+              <BoardAppearanceProvider game="shogi" page={match.id}>
+                <ShogiMatchReplayView
+                  match={match}
+                  frames={[createShogiReplayFrame(standardInitialState())]}
+                />
+              </BoardAppearanceProvider>,
+              user,
+              "initial-session",
+              true,
+              `/account/matches/${match.id}`,
+            )
+          : account(room()),
+      );
+      open(view);
+      await act(async () => {
+        await Promise.all([
+          import("../src/shared/BoardAppearanceVerification"),
+          import("../src/shared/ui/BoardAppearanceSetting"),
+        ]);
+      });
+      expectStorageScope(false);
+      expect(loadChoices).not.toHaveBeenCalled();
+      reads()[0]!.respond(membership());
+      await settle();
+      expectBoard(view, "futamoji");
+      expect(loadChoices).toHaveBeenCalledTimes(1);
+      expect(radios()).toHaveLength(0);
+      expectStorageScope(false);
+      expect(document.querySelectorAll('[role="dialog"] [role="switch"]')).toHaveLength(3);
+      expect(reads()).toHaveLength(1);
+    } finally {
+      boardAppearanceChoices.shogi = original;
+    }
+  },
+);
 
 test("他のゲームのルームには選択欄を出さず会員資格も取得しない", async () => {
   const view = render(

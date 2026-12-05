@@ -26,6 +26,12 @@ test("共通ヘッダーのゲスト向け入口から保存し、閉じても�
   const view = render(wrap()(<AppHeader homeTo="/games/shogi" homeLabel="ロビー" theme="shogi" />));
   open(view);
   expect(switches()).toHaveLength(3);
+  await act(async () => {
+    await import("../src/shared/ui/BoardAppearanceSetting");
+  });
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("このブラウザで共通の設定です。");
+  expect(dialog.querySelector('[role="radiogroup"]')).toBeNull();
   expect(switches().every((button) => button.checked)).toBe(true);
   act(() => switches()[0]!.click());
   expect(JSON.parse(localStorage.getItem(browserSettingsKey)!)).toEqual({
