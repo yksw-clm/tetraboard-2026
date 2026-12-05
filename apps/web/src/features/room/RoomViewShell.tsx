@@ -448,9 +448,8 @@ export function RoomViewShell({
         <RoomStampContext.Provider value={stamps}>
           <RoomLayout
             statusBelowBoard
-            recheckShogiMembership={
-              (isShogiRoom(room) || isFourShogiRoom(room)) &&
-              (room.status === "playing" || replayCard !== null)
+            recheckBoardMembership={
+              !session.reloadRequired && (room.status === "playing" || replayCard !== null)
             }
             desktop={desktop}
             tab={tab}

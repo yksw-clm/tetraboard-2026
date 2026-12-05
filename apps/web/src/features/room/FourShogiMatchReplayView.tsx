@@ -110,5 +110,5 @@ export default function FourShogiMatchReplayView({
       }
     />
   );
-  return <ShogiRoomAppearance page={match.id}>{view}</ShogiRoomAppearance>;
+  return <ShogiRoomAppearance>{view}</ShogiRoomAppearance>;
 }

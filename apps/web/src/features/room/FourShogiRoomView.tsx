@@ -174,5 +174,5 @@ export function FourShogiRoomView({
       }
     />
   );
-  return <ShogiRoomAppearance page={room.instanceId}>{view}</ShogiRoomAppearance>;
+  return <ShogiRoomAppearance>{view}</ShogiRoomAppearance>;
 }

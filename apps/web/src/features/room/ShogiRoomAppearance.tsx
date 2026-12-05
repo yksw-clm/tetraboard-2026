@@ -1,36 +1,19 @@
-import { useContext, useState, type ReactNode } from "react";
-import { AccountContext } from "../account/useAccount";
+import type { ReactNode } from "react";
+import type { ShogiAppearanceId } from "@tetraboard/shogi-ui/presentation";
 import { ShogiAppearanceProvider } from "@tetraboard/shogi-ui/board";
-import {
-  ShogiAppearanceSettingsContext,
-  useShogiAppearanceSettings,
-} from "../../shared/useShogiAppearanceSettings";
+import { useBoardAppearanceSelection } from "../../shared/useBoardAppearanceSettings";
 
-type Props = {
-  page: string;
+export function ShogiRoomAppearance({
+  standard,
+  children,
+}: {
   standard?: boolean;
   children: ReactNode;
-};
-
-export function ShogiRoomAppearance(props: Props) {
-  const account = useContext(AccountContext);
-  return account ? <AccountShogiRoomAppearance {...props} /> : props.children;
-}
-
-function AccountShogiRoomAppearance({ page, standard, children }: Props) {
-  const [boardVisible, setBoardVisible] = useState(false);
-  const [settingsVisible, setSettingsVisible] = useState(false);
-  const settings = useShogiAppearanceSettings({
-    page,
-    recheckWhileVisible: boardVisible || settingsVisible,
-  });
+}) {
+  const selected = useBoardAppearanceSelection() as ShogiAppearanceId;
   return (
-    <ShogiAppearanceSettingsContext.Provider
-      value={{ ...settings, setBoardVisible, setSettingsVisible }}
-    >
-      <ShogiAppearanceProvider selected={settings.selected} standard={standard}>
-        {children}
-      </ShogiAppearanceProvider>
-    </ShogiAppearanceSettingsContext.Provider>
+    <ShogiAppearanceProvider selected={selected} standard={standard}>
+      {children}
+    </ShogiAppearanceProvider>
   );
 }
