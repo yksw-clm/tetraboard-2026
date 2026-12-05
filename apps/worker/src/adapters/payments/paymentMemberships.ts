@@ -3,6 +3,8 @@ import {
   type MembershipReader,
   type MembershipTerm,
 } from "@tetraboard/context-payments";
+import { paymentConfig } from "./config";
+import { readRecordedStripeAccount } from "./stripeAccountBinding";
 
 type MembershipRow = {
   id: string;
@@ -48,4 +50,33 @@ export function readD1SupporterMemberships(
   nowMs: number,
 ) {
   return readSupporterMemberships(new D1MembershipReader(db), accountIds, nowMs);
+}
+
+export async function readConfiguredSupporterMemberships(
+  env: Env,
+  accountIds: readonly string[],
+  nowMs: number,
+) {
+  const config = paymentConfig(env);
+  if (
+    !accountIds.length ||
+    env.PAYMENT_ACCOUNT_SETUP_ID ||
+    !config ||
+    !(await readRecordedStripeAccount(env.APP_DB, config.livemode))
+  )
+    return null;
+  return readD1SupporterMemberships(env.APP_DB, accountIds, nowMs);
+}
+
+export async function readSupporterEntitlements(
+  env: Env,
+  accountIds: readonly string[],
+  nowMs: number,
+) {
+  const memberships = await readConfiguredSupporterMemberships(env, accountIds, nowMs);
+  const entitled = new Set<string>();
+  for (const [id, membership] of memberships ?? []) {
+    if (membership.active) entitled.add(id);
+  }
+  return entitled;
 }

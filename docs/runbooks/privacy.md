@@ -73,7 +73,8 @@
 | 3 | `inspect <環境> <退避確認>` → `capture <環境> <退避確認> <復元先DBのUUID> <退避ファイル>` | 元DBの段階が `sealed` になり、D1の固定時刻が記録されたことを確認する。停止に関する記録を照合し、サービス提供時のHMAC鍵について `sameServingHmacKey` を確認。固定した元DBを後の照合にも使う。 |
 | 4 | 公開経路に割り当てていない別DBにデータを復元し、復元先に配信する Worker の全 migration を適用 | 元DBの固定済み制御行は元DBに残す。別DBに復元した対象データへ、退避した削除台帳と未完了ジョブ、画像索引を戻して照合する。署名付き退避ファイルには有効な解除確定値と照合情報がある。既存の退避対象の内容は別途復元する。 |
 | 5 | `inspect <環境> <取込確認> <復元先DBのUUID>` → `stage <環境> <取込確認> <復元先DBのUUID> <退避ファイル>` | 復元先が非公開で、退避元と台帳・鍵が対応することを確認。`targetDetached` と `snapshotAndLedgersVerified` を含め、確認できた項目だけを記入する。署名・環境・DB・停止世代を照合して確定値を引き継ぐ。 |
-| 6 | `inspect <環境> <再開確認> <復元先DBのUUID>` → `reopen <環境> <再開確認> <復元先DBのUUID> <退避ファイル>` | 元DBの固定、未完了ジョブと有効な確定値を照合して、復元先に再開時刻を記録する。対応するWorkerの `APP_DB` と `OAUTH_WRITE_DB_ID` を復元先へ向ける。公開停止を維持したまま退会ジョブで削除を再適用し、棋譜・索引・DO・R2と認証に削除対象データが残っていないことを確かめてから公開する。 |
+| 5の後 | [金色の枠の設定を引き継ぐ](#金色の枠の設定を引き継ぐ) | 復元先を非公開のまま、固定した元DBの最新の設定を引き継ぐ。アカウントごとの行の有無と値を照合する。 |
+| 6 | `inspect <環境> <再開確認> <復元先DBのUUID>` → `reopen <環境> <再開確認> <復元先DBのUUID> <退避ファイル>` | 元DBの固定、未完了ジョブと有効な確定値を照合して、復元先に再開時刻を記録する。対応するWorkerの `APP_DB` と `OAUTH_WRITE_DB_ID` を復元先へ向ける。公開停止を維持したまま退会ジョブで削除を再適用し、棋譜・索引・DO・R2・認証・金色の枠の設定に削除対象データが残っていないことを確かめてから公開する。 |
 
 旧形式の未完了ジョブは、復元先を隔離して書き込み元が停止している間に、`deleted_accounts` に元のID・受付情報で行を戻し、保護した元データから同じ行の `provider` と暗号化済み `revocation_token` を復元します。稼働中の旧版と同じ受付INSERTは0069で拒否されます。対応する保留・解除状態・送信記録が元DBと一致したことはツールが確認します。受付行・画像索引・削除済み識別子など、既存の復元対象全体の一致は担当者が別途確認して記録します。
 
@@ -84,3 +85,98 @@
 0070対応版は、単一登録・旧台帳の解除についても、送信を許可した試行のランダムなIDを残します。その試行の結果を取り込むと記録が消えます。後の再試行で通常の退会が完了した場合も、前の送信の結果が不明なら元DBの固定は保留します。0070以前に記録されなかった外部送信は、対応版の配信と排出の運用記録で確認します。
 
 固定した元DBは退避証跡として隔離し続けます。復元先の確認が終わった後は、保護した退避ファイルと元DBを運営の復旧・保持手順に従って廃棄します。公開中の復元先では、解除確定から10分の照合と既存の毎時回収を継続します。
+
+#### 金色の枠の設定を引き継ぐ
+
+1. 復元先に `0079_supporter_avatar_frames.sql` を含む migration を適用し、退会台帳を戻してから `stage` を終えます。公開経路に割り当てていない復元先を `restoring` のまま使います。作業を始める前と反映直前に、`inspect` の環境・両DBのUUIDを退避時の記録と照合し、両DBで次を確認します。元DBは `sealed` で固定時刻も一致し、復元先は対応する別のUUIDで `restoring` であることが必要です。確認できないときは設定を反映せず、公開停止を続けます。
+
+   ```sql
+   SELECT database_id, phase, sealed_at_ms FROM oauth_write_boundary WHERE id = 1;
+   ```
+
+2. 固定した元DBから、退会済みを除く設定行をアカウントID順に100件ずつ取得します。最初の `?1` は空文字列、次のページでは前ページ末尾のIDです。資格が切れている人の明示オフも引き継ぎます。
+
+   ```sql
+   SELECT f.account_id, f.enabled, f.updated_at_ms
+   FROM supporter_avatar_frames AS f
+   WHERE f.account_id > ?1
+     AND NOT EXISTS (SELECT 1 FROM deleted_accounts AS d WHERE d.id = f.account_id)
+   ORDER BY f.account_id
+   LIMIT 100;
+   ```
+
+   ページごとに、復元先で次の文の `?1` に取得したIDのJSON配列を渡します。退会台帳を照合済みの復元先で `withdrawn = 0` かつ `present = 1` の行だけを取込対象にします。退会していない本人が復元先に見つからない場合は、アカウントの復元を確認してから再開します。[D1でのJSON配列の照会](https://developers.cloudflare.com/d1/sql-api/query-json/#expand-arrays-for-in-queries)
+
+   ```sql
+   SELECT j.value AS account_id,
+          EXISTS (SELECT 1 FROM deleted_accounts AS d WHERE d.id = j.value) AS withdrawn,
+          EXISTS (SELECT 1 FROM user AS u WHERE u.id = j.value) AS present
+   FROM json_each(?1) AS j;
+   ```
+
+   D1 Query API の `params` で値を渡せます。取得結果はアクセスを制限した作業用データとして保護し、環境・両DBのUUID・元の固定時刻に対応付けます。元DBの照会が末尾の空ページまで成功し、各ページの全IDを復元先で確認してから反映へ進みます。[D1 Query API](https://developers.cloudflare.com/api/typescript/resources/d1/subresources/database/methods/query/)
+
+3. 復元先だけに次の作業表を作り、抽出結果を読み込みます。作業表の各アカウントの行・値・保存時刻が、保護した作業用データと一致することを確認します。値はパラメーターで渡すか、SQLite の `quote()` で SQL リテラルにした保護ファイルで渡します。Wrangler で SQL を読み込む場合は、確認した復元先を指定して `d1 execute --remote --file` を使います。[Wrangler の実行オプション](https://developers.cloudflare.com/d1/wrangler-commands/#d1-execute)
+
+   ```sql
+   CREATE TABLE restore_supporter_avatar_frames (
+     account_id TEXT NOT NULL PRIMARY KEY,
+     enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+     updated_at_ms INTEGER NOT NULL
+   );
+   ```
+
+   照合できた作業表を使い、復元先の対象アカウントに元DBの設定を上書きします。元DBに設定行がなく復元先だけに残っていた行は削除します。復元先の在籍・退会状態は反映時にも確認します。途中で失敗した場合は隔離を続け、作業表を照合し直して両方の文を再実行します。
+
+   ```sql
+   INSERT INTO supporter_avatar_frames (account_id, enabled, updated_at_ms)
+   SELECT s.account_id, s.enabled, s.updated_at_ms
+   FROM restore_supporter_avatar_frames AS s
+   WHERE EXISTS (SELECT 1 FROM user AS u WHERE u.id = s.account_id)
+     AND NOT EXISTS (SELECT 1 FROM deleted_accounts AS d WHERE d.id = s.account_id)
+   ON CONFLICT (account_id) DO UPDATE
+   SET enabled = excluded.enabled, updated_at_ms = excluded.updated_at_ms;
+
+   DELETE FROM supporter_avatar_frames
+   WHERE EXISTS (SELECT 1 FROM user AS u WHERE u.id = supporter_avatar_frames.account_id)
+     AND NOT EXISTS (
+       SELECT 1 FROM deleted_accounts AS d WHERE d.id = supporter_avatar_frames.account_id
+     )
+     AND NOT EXISTS (
+       SELECT 1 FROM restore_supporter_avatar_frames AS s
+       WHERE s.account_id = supporter_avatar_frames.account_id
+     );
+   ```
+
+4. 復元先で、対象アカウントごとの行の有無・`enabled`・保存時刻の不一致が0件であることを確かめます。設定行の総数が一致するだけでは照合になりません。抽出・取込・照合を終えていない空の結果を既定オンとして扱わず、金色の枠を含む公開を止めたままにします。
+
+   ```sql
+   WITH eligible AS (
+     SELECT u.id FROM user AS u
+     WHERE NOT EXISTS (SELECT 1 FROM deleted_accounts AS d WHERE d.id = u.id)
+   ), expected AS (
+     SELECT s.account_id, s.enabled, s.updated_at_ms
+     FROM restore_supporter_avatar_frames AS s JOIN eligible AS e ON e.id = s.account_id
+   ), actual AS (
+     SELECT f.account_id, f.enabled, f.updated_at_ms
+     FROM supporter_avatar_frames AS f JOIN eligible AS e ON e.id = f.account_id
+   ), missing_or_different AS (
+     SELECT * FROM expected EXCEPT SELECT * FROM actual
+   ), extra_or_different AS (
+     SELECT * FROM actual EXCEPT SELECT * FROM expected
+   )
+   SELECT COUNT(*) AS mismatched_accounts
+   FROM (
+     SELECT account_id FROM missing_or_different
+     UNION SELECT account_id FROM extra_or_different
+   );
+   ```
+
+5. 手順6の `reopen` は復元先の書き込みを許可します。公開経路と利用者からの書き込みを引き続き隔離し、退会ジョブを再適用した後に手順4の照合を繰り返します。退会台帳に載る設定行が0件であることも確かめます。
+
+   ```sql
+   SELECT COUNT(*) AS withdrawn_settings
+   FROM supporter_avatar_frames AS f JOIN deleted_accounts AS d ON d.id = f.account_id;
+   ```
+
+   退会者の設定行と不一致の件数がどちらも0件と確認できたら、復元先で `DROP TABLE restore_supporter_avatar_frames;` を実行して作業表を削除し、保護した作業用データを廃棄します。ログ・PR・チケットに転記するのは照合結果と件数に限り、設定値やアカウントIDを転記しません。

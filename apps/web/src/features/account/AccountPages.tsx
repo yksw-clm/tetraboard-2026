@@ -1,5 +1,10 @@
-import { SupporterCheckoutStatus, SupporterNavigation } from "./ProfileSupporter";
+import {
+  SupporterAvatarFrameSetting,
+  SupporterCheckoutStatus,
+  SupporterNavigation,
+} from "./ProfileSupporter";
 import { useProfileSupporter } from "./useProfileSupporter";
+import { useSupporterAvatarFrame } from "./useSupporterAvatarFrame";
 import {
   useSupporterCheckoutReturn,
   type SupporterCheckoutReturn,
@@ -231,6 +236,7 @@ function AccountProfilePage({
   checkoutReturned: SupporterCheckoutReturn | null | undefined;
 }) {
   const supporter = useProfileSupporter(checkoutReturned);
+  const avatarFrame = useSupporterAvatarFrame();
   const showGameRatings = !user.isGuest;
   const ratings = useLobbyGameRatings(showGameRatings);
   const panelId = useId();
@@ -265,6 +271,7 @@ function AccountProfilePage({
               notice={notice}
               editButton={editButton}
               mobile={mobile}
+              frame={avatarFrame.frame}
             />
           </>
         }
@@ -279,6 +286,7 @@ function AccountProfilePage({
               </AppButtonLink>
             )}
             <SupporterNavigation offer={supporter.offer} membership={supporter.membership} />
+            <SupporterAvatarFrameSetting {...avatarFrame} />
             <ProfileGameButtons
               game={game}
               onChange={setGame}
@@ -372,17 +380,20 @@ function AccountProfileCard({
   notice,
   editButton,
   mobile,
+  frame,
 }: {
   user: AccountProfile;
   notice: string | null;
   editButton: ReactNode;
   mobile: boolean;
+  frame?: "gold";
 }) {
   const { refresh } = useAccount();
   return (
     <AppCard data-testid="account-profile-card">
       <div className="grid grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-x-4 [@media(max-width:650px)]:grid-cols-[64px_minmax(0,1fr)]">
         <AppAvatar
+          frame={frame}
           src={user.avatarUrl}
           label="プロフィールアイコン"
           className="col-start-1 row-start-1 size-16 [&_svg]:size-7"

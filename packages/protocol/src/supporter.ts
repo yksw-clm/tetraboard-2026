@@ -12,6 +12,17 @@ export const supporterCheckoutInput = z.strictObject({
 export type SupporterCheckoutInput = z.infer<typeof supporterCheckoutInput>;
 
 export const supporterCancellationInput = z.strictObject({ confirmationToken });
+export const supporterAvatarFrameInput = z.strictObject({
+  enabled: z.boolean(),
+  viewerRef: z.string(),
+});
+export type SupporterAvatarFrameInput = z.infer<typeof supporterAvatarFrameInput>;
+export type SupporterAvatarFrame = {
+  available: boolean;
+  enabled: boolean;
+  viewerRef?: string;
+};
+
 export type SupporterOffer = {
   action:
     | "closed"

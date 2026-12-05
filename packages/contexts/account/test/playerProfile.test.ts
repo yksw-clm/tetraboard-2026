@@ -18,6 +18,7 @@ function ports() {
     policy,
     validProfile: () => true,
     source: async () => ({ accountId: user.id }),
+    avatarFrame: async () => false,
     stats: async () => {
       calls.push("stats");
       return stats;

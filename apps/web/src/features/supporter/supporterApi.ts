@@ -1,4 +1,10 @@
-import type { AccountProfile, SupporterMembership, SupporterOffer } from "@tetraboard/protocol";
+import type {
+  AccountProfile,
+  SupporterAvatarFrame,
+  SupporterAvatarFrameInput,
+  SupporterMembership,
+  SupporterOffer,
+} from "@tetraboard/protocol";
 
 export const supporterContact = "mailto:support@tetraboard.net";
 
@@ -26,6 +32,31 @@ export async function readSupporterMembership(signal: AbortSignal): Promise<Supp
   const response = await fetch("/api/account/supporter", { cache: "no-store", signal });
   if (!response.ok) throw new Error("Supporter membership unavailable");
   return (await response.json()) as SupporterMembership;
+}
+
+export async function readSupporterAvatarFrame(signal: AbortSignal): Promise<SupporterAvatarFrame> {
+  const response = await fetch("/api/account/supporter/avatar-frame", {
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) throw new Error("Supporter avatar frame unavailable");
+  return (await response.json()) as SupporterAvatarFrame;
+}
+
+export async function saveSupporterAvatarFrame(
+  input: SupporterAvatarFrameInput,
+  signal: AbortSignal,
+): Promise<SupporterAvatarFrame | "session_changed"> {
+  const response = await fetch("/api/account/supporter/avatar-frame", {
+    method: "POST",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+    signal,
+  });
+  if (response.status === 409) return "session_changed";
+  if (!response.ok) throw new Error("Supporter avatar frame save failed");
+  return (await response.json()) as SupporterAvatarFrame;
 }
 
 export function waitForSupporter(delay: number, signal: AbortSignal): Promise<void> {

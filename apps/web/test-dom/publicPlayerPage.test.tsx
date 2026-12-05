@@ -141,6 +141,20 @@ function open(initialEntry = pagePath, sameUrlLink = false) {
 const backButton = (view: HTMLElement) =>
   [...view.querySelectorAll("main button")].find((button) => button.textContent === "戻る");
 
+test.each([undefined, "gold"])(
+  "公開プロフィールは応答に金色の枠がある場合だけ表示する (%s)",
+  async (avatarFrame) => {
+    const { view } = open(usernamePath);
+    session().respond({ user: null });
+    await flush();
+    profiles()[0]!.respond({ ...player("four-reversi"), avatarFrame });
+    await flush();
+    expect(
+      view.querySelector('[data-testid="player-avatar"]')?.getAttribute("data-avatar-frame"),
+    ).toBe(avatarFrame ?? null);
+  },
+);
+
 test("公開ゲストの大会優勝はゲーム切替後も同じ件数を使う", async () => {
   const { view } = open();
   session().respond({ user: null });

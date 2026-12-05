@@ -61,6 +61,7 @@ export function PlayerProfileCard({
             profile.kind === "cpu" ? profile : { kind: "human", avatarUrl: profile.avatarUrl }
           }
           className="size-12"
+          frame={linkedProfile?.avatarFrame}
         />
         <div className="min-w-0">
           {linkedProfile ? (

@@ -148,6 +148,13 @@
       "when": 1796358476246,
       "tag": "0020_withdrawal_review_fences",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1796435803791,
+      "tag": "0021_supporter_avatar_frames",
+      "breakpoints": true
     }
   ]
 }
