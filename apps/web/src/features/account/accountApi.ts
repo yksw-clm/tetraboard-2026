@@ -83,7 +83,7 @@ export function createRoomEntryScope(
   const assertCurrent = (target: "entry" | "account" = "entry") => {
     if (!isCurrent(target)) throw new StaleAccountRequestError();
   };
-  async function waitForFocus(target: "entry" | "account") {
+  async function waitForFocus(target: "entry" | "account" = "entry") {
     while (target === "account" || isEntryActive()) {
       const pending = identity.pendingFocus?.();
       if (!pending) break;
@@ -97,6 +97,7 @@ export function createRoomEntryScope(
   return {
     isCurrent,
     assertCurrent,
+    waitForFocus,
     waitCurrent,
     async confirm(readSession?: ReadRoomEntrySession) {
       if (!isCurrent()) return null;
@@ -105,7 +106,7 @@ export function createRoomEntryScope(
           const session = await account.confirmRoomEntry(isEntryActive, readSession);
           if (!session || !isEntryActive()) return null;
           identity = session;
-          await waitForFocus("entry");
+          await waitForFocus();
           return isCurrent() ? session : null;
         } catch (error) {
           identity = accountScope();

@@ -265,6 +265,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
         setMessage(entryErrorMessage(error, intent));
       }
     } catch (error) {
+      await scope.waitForFocus();
       if (!scope.isCurrent()) return;
       setMessage(
         error instanceof RoomEntryError

@@ -144,6 +144,7 @@ export function useRoomInvitation(
       // 同じURLでもloaderを再実行し、観戦用の接続を本人の接続へ切り替えます。
       await navigate(roomInvitationPath(room), { replace: true });
     } catch (error) {
+      await scope.waitForFocus();
       if (scope.isCurrent()) setMessage(roomEntryErrorMessage(error));
     } finally {
       submitting.current = false;

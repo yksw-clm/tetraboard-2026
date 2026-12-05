@@ -382,13 +382,18 @@ const guestSessionHeaders = { "X-Room-Entry-Session-Ref": "guest-entry-session" 
 const accountSessions = () => requests.filter(({ url }) => url === "/api/account/session");
 const roomCreations = () => requests.filter(({ url }) => url === "/api/rooms?snapshot=1");
 
-function AccountLobby({ join = false }: { join?: boolean }) {
+function AccountLobby({ join = false, instanceId }: { join?: boolean; instanceId?: string }) {
   const entry = useRoomEntry();
   const account = useAccount();
   return (
     <>
       <p>{account.error ?? account.user?.name ?? "未ログイン"}</p>
-      <button type="button" onClick={() => void entry.submitRoom(join ? "join" : "quick", room.id)}>
+      {entry.message && <p role="alert">{entry.message}</p>}
+      <button
+        type="button"
+        disabled={entry.isSubmitting !== null}
+        onClick={() => void entry.submitRoom(join ? "join" : "quick", room.id, instanceId)}
+      >
         {join ? "参加する" : "CPUと遊ぶ"}
       </button>
       <button
@@ -409,7 +414,8 @@ function InvitationRoom() {
   const invitation = useRoomInvitation(room, null, true, () => {});
   return (
     <>
-      <button type="button" onClick={() => void invitation.submit()}>
+      {invitation.message && <p role="alert">{invitation.message}</p>}
+      <button type="button" disabled={invitation.busy} onClick={() => void invitation.submit()}>
         参加する
       </button>
       <Link to="/other">別の画面へ</Link>
@@ -427,11 +433,13 @@ async function mountAccountEntry({
   otherLoader,
   user = entryUser,
   headers = sessionHeaders,
+  instanceId,
 }: {
   entryPoint?: "friend" | "quick" | "lobby-join" | "invitation";
   otherLoader?: () => Promise<null>;
   user?: AccountProfile;
   headers?: Record<string, string>;
+  instanceId?: string;
 } = {}) {
   const state =
     entryPoint === "friend"
@@ -443,7 +451,10 @@ async function mountAccountEntry({
       {
         element: <AccountLayout />,
         children: [
-          { path: lobbyPath, element: <AccountLobby join={entryPoint === "lobby-join"} /> },
+          {
+            path: lobbyPath,
+            element: <AccountLobby join={entryPoint === "lobby-join"} instanceId={instanceId} />,
+          },
           { path: "/invited", element: <InvitationRoom /> },
           { path: "/rooms/:id", loader: roomLoader, element: <EntryRoom /> },
           {
@@ -463,6 +474,134 @@ async function mountAccountEntry({
   expect(accountSessions()).toHaveLength(2);
   return { router, view };
 }
+
+const roomEntryFailureRequests = [
+  { entryPoint: "quick", request: "作成POST" },
+  { entryPoint: "lobby-join", request: "ロビー取得GET" },
+  { entryPoint: "lobby-join", request: "ロビー参加POST" },
+  { entryPoint: "invitation", request: "招待取得GET" },
+  { entryPoint: "invitation", request: "招待参加POST" },
+] as const;
+
+test.each(
+  roomEntryFailureRequests.flatMap(({ entryPoint, request }) =>
+    ["通信失敗", "不正JSON"].flatMap((failure) =>
+      ["入室の失敗", "フォーカス確認"].map((first) => ({ entryPoint, request, failure, first })),
+    ),
+  ),
+)(
+  "$request の $failure は $first が先着しても同じ本人に再試行を案内する",
+  async ({ entryPoint, request, failure, first }) => {
+    const roomReadFails = request.endsWith("GET");
+    const { router, view } = await mountAccountEntry({
+      entryPoint,
+      instanceId: request === "ロビー取得GET" ? room.instanceId : undefined,
+    });
+    const initialPath = router.state.location.pathname;
+    const invitation = entryPoint === "invitation";
+    const quick = entryPoint === "quick";
+    const getRoom = () =>
+      requests.findLast(({ url }) => url === `/api${roomPath}?stamps=1&eliminatedHands=1`)!;
+    const posts = () =>
+      requests.filter(
+        ({ url }) =>
+          url === (quick ? "/api/rooms?snapshot=1" : `/api${roomPath}/players?snapshot=1`),
+      );
+    const message = quick
+      ? "ルームを作成できませんでした。通信を確認して、もう一度お試しください。"
+      : "ルームに参加できませんでした。通信を確認して、もう一度お試しください。";
+    accountSessions()[1]!.respond({ user: entryUser }, 200, sessionHeaders);
+    await flush();
+    if (request === "招待参加POST") {
+      getRoom().respond(snapshot);
+      await flush();
+    }
+
+    const failed = roomReadFails ? getRoom() : posts()[0]!;
+    const respondToFailure = () => {
+      if (failure === "通信失敗") failed.reject(new TypeError("Failed to fetch"));
+      else failed.respond(undefined, roomReadFails ? 200 : 201);
+    };
+    act(() => window.dispatchEvent(new Event("focus")));
+    const confirmFocus = () =>
+      accountSessions()[2]!.respond({ user: entryUser }, 200, sessionHeaders);
+    const replies =
+      first === "入室の失敗" ? [respondToFailure, confirmFocus] : [confirmFocus, respondToFailure];
+    replies[0]!();
+    await flush();
+    expect(view.textContent).not.toContain(message);
+    replies[1]!();
+    await flush();
+    expect(view.querySelector('[role="alert"]')?.textContent).toBe(message);
+    expect(readRoomMembershipToken(room.id)).toBeNull();
+    expect(router.state.location.pathname).toBe(initialPath);
+    expect(posts()).toHaveLength(roomReadFails ? 0 : 1);
+
+    press(view, quick ? "CPUと遊ぶ" : "参加する");
+    accountSessions()[3]!.respond({ user: entryUser }, 200, sessionHeaders);
+    await flush();
+    if (invitation || roomReadFails) {
+      getRoom().respond(snapshot);
+      await flush();
+    }
+    const member = quick
+      ? currentMembership
+      : { ...currentMembership, playerId: room.players[1]!.id, role: "player" as const };
+    posts()
+      .at(-1)!
+      .respond(
+        {
+          ...entry,
+          membership: { playerId: member.playerId, role: member.role, token },
+          currentMembership: member,
+        },
+        201,
+      );
+    await flush();
+    expect(view.querySelector("output")?.textContent).toBe(member.playerId);
+    expect(readRoomMembershipToken(room.id)).toBe(token);
+    expect(router.state.location.pathname).toBe(roomPath);
+  },
+);
+
+test.each(["別セッションの確定待ち", "別セッションへの切替後", "遷移先の取得中"])(
+  "フォーカス確認に重なった古い失敗は%sに表示しない",
+  async (boundary) => {
+    const other = Promise.withResolvers<null>();
+    const { router, view } = await mountAccountEntry({ otherLoader: () => other.promise });
+    accountSessions()[1]!.respond({ user: entryUser }, 200, sessionHeaders);
+    await flush();
+    act(() => window.dispatchEvent(new Event("focus")));
+    if (boundary === "遷移先の取得中") {
+      act(() => view.querySelector<HTMLAnchorElement>('a[href="/other"]')!.click());
+      expect(router.state.navigation.location?.pathname).toBe("/other");
+    }
+    const fail = () => roomCreations()[0]!.reject(new TypeError("Failed to fetch"));
+    const verifyFocus = () =>
+      accountSessions()[2]!.respond(
+        { user: entryUser },
+        200,
+        boundary === "遷移先の取得中"
+          ? sessionHeaders
+          : { "X-Supporter-Viewer-Ref": "other-session" },
+      );
+    const replies =
+      boundary === "別セッションへの切替後" ? [verifyFocus, fail] : [fail, verifyFocus];
+    replies[0]!();
+    await flush();
+    replies[1]!();
+    await flush();
+    expect(view.querySelector('[role="alert"]')).toBeNull();
+    expect(readRoomMembershipToken(room.id)).toBeNull();
+    expect(router.state.location.pathname).toBe(lobbyPath);
+    expect(roomCreations()).toHaveLength(1);
+    if (boundary === "遷移先の取得中") {
+      other.resolve(null);
+      await flush();
+      expect(router.state.location.pathname).toBe("/other");
+    }
+  },
+);
 
 test.each([
   { label: "CPU待機室", entryPoint: "quick", existing: null, expected: null },
