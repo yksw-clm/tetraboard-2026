@@ -1075,3 +1075,73 @@ test.each(["/users/@ab", "/users/@%2Fabc", "/users/@unknown"])(
     expect(ratings()).toHaveLength(0);
   },
 );
+
+test("公開ヘッダーを再照合し、同じ版の再転送を避けて60秒で表示を止める", async () => {
+  const { view } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  const metadataPath = `/api${pagePath}/header`;
+  const imageUrl = `${metadataPath}/30000000-0000-4000-8000-000000000003`;
+  const metadata = () => requests.filter(({ url }) => url === metadataPath);
+  const files = () => requests.filter(({ url }) => url === imageUrl);
+  const header = () =>
+    view.querySelector<HTMLImageElement>('img[alt="プロフィールのヘッダー画像"]');
+  expect(view.querySelector("h1")?.textContent).toBe("公開プレイヤー");
+  expect(metadata()[0]?.init).toMatchObject({ credentials: "omit", cache: "no-store" });
+  metadata()[0]!.respond({ imageUrl });
+  await flush();
+  files()[0]!.respond("image", 200, { "Content-Type": "image/webp" });
+  await flush();
+  expect(header()?.getAttribute("src")).toStartWith("blob:");
+  expect(header()?.width).toBe(1200);
+  expect(header()?.height).toBe(300);
+
+  clock.advance(45_000);
+  metadata()[1]!.respond({ imageUrl });
+  await flush();
+  expect(header()).not.toBeNull();
+  expect(files()).toHaveLength(1);
+  clock.advance(59_999);
+  expect(header()).not.toBeNull();
+  clock.advance(1);
+  expect(header()).toBeNull();
+  expect(view.querySelector("h1")?.textContent).toBe("公開プレイヤー");
+
+  act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+  expect(header()).toBeNull();
+  metadata()[2]!.respond({ imageUrl });
+  metadata()[3]!.respond({}, 404);
+  await flush();
+  expect(header()).toBeNull();
+  expect(files()).toHaveLength(1);
+  expect(view.querySelector("h1")?.textContent).toBe("公開プレイヤー");
+});
+
+test("公開プロフィールが切り替わると前の画像の遅着を破棄する", async () => {
+  const { view, router } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  const previousMeta = `/api${pagePath}/header`;
+  const previousImage = `${previousMeta}/30000000-0000-4000-8000-000000000003`;
+  requests.find(({ url }) => url === previousMeta)!.respond({ imageUrl: previousImage });
+  await flush();
+  const oldFile = requests.find(({ url }) => url === previousImage)!;
+
+  await act(async () => {
+    await router.navigate(otherUsernamePath);
+  });
+  profiles()
+    .at(-1)!
+    .respond({ ...player("four-reversi", otherId), name: "移動先のプレイヤー" });
+  await flush();
+  expect(oldFile.init.signal?.aborted).toBe(true);
+  oldFile.respond("stale image", 200, { "Content-Type": "image/webp" });
+  requests.find(({ url }) => url === `/api${otherPath}/header`)!.respond({ imageUrl: null });
+  await flush();
+  expect(view.querySelector('img[alt="プロフィールのヘッダー画像"]')).toBeNull();
+  expect(view.querySelector("h1")?.textContent).toBe("移動先のプレイヤー");
+});

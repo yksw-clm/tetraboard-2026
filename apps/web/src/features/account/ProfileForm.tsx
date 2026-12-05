@@ -25,12 +25,14 @@ export function ProfileForm({
   setup,
   onSaved,
   onBusyChange,
+  locked = false,
   theme = "default",
 }: {
   user: AccountProfile;
   setup: boolean;
   onSaved?: (profile: AccountProfile) => void;
   onBusyChange?: (busy: boolean) => void;
+  locked?: boolean;
   theme?: AppTheme;
 }) {
   const frame = useOwnAvatarFrame();
@@ -63,11 +65,12 @@ export function ProfileForm({
     canRemoveImage,
     saveBeforeLink,
   } = useProfileDraft({ user, setup, onSaved });
-  const busy = draftBusy || linkBusy;
+  const formBusy = draftBusy || linkBusy;
+  const busy = formBusy || locked;
   useEffect(() => {
-    onBusyChange?.(busy);
+    onBusyChange?.(formBusy);
     return () => onBusyChange?.(false);
-  }, [busy, onBusyChange]);
+  }, [formBusy, onBusyChange]);
   function requireLink(feature: string) {
     if (!busy && user.isGuest) {
       beginRegistrationEntry("profile-edit");
@@ -84,7 +87,7 @@ export function ProfileForm({
     <>
       <form
         onSubmit={(e) => {
-          if (linkBusy) e.preventDefault();
+          if (linkBusy || locked) e.preventDefault();
           else void submit(e);
         }}
         noValidate

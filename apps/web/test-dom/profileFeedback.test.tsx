@@ -5,8 +5,18 @@ import { convertAvatar } from "../src/features/account/accountApi";
 import { convertFeedbackImage } from "../src/features/feedback/feedbackApi";
 import { profile } from "../test/fixtures/account";
 import { act, flush, renderHook, requests, wrap } from "./harness";
-import { closed, draws, encoded, holdImage, setEncoded, setImage } from "./imageBoundary";
+import {
+  closed,
+  draws,
+  encoded,
+  holdImage,
+  installImageBoundary,
+  setEncoded,
+  setImage,
+} from "./imageBoundary";
 import type { FormEvent } from "react";
+
+installImageBoundary();
 
 const event = { preventDefault() {} } as FormEvent;
 const file = () => new File(["image"], "image.png", { type: "image/png" });

@@ -1,3 +1,4 @@
+import { publicProfileHeaderRoutes } from "./routes/profileHeaderRoutes";
 import { adminGoogleReauthCode, adminGoogleReauthPath } from "@tetraboard/protocol";
 import { registrationEntryRoutes } from "./usageEvents/registrationRoutes";
 import { matchmakingRoutes } from "./routes/matchmaking";
@@ -79,6 +80,7 @@ api.route("/", badgeNotificationRoutes);
 api.route("/", notificationRoutes);
 api.route("/", formationStatsRoutes);
 api.route("/", playerProfileRoutes);
+api.route("/", publicProfileHeaderRoutes);
 api.route("/", avatarFrameRoutes);
 api.route("/", rankingRoutes);
 api.route("/", deletionRoutes);

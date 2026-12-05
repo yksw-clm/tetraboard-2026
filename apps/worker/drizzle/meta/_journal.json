@@ -155,6 +155,13 @@
       "when": 1796435803791,
       "tag": "0021_supporter_avatar_frames",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1796465374616,
+      "tag": "0022_profile_headers",
+      "breakpoints": true
     }
   ]
 }

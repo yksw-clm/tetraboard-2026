@@ -18,6 +18,7 @@
     "./legal-consent": "./src/legalConsent.ts",
     "./legal-pages": "./src/legalPages.ts",
     "./privacy": "./src/privacy.ts",
+    "./profile-header": "./src/profileHeader.ts",
     "./visits": "./src/visits.ts",
     "./visit-schema": "./src/visitSchema.ts"
   },
