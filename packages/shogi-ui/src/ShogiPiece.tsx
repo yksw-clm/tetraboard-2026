@@ -2,6 +2,8 @@ import type { HandPieceKind, PieceKind } from "./shogiUiTypes";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { ShogiPieceDirection } from "./shogiBoardPresentation";
 import { shogiImageStore, shogiPieceImage } from "./shogiPieceImages";
+import { useShogiAppearance } from "./ShogiAppearanceProvider";
+
 const rotationClasses: Record<ShogiPieceDirection, string> = {
   up: "",
   down: "",
@@ -27,7 +29,10 @@ export function ShogiPiece({
   direction,
   royalKing = false,
 }: ShogiPieceProps) {
-  const { src, name } = shogiPieceImage(kind, promoted, deadKing, direction, royalKing);
+  const { sprites, onPieceError } = useShogiAppearance();
+  const { src, name } = shogiPieceImage(kind, promoted, deadKing, direction, royalKing, sprites);
+  if (onPieceError)
+    return <ShogiPieceBitmap key={src} src={src} direction={direction} onError={onPieceError} />;
   return <PreparedShogiPiece key={src} src={src} name={name} direction={direction} />;
 }
 

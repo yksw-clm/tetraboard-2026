@@ -11,6 +11,8 @@ import {
   type Ref,
 } from "react";
 import { boardImageUrl } from "./boardImage";
+import { useShogiAppearance } from "./ShogiAppearanceProvider";
+import { shogiAppearances } from "./shogiAppearance";
 import { RoomBoardGroup } from "./RoomBoardGroup";
 import { FourShogiHand } from "./FourShogiHand";
 import { ShogiBoardSquareLines } from "./ShogiBoardSquareLines";
@@ -66,7 +68,7 @@ const boardSizing = [
 ].join(" ");
 
 const coordinateLabelClasses =
-  "pointer-events-none absolute grid place-items-center select-none font-semibold leading-none tabular-nums text-[#3b260c] text-[length:var(--shogi-coordinate-space)]";
+  "pointer-events-none absolute grid place-items-center select-none font-semibold leading-none tabular-nums text-[length:var(--shogi-coordinate-space)]";
 
 const standardLayout = [
   "[--player-height:68px] [@media(max-width:767px)]:[--player-height:52px]",
@@ -141,6 +143,8 @@ export function FourShogiBoardLayout({
   formationNotice,
   onFormationNoticeDismiss,
 }: FourShogiBoardLayoutProps<FourShogiAction>) {
+  const { id: appearanceId } = useShogiAppearance();
+  const appearance = shogiAppearances[appearanceId];
   const layout = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -395,7 +399,10 @@ export function FourShogiBoardLayout({
   }
 
   const lastAction = game.lastMove?.action;
-  const pieceScale = standard ? 0.86 : 0.82;
+  const layoutPieceScale = standard
+    ? shogiAppearances.classic.standardScale
+    : shogiAppearances.classic.fourPlayerScale;
+  const pieceScale = standard ? appearance.standardScale : appearance.fourPlayerScale;
   const sideways = viewerSide === "west" || viewerSide === "east";
   const coordinates = Array.from({ length: 9 }, (_, index) => {
     const top = shogiBoardPosition({ x: index, y: 0 }, viewerSide);
@@ -413,7 +420,7 @@ export function FourShogiBoardLayout({
       data-testid="shogi-board-layout"
       style={
         {
-          "--shogi-piece-scale": pieceScale,
+          "--shogi-piece-scale": layoutPieceScale,
           ...(compact && {
             "--shogi-board-width": "var(--shogi-compact-width, 73cqw)",
             "--shogi-side-width": "max(0px, calc(13cqw - 8px))",
@@ -457,18 +464,31 @@ export function FourShogiBoardLayout({
       <div
         ref={boardRef}
         data-testid="shogi-board"
-        className="[grid-area:board] relative w-[var(--shogi-board-width)] aspect-square place-self-center bg-[#cb8900] bg-cover bg-center shadow-[0_8px_24px_#71531c25]"
-        style={{ backgroundImage: `url("${boardImageUrl}")` }}
+        className="[grid-area:board] relative w-[var(--shogi-board-width)] aspect-square place-self-center bg-cover bg-center shadow-[0_8px_24px_#71531c25]"
+        style={{
+          backgroundColor: appearance.face,
+          backgroundImage: appearanceId === "classic" ? `url("${boardImageUrl}")` : undefined,
+        }}
         role="group"
         aria-label={standard ? "将棋の盤面" : "四人将棋の盤面"}
       >
         <div
           ref={grid}
+          style={
+            {
+              "--shogi-piece-width":
+                "calc(var(--shogi-board-width) * var(--shogi-square-piece-ratio))",
+              "--shogi-square-piece-ratio": `calc((1 - 2 * var(--shogi-board-margin)) * ${pieceScale} / 9)`,
+              "--shogi-square-hover": appearance.hover,
+              "--shogi-last-to": appearance.lastTo,
+            } as CSSProperties
+          }
           className="absolute inset-[calc(var(--shogi-board-margin)*100%)] isolate grid grid-cols-9 grid-rows-9"
         >
           <div
             aria-hidden="true"
             data-testid="shogi-coordinates-top"
+            style={{ color: appearance.coordinates }}
             className={`${coordinateLabelClasses} bottom-full left-0 h-[var(--shogi-coordinate-space)] w-full grid-cols-9`}
           >
             {coordinates.map(({ top }) => (
@@ -478,6 +498,7 @@ export function FourShogiBoardLayout({
           <div
             aria-hidden="true"
             data-testid="shogi-coordinates-right"
+            style={{ color: appearance.coordinates }}
             className={`${coordinateLabelClasses} top-0 left-full h-full w-[var(--shogi-coordinate-space)] grid-rows-9`}
           >
             {coordinates.map(({ right }) => (
@@ -516,6 +537,14 @@ export function FourShogiBoardLayout({
               drag?.selection.type === "movePiece" &&
               shogiSamePosition(drag.selection.from, position);
             const checked = piece?.kind === "king" && !dead && checkState?.[piece.side];
+            const highlight = checked
+              ? appearance.check
+              : selectedSquare
+                ? appearance.selection
+                : lastFrom
+                  ? appearance.lastFrom
+                  : null;
+            const dot = forbiddenDestination ? appearance.forbidden : appearance.legal;
             const pieceLabel = piece
               ? `${shogiSideNames[piece.side]}の${piece.kind === "king" && dead ? "裏王" : piece.promoted ? (piece.kind === "rook" ? "龍" : piece.kind === "bishop" ? "馬" : piece.kind === "silver" ? "成銀" : piece.kind === "knight" ? "成桂" : piece.kind === "lance" ? "成香" : "と金") : shogiPieceNames[piece.kind]}`
               : "空き";
@@ -561,17 +590,31 @@ export function FourShogiBoardLayout({
                 {pendingTo && (
                   <span
                     aria-hidden="true"
-                    className={`${highlightBounds} box-border border-2 border-dashed border-[#9c6f14]`}
+                    className={`${highlightBounds} box-border border-2 border-dashed`}
+                    style={{ borderColor: appearance.pending }}
                   />
                 )}
                 <span
                   aria-hidden="true"
                   data-testid="shogi-square-highlight"
-                  className={`${highlightBounds} ${checked ? "bg-[#e93f3540] shadow-[inset_0_0_0_2px_#b84625]" : selectedSquare ? "bg-[#ffeb8980] shadow-[inset_0_0_0_2px_#9c6f14]" : lastFrom ? "bg-[#54361870]" : canSelect || destination ? "group-hover/shogi-piece:bg-[#fff0b735]" : ""}${lastTo ? " ring-[3px] ring-inset ring-[#ffad32]" : ""}`}
+                  style={
+                    highlight
+                      ? ({
+                          backgroundColor: highlight.fill,
+                          "--shogi-highlight-border": highlight.border ?? undefined,
+                        } as CSSProperties)
+                      : undefined
+                  }
+                  className={`${highlightBounds}${highlight?.border ? " shadow-[inset_0_0_0_2px_var(--shogi-highlight-border)]" : ""}${!highlight && (canSelect || destination) ? " group-hover/shogi-piece:bg-(--shogi-square-hover)" : ""}${lastTo ? " ring-[3px] ring-inset ring-(--shogi-last-to)" : ""}`}
                 />
                 {piece && (
                   <span
-                    className={`relative pointer-events-none ${dead && piece.kind !== "king" ? "opacity-55" : ""} ${dragging ? "invisible" : canSelect || selectedSquare ? shogiPieceLiftClasses(!!selectedSquare) : ""}`}
+                    style={
+                      dead && piece.kind !== "king"
+                        ? { opacity: appearance.eliminatedOpacity }
+                        : undefined
+                    }
+                    className={`relative pointer-events-none ${dragging ? "invisible" : canSelect || selectedSquare ? shogiPieceLiftClasses(!!selectedSquare) : ""}`}
                   >
                     <span data-board-piece={`${position.x},${position.y}`} className="block">
                       <ShogiPiece
@@ -587,7 +630,13 @@ export function FourShogiBoardLayout({
                 {(destination || forbiddenDestination) && (
                   <span
                     aria-hidden="true"
-                    className={`absolute size-[18%] rounded-full ring-1 pointer-events-none ${forbiddenDestination ? "bg-[#e93f35b0] ring-[#fff0edc7]" : "bg-[#267541b0] ring-[#f6ffd8c7]"}`}
+                    className="absolute size-[18%] rounded-full ring-1 ring-(--shogi-dot-border) pointer-events-none"
+                    style={
+                      {
+                        backgroundColor: dot.fill,
+                        "--shogi-dot-border": dot.border,
+                      } as CSSProperties
+                    }
                   />
                 )}
                 <ShogiBoardSquareLines x={x} y={y} />
@@ -650,3 +699,5 @@ export function FourShogiBoardLayout({
     board
   );
 }
+
+export { ShogiAppearanceProvider } from "./ShogiAppearanceProvider";

@@ -1,3 +1,4 @@
+import { ShogiRoomAppearance } from "./ShogiRoomAppearance";
 import { roomMatchKind } from "@tetraboard/protocol";
 import { roomBoardMotion } from "./boardMotion";
 import { useBoardRotation } from "./useBoardRotation";
@@ -113,7 +114,7 @@ export function ShogiRoomView({
       )}
     </>
   );
-  return (
+  const view = (
     <RoomViewShell
       session={session}
       operationNotice={session.moveNotice}
@@ -209,5 +210,10 @@ export function ShogiRoomView({
         room.game.eliminations.some((entry) => entry.side === session.self?.side)
       }
     />
+  );
+  return (
+    <ShogiRoomAppearance page={room.instanceId} standard>
+      {view}
+    </ShogiRoomAppearance>
   );
 }

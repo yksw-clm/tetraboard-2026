@@ -1,12 +1,29 @@
 import { Label, Switch } from "@heroui/react";
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { browserSettings } from "../browserSettings";
 import { useBrowserSettings } from "../useBrowserSettings";
 import { roomSounds } from "../soundEffects";
 import { AppButton } from "./AppButton";
 import { AppDialog } from "./AppDialog";
 import { AppIcon } from "./AppIcon";
+import type { ShogiAppearanceSettingProps } from "./ShogiAppearanceSetting";
 import type { AppTheme } from "./appTheme";
+
+const ShogiAppearanceSetting = lazy(() =>
+  import("./ShogiAppearanceSetting").catch(() => ({
+    default: ({ children }: ShogiAppearanceSettingProps) => children(false),
+  })),
+);
+
+function renderStorageScope(shogiAppearanceVisible: boolean) {
+  return (
+    <p className="mt-4 text-xs leading-relaxed text-muted">
+      {shogiAppearanceVisible
+        ? "効果音・スタンプ表示・着手アニメーションは、このブラウザで共通の設定です。将棋の盤と駒は、このブラウザにアカウントごとに保存します。"
+        : "このブラウザで共通の設定です。"}
+    </p>
+  );
+}
 
 export function SettingsStorageNotice() {
   const { storageError } = useBrowserSettings();
@@ -44,12 +61,14 @@ export function BrowserSettingsButton({
   isOpen,
   onOpenChange,
   disabled = false,
+  shogiAppearance = true,
 }: {
   theme?: AppTheme;
   compact?: boolean;
   isOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   disabled?: boolean;
+  shogiAppearance?: boolean;
 }) {
   const [localOpen, setLocalOpen] = useState(false);
   const open = isOpen ?? localOpen;
@@ -117,7 +136,13 @@ export function BrowserSettingsButton({
               </Switch.Content>
             </Switch>
           </div>
-          <p className="mt-4 text-xs leading-relaxed text-muted">このブラウザで共通の設定です。</p>
+          {shogiAppearance ? (
+            <Suspense fallback={renderStorageScope(false)}>
+              <ShogiAppearanceSetting>{renderStorageScope}</ShogiAppearanceSetting>
+            </Suspense>
+          ) : (
+            renderStorageScope(false)
+          )}
           <p className="mt-2 text-xs leading-relaxed text-muted">
             音が出ない場合は、画面を操作し、端末の音量・消音設定を確認してください。
           </p>

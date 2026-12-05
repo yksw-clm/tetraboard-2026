@@ -70,6 +70,7 @@ export function RoomInfo({
         <BrowserSettingsButton
           compact
           theme={gameThemes[room.settings.game]}
+          shogiAppearance={room.settings.game === "shogi" || room.settings.game === "four-shogi"}
           isOpen={settingsOpen}
           onOpenChange={onSettingsOpenChange}
           disabled={settingsDisabled}
@@ -187,7 +188,13 @@ export function RoomInfoCard({
           >
             #{roomId}
           </Chip>
-          {settingsAction ?? <BrowserSettingsButton compact theme={gameThemes[settings.game]} />}
+          {settingsAction ?? (
+            <BrowserSettingsButton
+              compact
+              theme={gameThemes[settings.game]}
+              shogiAppearance={settings.game === "shogi" || settings.game === "four-shogi"}
+            />
+          )}
         </div>
       </div>
       {roomName !== undefined && <p className="text-sm font-semibold wrap-anywhere">{roomName}</p>}

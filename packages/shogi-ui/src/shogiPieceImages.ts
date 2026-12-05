@@ -33,9 +33,10 @@ import downSilver from "../assets/down/down_silver.png";
 import downPromotedSilver from "../assets/down/down_prom_silver.png";
 import downPawn from "../assets/down/down_pawn.png";
 import downPromotedPawn from "../assets/down/down_prom_pawn.png";
+import type { ShogiAppearanceId } from "./shogiAppearance";
 import type { ShogiPieceDirection } from "./shogiBoardPresentation";
 
-const sprites = {
+export const classicSprites = {
   up: {
     king: upKing,
     royalKing: upRoyalKing,
@@ -73,6 +74,8 @@ const sprites = {
     promotedPawn: downPromotedPawn,
   },
 };
+export type ShogiSprites = typeof classicSprites;
+
 const names = {
   king: "玉",
   royalKing: "王",
@@ -97,6 +100,7 @@ export function shogiPieceImage(
   deadKing: boolean,
   direction: ShogiPieceDirection,
   royalKing = false,
+  sprites = classicSprites,
 ) {
   const sprite =
     kind === "king" && deadKing
@@ -130,16 +134,37 @@ const fourSpriteKeys = [
   "pawn",
   "promotedPawn",
 ] as const;
+function pieceUrls(sprites: ShogiSprites, standard: boolean): string[] {
+  return (["up", "down"] as const).flatMap((direction) =>
+    standard
+      ? Object.entries(sprites[direction])
+          .filter(([key]) => key !== "deadKing")
+          .map(([, src]) => src)
+      : fourSpriteKeys.map((key) => sprites[direction][key]),
+  );
+}
+
 export function prepareShogiAssets(standard = false): Promise<void> {
-  const urls = [
-    boardImageUrl,
-    ...(["up", "down"] as const).flatMap((direction) =>
-      standard
-        ? Object.entries(sprites[direction])
-            .filter(([key]) => key !== "deadKing")
-            .map(([, src]) => src)
-        : fourSpriteKeys.map((key) => sprites[direction][key]),
-    ),
-  ];
+  const urls = [boardImageUrl, ...pieceUrls(classicSprites, standard)];
   return Promise.all(urls.map((src) => shogiImageStore.prepare(src))).then(() => {});
+}
+
+export async function prepareShogiSprites(
+  sprites: ShogiSprites,
+  standard: boolean,
+): Promise<boolean> {
+  const urls = pieceUrls(sprites, standard);
+  await Promise.all(urls.map((src) => shogiImageStore.prepare(src, { retry: true })));
+  return urls.every((src) => shogiImageStore.getStatus(src) === "ready");
+}
+
+const spriteLoaders = {
+  futamoji: () => import("./sets/futamoji"),
+  dark: () => import("./sets/dark"),
+};
+
+export async function loadShogiSprites(
+  id: Exclude<ShogiAppearanceId, "classic">,
+): Promise<ShogiSprites> {
+  return (await spriteLoaders[id]()).sprites;
 }

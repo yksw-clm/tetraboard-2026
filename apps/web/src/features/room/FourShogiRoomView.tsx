@@ -1,3 +1,4 @@
+import { ShogiRoomAppearance } from "./ShogiRoomAppearance";
 import { roomMatchKind } from "@tetraboard/protocol";
 import { roomBoardMotion } from "./boardMotion";
 import { useBoardRotation } from "./useBoardRotation";
@@ -125,7 +126,7 @@ export function FourShogiRoomView({
       )}
     </>
   );
-  return (
+  const view = (
     <RoomViewShell
       session={session}
       operationNotice={session.moveNotice}
@@ -173,4 +174,5 @@ export function FourShogiRoomView({
       }
     />
   );
+  return <ShogiRoomAppearance page={room.instanceId}>{view}</ShogiRoomAppearance>;
 }

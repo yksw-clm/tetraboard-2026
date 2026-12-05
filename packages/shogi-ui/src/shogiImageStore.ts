@@ -25,9 +25,9 @@ export function createShogiImageStore() {
         if (subscribers.size === 0) listeners.delete(src);
       };
     },
-    prepare(src: string): Promise<void> {
+    prepare(src: string, { retry = false } = {}): Promise<void> {
       const existing = entries.get(src);
-      if (existing) return existing.preparation;
+      if (existing && !(retry && existing.status === "error")) return existing.preparation;
       const image = new Image();
       const entry: Entry = {
         status: "loading",
