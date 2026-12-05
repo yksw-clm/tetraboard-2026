@@ -84,6 +84,7 @@ export const playerProfileSchema = z.discriminatedUnion("kind", [
     name: z.string(),
     username: usernameSchema.nullable(),
     isGuest: z.boolean().optional(),
+    avatarFrame: z.literal("gold").optional(),
     profileMessage: profileDetailsSchema.shape.profileMessage.optional(),
     favoriteGames: profileDetailsSchema.shape.favoriteGames.optional(),
     shogiRating: publicShogiRatingSchema.optional(),

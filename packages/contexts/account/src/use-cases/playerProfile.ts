@@ -40,6 +40,7 @@ export interface PlayerProfilePorts {
   policy: ProfilePolicy;
   validProfile(profile: PublicProfileInput): boolean;
   source(target: PlayerProfileAppearanceQuery): Promise<ProfileSource>;
+  avatarFrame(accountId: string): Promise<boolean>;
   stats(accountId: string, game: GameId): Promise<AccountStats>;
   rating(accountId: string, game: GameId): Promise<ProfileRating | undefined>;
   shogiRating(accountId: string): Promise<AccountCard["shogiRating"]>;
@@ -134,6 +135,7 @@ async function readAccountCard(
     target.game === "reversi" && target.includeReversiRating === "1" && !profile.isAnonymous
       ? await r.reversiRating(accountId)
       : undefined;
+  const showAvatarFrame = !profile.isAnonymous && (await r.avatarFrame(accountId));
   return {
     kind: "account",
     ...(profile.isAnonymous ? { isGuest: true } : {}),
@@ -141,6 +143,7 @@ async function readAccountCard(
     name: profile.name,
     username: profile.username,
     avatarUrl: profile.avatarUrl,
+    ...(showAvatarFrame ? { avatarFrame: "gold" } : {}),
     ...(target.includeDetails === "1" && !profile.isAnonymous
       ? { profileMessage: profile.profileMessage, favoriteGames: profile.favoriteGames }
       : {}),

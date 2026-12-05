@@ -138,6 +138,9 @@ export function queueDeletionStatements(
     db
       .prepare(`DELETE FROM deletion_challenges WHERE account_id=?1 AND ${acceptedDeletionSql}`)
       .bind(accountId, batchReceipt),
+    db
+      .prepare(`DELETE FROM supporter_avatar_frames WHERE account_id=?1 AND ${acceptedDeletionSql}`)
+      .bind(accountId, batchReceipt),
   ];
 }
 

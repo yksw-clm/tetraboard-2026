@@ -1,7 +1,9 @@
 import type { SupporterMembership, SupporterOffer } from "@tetraboard/protocol";
+import { Description, Label, Switch } from "@heroui/react";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
 import { canManageSupporter, supporterContact } from "../supporter/supporterApi";
+import type { useSupporterAvatarFrame } from "./useSupporterAvatarFrame";
 
 const jstDate = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" });
 const jstDateTime = new Intl.DateTimeFormat("ja-JP", {
@@ -126,5 +128,56 @@ export function SupporterNavigation({
           </>
         )}
     </>
+  );
+}
+
+export function SupporterAvatarFrameSetting({
+  available,
+  enabled,
+  saving,
+  loadFailed,
+  saveStatus,
+  retry,
+  save,
+}: ReturnType<typeof useSupporterAvatarFrame>) {
+  if (loadFailed)
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <p role="status">金色の枠の設定を読み込めませんでした。</p>
+        <AppButton appearance="secondary" onPress={retry}>
+          再試行
+        </AppButton>
+      </div>
+    );
+  if (!available) return null;
+  return (
+    <div className="flex w-full min-w-0 max-w-[560px] flex-col gap-2">
+      <Switch
+        aria-label="アイコンに金色の枠を付ける"
+        isSelected={enabled}
+        isDisabled={saving}
+        onChange={(enabled) => void save(enabled)}
+        className="w-full [--switch-control-bg-checked:var(--color-brand)] [--switch-control-bg-checked-hover:var(--color-brand-hover)]"
+      >
+        <Switch.Content className="w-full min-h-12 justify-between gap-3 rounded-control text-sm">
+          <Label className="text-ink font-[650]">アイコンに金色の枠を付ける</Label>
+          <Switch.Control>
+            <Switch.Thumb />
+          </Switch.Control>
+        </Switch.Content>
+        <Description className="ps-0 text-sm leading-relaxed text-muted">
+          オンの間は、ログインしていない人を含め、公開プロフィールとプレイヤー情報カードでアイコンに金色の枠が付き、サポーターであることが分かります。
+        </Description>
+      </Switch>
+      {saveStatus && (
+        <p className="text-sm" role="status">
+          {saveStatus === "failed"
+            ? "設定を保存できませんでした。"
+            : enabled
+              ? "金色の枠を表示しています。ほかの人にも見えます。"
+              : "金色の枠を表示していません。"}
+        </p>
+      )}
+    </div>
   );
 }
