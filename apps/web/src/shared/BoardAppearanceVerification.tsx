@@ -39,10 +39,17 @@ export default function BoardAppearanceVerification({
   const selected = profileId && prepared ? saved : "classic";
   const shogiSprites = typeof prepared === "object" ? prepared : undefined;
   const assetsPending = prepared === undefined;
-  const pending = saved !== "classic" && (checking || assetsPending);
+  const pending = checking || assetsPending;
 
   useLayoutEffect(() => {
-    publish({ profileId, expires, select, selected, shogiSprites, pending, assetsPending });
+    publish({
+      profileId,
+      expires,
+      select,
+      appearance: { selected, shogiSprites },
+      pending,
+      assetsPending,
+    });
   }, [profileId, expires, select, selected, shogiSprites, pending, assetsPending, publish]);
   return null;
 }

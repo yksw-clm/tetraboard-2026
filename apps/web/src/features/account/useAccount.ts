@@ -4,6 +4,7 @@ import type { AccountRecoveryResult } from "./accountRequestScope";
 import type { ReadRoomEntrySession, RoomEntryAccountScope } from "./accountApi";
 
 export type SupporterSession = Readonly<{ profileId: string; viewerRef: string }>;
+export type BoardFocusRecheck = Readonly<{ session: SupporterSession; deadline: number }>;
 
 export const AccountContext = createContext<{
   user: AccountProfile | null;
@@ -13,6 +14,9 @@ export const AccountContext = createContext<{
   generation?: number;
   sessionViewerRef?: string;
   supporterSession?: SupporterSession;
+  // 本人照会中は直前に描画した盤との照合にだけ使います。
+  boardFocusRecheck?: BoardFocusRecheck;
+  boardHistory?: Readonly<{ hidden: boolean }>;
   isCurrentSupporterSession?: (session: SupporterSession) => boolean;
   roomEntrySessionChanged?: boolean;
   roomEntryScope?: () => RoomEntryAccountScope;

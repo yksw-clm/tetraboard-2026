@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { GameId } from "@tetraboard/protocol/games";
-import { AccountContext, useAccount } from "../features/account/useAccount";
+import { useLocation } from "react-router";
+import { AccountContext, useAccount, type SupporterSession } from "../features/account/useAccount";
 import {
   accountRequestGeneration,
   isCurrentAccountRequest,
@@ -9,9 +10,11 @@ import type { BoardAppearanceFamily } from "./boardAppearance";
 import { boardAppearanceFamily } from "./boardAppearanceFamily";
 import { useSavedBoardAppearance } from "./boardAppearanceSettings";
 import {
+  BoardAppearanceDisplayContext,
   BoardAppearanceSettingsContext,
   boardAppearanceVerification,
   loadBoardAppearanceVerification,
+  type BoardAppearanceDisplay,
   type VerifiedBoardAppearance,
 } from "./useBoardAppearanceSettings";
 
@@ -29,7 +32,7 @@ export function BoardAppearanceProvider({
   const account = useContext(AccountContext);
   const family = boardAppearanceFamily(game);
   return account && family ? (
-    <AccountBoardAppearance family={family} page={page} standardShogi={game === "shogi"}>
+    <AccountBoardAppearance family={family} page={page} game={game}>
       {children}
     </AccountBoardAppearance>
   ) : (
@@ -40,12 +43,12 @@ export function BoardAppearanceProvider({
 function AccountBoardAppearance({
   family,
   page,
-  standardShogi,
+  game,
   children,
 }: {
   family: BoardAppearanceFamily;
   page: string;
-  standardShogi: boolean;
+  game: GameId;
   children: ReactNode;
 }) {
   const {
@@ -53,6 +56,8 @@ function AccountBoardAppearance({
     generation = accountRequestGeneration(),
     sessionViewerRef,
     supporterSession,
+    boardFocusRecheck,
+    boardHistory,
     roomEntrySessionChanged,
     loading,
     error,
@@ -66,6 +71,11 @@ function AccountBoardAppearance({
     [user, generation, sessionViewerRef, confirmed],
   );
   const scope = supporterSession ?? fallbackScope;
+  const { pathname } = useLocation();
+  const view = useMemo(
+    () => ({ pathname, page, game, boardHistory }),
+    [pathname, page, game, boardHistory],
+  );
   const [boardVisible, setBoardVisible] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [verification, setVerification] = useState<
@@ -73,11 +83,17 @@ function AccountBoardAppearance({
   >();
   const [snapshot, setSnapshot] = useState<{
     scope: typeof scope;
-    family: BoardAppearanceFamily;
+    view: typeof view;
     settings: VerifiedBoardAppearance;
   }>();
+  const [applied, setApplied] = useState<{
+    session: SupporterSession;
+    view: typeof view;
+    appearance: BoardAppearanceDisplay;
+    expires: number;
+  }>();
   const loadedVerification = boardAppearanceVerification(scope);
-  const eligible = confirmed && Boolean(user?.profileId);
+  const eligible = confirmed && Boolean(user?.profileId) && !boardHistory?.hidden;
   const saved = useSavedBoardAppearance(
     eligible && sessionViewerRef && isCurrentAccountRequest(generation)
       ? (user?.profileId ?? null)
@@ -101,59 +117,127 @@ function AccountBoardAppearance({
   }, [eligible, loadedVerification, scope, verification]);
 
   const publish = useCallback(
-    (settings: VerifiedBoardAppearance) => setSnapshot({ scope, family, settings }),
-    [scope, family],
+    (settings: VerifiedBoardAppearance) => setSnapshot({ scope, view, settings }),
+    [scope, view],
   );
+  if (
+    snapshot &&
+    (snapshot.view !== view ||
+      (snapshot.scope !== scope && snapshot.scope !== boardFocusRecheck?.session))
+  )
+    setSnapshot(undefined);
+
+  // eslint-disable-next-line react/purity -- タイマーが遅れても期限切れの表示を防ぎます。
+  const now = Date.now();
+  // eslint-disable-next-line react/purity -- 本人照会をやり直しても最初の照会からの上限を守ります。
+  const recheckTime = performance.now();
   const settings =
     eligible &&
     snapshot?.scope === scope &&
-    snapshot.family === family &&
+    snapshot.view === view &&
     isCurrentAccountRequest(generation) &&
-    // eslint-disable-next-line react/purity -- 照会タイマーが遅れても期限切れの表示を防ぎます。
-    snapshot.settings.expires > Date.now()
+    snapshot.settings.expires > now
       ? snapshot.settings
       : null;
+  const retained =
+    boardFocusRecheck &&
+    recheckTime < boardFocusRecheck.deadline &&
+    loading &&
+    !boardHistory?.hidden &&
+    applied?.view === view &&
+    applied.session === boardFocusRecheck.session &&
+    applied.expires > now
+      ? applied
+      : undefined;
   const waiting =
     loading ||
-    (!roomEntrySessionChanged &&
+    ((!roomEntrySessionChanged || boardHistory) &&
       eligible &&
       Boolean(sessionViewerRef) &&
-      saved !== "classic" &&
+      (saved !== "classic" || boardHistory) &&
       verification !== "failed" &&
       (settings?.pending ?? true));
-  const [displayedPage, setDisplayedPage] = useState<string>();
-  if (!waiting && displayedPage !== page) setDisplayedPage(page);
+  const [displayedView, setDisplayedView] = useState<typeof view>();
+  if (!waiting && !boardHistory?.hidden && displayedView !== view) setDisplayedView(view);
+  const pending = Boolean(boardHistory?.hidden || (waiting && displayedView !== view));
+  const displaySession =
+    !pending && settings && settings.appearance.selected !== "classic"
+      ? supporterSession
+      : undefined;
+  if (applied && !retained && (applied.view !== view || applied.session !== displaySession)) {
+    setApplied(undefined);
+  }
+  const reportApplied = useCallback(() => {
+    if (
+      !displaySession ||
+      !settings ||
+      isConfirmedSession?.(user) !== true ||
+      !isCurrentAccountRequest(generation)
+    )
+      return;
+    setApplied((current) =>
+      current?.appearance === settings.appearance && current.view === view
+        ? current
+        : {
+            session: displaySession,
+            view,
+            appearance: settings.appearance,
+            expires: settings.expires,
+          },
+    );
+  }, [displaySession, generation, isConfirmedSession, settings, user, view]);
+  useEffect(() => {
+    if (!retained || !boardFocusRecheck) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const remaining = () =>
+      Math.min(retained.expires - Date.now(), boardFocusRecheck.deadline - performance.now());
+    function scheduleExpiry() {
+      timer = setTimeout(
+        () => {
+          if (remaining() > 0) scheduleExpiry();
+          else setApplied((current) => (current === retained ? undefined : current));
+        },
+        Math.max(0, remaining()),
+      );
+    }
+    scheduleExpiry();
+    return () => clearTimeout(timer);
+  }, [boardFocusRecheck, retained]);
   const Verify =
     loadedVerification?.default ?? (verification === "failed" ? undefined : verification?.default);
   const assetWait =
-    waiting &&
-    displayedPage !== page &&
-    eligible &&
-    (!Verify ? "verification" : settings?.assetsPending ? "assets" : null);
+    pending && eligible && (!Verify ? "verification" : settings?.assetsPending ? "assets" : null);
   useEffect(() => {
     if (!assetWait) return;
-    const timer = setTimeout(() => setDisplayedPage(page), 10_000);
+    const timer = setTimeout(() => setDisplayedView(view), 10_000);
     return () => clearTimeout(timer);
-  }, [assetWait, page]);
+  }, [assetWait, view]);
+  const appearance = retained?.appearance ?? settings?.appearance;
   return (
     <BoardAppearanceSettingsContext.Provider
       value={{
         family,
         profileId: settings?.profileId ?? null,
-        selected: settings?.selected ?? "classic",
-        pending: waiting && displayedPage !== page,
-        shogiSprites: settings?.shogiSprites,
         select: settings?.select ?? ignoreSelection,
         setBoardVisible,
         setSettingsVisible,
       }}
     >
-      {children}
+      <BoardAppearanceDisplayContext.Provider
+        value={{
+          selected: pending ? "classic" : (appearance?.selected ?? "classic"),
+          shogiSprites: pending ? undefined : appearance?.shogiSprites,
+          pending,
+          reportApplied: displaySession ? reportApplied : undefined,
+        }}
+      >
+        {children}
+      </BoardAppearanceDisplayContext.Provider>
       {eligible && Verify && (
         <Verify
           family={family}
           page={page}
-          standardShogi={standardShogi}
+          standardShogi={game === "shogi"}
           saved={saved}
           recheckWhileVisible={boardVisible || settingsVisible}
           publish={publish}

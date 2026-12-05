@@ -32,13 +32,14 @@ export function useVerifiedBoardAppearance({
       if (
         !profileId ||
         expires <= Date.now() ||
+        !canPrepare() ||
         isConfirmedSession?.(user) !== true ||
         !isCurrentAccountRequest(generation)
       )
         return;
       boardAppearanceSettings.update(profileId, family, value);
     },
-    [profileId, expires, isConfirmedSession, user, generation],
+    [profileId, expires, canPrepare, isConfirmedSession, user, generation],
   );
   return {
     profileId,

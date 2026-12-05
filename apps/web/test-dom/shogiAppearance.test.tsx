@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
-import { type ReactNode } from "react";
-import { Link, MemoryRouter, Route, Routes, useNavigate } from "react-router";
+import { useState, type ReactNode } from "react";
+import { Link, MemoryRouter, Route, Routes, useNavigate, useParams } from "react-router";
 import {
   publicGomokuMatchDetailSchema,
   isShogiRoom,
@@ -19,6 +19,7 @@ import {
 } from "../src/features/account/accountRequestScope";
 import { ShogiRoomAppearance } from "../src/features/room/ShogiRoomAppearance";
 import { RoomInfoCard } from "../src/features/room/RoomInfo";
+import { RoomLayout } from "../src/features/room/RoomLayout";
 import GomokuMatchReplayView from "../src/features/room/GomokuMatchReplayView";
 import FourShogiRoomDetail from "../src/features/room/FourShogiRoomDetail";
 import ShogiMatchReplayView from "../src/features/room/ShogiMatchReplayView";
@@ -103,7 +104,7 @@ function account(
   );
 }
 
-function room(page = "shogi-room", standard = false) {
+function room(page = "shogi-room", standard = false, tab = "board") {
   const settings = standard ? standardWaitingRoom().settings : waitingShogiRoom().settings;
   return (
     <BoardAppearanceProvider game={settings.game} page={page}>
@@ -111,15 +112,26 @@ function room(page = "shogi-room", standard = false) {
         <RoomInfoCard roomId="12345" settings={settings}>
           {null}
         </RoomInfoCard>
-        <FourShogiBoardLayout
-          standard={standard}
-          game={publicShogiState(initialShogiState())}
-          canPlay={false}
-          viewerSide="south"
-          revision="initial"
-          legalActions={[]}
-          playerCards={{}}
-          onAction={() => {}}
+        <RoomLayout
+          desktop={false}
+          tab={tab}
+          onTabChange={() => {}}
+          info={null}
+          status={null}
+          chat={null}
+          replay={null}
+          board={
+            <FourShogiBoardLayout
+              standard={standard}
+              game={publicShogiState(initialShogiState())}
+              canPlay={false}
+              viewerSide="south"
+              revision="initial"
+              legalActions={[]}
+              playerCards={{}}
+              onAction={() => {}}
+            />
+          }
         />
       </ShogiRoomAppearance>
     </BoardAppearanceProvider>
@@ -689,7 +701,202 @@ test.each(["期限切れ", "ログアウト", "別セッション"])(
   },
 );
 
-test("ブラウザの履歴キャッシュ復元では同じ本人参照でも資格を取り直す", async () => {
+test("通常の復帰では本人の照会中も適用済みの盤だけを期限まで保つ", async () => {
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const headers = { "X-Supporter-Viewer-Ref": "initial-session" };
+  const view = render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="/" element={room()} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user }, 200, headers);
+  await settle();
+  reads()[0]!.respond(membership("initial-session", true, 1000));
+  await settle();
+  open(view);
+  await settle();
+  expect(radios()[1]!.checked).toBe(true);
+
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  const oldMembership = reads()[1]!;
+  act(() => window.dispatchEvent(new Event("focus")));
+  act(() => window.dispatchEvent(new Event("focus")));
+  expectBoard(view, "futamoji");
+  expect(radios()).toHaveLength(0);
+  expect(sessions()[1]!.init.signal?.aborted).toBe(true);
+  expect(oldMembership.init.signal?.aborted).toBe(true);
+  sessions()[1]!.respond({ user: null });
+  oldMembership.respond(membership());
+  await settle();
+  clock.advance(999);
+  expectBoard(view, "futamoji");
+  clock.advance(1);
+  expectBoard(view, "classic");
+  expect(radios()).toHaveLength(0);
+  expect(localStorage.getItem(appearanceSettingsKey(user.profileId!))).toBe('{"shogi":"futamoji"}');
+
+  sessions()[2]!.respond({ user }, 200, headers);
+  await settle();
+  expectBoard(view, "classic");
+  reads()[2]!.respond(membership());
+  await settle();
+  expectBoard(view, "futamoji");
+});
+
+test("フォーカスが重なっても最初の本人照会から10秒で外観の保持を打ち切る", async () => {
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const headers = { "X-Supporter-Viewer-Ref": "initial-session" };
+  const view = render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="/" element={room()} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user }, 200, headers);
+  await settle();
+  reads()[0]!.respond(membership());
+  await settle();
+  expectBoard(view, "futamoji");
+
+  act(() => window.dispatchEvent(new Event("focus")));
+  clock.advance(requestTimeout - 1);
+  act(() => window.dispatchEvent(new Event("focus")));
+  expectBoard(view, "futamoji");
+  clock.advance(1);
+  expectBoard(view, "classic");
+  act(() => window.dispatchEvent(new Event("focus")));
+  sessions()[1]!.respond({ user }, 200, headers);
+  sessions()[2]!.respond({ user }, 200, headers);
+  await settle();
+  expectBoard(view, "classic");
+  sessions()[3]!.respond({}, 503);
+  await settle();
+  expectBoard(view, "classic");
+});
+
+test("盤のタブを表示する前に準備した外観は本人の再確認中に適用しない", async () => {
+  function HiddenBoard() {
+    const [tab, setTab] = useState("room");
+    return (
+      <>
+        <button type="button" onClick={() => setTab("board")}>
+          盤面を開く
+        </button>
+        {room("shogi-room", false, tab)}
+      </>
+    );
+  }
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const headers = { "X-Supporter-Viewer-Ref": "initial-session" };
+  const view = render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="/" element={<HiddenBoard />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user }, 200, headers);
+  await settle();
+  reads()[0]!.respond(membership());
+  await settle();
+  expect(prepare).toHaveBeenCalled();
+  act(() => window.dispatchEvent(new Event("focus")));
+  press(view, "盤面を開く");
+  expectBoard(view, "classic");
+  sessions()[1]!.respond({ user }, 200, headers);
+  await settle();
+  expectBoard(view, "futamoji");
+});
+
+test("本人の照会中に別のルームを開いて戻ると以前の盤を表示しない", async () => {
+  function BoardRoute() {
+    const { page } = useParams();
+    return (
+      <>
+        <Link to="/rooms/12345">最初のルーム</Link>
+        <Link to="/rooms/12346">別のルーム</Link>
+        {room(page)}
+      </>
+    );
+  }
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const headers = { "X-Supporter-Viewer-Ref": "initial-session" };
+  const view = render(
+    <MemoryRouter initialEntries={["/rooms/12345"]}>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="/rooms/:page" element={<BoardRoute />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user }, 200, headers);
+  await settle();
+  reads()[0]!.respond(membership());
+  await settle();
+  act(() => window.dispatchEvent(new Event("focus")));
+  expectBoard(view, "futamoji");
+  act(() => view.querySelector<HTMLAnchorElement>('[href="/rooms/12346"]')!.click());
+  expectBoardLoading(view);
+  act(() => view.querySelector<HTMLAnchorElement>('[href="/rooms/12345"]')!.click());
+  expectBoardLoading(view);
+  sessions()[1]!.respond({ user: null });
+  await settle();
+  expectBoard(view, "classic");
+});
+
+test.each(["同プロフィールの別セッション", "別プロフィール", "ログアウト"])(
+  "通常の復帰後に%sが確定したら元の外観を破棄する",
+  async (outcome) => {
+    const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+    const headers = { "X-Supporter-Viewer-Ref": "initial-session" };
+    const view = render(
+      <MemoryRouter>
+        <Routes>
+          <Route element={<AccountLayout />}>
+            <Route path="/" element={room()} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    sessions()[0]!.respond({ user }, 200, headers);
+    await settle();
+    reads()[0]!.respond(membership());
+    await settle();
+    act(() => window.dispatchEvent(new Event("focus")));
+    expectBoard(view, "futamoji");
+    const viewerRef =
+      outcome === "同プロフィールの別セッション" ? "other-session" : "initial-session";
+    const viewer =
+      outcome === "ログアウト"
+        ? null
+        : outcome === "別プロフィール"
+          ? { ...user, profileId: crypto.randomUUID() }
+          : user;
+    sessions()[1]!.respond({ user: viewer }, 200, { "X-Supporter-Viewer-Ref": viewerRef });
+    await settle();
+    expectBoard(view, "classic");
+    if (viewer) {
+      reads()[1]!.respond(membership(viewerRef, false));
+      await settle();
+      expectBoard(view, "classic");
+    }
+    expect(localStorage.getItem(appearanceSettingsKey(user.profileId!))).toBe(
+      '{"shogi":"futamoji"}',
+    );
+  },
+);
+
+test("ブラウザの履歴キャッシュ復元では同じ本人参照でも資格と素材を待つ", async () => {
   const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
   const headers = { "X-Supporter-Viewer-Ref": "initial-session" };
   const view = render(
@@ -709,13 +916,30 @@ test("ブラウザの履歴キャッシュ復元では同じ本人参照でも�
   await settle();
   expectBoard(view, "futamoji");
 
-  const restored = Object.assign(new Event("pageshow"), { persisted: true });
-  act(() => window.dispatchEvent(restored));
-  expectBoard(view, "classic");
+  act(() => window.dispatchEvent(new Event("pageshow")));
+  expectBoard(view, "futamoji");
+  expect(sessions()).toHaveLength(1);
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  const oldMembership = reads()[1]!;
+  act(() => window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })));
+  expectBoardLoading(view);
+  act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+  expectBoardLoading(view);
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(sessions()).toHaveLength(2);
   sessions()[1]!.respond({ user }, 200, headers);
   await settle();
-  expectBoard(view, "classic");
-  reads()[1]!.respond(membership());
+  expectBoardLoading(view);
+  expect(oldMembership.init.signal?.aborted).toBe(true);
+  oldMembership.respond(membership());
+  await settle();
+  expectBoardLoading(view);
+  const decoded = Promise.withResolvers<void>();
+  prepare.mockReturnValue(decoded.promise);
+  reads()[2]!.respond(membership());
+  await settle();
+  expectBoardLoading(view);
+  await act(async () => decoded.resolve());
   await settle();
   expectBoard(view, "futamoji");
 });

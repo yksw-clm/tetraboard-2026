@@ -2,7 +2,10 @@ import { type ReactNode } from "react";
 import { RoomBoardGroup, RoomBoardStatusProvider } from "./RoomBoardGroup";
 import { AppTabs } from "../../shared/ui/AppTabs";
 import { AppIcon } from "../../shared/ui/AppIcon";
-import { useBoardAppearanceVisibility } from "../../shared/useBoardAppearanceSettings";
+import {
+  useBoardAppearanceVisibility,
+  useReportBoardAppearance,
+} from "../../shared/useBoardAppearanceSettings";
 const tabLabels = { board: "盤面", room: "ルーム", chat: "チャット" } as const;
 export function RoomBoardLayout({
   children,
@@ -52,7 +55,10 @@ export function RoomLayout({
   statusBelowBoard?: boolean;
   recheckBoardMembership?: boolean;
 }) {
-  useBoardAppearanceVisibility("board", recheckBoardMembership && (desktop || tab === "board"));
+  const boardVisible = desktop || tab === "board";
+  // 待機室でも盤を描画します。定期照会の有無とは独立に表示済みとして扱います。
+  useReportBoardAppearance(boardVisible && Boolean(board));
+  useBoardAppearanceVisibility("board", recheckBoardMembership && boardVisible);
   return (
     <>
       {desktop ? (

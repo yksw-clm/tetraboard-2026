@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect } from "react";
 import type { ShogiSprites } from "@tetraboard/shogi-ui/images";
 import type { BoardAppearanceFamily } from "./boardAppearance";
 
@@ -7,12 +7,16 @@ type BoardAppearanceSettings = {
   select: (family: BoardAppearanceFamily, value: string) => void;
 };
 
-export type VerifiedBoardAppearance = BoardAppearanceSettings & {
+export type BoardAppearanceDisplay = {
   selected: string;
+  shogiSprites?: ShogiSprites;
+};
+
+export type VerifiedBoardAppearance = BoardAppearanceSettings & {
+  appearance: BoardAppearanceDisplay;
   expires: number;
   pending: boolean;
   assetsPending: boolean;
-  shogiSprites?: ShogiSprites;
 };
 
 type VerificationModule = typeof import("./BoardAppearanceVerification");
@@ -28,21 +32,29 @@ export async function loadBoardAppearanceVerification(scope: object) {
 export const BoardAppearanceSettingsContext = createContext<
   | (BoardAppearanceSettings & {
       family: BoardAppearanceFamily;
-      selected: string;
-      pending: boolean;
-      shogiSprites?: ShogiSprites;
       setBoardVisible: (visible: boolean) => void;
       setSettingsVisible: (visible: boolean) => void;
     })
   | null
 >(null);
 
+export const BoardAppearanceDisplayContext = createContext<
+  (BoardAppearanceDisplay & { pending: boolean; reportApplied?: () => void }) | null
+>(null);
+
+export function useReportBoardAppearance(visible: boolean) {
+  const reportApplied = useContext(BoardAppearanceDisplayContext)?.reportApplied;
+  useLayoutEffect(() => {
+    if (visible) reportApplied?.();
+  }, [reportApplied, visible]);
+}
+
 export function useBoardAppearanceSelection(): string {
-  return useContext(BoardAppearanceSettingsContext)?.selected ?? "classic";
+  return useContext(BoardAppearanceDisplayContext)?.selected ?? "classic";
 }
 
 export function useBoardAppearancePending(): boolean {
-  return useContext(BoardAppearanceSettingsContext)?.pending ?? false;
+  return useContext(BoardAppearanceDisplayContext)?.pending ?? false;
 }
 
 export function useBoardAppearanceVisibility(source: "board" | "settings", visible: boolean) {
