@@ -94,7 +94,7 @@ export class Clock {
     replace(performance, "now", () => this.now);
     replace(Date, "now", () => 1_790_899_200_000 + this.now);
   }
-  advance(ms: number) {
+  advance(ms: number, { delayed = false } = {}) {
     const end = this.now + ms;
     act(() => {
       let count = 0;
@@ -105,7 +105,8 @@ export class Clock {
         if (!next) break;
         if (++count > 10000) throw new Error("Unbounded timer loop");
         const [id, timer] = next;
-        this.now = timer.at;
+        // 実行が遅れたタイマーには、発火予定時刻ではなく現在時刻を見せます。
+        this.now = delayed ? end : timer.at;
         if (timer.interval) timer.at += timer.interval;
         else this.timers.delete(id);
         timer.callback();

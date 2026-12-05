@@ -1630,6 +1630,51 @@ test.each([recheckAfter, recheckAfter + 5000])(
   },
 );
 
+test.each([
+  ["タイマー", "資格期限", recheckAfter + 5_000],
+  ["タイマー", "通信上限", recheckAfter + requestTimeout + 5_000],
+  ["通信応答", "資格期限", recheckAfter + 5_000],
+  ["通信応答", "通信上限", recheckAfter + requestTimeout + 5_000],
+])(
+  "定期照会の%sが両方の期限より遅れたら先に到達した%sを処理する",
+  async (trigger, first, expires) => {
+    const view = render(account(room()));
+    open(view);
+    await flush();
+    reads()[0]!.respond(membership("initial-session", true, expires));
+    await settle();
+    clock.advance(recheckAfter);
+    expectBoard(view, "futamoji");
+    expect(reads()).toHaveLength(2);
+    const periodic = reads()[1]!;
+
+    const delay = requestTimeout + 6_000;
+    if (trigger === "タイマー") {
+      clock.advance(delay, { delayed: true });
+      expectBoard(view, "classic");
+      expect(periodic.init.signal?.aborted).toBe(true);
+    } else {
+      clock.now += delay;
+    }
+    const renewed = membership("initial-session", true, recheckAfter * 4);
+    periodic.respond(renewed);
+    await settle();
+    expectBoard(view, "classic");
+    expect(radios()).toHaveLength(0);
+    if (first === "資格期限") {
+      expect(reads()).toHaveLength(3);
+      reads()[2]!.respond(renewed);
+      await settle();
+      expectBoard(view, "futamoji");
+      expect(radios()).toHaveLength(3);
+    } else {
+      clock.advance(recheckAfter * 2);
+      expect(reads()).toHaveLength(2);
+      expectBoard(view, "classic");
+    }
+  },
+);
+
 test("対局中でも盤面タブを離れると定期照会を止め、選択欄を表示すると再開する", async () => {
   const restore = installSocket();
   const matchMedia = window.matchMedia.bind(window);

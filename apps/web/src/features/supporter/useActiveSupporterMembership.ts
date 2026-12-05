@@ -57,18 +57,34 @@ function createMembershipCheck(session: SupporterSession) {
     return deadline;
   }
 
+  function requestTimeLeft() {
+    return request ? requestDeadline(request.deadline) - performance.now() : Infinity;
+  }
+
+  function membershipTimeLeft() {
+    return snapshot ? snapshot.expires - Date.now() : Infinity;
+  }
+
+  function expireMembershipIfDue() {
+    const expiryDelay = membershipTimeLeft();
+    // タイマーが遅れても、先に到達した期限を処理します。
+    if (expiryDelay > 0 || expiryDelay >= requestTimeLeft()) return false;
+    cancelRequest();
+    recheckAt = Infinity;
+    publish(null);
+    return true;
+  }
+
   function schedule() {
     clearTimeout(timer);
     if (observers.size === 0) return;
-    const now = performance.now();
-    const requestDelay = request ? requestDeadline(request.deadline) - now : Infinity;
-    const recheckDelay = !request && canRecheck() ? recheckAt - now : Infinity;
-    const expiryDelay = snapshot ? snapshot.expires - Date.now() : Infinity;
-    const delay = Math.min(requestDelay, expiryDelay, recheckDelay);
+    const recheckDelay = !request && canRecheck() ? recheckAt - performance.now() : Infinity;
+    const delay = Math.min(requestTimeLeft(), membershipTimeLeft(), recheckDelay);
     if (Number.isFinite(delay)) {
       timer = setTimeout(
         () => {
-          if (request && requestDeadline(request.deadline) <= performance.now()) {
+          if (expireMembershipIfDue()) void check();
+          else if (request && requestTimeLeft() <= 0) {
             const { periodic } = request;
             cancelRequest();
             if (
@@ -79,8 +95,7 @@ function createMembershipCheck(session: SupporterSession) {
               publish(null);
             }
             schedule();
-          } else if (snapshot && snapshot.expires <= Date.now()) void check();
-          else if (!request && canRecheck() && recheckAt <= performance.now()) void check(true);
+          } else if (!request && canRecheck() && recheckAt <= performance.now()) void check(true);
           else schedule();
         },
         Math.min(Math.max(0, delay), maximumTimerDelay),
@@ -89,11 +104,7 @@ function createMembershipCheck(session: SupporterSession) {
   }
 
   async function check(periodic = false) {
-    if (snapshot && snapshot.expires <= Date.now()) {
-      publish(null);
-      recheckAt = Infinity;
-      cancelRequest();
-    }
+    expireMembershipIfDue();
     const observer = [...observers].find((candidate) => candidate.current());
     if (request || !observer) {
       schedule();
@@ -116,11 +127,16 @@ function createMembershipCheck(session: SupporterSession) {
 
     const membership = await readSupporterMembership(signal).catch(() => null);
     if (signal.aborted) return;
-    request = undefined;
     if (!observer.current() || (periodic && !canRecheck())) {
+      request = undefined;
       schedule();
       return;
     }
+    if (expireMembershipIfDue()) {
+      void check();
+      return;
+    }
+    request = undefined;
 
     if (
       performance.now() < requestDeadline(deadline) &&

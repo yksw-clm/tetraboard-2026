@@ -211,6 +211,8 @@ function AccountBoardAppearance({
     view: typeof view;
     phase: "verification" | "membership" | "assets";
     deadline: number;
+    // 待機の上限を共有する資格照会は、この段階を始めたセッションのものに限ります。
+    scope: typeof scope;
   }>();
   const previousPhase = boardWait?.view === view ? boardWait.phase : undefined;
   let phase: NonNullable<typeof boardWait>["phase"] | undefined;
@@ -221,7 +223,9 @@ function AccountBoardAppearance({
   }
   if (phase !== previousPhase || (boardWait && boardWait.view !== view))
     setBoardWait(
-      phase ? { view, phase, deadline: recheckTime + membershipRequestTimeoutMs } : undefined,
+      phase
+        ? { view, phase, deadline: recheckTime + membershipRequestTimeoutMs, scope }
+        : undefined,
     );
 
   useEffect(() => {
@@ -261,7 +265,9 @@ function AccountBoardAppearance({
           saved={saved}
           recheckWhileVisible={boardVisible || settingsVisible}
           boardMembershipDeadline={
-            boardWait?.phase === "membership" ? boardWait.deadline : undefined
+            boardWait?.phase === "membership" && boardWait.scope === scope
+              ? boardWait.deadline
+              : undefined
           }
           publish={publish}
         />
