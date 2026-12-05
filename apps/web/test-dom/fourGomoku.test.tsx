@@ -150,6 +150,7 @@ test("保存棋譜は90度回転、全ての石色・座標を保持し、巻戻
     view.querySelector<HTMLButtonElement>('[aria-label="盤面を時計回りに90度回転"]')!.click(),
   );
   expect(board.querySelector("button")?.getAttribute("aria-label")).toStartWith("A15");
+  expect(board.querySelectorAll("button:enabled")).toHaveLength(0);
   expect(board.querySelectorAll('[stroke="#7c3aed"]')).toHaveLength(15);
   expect(board.querySelector('[aria-label="A5 赤"]')).not.toBeNull();
   expect(board.querySelector('[aria-label="A7 青"]')).not.toBeNull();
@@ -158,21 +159,29 @@ test("保存棋譜は90度回転、全ての石色・座標を保持し、巻戻
   );
   expect(earlier.querySelectorAll('[stroke="#7c3aed"]')).toHaveLength(0);
 });
-test("90度回転後の入力を元の座標へ戻す", () => {
-  let move: unknown;
-  const view = render(
-    <GomokuBoard
-      game={createInitialState()}
-      rotation={1}
-      canPlay
-      onPlaceStone={(p) => {
-        move = p;
-      }}
-    />,
-  );
-  act(() => view.querySelector<HTMLButtonElement>("button")!.click());
-  expect(move).toEqual({ x: 0, y: 14 });
-});
+test.each([
+  { rotation: 1, label: "A15 空点", expected: { x: 0, y: 14 } },
+  { rotation: 3, label: "O1 空点", expected: { x: 14, y: 0 } },
+] as const)(
+  "回転後の左上を $label と表示し、元の座標で着手する",
+  ({ rotation, label, expected }) => {
+    let move: unknown;
+    const view = render(
+      <GomokuBoard
+        game={createInitialState()}
+        rotation={rotation}
+        canPlay
+        onPlaceStone={(position) => {
+          move = position;
+        }}
+      />,
+    );
+    const point = view.querySelector<HTMLButtonElement>("button")!;
+    expect(point.getAttribute("aria-label")).toBe(label);
+    act(() => point.click());
+    expect(move).toEqual(expected);
+  },
+);
 test("遊び方は順位・残石・混色とCPU3人を案内", () => {
   render(wrap()(<HowToPlayDialog game="four-gomoku" onClose={() => {}} />));
   for (const text of ["勝ち抜け", "味方2色", "CPU3人", "禁手はありません"])
