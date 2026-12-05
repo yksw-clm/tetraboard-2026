@@ -1,5 +1,6 @@
 import {
   getPlayerGameRatingsContract,
+  avatarFramesHeaders,
   getPlayerProfileContract,
   listPlayerMatchesContract,
   playerProfileReferenceSchema,
@@ -168,6 +169,7 @@ function PublicPlayerContent({
     playerProfileApiUrl(target, game, { includeRating: false }),
     getPlayerProfileContract.response,
     onUnavailable,
+    avatarFramesHeaders,
   );
   const account = profile.result.status === "ready" && profile.result.data;
   const resolvedPlayer =
@@ -346,7 +348,9 @@ function PlayerIdentity({
           <PlayerAvatar
             appearance={{ kind: "human", avatarUrl: profile.avatarUrl }}
             className="size-14"
-            frame={profile.avatarFrame}
+            frameTarget={
+              profile.isGuest ? undefined : { source: "profile", profileId: profile.profileId }
+            }
           />
           <div className="min-w-0">
             <h1 className="m-0 text-xl font-bold wrap-anywhere">{profile.name}</h1>

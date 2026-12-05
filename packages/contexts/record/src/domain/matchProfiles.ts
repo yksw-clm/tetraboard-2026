@@ -1,4 +1,11 @@
-import type { ReadableRecordMatch } from "./matchData";
+export type MatchParticipantIdentity = { id: string; name: string } & (
+  | { kind: "human"; accountId: string | null; retired?: true }
+  | { kind: "cpu" }
+);
+export type MatchParticipantIdentityRecord = {
+  id: string;
+  participants: MatchParticipantIdentity[];
+};
 
 export type MatchParticipantClaim = {
   match_id: string;
@@ -22,7 +29,7 @@ export function indexMatchClaims(rows: MatchParticipantClaim[]) {
   return { claims, retiredPlayers };
 }
 
-export function applyParticipantClaims<R extends ReadableRecordMatch["record"]>(
+export function applyParticipantClaims<R extends MatchParticipantIdentityRecord>(
   record: R,
   applied: ReadonlyMap<string, string | null> | undefined,
 ): R {
@@ -38,7 +45,9 @@ export function applyParticipantClaims<R extends ReadableRecordMatch["record"]>(
   };
 }
 
-export function participantAccountIds(records: readonly ReadableRecordMatch[]): string[] {
+export function participantAccountIds(
+  records: readonly { record: MatchParticipantIdentityRecord }[],
+): string[] {
   return [
     ...new Set(
       records.flatMap(({ record }) =>

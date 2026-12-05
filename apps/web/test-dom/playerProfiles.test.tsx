@@ -42,14 +42,18 @@ const trigger = (label = "プレイヤー", cpu = false) => (
 );
 const region = () => document.querySelector<HTMLElement>('[role="region"]');
 
-test("プレイヤー情報カードの金色の枠はサーバーが返した場合だけ表示する", () => {
-  const plain = { ...profile, kind: "account", game: "four-reversi" } as const;
-  const gold = { ...plain, avatarFrame: "gold" } as const;
+test("プレイヤー情報カードの金色の枠は現在の照合結果から表示する", async () => {
+  const legacyFrame = {
+    ...profile,
+    kind: "account",
+    game: "four-reversi",
+    avatarFrame: "gold",
+  } as const;
   const card = (serverProfile?: PlayerProfile) =>
     wrap(
       <PlayerProfileCard
         state={{ ...emptyProfileState, profile: serverProfile ?? null }}
-        localProfile={gold}
+        localProfile={legacyFrame}
         game="four-reversi"
         mode="singles"
         onRetry={() => {}}
@@ -57,10 +61,16 @@ test("プレイヤー情報カードの金色の枠はサーバーが返した�
     );
   const selector = '[data-avatar-frame="gold"]';
   const view = render(card());
+  clock.advance(0);
+  expect(requests).toHaveLength(0);
   expect(view.querySelector(selector)).toBeNull();
-  rerender(view, card(plain));
+  rerender(view, card(legacyFrame));
   expect(view.querySelector(selector)).toBeNull();
-  rerender(view, card(gold));
+  clock.advance(0);
+  requests
+    .find((request) => request.url === "/api/avatar-frames")!
+    .respond([{ avatarFrame: "gold" }]);
+  await flush();
   expect(view.querySelector(selector)).not.toBeNull();
 });
 

@@ -1,4 +1,4 @@
-import { adminGoogleReauthCode } from "@tetraboard/protocol";
+import { adminGoogleReauthCode, avatarFramesHeaders } from "@tetraboard/protocol";
 
 export const adminAccessDeniedEvent = "tetraboard:admin-access-denied";
 function failure(status: number, message: string, code: unknown) {
@@ -20,8 +20,13 @@ export class AdminApiError extends Error {
     super(message);
   }
 }
-export async function adminRequest(path: string, signal?: AbortSignal) {
-  const response = await fetch(path, { credentials: "same-origin", cache: "no-store", signal });
+export async function adminRequest(path: string, signal?: AbortSignal, avatarFrames = false) {
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+    ...(avatarFrames ? { headers: avatarFramesHeaders } : {}),
+  });
   const body = await response.json().catch(() => null);
   signal?.throwIfAborted();
   if (!response.ok)

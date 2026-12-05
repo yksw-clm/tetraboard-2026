@@ -1,16 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { TournamentListItem } from "@tetraboard/protocol";
+import {
+  avatarFrameMaxAgeMs,
+  avatarFrameRefreshMs,
+  type TournamentListItem,
+} from "@tetraboard/protocol";
 import type { GameId } from "@tetraboard/protocol/games";
 import { readTournamentList } from "./tournamentApi";
 
 type Game = GameId | "all";
+type WinnerSnapshot = { winners: TournamentListItem["winners"]; expiresAt: number };
+type TimedTournament = TournamentListItem & { winnerSnapshot?: WinnerSnapshot };
 type Page = {
   game: Game;
-  tournaments: TournamentListItem[];
+  tournaments: TimedTournament[];
   nextCursor: string | null;
   loaded: boolean;
   pending: "refresh" | "more" | null;
   error: string | null;
+  recheckWinners?: boolean;
 };
 function emptyPage(game: Game): Page {
   return { game, tournaments: [], nextCursor: null, loaded: false, pending: null, error: null };
@@ -27,90 +34,189 @@ function checkPage(
     throw new Error("大会一覧の続きを取得できませんでした。");
 }
 
+function winnerPresentation(winners: TournamentListItem["winners"]) {
+  return JSON.stringify(winners.map(({ name, avatarUrl, isGuest }) => [name, avatarUrl, isGuest]));
+}
+
+function withoutWinnerSnapshot(tournament: TimedTournament) {
+  return { ...tournament, winnerSnapshot: undefined };
+}
+
 export function useTournamentList(game: Game) {
   const [page, setPage] = useState(() => emptyPage(game));
+  const savingFrame = useRef(false);
+  const nextFrameCheck = useRef(0);
   const request = useRef<AbortController | null>(null);
   const pageCount = useRef(1);
   const consumedCursors = useRef(new Set<string>());
   const currentPage = page.game === game ? page : emptyPage(game);
 
+  useEffect(() => {
+    const now = Date.now();
+    const deadlines = currentPage.tournaments.flatMap((tournament) =>
+      (tournament.winnerSnapshot?.expiresAt ?? 0) > now &&
+      tournament.winnerSnapshot?.winners.some((winner) => winner.avatarFrame)
+        ? [tournament.winnerSnapshot.expiresAt]
+        : [],
+    );
+    if (!deadlines.length) return;
+    const timer = setTimeout(
+      () => {
+        const now = Date.now();
+        setPage((previous) => ({
+          ...previous,
+          tournaments: previous.tournaments.map((item) =>
+            (item.winnerSnapshot?.expiresAt ?? 0) > now ? item : withoutWinnerSnapshot(item),
+          ),
+        }));
+      },
+      Math.min(...deadlines) - now,
+    );
+    return () => clearTimeout(timer);
+  }, [currentPage.tournaments]);
+
   const refresh = useCallback(async () => {
-    if (request.current || document.visibilityState !== "visible") return;
+    if (request.current || document.visibilityState !== "visible" || navigator.onLine === false)
+      return;
     const controller = new AbortController();
     request.current = controller;
+    const startedAt = Date.now();
+    const readFrames = !savingFrame.current && startedAt >= nextFrameCheck.current;
     setPage((previous) => ({
       ...(previous.game === game ? previous : emptyPage(game)),
       pending: "refresh",
     }));
     try {
-      const collected = new Map<number, TournamentListItem>();
+      const collected = new Map<number, TimedTournament>();
       const seenCursors = new Set<string>();
       let cursor: string | undefined;
       let nextCursor: string | null = null;
       let loadedPages = 0;
       do {
         if (cursor) seenCursors.add(cursor);
-        const data = await readTournamentList(game, cursor, controller.signal);
+        const expiresAt = Date.now() + avatarFrameMaxAgeMs;
+        const data = await readTournamentList(game, cursor, controller.signal, readFrames);
         if (controller.signal.aborted) return;
         checkPage(game, data.tournaments, data.nextCursor, seenCursors);
-        for (const tournament of data.tournaments) collected.set(tournament.id, tournament);
+        for (const tournament of data.tournaments)
+          collected.set(tournament.id, {
+            ...tournament,
+            ...(readFrames ? { winnerSnapshot: { winners: tournament.winners, expiresAt } } : {}),
+          });
         nextCursor = data.nextCursor;
         cursor = nextCursor ?? undefined;
         loadedPages++;
       } while (cursor && loadedPages < pageCount.current);
       pageCount.current = loadedPages;
       consumedCursors.current = seenCursors;
-      setPage({
-        game,
-        tournaments: [...collected.values()],
-        nextCursor,
-        loaded: true,
-        pending: null,
-        error: null,
+      if (readFrames) nextFrameCheck.current = startedAt + avatarFrameRefreshMs;
+      setPage((previous) => {
+        const prior = new Map(previous.tournaments.map((item) => [item.id, item]));
+        let recheckWinners = false;
+        const tournaments = [...collected.values()].map((item) => {
+          if (readFrames || item.status !== "finished") return item;
+          const snapshot = prior.get(item.id)?.winnerSnapshot;
+          // Retain the whole framed rendering from one response. A list update
+          // can invalidate that rendering, but never supplies its frame to a new row.
+          if (snapshot && winnerPresentation(item.winners) === winnerPresentation(snapshot.winners))
+            return { ...item, winnerSnapshot: snapshot };
+          recheckWinners ||= Boolean(
+            previous.loaded && !savingFrame.current && item.winners.length,
+          );
+          return item;
+        });
+        return {
+          game,
+          tournaments,
+          nextCursor,
+          loaded: true,
+          pending: null,
+          error: null,
+          recheckWinners,
+        };
       });
     } catch {
-      if (!controller.signal.aborted)
+      if (!controller.signal.aborted) {
+        nextFrameCheck.current = 0;
         setPage((previous) => ({
           ...(previous.game === game ? previous : emptyPage(game)),
           pending: null,
           error: "大会一覧を取得できませんでした。",
+          tournaments: previous.tournaments.map(withoutWinnerSnapshot),
         }));
+      }
     } finally {
       if (request.current === controller) request.current = null;
     }
   }, [game]);
 
   useEffect(() => {
+    nextFrameCheck.current = 0;
     pageCount.current = 1;
     consumedCursors.current = new Set();
     const timeout = window.setTimeout(() => void refresh(), 0);
     const interval = window.setInterval(() => void refresh(), 5000);
-    const visibility = () => {
-      if (document.visibilityState === "visible") void refresh();
-      else {
-        request.current?.abort();
-        request.current = null;
-        setPage((previous) => ({ ...previous, pending: null }));
-      }
+    const reset = () => {
+      nextFrameCheck.current = 0;
+      request.current?.abort();
+      request.current = null;
+      setPage((previous) => ({
+        ...previous,
+        pending: null,
+        tournaments: previous.tournaments.map(withoutWinnerSnapshot),
+      }));
+      void refresh();
     };
-    document.addEventListener("visibilitychange", visibility);
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) reset();
+    };
+    const frameChange = (event: Event) => {
+      savingFrame.current = (event as CustomEvent<boolean>).detail === true;
+      reset();
+    };
+    document.addEventListener("visibilitychange", reset);
+    window.addEventListener("pageshow", restore);
+    window.addEventListener("online", reset);
+    window.addEventListener("offline", reset);
+    window.addEventListener("avatarframechange", frameChange);
     return () => {
       request.current?.abort();
       request.current = null;
       window.clearTimeout(timeout);
       window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", visibility);
+      document.removeEventListener("visibilitychange", reset);
+      window.removeEventListener("pageshow", restore);
+      window.removeEventListener("online", reset);
+      window.removeEventListener("offline", reset);
+      window.removeEventListener("avatarframechange", frameChange);
     };
   }, [refresh]);
 
+  useEffect(() => {
+    if (!currentPage.recheckWinners) return;
+    const timer = setTimeout(() => {
+      nextFrameCheck.current = 0;
+      void refresh();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [currentPage.recheckWinners, refresh]);
+
   async function more() {
     const cursor = currentPage.nextCursor;
-    if (!cursor || request.current || document.visibilityState !== "visible") return;
+    if (
+      !cursor ||
+      request.current ||
+      document.visibilityState !== "visible" ||
+      navigator.onLine === false
+    )
+      return;
     const controller = new AbortController();
     request.current = controller;
     setPage((previous) => ({ ...previous, pending: "more" }));
     try {
-      const data = await readTournamentList(game, cursor, controller.signal);
+      const expiresAt = Date.now() + avatarFrameMaxAgeMs;
+      const readFrames = !savingFrame.current;
+      const data = await readTournamentList(game, cursor, controller.signal, readFrames);
       if (controller.signal.aborted) return;
       const seenCursors = new Set([...consumedCursors.current, cursor]);
       checkPage(game, data.tournaments, data.nextCursor, seenCursors);
@@ -120,10 +226,13 @@ export function useTournamentList(game: Game) {
         game,
         tournaments: [
           ...new Map(
-            [...previous.tournaments, ...data.tournaments].map((tournament) => [
-              tournament.id,
-              tournament,
-            ]),
+            [
+              ...previous.tournaments,
+              ...data.tournaments.map((item) => ({
+                ...item,
+                ...(readFrames ? { winnerSnapshot: { winners: item.winners, expiresAt } } : {}),
+              })),
+            ].map((tournament) => [tournament.id, tournament]),
           ).values(),
         ],
         nextCursor: data.nextCursor,
@@ -137,6 +246,7 @@ export function useTournamentList(game: Game) {
           ...previous,
           pending: null,
           error: "続きの大会一覧を取得できませんでした。",
+          tournaments: previous.tournaments.map(withoutWinnerSnapshot),
         }));
     } finally {
       if (request.current === controller) request.current = null;

@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { SupporterAvatarFrame } from "@tetraboard/protocol";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import {
+  avatarFrameMaxAgeMs,
+  avatarFrameRefreshMs,
+  avatarFrameTimeoutMs,
+  type SupporterAvatarFrame,
+} from "@tetraboard/protocol";
 import {
   matchesSupporterSession,
   readSupporterAvatarFrame,
@@ -11,9 +16,17 @@ import { useAccount } from "./useAccount";
 type FrameSnapshot = {
   scope: string;
   value: SupporterAvatarFrame | null;
+  expiresAt?: number;
   pendingEnabled?: boolean;
   saveStatus?: "saved" | "failed";
 };
+type Actions = {
+  retry: () => void;
+  save: (value: SupporterAvatarFrame, enabled: boolean) => Promise<void>;
+};
+const isVisible = () => document.visibilityState !== "hidden" && navigator.onLine !== false;
+const announceSave = (pending: boolean) =>
+  window.dispatchEvent(new CustomEvent("avatarframechange", { detail: pending }));
 
 export function useSupporterAvatarFrame() {
   const {
@@ -31,108 +44,172 @@ export function useSupporterAvatarFrame() {
   const ready =
     !!user && !user.isGuest && !loading && !error && isConfirmedSession?.(user) === true;
   const [snapshot, setSnapshot] = useState<FrameSnapshot>();
-  const [retry, setRetry] = useState(0);
-  const request = useRef<{ controller: AbortController; generation: number; saving: boolean }>(
-    null,
-  );
+  const actions = useRef<Actions>(null);
   const recheckedIdentity = useRef<string | null>(null);
-  const isCurrent = useCallback(
-    (generation: number, signal: AbortSignal) =>
-      isCurrentAccountRequest(generation, signal) && isConfirmedSession?.(user) === true,
-    [isConfirmedSession, user],
-  );
-  const hold = useCallback(
-    (controller: AbortController) => {
-      controller.abort();
+
+  useEffect(() => {
+    if (!ready || !sessionViewerRef) return;
+    const requestGeneration = generation ?? accountRequestGeneration();
+    let controller: AbortController | undefined;
+    let renewal: ReturnType<typeof setTimeout> | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let saving = false;
+    const current = (signal?: AbortSignal) =>
+      isCurrentAccountRequest(requestGeneration, signal) && isConfirmedSession?.(user) === true;
+
+    function stop() {
+      controller?.abort();
+      controller = undefined;
+      clearTimeout(timeout);
+      clearTimeout(renewal);
+      if (saving) announceSave(false);
+      saving = false;
+    }
+    function verified(viewerRef: string | undefined) {
+      if (matchesSupporterSession(user, sessionViewerRef, viewerRef)) {
+        recheckedIdentity.current = null;
+        return true;
+      }
+      stop();
       setSnapshot(undefined);
       if (recheckedIdentity.current !== identity) {
         recheckedIdentity.current = identity;
         recheckSupporterSession?.();
       }
-    },
-    [identity, recheckSupporterSession],
-  );
-  const verified = useCallback(
-    (viewerRef: string | undefined, controller: AbortController) => {
-      if (matchesSupporterSession(user, sessionViewerRef, viewerRef)) {
-        recheckedIdentity.current = null;
-        return true;
-      }
-      hold(controller);
       return false;
-    },
-    [hold, sessionViewerRef, user],
-  );
-
-  useEffect(() => {
-    if (!ready) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const requestGeneration = generation ?? accountRequestGeneration();
-    request.current = { controller, generation: requestGeneration, saving: false };
-    const restore = (event: PageTransitionEvent) => {
-      if (!event.persisted) return;
-      controller.abort();
+    }
+    function begin(onTimeout: () => void) {
+      const request = new AbortController();
+      controller = request;
+      timeout = setTimeout(() => {
+        if (!current(request.signal)) return;
+        stop();
+        onTimeout();
+        renewal = setTimeout(read, avatarFrameRefreshMs);
+      }, avatarFrameTimeoutMs);
+      return request;
+    }
+    function finish(request: AbortController, startedAt: number) {
+      if (!current(request.signal) || controller !== request) return;
+      clearTimeout(timeout);
+      if (saving) announceSave(false);
+      saving = false;
+      renewal = setTimeout(read, Math.max(startedAt + avatarFrameRefreshMs - Date.now(), 0));
+    }
+    function read() {
+      stop();
+      if (!isVisible() || !current()) return;
+      const startedAt = Date.now();
+      const request = begin(() => setSnapshot({ scope, value: null }));
+      void (async () => {
+        try {
+          const value = await readSupporterAvatarFrame(request.signal);
+          if (current(request.signal) && verified(value.viewerRef))
+            setSnapshot({ scope, value, expiresAt: startedAt + avatarFrameMaxAgeMs });
+        } catch {
+          if (current(request.signal)) setSnapshot({ scope, value: null });
+        } finally {
+          finish(request, startedAt);
+        }
+      })();
+    }
+    function retry() {
       setSnapshot(undefined);
+      read();
+    }
+    function restore(event: PageTransitionEvent) {
+      if (event.persisted) retry();
+    }
+    actions.current = {
+      retry,
+      async save(value, enabled) {
+        if (!value.viewerRef || !isVisible() || !current() || saving) return;
+        stop();
+        const startedAt = Date.now();
+        const failed = () => setSnapshot({ scope, value, saveStatus: "failed" });
+        const request = begin(failed);
+        saving = true;
+        setSnapshot({ scope, value, pendingEnabled: enabled });
+        announceSave(true);
+        try {
+          const result = await saveSupporterAvatarFrame(
+            { enabled, viewerRef: value.viewerRef },
+            request.signal,
+          );
+          if (!current(request.signal)) return;
+          if (result === "session_changed") verified(undefined);
+          else if (verified(result.viewerRef))
+            setSnapshot({
+              scope,
+              value: result,
+              saveStatus: "saved",
+              expiresAt: startedAt + avatarFrameMaxAgeMs,
+            });
+        } catch {
+          if (current(request.signal)) failed();
+        } finally {
+          finish(request, startedAt);
+        }
+      },
     };
     window.addEventListener("pageshow", restore);
-    void (async () => {
-      if (!isCurrent(requestGeneration, signal)) return;
-      if (!sessionViewerRef) {
-        await Promise.resolve();
-        if (isCurrent(requestGeneration, signal)) verified(undefined, controller);
-        return;
-      }
-      try {
-        const value = await readSupporterAvatarFrame(signal);
-        if (isCurrent(requestGeneration, signal) && verified(value.viewerRef, controller))
-          setSnapshot({ scope, value });
-      } catch {
-        if (isCurrent(requestGeneration, signal)) setSnapshot({ scope, value: null });
-      }
-    })();
+    window.addEventListener("online", retry);
+    window.addEventListener("offline", retry);
+    document.addEventListener("visibilitychange", retry);
+    read();
     return () => {
-      controller.abort();
-      request.current = null;
+      stop();
+      actions.current = null;
       window.removeEventListener("pageshow", restore);
+      window.removeEventListener("online", retry);
+      window.removeEventListener("offline", retry);
+      document.removeEventListener("visibilitychange", retry);
     };
-  }, [generation, isCurrent, ready, retry, scope, sessionViewerRef, verified]);
+  }, [
+    generation,
+    identity,
+    isConfirmedSession,
+    ready,
+    recheckSupporterSession,
+    scope,
+    sessionViewerRef,
+    user,
+  ]);
 
   const view = ready && snapshot?.scope === scope ? snapshot : undefined;
+  useEffect(() => {
+    if (!view?.expiresAt) return;
+    const timer = setTimeout(
+      () =>
+        setSnapshot((current) => (current === view ? { ...view, expiresAt: undefined } : current)),
+      Math.max(0, view.expiresAt - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [view]);
   return {
-    frame: view?.value?.available && view.value.enabled ? ("gold" as const) : undefined,
+    frame:
+      view?.value?.available &&
+      view.value.enabled &&
+      (view.expiresAt ?? 0) > Date.now() &&
+      view.pendingEnabled === undefined
+        ? ("gold" as const)
+        : undefined,
     available: view?.value?.available === true,
     enabled: view?.pendingEnabled ?? view?.value?.enabled ?? false,
     saving: view?.pendingEnabled !== undefined,
     loadFailed: view?.value === null,
     saveStatus: view?.saveStatus,
-    retry() {
-      setSnapshot(undefined);
-      setRetry((previous) => previous + 1);
-    },
+    retry: () => actions.current?.retry(),
     async save(enabled: boolean) {
-      const active = request.current;
-      const value = view?.value;
-      if (!value?.available || !value.viewerRef || !active || active.saving) return;
-      const { controller, generation } = active;
-      const { signal } = controller;
-      if (!isCurrent(generation, signal)) return;
-      active.saving = true;
-      setSnapshot({ scope, value, pendingEnabled: enabled });
-      try {
-        const result = await saveSupporterAvatarFrame(
-          { enabled, viewerRef: value.viewerRef },
-          signal,
-        );
-        if (!isCurrent(generation, signal)) return;
-        if (result === "session_changed") hold(controller);
-        else if (verified(result.viewerRef, controller))
-          setSnapshot({ scope, value: result, saveStatus: "saved" });
-      } catch {
-        if (isCurrent(generation, signal)) setSnapshot({ scope, value, saveStatus: "failed" });
-      } finally {
-        active.saving = false;
-      }
+      if (view?.value?.available) await actions.current?.save(view.value, enabled);
     },
   };
+}
+
+export const SupporterFrameContext = createContext<ReturnType<
+  typeof useSupporterAvatarFrame
+> | null>(null);
+
+export function useOwnAvatarFrame() {
+  return useContext(SupporterFrameContext)?.frame;
 }

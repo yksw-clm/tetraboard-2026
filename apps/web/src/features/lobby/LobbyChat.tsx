@@ -190,6 +190,11 @@ export function LobbyChat({ tournament }: { tournament: TournamentChatOptions })
                 >
                   <AppAvatar
                     src={message.avatarUrl}
+                    frameTarget={{
+                      source: "chat",
+                      messageId: message.id,
+                      tournamentId: tournament.id,
+                    }}
                     label={`${message.senderName}のアイコン`}
                     className="size-5 [&_svg]:size-3"
                   />

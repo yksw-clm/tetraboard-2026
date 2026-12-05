@@ -11,17 +11,17 @@ import { readAccountStats } from "../record/stats";
 import { resolveMatchParticipants } from "../record/matchProfiles";
 import { readPublicReversiRating } from "../rating/reversiRating";
 import { readPublicShogiRating } from "../rating/shogiRating";
-import { readSupporterEntitlements } from "../payments/paymentMemberships";
-import { readSupporterAvatarFrame } from "../payments/supporterAvatarFrame";
+import { tryPublicAvatarFrames } from "../payments/supporterAvatarFrame";
 import { D1AccountProfiles } from "./profiles";
 import { profilePolicy, validPublicProfileInput } from "./profilePolicy";
-export function playerProfilePorts(env: Env): PlayerProfilePorts {
+export function playerProfilePorts(env: Env, readAvatarFrame = true): PlayerProfilePorts {
   return {
     profiles: new D1AccountProfiles(env.APP_DB),
     policy: profilePolicy,
     validProfile: validPublicProfileInput,
     source: (target) => readSource(env, target),
-    avatarFrame: (accountId) => showSupporterAvatarFrame(env, accountId),
+    avatarFrame: async (accountId) =>
+      readAvatarFrame && (await tryPublicAvatarFrames(env, [accountId])).has(accountId),
     stats: (accountId, game) => readAccountStats(env.APP_DB, accountId, game),
     rating: async (accountId, game) =>
       hasProfileRating(game)
@@ -31,16 +31,6 @@ export function playerProfilePorts(env: Env): PlayerProfilePorts {
     reversiRating: (accountId) => readPublicReversiRating(env.APP_DB, accountId),
     badges: getEarnedBadges,
   };
-}
-
-async function showSupporterAvatarFrame(env: Env, accountId: string) {
-  try {
-    const entitled = await readSupporterEntitlements(env, [accountId], Date.now());
-    return entitled.has(accountId) && (await readSupporterAvatarFrame(env.APP_DB, accountId));
-  } catch {
-    console.error("Supporter avatar frame lookup failed");
-    return false;
-  }
 }
 
 async function readSource(env: Env, target: PlayerProfileAppearanceQuery): Promise<ProfileSource> {

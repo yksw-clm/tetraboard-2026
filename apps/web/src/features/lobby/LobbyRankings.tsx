@@ -99,7 +99,14 @@ function RankingList({
             theme={gameThemes[game]}
             label={entry.name}
           >
-            <AppAvatar src={entry.avatarUrl} label={`${entry.name}のアイコン`} className="size-8" />
+            <AppAvatar
+              src={entry.avatarUrl}
+              frameTarget={
+                entry.profileId ? { source: "profile", profileId: entry.profileId } : undefined
+              }
+              label={`${entry.name}のアイコン`}
+              className="size-8"
+            />
           </PlayerProfileTrigger>
           <span className={`min-w-0 flex-1 font-semibold ${preview ? "" : "break-words"}`}>
             <PlayerProfileTrigger

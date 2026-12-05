@@ -55,6 +55,7 @@ export async function publicTournamentList(
   game: GameScope,
   cursor: string | undefined,
   now: number,
+  readAvatarFrames?: (accounts: readonly string[]) => Promise<ReadonlySet<string>>,
 ): Promise<TournamentList> {
   const result = await ports.store.listRows(game, cursor);
   const rows = result.slice(0, 20);
@@ -68,8 +69,13 @@ export async function publicTournamentList(
       winners.set(score.tournamentKey, group);
     }
   }
+  const frames = await readAvatarFrames?.(
+    [...winners.values()].flatMap((group) =>
+      group.flatMap(({ accountId }) => (accountId ? [accountId] : [])),
+    ),
+  );
   const tournaments = rows.map((row) =>
-    listItem(row, winners.get(row.key) ?? [], now, ports.policy),
+    listItem(row, winners.get(row.key) ?? [], now, ports.policy, frames),
   );
   const last = rows.at(-1);
   return {
@@ -83,6 +89,7 @@ function listItem(
   winners: InternalStanding[],
   now: number,
   policy: TournamentPolicy,
+  frames?: ReadonlySet<string>,
 ): TournamentListItem {
   return {
     id: row.public_id!,
@@ -101,7 +108,14 @@ function listItem(
       )
       .map((standing) => {
         const { name, avatarUrl, isGuest } = visibleStanding(standing);
-        return { name, avatarUrl, ...(isGuest ? { isGuest: true } : {}) };
+        return {
+          name,
+          avatarUrl,
+          ...(isGuest ? { isGuest: true } : {}),
+          ...(standing.accountId && frames?.has(standing.accountId)
+            ? { avatarFrame: "gold" as const }
+            : {}),
+        };
       }),
   };
 }

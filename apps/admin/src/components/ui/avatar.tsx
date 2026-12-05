@@ -5,16 +5,20 @@ import { cn } from "cn";
 function Avatar({
   className,
   size = "default",
+  frame,
   ...props
 }: AvatarPrimitive.Root.Props & {
   size?: "default" | "sm" | "lg";
+  frame?: "gold";
 }) {
   return (
     <AvatarPrimitive.Root
       data-slot="avatar"
+      data-avatar-frame={frame}
       data-size={size}
       className={cn(
         "group/avatar relative flex size-8 shrink-0 rounded-full select-none after:absolute after:inset-0 after:rounded-full after:border after:border-border after:mix-blend-darken data-[size=lg]:size-10 data-[size=sm]:size-6 dark:after:mix-blend-lighten",
+        frame === "gold" && "avatar-frame-gold after:border-0 after:mix-blend-normal",
         className,
       )}
       {...props}

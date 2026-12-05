@@ -52,17 +52,20 @@ export function readD1SupporterMemberships(
   return readSupporterMemberships(new D1MembershipReader(db), accountIds, nowMs);
 }
 
+export function configuredMembershipMode(env: Env) {
+  return env.PAYMENT_ACCOUNT_SETUP_ID ? undefined : paymentConfig(env)?.livemode;
+}
+
 export async function readConfiguredSupporterMemberships(
   env: Env,
   accountIds: readonly string[],
   nowMs: number,
 ) {
-  const config = paymentConfig(env);
+  const livemode = configuredMembershipMode(env);
   if (
     !accountIds.length ||
-    env.PAYMENT_ACCOUNT_SETUP_ID ||
-    !config ||
-    !(await readRecordedStripeAccount(env.APP_DB, config.livemode))
+    livemode === undefined ||
+    !(await readRecordedStripeAccount(env.APP_DB, livemode))
   )
     return null;
   return readD1SupporterMemberships(env.APP_DB, accountIds, nowMs);

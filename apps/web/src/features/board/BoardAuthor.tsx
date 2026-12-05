@@ -1,3 +1,4 @@
+import { frameTarget } from "../../shared/avatarFrames";
 import type { BoardAuthor as Author } from "@tetraboard/protocol/board";
 import type { GameId } from "@tetraboard/protocol/games";
 import { AppAvatar } from "../../shared/ui/AppAvatar";
@@ -16,7 +17,7 @@ export function BoardAuthor({
 }) {
   const content = (
     <>
-      <AppAvatar src={author.avatarUrl} />
+      <AppAvatar src={author.avatarUrl} frameTarget={frameTarget(author.profileTarget)} />
       <span
         className={
           compact ? "min-w-0 truncate text-sm font-bold" : "min-w-0 font-semibold wrap-anywhere"

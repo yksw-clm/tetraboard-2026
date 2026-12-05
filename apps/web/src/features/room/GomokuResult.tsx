@@ -1,6 +1,6 @@
 import { formatClock } from "./roomCommonPresentation";
 import type { GomokuLastRound } from "@tetraboard/protocol";
-import { PlayerAvatar } from "./PlayerAvatar";
+import { ResultAvatar } from "./ResultAvatar";
 import { Stone } from "./Stone";
 export function GomokuResult({ lastRound }: { lastRound: GomokuLastRound }) {
   const { game, players } = lastRound;
@@ -39,7 +39,7 @@ export function GomokuResult({ lastRound }: { lastRound: GomokuLastRound }) {
           <span className="min-w-10 text-sm tabular-nums">
             {game.result.stoneCounts[p.color]}個
           </span>
-          <PlayerAvatar appearance={p.appearance ?? null} className="size-7" />
+          <ResultAvatar playerId={p.id} appearance={p.appearance ?? null} className="size-7" />
           <span className="text-sm font-semibold wrap-anywhere">{p.name}</span>
         </div>
       ))}

@@ -38,3 +38,4 @@
 @import "./theme.css";
 
 @import "./effects.css" layer(components);
+@import "./ui/avatarFrame.css" layer(components);

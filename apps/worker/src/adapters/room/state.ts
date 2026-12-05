@@ -19,6 +19,16 @@ export function migrateStoredRoom(runtime: RoomRuntime, saved: unknown, version:
   });
 }
 
+export function inspectStoredRoom(runtime: RoomRuntime): Room | null {
+  const saved = runtime.ctx.storage.kv.get(roomStorageKey);
+  const version = runtime.ctx.storage.kv.get<number>(roomStateVersionKey) ?? 0;
+  const parsed =
+    version >= currentRoomStateVersion
+      ? roomSchema.safeParse(saved)
+      : migrateStoredRoom(runtime, saved, version);
+  return parsed.success ? parsed.data : null;
+}
+
 export function readRoom(runtime: RoomRuntime): Room | null {
   const saved = runtime.ctx.storage.kv.get(roomStorageKey);
   if (saved === undefined) return null;

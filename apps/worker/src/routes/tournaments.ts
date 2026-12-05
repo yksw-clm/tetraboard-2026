@@ -1,5 +1,6 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import {
+  avatarFramesHeader,
   tournamentIdSchema,
   tournamentLobbySectionsQuerySchema,
   tournamentLobbySectionsSchema,
@@ -8,6 +9,7 @@ import {
   tournamentListSchema,
 } from "@tetraboard/protocol";
 import { accountIdentity } from "../adapters/account/auth";
+import { tryPublicAvatarFrames } from "../adapters/payments/supporterAvatarFrame";
 import {
   readLobbyTournament,
   readNextTournament,
@@ -63,7 +65,15 @@ tournamentRoutes.get("/tournaments", async (c) => {
   if (!query.success) return c.json({ message: "取得条件が正しくありません。" }, 400);
   return c.json(
     tournamentListSchema.parse(
-      await publicTournamentList(c.env.APP_DB, query.data.game, query.data.cursor, Date.now()),
+      await publicTournamentList(
+        c.env.APP_DB,
+        query.data.game,
+        query.data.cursor,
+        Date.now(),
+        c.req.header(avatarFramesHeader) === "1"
+          ? (ids) => tryPublicAvatarFrames(c.env, ids)
+          : undefined,
+      ),
     ),
   );
 });

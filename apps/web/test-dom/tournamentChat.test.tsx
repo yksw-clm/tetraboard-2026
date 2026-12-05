@@ -111,9 +111,9 @@ test("結果確定後も5秒更新し、サーバー時刻に基づく締切で�
   clock.advance(0);
   await respond({ ...chat, closesAtMs: Date.now() + 10000 });
   expect(view.querySelector("input")).not.toBeNull();
-  const count = requests.length;
+  const count = requests.filter(({ url }) => url.includes("/chat?")).length;
   clock.advance(5000);
-  expect(requests.length).toBe(count + 1);
+  expect(requests.filter(({ url }) => url.includes("/chat?")).length).toBe(count + 1);
   await respond({ ...chat, serverTimeMs: Date.now(), closesAtMs: 1790899210000 });
   clock.advance(5000);
   expect(view.textContent).toContain("チャットの投稿受付は終了しました。");

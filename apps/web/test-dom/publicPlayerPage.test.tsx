@@ -147,7 +147,10 @@ test.each([undefined, "gold"])(
     const { view } = open(usernamePath);
     session().respond({ user: null });
     await flush();
-    profiles()[0]!.respond({ ...player("four-reversi"), avatarFrame });
+    profiles()[0]!.respond(player("four-reversi"));
+    await flush();
+    clock.advance(0);
+    requests.find((request) => request.url === "/api/avatar-frames")!.respond([{ avatarFrame }]);
     await flush();
     expect(
       view.querySelector('[data-testid="player-avatar"]')?.getAttribute("data-avatar-frame"),

@@ -1,6 +1,8 @@
 import { expect, mock, spyOn, test } from "bun:test";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { AccountLayout } from "../src/features/account/AccountSession";
 import { ProfilePage } from "../src/features/account/AccountPages";
+import { OwnAvatarFrameProvider } from "../src/features/account/OwnAvatarFrameProvider";
 import { AccountContext } from "../src/features/account/useAccount";
 import {
   accountRequestGeneration,
@@ -9,7 +11,7 @@ import {
 import { PlayerAvatar } from "../src/features/room/PlayerAvatar";
 import { AppAvatar } from "../src/shared/ui/AppAvatar";
 import { profile } from "../test/fixtures/account";
-import { act, flush, press, render, requests, rerender } from "./harness";
+import { act, clock, flush, press, render, requests, rerender } from "./harness";
 
 const path = "/api/account/supporter/avatar-frame";
 const viewerRef = "abcdefghijklmnopqrstuv";
@@ -20,7 +22,7 @@ const first = { ...profile, profileId: "10000000-0000-4000-8000-000000000001" };
 const next = { ...profile, name: "別の本人", profileId: "20000000-0000-4000-8000-000000000002" };
 const settingLabel = "アイコンに金色の枠を付ける";
 const publicDescription =
-  "オンの間は、ログインしていない人を含め、公開プロフィールとプレイヤー情報カードでアイコンに金色の枠が付き、サポーターであることが分かります。";
+  "オンの間は、ログインしていない人を含め、対局や棋譜、チャット、掲示板、大会、ランキング、公開プロフィールなどのアイコンに金色の枠が付き、サポーターであることが分かります。";
 const confirmed = () => true;
 const avatarFrame = '[data-avatar-frame="gold"]';
 const accountFrame = (view: HTMLElement) =>
@@ -47,7 +49,9 @@ function page(user = first, ref = viewerRef, recheckSupporterSession?: () => boo
           update: () => {},
         }}
       >
-        <ProfilePage />
+        <OwnAvatarFrameProvider>
+          <ProfilePage />
+        </OwnAvatarFrameProvider>
       </AccountContext.Provider>
     </MemoryRouter>
   );
@@ -103,7 +107,9 @@ test.each([false, true])(
         publicDescription,
       );
       expect(accountFrame(view)).not.toBeNull();
-      expect(view.querySelectorAll(avatarFrame)).toHaveLength(1);
+      expect(
+        view.querySelector('nav[aria-label="下部ナビゲーション"] [data-avatar-frame="gold"]'),
+      ).not.toBeNull();
     } finally {
       media.mockRestore();
     }
@@ -134,7 +140,7 @@ test("送信中は操作を止め、失敗時に設定を戻し、保存後は�
   expect(toggle(view)?.checked).toBe(true);
   expect(toggle(view)?.disabled).toBe(false);
   expect(view.querySelector('[role="status"]')?.textContent).toBe("設定を保存できませんでした。");
-  expect(accountFrame(view)).not.toBeNull();
+  expect(accountFrame(view)).toBeNull();
 
   act(() => toggle(view)!.click());
   saves()[1]!.respond(disabled);
@@ -243,4 +249,77 @@ test("履歴からの復元で表示をリセットし、復元前に開始し�
   await flush();
   expect(toggle(view)).toBeNull();
   expect(accountFrame(view)).toBeNull();
+});
+
+test("非表示からの初回復帰で本人を再照合し、保存後にも再取得して失敗時は枠を消す", async () => {
+  const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+  try {
+    const view = render(page({ ...first, avatarUrl: null }));
+    expect(reads()).toHaveLength(0);
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    reads()[0]!.respond(enabled);
+    await flush();
+    const nav = view.querySelector('nav[aria-label="下部ナビゲーション"]')!;
+    expect(nav.querySelector(avatarFrame)).not.toBeNull();
+    expect(nav.querySelector(`${avatarFrame} img`)).toBeNull();
+
+    clock.advance(44_000);
+    act(() => toggle(view)!.click());
+    expect(accountFrame(view)).toBeNull();
+    clock.advance(2_000);
+    expect(reads()).toHaveLength(1);
+    saves()[0]!.respond(disabled);
+    await flush();
+    clock.advance(43_000);
+    expect(reads()).toHaveLength(2);
+    reads()[1]!.respond(enabled);
+    await flush();
+    expect(accountFrame(view)).not.toBeNull();
+    clock.advance(45_000);
+    clock.advance(10_000);
+    expect(accountFrame(view)).toBeNull();
+    expect(reads().at(-1)!.init.signal?.aborted).toBe(true);
+  } finally {
+    if (visibility) Object.defineProperty(document, "visibilityState", visibility);
+    else Reflect.deleteProperty(document, "visibilityState");
+  }
+});
+
+test("登録者のプロフィール保存後は本人を一度だけ照合し直し、ナビとマイページに枠を戻す", async () => {
+  const view = render(
+    <MemoryRouter initialEntries={["/account"]}>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="/account" element={<ProfilePage />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const sessionHeaders = { "X-Supporter-Viewer-Ref": viewerRef };
+  sessions()[0]!.respond({ user: first }, 200, sessionHeaders);
+  await flush();
+  reads()[0]!.respond(enabled);
+  await flush();
+  expect(accountFrame(view)).not.toBeNull();
+  press(view, "プロフィールを編集");
+  const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+  expect(dialog.querySelector(avatarFrame)).not.toBeNull();
+  press(dialog, "保存");
+  const saved = { ...first, name: "更新した名前" };
+  requests
+    .find(({ url, init }) => url === "/api/account/profile" && init.method === "PATCH")!
+    .respond(saved);
+  await flush();
+  expect(sessions()).toHaveLength(2);
+  expect(accountFrame(view)).toBeNull();
+  sessions()[1]!.respond({ user: saved }, 200, sessionHeaders);
+  await flush();
+  reads()[1]!.respond(enabled);
+  await flush();
+  expect(accountFrame(view)).not.toBeNull();
+  expect(view.textContent).toContain(saved.name);
+  expect(sessions()).toHaveLength(2);
 });

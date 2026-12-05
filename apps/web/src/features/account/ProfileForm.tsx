@@ -8,6 +8,7 @@ import {
   gameIds,
   type AccountProfile,
 } from "@tetraboard/protocol";
+import { useOwnAvatarFrame } from "./useSupporterAvatarFrame";
 import { AppAvatar } from "../../shared/ui/AppAvatar";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppTextField } from "../../shared/ui/AppTextField";
@@ -32,6 +33,7 @@ export function ProfileForm({
   onBusyChange?: (busy: boolean) => void;
   theme?: AppTheme;
 }) {
+  const frame = useOwnAvatarFrame();
   const [linkFeature, setLinkFeature] = useState<string | null>(null);
   const [linkBusy, setLinkBusy] = useState(false);
   const {
@@ -92,6 +94,7 @@ export function ProfileForm({
           <div className="relative size-24">
             <AppAvatar
               src={image}
+              frame={!user.isGuest && !saving && !error ? frame : undefined}
               label="アイコンのプレビュー"
               className="size-24 [&_svg]:size-10"
             />

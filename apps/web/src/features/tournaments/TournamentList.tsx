@@ -129,27 +129,7 @@ export function TournamentList({
                     </p>
                   )}
                   {tournament.status === "finished" && (
-                    <div className="flex min-w-0 flex-1 items-center gap-2">
-                      {tournament.winners.length > 0 ? (
-                        <>
-                          <p className="shrink-0 text-xs font-bold text-muted">
-                            {tournament.winners.length > 1 ? "同率優勝" : "優勝"}
-                          </p>
-                          <ul className="m-0 flex min-w-0 list-none flex-wrap gap-x-4 gap-y-2 p-0">
-                            {tournament.winners.map((winner, index) => (
-                              <li key={index} className="flex min-w-0 items-center gap-2">
-                                <AppAvatar src={winner.avatarUrl} className="size-7" />
-                                <span className="min-w-0 text-sm font-semibold wrap-anywhere">
-                                  {winner.name}
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        </>
-                      ) : (
-                        <p className="text-sm text-muted">表彰なし</p>
-                      )}
-                    </div>
+                    <TournamentWinners tournament={tournament} />
                   )}
                   <Link
                     to={`/tournaments/${tournament.id}`}
@@ -178,5 +158,40 @@ export function TournamentList({
         </AppButton>
       )}
     </section>
+  );
+}
+
+function TournamentWinners({
+  tournament,
+}: {
+  tournament: ReturnType<typeof useTournamentList>["tournaments"][number];
+}) {
+  const snapshot = tournament.winnerSnapshot;
+  const valid = snapshot && snapshot.expiresAt > Date.now();
+  const winners = valid ? snapshot.winners : tournament.winners;
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-2">
+      {winners.length > 0 ? (
+        <>
+          <p className="shrink-0 text-xs font-bold text-muted">
+            {winners.length > 1 ? "同率優勝" : "優勝"}
+          </p>
+          <ul className="m-0 flex min-w-0 list-none flex-wrap gap-x-4 gap-y-2 p-0">
+            {winners.map((winner, index) => (
+              <li key={index} className="flex min-w-0 items-center gap-2">
+                <AppAvatar
+                  src={winner.avatarUrl}
+                  frame={valid ? winner.avatarFrame : undefined}
+                  className="size-7"
+                />
+                <span className="min-w-0 text-sm font-semibold wrap-anywhere">{winner.name}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="text-sm text-muted">表彰なし</p>
+      )}
+    </div>
   );
 }

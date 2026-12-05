@@ -7,7 +7,7 @@ import {
   tournamentDateInput,
   tournamentDateValue,
 } from "../src/Tournaments";
-import { act, enter, flush, press, render, requests } from "../../web/test-dom/support";
+import { act, clock, enter, flush, press, render, requests } from "../../web/test-dom/support";
 
 const key = "00000000-0000-4000-8000-000000000001";
 const record = {
@@ -290,4 +290,32 @@ test("ゲームを変更しても時計を保持し、三人攻撃禁止を除�
     mode: "singles",
     timeControl: { mainTimeMs: 180000, byoyomiMs: 10000 },
   });
+});
+
+test("利用者がページの境界を移動したとき、名簿と次のカーソルをまとめて更新する", async () => {
+  const view = await loadEditor();
+  press(view, "次の50人");
+  const second = { ...entry, username: "second", name: "次の参加者", avatarFrame: "gold" };
+  requests[2]!.respond({ entries: [second], total: 3, nextCursor: "third" });
+  await flush();
+  expect(view.querySelectorAll('[data-avatar-frame="gold"]')).toHaveLength(1);
+  clock.advance(45_000);
+  expect(requests[3]!.url).toContain("search=");
+  expect(requests[3]!.url).not.toContain("cursor=");
+  requests[3]!.respond({ entries: [second], total: 3, nextCursor: "new-boundary" });
+  await flush();
+  expect(requests[4]!.url).toContain("cursor=new-boundary");
+  expect(view.textContent).toContain(entry.name);
+  expect(view.querySelectorAll('[data-avatar-frame="gold"]')).toHaveLength(1);
+
+  const next = { ...entry, username: "third", name: "境界後の参加者" };
+  requests[4]!.respond({ entries: [next], total: 3, nextCursor: "next-now" });
+  await flush();
+  const list = view.querySelector('[aria-label="エントリー者一覧"]')!;
+  expect(list.querySelectorAll("tbody tr")).toHaveLength(2);
+  expect(list.textContent).not.toContain(entry.name);
+  expect(list.textContent).toContain(second.name);
+  expect(list.textContent).toContain(next.name);
+  press(view, "次の50人");
+  expect(requests[5]!.url).toContain("cursor=next-now");
 });

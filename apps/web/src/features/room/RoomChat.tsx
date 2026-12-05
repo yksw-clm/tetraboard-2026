@@ -1,3 +1,4 @@
+import { registrationMatchId } from "../account/guestRegistration";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppTextField } from "../../shared/ui/AppTextField";
@@ -35,6 +36,7 @@ export function RoomChat({
   const [atBottom, setAtBottom] = useState(true);
   const [expandedMessage, setExpandedMessage] = useState<string | null>(null);
   const { room, chatMessages: messages, membership, authenticated, connection } = session;
+  const lastMatchId = registrationMatchId(room);
   const count = countCharacters(chat.input);
   const canSend =
     authenticated &&
@@ -158,6 +160,28 @@ export function RoomChat({
                 </div>
                 <AppAvatar
                   src={sender?.kind === "human" && !sender.retired ? sender.avatarUrl : null}
+                  frameTarget={
+                    connection === "接続済み"
+                      ? sender?.kind === "human" && !sender.retired
+                        ? {
+                            source: "room",
+                            roomId: room.id,
+                            instanceId: room.instanceId,
+                            playerId: sender.id,
+                          }
+                        : !sender &&
+                            lastMatchId &&
+                            room.lastRound?.players.some((player) => player.id === message.senderId)
+                          ? {
+                              source: "result",
+                              roomId: room.id,
+                              instanceId: room.instanceId,
+                              matchId: lastMatchId,
+                              playerId: message.senderId,
+                            }
+                          : undefined
+                      : undefined
+                  }
                   label={`${message.senderName}のアイコン`}
                   className="col-start-1 row-start-1 row-span-2 self-start size-[34px] [&_svg]:size-5"
                 />

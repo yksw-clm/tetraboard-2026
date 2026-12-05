@@ -1,3 +1,5 @@
+import { RoomAvatarFramesConnected } from "../../shared/avatarFrames";
+import { ResultAvatarSource } from "./gameResultPresentation";
 import { managedRoomPath, isMatchmakingRoom } from "../matchmaking/managedRoom";
 import { RatingResultStatus } from "../matchmaking/RatingResultStatus";
 import { useRatingResult } from "../matchmaking/useRatingResult";
@@ -8,7 +10,7 @@ import { useRoomDesktop } from "./useRoomDesktop";
 import { AppPageState } from "../../shared/ui/AppPageState";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppToastRegion } from "../../shared/ui/AppToastRegion";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createElement, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { RoomSettingsDialog } from "./RoomSettingsDialog";
 import { AppButtonLink } from "../../shared/ui/AppButton";
@@ -419,7 +421,9 @@ export function RoomViewShell({
   const pendingNotice =
     !connectionNotice && !operationError ? (registrationNotice ?? operationNotice) : null;
 
-  return (
+  return createElement(
+    RoomAvatarFramesConnected.Provider,
+    { value: !session.reloadRequired && session.connection === "接続済み" },
     <main
       className={`app-theme ${appThemeClasses[theme]} room-background relative flex flex-col h-dvh overflow-hidden text-ink text-sm leading-normal`}
       ref={fallbackFocusRef}
@@ -560,7 +564,20 @@ export function RoomViewShell({
               theme={theme}
               busy={signIn.busy || session.leaving}
             >
-              {typeof result === "function" ? result(rating.result) : result}
+              <ResultAvatarSource.Provider
+                value={
+                  resultMatchId
+                    ? {
+                        source: "result",
+                        roomId: room.id,
+                        instanceId: room.instanceId,
+                        matchId: resultMatchId,
+                      }
+                    : undefined
+                }
+              >
+                {typeof result === "function" ? result(rating.result) : result}
+              </ResultAvatarSource.Provider>
               {showRating && <RatingResultStatus {...rating} />}
               {participated && resultMatchId && membership && (
                 <ResultShareButton
@@ -780,6 +797,6 @@ export function RoomViewShell({
           )}
         </>
       )}
-    </main>
+    </main>,
   );
 }

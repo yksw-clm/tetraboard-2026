@@ -4,7 +4,7 @@ import {
   SupporterNavigation,
 } from "./ProfileSupporter";
 import { useProfileSupporter } from "./useProfileSupporter";
-import { useSupporterAvatarFrame } from "./useSupporterAvatarFrame";
+import { SupporterFrameContext } from "./useSupporterAvatarFrame";
 import {
   useSupporterCheckoutReturn,
   type SupporterCheckoutReturn,
@@ -16,7 +16,14 @@ import { SocialSignInButtons } from "./SocialSignInButtons";
 import { gameCatalog } from "@tetraboard/protocol/games";
 import { MatchHistory } from "./MatchHistory";
 import { AccountStats } from "./AccountStats";
-import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useContext,
+  useEffect,
+  useId,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { Navigate, useSearchParams, useLocation } from "react-router";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
@@ -236,7 +243,7 @@ function AccountProfilePage({
   checkoutReturned: SupporterCheckoutReturn | null | undefined;
 }) {
   const supporter = useProfileSupporter(checkoutReturned);
-  const avatarFrame = useSupporterAvatarFrame();
+  const avatarFrame = useContext(SupporterFrameContext);
   const showGameRatings = !user.isGuest;
   const ratings = useLobbyGameRatings(showGameRatings);
   const panelId = useId();
@@ -271,7 +278,7 @@ function AccountProfilePage({
               notice={notice}
               editButton={editButton}
               mobile={mobile}
-              frame={avatarFrame.frame}
+              frame={avatarFrame?.frame}
             />
           </>
         }
@@ -286,7 +293,7 @@ function AccountProfilePage({
               </AppButtonLink>
             )}
             <SupporterNavigation offer={supporter.offer} membership={supporter.membership} />
-            <SupporterAvatarFrameSetting {...avatarFrame} />
+            {avatarFrame && <SupporterAvatarFrameSetting {...avatarFrame} />}
             <ProfileGameButtons
               game={game}
               onChange={setGame}

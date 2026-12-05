@@ -169,6 +169,8 @@ test("取得に失敗した場合は申込を出さず、再試行で offer だ�
   const view = render(page());
   reads()[0]!.respond({}, 503);
   await flush();
+  expect(view.textContent).toContain("ログインしていない人にも枠が見えます");
+  expect(view.textContent).toContain("マイページでいつでもオン・オフを切り替えられます");
   expect(view.querySelector('[role="alert"]')?.textContent).toBe("状態を確認できませんでした。");
   expect(view.textContent).not.toContain("申込内容を確認する");
   press(view, "再試行");

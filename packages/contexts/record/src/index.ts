@@ -23,4 +23,4 @@ export * from "./domain/badges";
 export * from "./use-cases/badgeAwards";
 export * from "./use-cases/badgeNotifications";
 export * from "./use-cases/matchProfiles";
-export type { MatchParticipantClaim } from "./domain/matchProfiles";
+export type { MatchParticipantClaim, MatchParticipantIdentityRecord } from "./domain/matchProfiles";

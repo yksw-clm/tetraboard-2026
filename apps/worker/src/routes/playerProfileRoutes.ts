@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import {
+  avatarFramesHeader,
   getPlayerGameRatingsContract,
   getPlayerProfileContract,
   getPlayerTournamentWinsContract,
@@ -24,7 +25,10 @@ playerProfileRoutes.get(getPlayerProfileContract.path, async (c) => {
   if (!query.success)
     return c.json({ message: "プレイヤー情報の取得条件が正しくありません。" }, 400);
   try {
-    const result = await readPlayerProfile(playerProfilePorts(c.env), query.data);
+    const result = await readPlayerProfile(
+      playerProfilePorts(c.env, c.req.header(avatarFramesHeader) !== "1"),
+      query.data,
+    );
     if ("status" in result) return c.json({ message: result.message }, result.status);
     return c.json(getPlayerProfileContract.response.parse(result));
   } catch {

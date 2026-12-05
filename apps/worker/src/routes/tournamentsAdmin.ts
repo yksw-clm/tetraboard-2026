@@ -1,10 +1,12 @@
 import type { Hono, MiddlewareHandler } from "hono";
 import {
+  avatarFramesHeader,
   tournamentInputSchema,
   tournamentPatchSchema,
   tournamentPublishSchema,
 } from "@tetraboard/protocol";
 import { accountAvatarUrl } from "../adapters/account/auth";
+import { tryPublicAvatarFrames } from "../adapters/payments/supporterAvatarFrame";
 import { adminIdentity } from "../admin/auth";
 import { readTournamentEntries } from "../adapters/tournament/queries";
 import {
@@ -99,9 +101,18 @@ function registerTournamentAdminEntriesRoute(routes: Hono<TournamentRouteEnv>) {
     const scores = await allStandings(c.env.APP_DB, row),
       byId = new Map(scores.map((s) => [s.entryId, s]));
     const [rows, total] = await readTournamentEntries(c.env.APP_DB, row.key, search, offset);
+    const entries = rows.results.slice(0, 50);
+    const frames =
+      c.req.header(avatarFramesHeader) === "1"
+        ? await tryPublicAvatarFrames(
+            c.env,
+            entries.map((entry) => entry.account_id),
+          )
+        : undefined;
     return c.json({
-      entries: rows.results.slice(0, 50).map((e) => ({
+      entries: entries.map((e) => ({
         name: e.name,
+        ...(frames?.has(e.account_id) ? { avatarFrame: "gold" as const } : {}),
         ...(e.isAnonymous ? { isGuest: true } : {}),
         username: e.username,
         avatarUrl: accountAvatarUrl({

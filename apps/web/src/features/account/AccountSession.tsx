@@ -11,6 +11,7 @@ import {
   advanceAccountRequestGeneration,
   type AccountRecoveryResult,
 } from "./accountRequestScope";
+import { OwnAvatarFrameProvider } from "./OwnAvatarFrameProvider";
 import { AccountContext } from "./useAccount";
 import { readAccountSession } from "./accountApi";
 import { RegistrationCompletion } from "./RegistrationCompletion";
@@ -48,6 +49,7 @@ export function AccountLayout() {
   const confirmed = useRef(false);
   const signingOut = useRef(false);
   const supporterRecheckUsed = useRef(false);
+  const supportsFrameSession = useRef(false);
   const version = useRef(0);
   const active = useRef<{
     controller: AbortController;
@@ -72,6 +74,7 @@ export function AccountLayout() {
       const sessionLost = preserveSessionLoss && Boolean(userRef.current && !user);
       userRef.current = user;
       confirmed.current = true;
+      if (sessionViewerRef) supportsFrameSession.current = true;
       const generation = advanceAccountRequestGeneration();
       setState((previous) => ({
         user,
@@ -89,17 +92,6 @@ export function AccountLayout() {
       return generation;
     },
     [],
-  );
-  const update = useCallback(
-    (user: AccountProfile | null) => {
-      version.current++;
-      active.current?.controller.abort();
-      recovery.current = null;
-      supporterRecheckUsed.current = false;
-      signingOut.current = false;
-      confirm(user, false);
-    },
-    [confirm],
   );
   const isConfirmedSession = useCallback(
     (user: AccountProfile | null) => confirmed.current && user === userRef.current,
@@ -160,6 +152,19 @@ export function AccountLayout() {
       return promise;
     },
     [confirm],
+  );
+  const update = useCallback(
+    (user: AccountProfile | null, source?: "profile-save") => {
+      version.current++;
+      active.current?.controller.abort();
+      recovery.current = null;
+      supporterRecheckUsed.current = false;
+      signingOut.current = false;
+      confirm(user, false);
+      if (source === "profile-save" && user && !user.isGuest && supportsFrameSession.current)
+        void verify("supporter-session");
+    },
+    [confirm, verify],
   );
   const refresh = useCallback(
     async (source?: string) => {
@@ -313,27 +318,29 @@ export function AccountLayout() {
         acceptSupporterSession,
       }}
     >
-      <LastLobbyGameTracker />
-      <GuestMergeConfirmation />
-      <NotificationProvider>
-        <BadgeNotificationProvider>
-          <div
-            className={
-              isGameViewPath(location.pathname)
-                ? "contents"
-                : "[@media(max-width:767px)]:pb-[calc(64px+env(safe-area-inset-bottom))]"
-            }
-          >
-            {location.pathname === "/account" && params.has("linkResult") ? (
-              <Suspense fallback={null}>
-                <AccountSettingsReturn>{content}</AccountSettingsReturn>
-              </Suspense>
-            ) : (
-              content
-            )}
-          </div>
-        </BadgeNotificationProvider>
-      </NotificationProvider>
+      <OwnAvatarFrameProvider>
+        <LastLobbyGameTracker />
+        <GuestMergeConfirmation />
+        <NotificationProvider>
+          <BadgeNotificationProvider>
+            <div
+              className={
+                isGameViewPath(location.pathname)
+                  ? "contents"
+                  : "[@media(max-width:767px)]:pb-[calc(64px+env(safe-area-inset-bottom))]"
+              }
+            >
+              {location.pathname === "/account" && params.has("linkResult") ? (
+                <Suspense fallback={null}>
+                  <AccountSettingsReturn>{content}</AccountSettingsReturn>
+                </Suspense>
+              ) : (
+                content
+              )}
+            </div>
+          </BadgeNotificationProvider>
+        </NotificationProvider>
+      </OwnAvatarFrameProvider>
     </AccountContext.Provider>
   );
 }
