@@ -1,25 +1,12 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback } from "react";
 import { useAccount } from "../features/account/useAccount";
 import {
   accountRequestGeneration,
   isCurrentAccountRequest,
 } from "../features/account/accountRequestScope";
-import { useActiveSupporterMembership } from "../features/supporter/useActiveSupporterMembership";
+import { useSupporterMembershipCheck } from "../features/supporter/useActiveSupporterMembership";
 import type { BoardAppearanceFamily } from "./boardAppearance";
 import { boardAppearanceSettings } from "./boardAppearanceSettings";
-
-const classic = () => "classic";
-
-export function useSavedBoardAppearance(
-  profileId: string | null,
-  family: BoardAppearanceFamily,
-): string {
-  return useSyncExternalStore(
-    boardAppearanceSettings.subscribe,
-    () => boardAppearanceSettings.getSnapshot(profileId, family),
-    classic,
-  );
-}
 
 export function useVerifiedBoardAppearance({
   page,
@@ -28,13 +15,18 @@ export function useVerifiedBoardAppearance({
   page?: string;
   recheckWhileVisible: boolean;
 }) {
-  const { user, generation = accountRequestGeneration(), isConfirmedSession } = useAccount();
-  const membership = useActiveSupporterMembership({
+  const {
+    user,
+    generation = accountRequestGeneration(),
+    isConfirmedSession,
+    supporterSession,
+  } = useAccount();
+  const { snapshot, canPrepare } = useSupporterMembershipCheck({
     page,
     recheckWhileVisible: recheckWhileVisible && Boolean(user?.profileId),
   });
-  const profileId = membership ? (user?.profileId ?? null) : null;
-  const expires = membership?.until ? Date.parse(membership.until) : Infinity;
+  const profileId = snapshot ? (user?.profileId ?? null) : null;
+  const expires = snapshot?.expires ?? Infinity;
   const select = useCallback(
     (family: BoardAppearanceFamily, value: string) => {
       if (
@@ -48,5 +40,12 @@ export function useVerifiedBoardAppearance({
     },
     [profileId, expires, isConfirmedSession, user, generation],
   );
-  return { profileId, expires, select };
+  return {
+    profileId,
+    expires,
+    select,
+    pending: snapshot === undefined,
+    assetScope: profileId ? (supporterSession ?? user) : null,
+    canPrepare,
+  };
 }

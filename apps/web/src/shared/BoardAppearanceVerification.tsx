@@ -1,39 +1,47 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useLayoutEffect } from "react";
 import type { BoardAppearanceFamily } from "./boardAppearance";
-import { loadReversiAppearanceStyles } from "./reversiAppearance";
+import { usePreparedBoardAppearance } from "./boardAppearanceAssets";
 import type { VerifiedBoardAppearance } from "./useBoardAppearanceSettings";
-import { useSavedBoardAppearance, useVerifiedBoardAppearance } from "./useVerifiedBoardAppearance";
+import { useVerifiedBoardAppearance } from "./useVerifiedBoardAppearance";
 
 export default function BoardAppearanceVerification({
   family,
   page,
+  standardShogi,
+  saved,
   recheckWhileVisible,
   publish,
 }: {
   family: BoardAppearanceFamily;
   page: string;
   recheckWhileVisible: boolean;
-  publish: (settings: VerifiedBoardAppearance | undefined) => void;
+  publish: (settings: VerifiedBoardAppearance) => void;
+  standardShogi: boolean;
+  saved: string;
 }) {
-  const { profileId, expires, select } = useVerifiedBoardAppearance({ page, recheckWhileVisible });
-  const saved = useSavedBoardAppearance(profileId, family);
-  const needsStyles = family === "reversi" && saved !== "classic";
-  const [stylesReady, setStylesReady] = useState(false);
+  const {
+    profileId,
+    expires,
+    select,
+    assetScope,
+    pending: checking,
+    canPrepare,
+  } = useVerifiedBoardAppearance({ page, recheckWhileVisible });
+  const prepared = usePreparedBoardAppearance(
+    assetScope,
+    page,
+    family,
+    profileId ? saved : "classic",
+    standardShogi,
+    canPrepare,
+  );
+  const selected = profileId && prepared ? saved : "classic";
+  const shogiSprites = typeof prepared === "object" ? prepared : undefined;
+  const assetsPending = prepared === undefined;
+  const pending = saved !== "classic" && (checking || assetsPending);
 
-  useEffect(() => {
-    if (!needsStyles || stylesReady) return;
-    let current = true;
-    void loadReversiAppearanceStyles().then((ready) => {
-      if (current && ready) setStylesReady(true);
-    });
-    return () => {
-      current = false;
-    };
-  }, [needsStyles, stylesReady]);
-
-  const selected = needsStyles && !stylesReady ? "classic" : saved;
   useLayoutEffect(() => {
-    publish(profileId ? { profileId, expires, select, selected } : undefined);
-  }, [profileId, expires, select, selected, publish]);
+    publish({ profileId, expires, select, selected, shogiSprites, pending, assetsPending });
+  }, [profileId, expires, select, selected, shogiSprites, pending, assetsPending, publish]);
   return null;
 }

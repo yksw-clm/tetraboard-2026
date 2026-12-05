@@ -1,7 +1,7 @@
 import { prepareRoomGuest } from "../account/guestAccount";
 import { gameCapacity } from "@tetraboard/protocol/games";
 import { useAccount } from "../account/useAccount";
-import { readAccount } from "../account/accountApi";
+import { createRoomEntryScope } from "../account/accountApi";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { type Room, type RoomMembership, type AvatarPresetId } from "@tetraboard/protocol";
@@ -16,6 +16,7 @@ import { roomSounds } from "../../shared/soundEffects";
 import { readGuestName } from "../../shared/guestName";
 import { canOpenCreatedRoomShare, consumeRoomShareIntent } from "./roomShareIntent";
 import { recruitmentUnavailable } from "@tetraboard/protocol/room-sharing";
+import { useRoomEntryVisit } from "../../shared/useRoomEntryVisit";
 
 export function joinUnavailableReason(room: Room): string | null {
   if (room.status === "playing") return "対局中のため、今は観戦のみできます。";
@@ -33,6 +34,7 @@ export function useRoomInvitation(
 ) {
   const navigate = useNavigate();
   const location = useLocation();
+  const visit = useRoomEntryVisit();
   const account = useAccount();
   const restored = useRegistrationRestore();
   const storageKey = `tetraboard:room:${room.id}:${room.instanceId}:invitation-shown`;
@@ -108,33 +110,41 @@ export function useRoomInvitation(
   }
 
   async function submit(avatarPresetId?: AvatarPresetId): Promise<void> {
-    if (submitting.current || account.loading || account.error) return;
+    const entryVisit = visit.current;
+    if (!entryVisit || submitting.current || account.loading || account.error) return;
     submitting.current = true;
     setBusy(true);
     setMessage(null);
+    const scope = createRoomEntryScope(account, () => visit.current === entryVisit);
     try {
-      let user = await readAccount();
+      const session = await scope.confirm();
+      if (!session) return;
+      let user = session.user;
       const wasAccount = Boolean(account.user);
-      account.update(user);
       if (wasAccount && !user)
         throw new RoomEntryError(
           "ログインの有効期限が切れました。ログインするか、ニックネームを入力して参加してください。",
         );
       if (user && !user.profileCompleted) return;
-      const result = await joinRoom(room.id, user ? undefined : name, room.instanceId, async () => {
-        try {
-          user = await prepareRoomGuest(name, user, avatarPresetId, account.update);
-        } catch (error) {
-          throw new RoomEntryError(
-            error instanceof Error ? error.message : "ゲスト情報を保存できませんでした。",
-          );
-        }
+      const result = await joinRoom(room.id, user ? undefined : name, room.instanceId, {
+        scope,
+        beforeJoin: async () => {
+          try {
+            user = await prepareRoomGuest(name, user, avatarPresetId, scope);
+          } catch (error) {
+            throw new RoomEntryError(
+              error instanceof Error ? error.message : "ゲスト情報を保存できませんでした。",
+            );
+          }
+        },
       });
+      await scope.waitCurrent();
+      scope.assertCurrent();
       if (result.joined) roomSounds.playJoin(result.room.instanceId, result.membership.playerId);
       // 同じURLでもloaderを再実行し、観戦用の接続を本人の接続へ切り替えます。
       await navigate(roomInvitationPath(room), { replace: true });
     } catch (error) {
-      setMessage(roomEntryErrorMessage(error));
+      if (scope.isCurrent()) setMessage(roomEntryErrorMessage(error));
     } finally {
       submitting.current = false;
       setBusy(false);

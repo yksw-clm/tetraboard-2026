@@ -1,15 +1,21 @@
 import { expect, test } from "bun:test";
 import { roomForEntryResponse, type AccountProfile } from "@tetraboard/protocol";
+import { gameCatalog } from "@tetraboard/protocol/games";
+import { legalVersion } from "@tetraboard/protocol/legal-consent";
 import type { ReactElement } from "react";
-import { createMemoryRouter, RouterProvider, useLoaderData } from "react-router";
+import { createMemoryRouter, Link, RouterProvider, useLoaderData } from "react-router";
 import { useRoomEntry } from "../src/features/lobby/useRoomEntry";
 import FourReversiRoomDetail from "../src/features/room/FourReversiRoomDetail";
 import { RoomNameField } from "../src/features/room/RoomNameField";
 import { roomLoader, type RoomLoaderData } from "../src/features/room/roomLoader";
-import { AccountContext } from "../src/features/account/useAccount";
+import { useRoomInvitation } from "../src/features/room/useRoomInvitation";
+import { AccountLayout } from "../src/features/account/AccountSession";
+import { AccountContext, useAccount } from "../src/features/account/useAccount";
+import { advanceAccountRequestGeneration } from "../src/features/account/accountRequestScope";
 import { saveMatchmakingRoom } from "../src/features/matchmaking/matchmakingStorage";
 import { saveTournamentRoom } from "../src/features/tournaments/tournamentQueueStorage";
 import { readRoomMembershipToken, saveRoomMembershipToken } from "../src/shared/roomMembership";
+import { createFriendRoomIntent } from "../src/shared/friendRoomIntent";
 import { profile } from "../test/fixtures/account";
 import { membership, now, token, waitingRoom } from "../test/fixtures/rooms";
 import { completeGuestAccount, guestProfile } from "./guestAccountFixtures";
@@ -215,6 +221,39 @@ test("招待参加は投稿前に世代を確認し、遷移後の GET は省く
   expect(view.querySelector("output")?.textContent).toBe(playerId);
 });
 
+test.each(["招待先取得", "既存席取得", "参加送信"])(
+  "%s の応答待ちに認証が変わると入室を反映しない",
+  async (phase) => {
+    if (phase === "既存席取得") saveRoomMembershipToken(room.id, token);
+    const { router, view } = mountEntry(profile, "join");
+    press(view, "進む");
+    requests[0]!.respond({ user: profile });
+    await flush();
+    if (phase === "招待先取得") {
+      advanceAccountRequestGeneration();
+      requests[1]!.respond(snapshot);
+    } else {
+      requests[1]!.respond(snapshot);
+      await flush();
+      advanceAccountRequestGeneration();
+      if (phase === "既存席取得") {
+        expect(requests[2]!.url).toBe(`/api/rooms/${room.id}/me`);
+        requests[2]!.respond({ error: "unauthorized" }, 401);
+      } else {
+        expect(requests[2]!.url).toBe(`/api/rooms/${room.id}/players?snapshot=1`);
+        requests[2]!.respond(
+          { ...entry, membership: { playerId: room.players[1]!.id, role: "player", token } },
+          200,
+        );
+      }
+    }
+    await flush();
+    expect(requests).toHaveLength(phase === "招待先取得" ? 2 : 3);
+    expect(router.state.location.pathname).toBe("/");
+    expect(readRoomMembershipToken(room.id)).toBe(phase === "既存席取得" ? token : null);
+  },
+);
+
 test.each(["create", "join"] as const)(
   "%s の直後、旧形式の応答で資格を保存し、初回の WebSocket でルーム情報に名前を表示する",
   async (intent) => {
@@ -334,6 +373,238 @@ test.each([
 
 const otherInstance = "00000000-0000-4000-8000-000000000099";
 const otherToken = "b".repeat(64);
+const lobbyPath = gameCatalog["four-reversi"].lobbyPath;
+const roomPath = `/rooms/${room.id}`;
+const entryUser = { ...profile, profileId: "00000000-0000-4000-8000-000000000030" };
+const sessionHeaders = { "X-Supporter-Viewer-Ref": "entry-session" };
+const accountSessions = () => requests.filter(({ url }) => url === "/api/account/session");
+const roomCreations = () => requests.filter(({ url }) => url === "/api/rooms?snapshot=1");
+
+function AccountLobby({ join = false }: { join?: boolean }) {
+  const entry = useRoomEntry();
+  const account = useAccount();
+  return (
+    <>
+      <p>{account.error ?? account.user?.name ?? "未ログイン"}</p>
+      <button type="button" onClick={() => void entry.submitRoom(join ? "join" : "quick", room.id)}>
+        {join ? "参加する" : "CPUと遊ぶ"}
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          account.beginSignOut?.();
+          account.update(null);
+        }}
+      >
+        ログアウト
+      </button>
+      <Link to="/other">別の画面へ</Link>
+    </>
+  );
+}
+
+function InvitationRoom() {
+  const invitation = useRoomInvitation(room, null, true, () => {});
+  return (
+    <>
+      <button type="button" onClick={() => void invitation.submit()}>
+        参加する
+      </button>
+      <Link to="/other">別の画面へ</Link>
+    </>
+  );
+}
+
+function EntryRoom() {
+  const data = useLoaderData<RoomLoaderData>();
+  return <output>{data.membership?.playerId}</output>;
+}
+
+async function mountAccountEntry({
+  entryPoint = "quick",
+  otherLoader,
+}: {
+  entryPoint?: "friend" | "quick" | "lobby-join" | "invitation";
+  otherLoader?: () => Promise<null>;
+} = {}) {
+  const state =
+    entryPoint === "friend"
+      ? createFriendRoomIntent(room.settings, { profileId: entryUser.profileId, legalVersion })
+      : undefined;
+  const initialPath = entryPoint === "invitation" ? "/invited" : lobbyPath;
+  const router = createMemoryRouter(
+    [
+      {
+        element: <AccountLayout />,
+        children: [
+          { path: lobbyPath, element: <AccountLobby join={entryPoint === "lobby-join"} /> },
+          { path: "/invited", element: <InvitationRoom /> },
+          { path: "/rooms/:id", loader: roomLoader, element: <EntryRoom /> },
+          {
+            path: "/other",
+            loader: otherLoader,
+            element: <Link to={roomPath}>ルームを開く</Link>,
+          },
+        ],
+      },
+    ],
+    { initialEntries: [{ pathname: initialPath, state }] },
+  );
+  const view = render(<RouterProvider router={router} />);
+  accountSessions()[0]!.respond({ user: entryUser }, 200, sessionHeaders);
+  await flush();
+  if (entryPoint !== "friend") press(view, entryPoint === "quick" ? "CPUと遊ぶ" : "参加する");
+  expect(accountSessions()).toHaveLength(2);
+  return { router, view };
+}
+
+test.each([
+  { label: "CPU待機室", entryPoint: "quick", existing: null, expected: null },
+  { label: "友達と遊ぶ", entryPoint: "friend", existing: null, expected: token },
+  {
+    label: "友達と遊ぶ・保存済みの別トークン",
+    entryPoint: "friend",
+    existing: otherToken,
+    expected: otherToken,
+  },
+  { label: "ロビーの参加", entryPoint: "lobby-join", existing: null, expected: null },
+  { label: "招待からの参加", entryPoint: "invitation", existing: null, expected: null },
+] as const)(
+  "$label の応答は待機中の画面遷移を取り消さない",
+  async ({ entryPoint, existing, expected }) => {
+    const other = Promise.withResolvers<null>();
+    const { router, view } = await mountAccountEntry({
+      entryPoint,
+      otherLoader: () => other.promise,
+    });
+    accountSessions()[1]!.respond({ user: entryUser }, 200, sessionHeaders);
+    await flush();
+    const member = { ...currentMembership, playerId: room.players[1]!.id, role: "player" as const };
+    const snapshotUrl = `/api${roomPath}?stamps=1&eliminatedHands=1`;
+    if (entryPoint === "invitation") {
+      requests.find(({ url }) => url === snapshotUrl)!.respond(snapshot);
+      await flush();
+    }
+    const join = entryPoint === "lobby-join" || entryPoint === "invitation";
+    const post = requests.find(
+      ({ url }) => url === (join ? `/api${roomPath}/players?snapshot=1` : "/api/rooms?snapshot=1"),
+    );
+    expect(post?.init.method).toBe("POST");
+    if (existing) saveRoomMembershipToken(room.id, existing);
+
+    act(() => view.querySelector<HTMLAnchorElement>('a[href="/other"]')!.click());
+    expect(router.state.navigation.location?.pathname).toBe("/other");
+    expect(router.state.location.pathname).toBe(
+      entryPoint === "invitation" ? "/invited" : lobbyPath,
+    );
+    if (join)
+      post!.respond({
+        ...entry,
+        membership: { playerId: member.playerId, role: member.role, token },
+        currentMembership: member,
+      });
+    else post!.respond(entry, 201);
+    await flush();
+    expect(router.state.navigation.location?.pathname).toBe("/other");
+    expect(readRoomMembershipToken(room.id)).toBe(expected);
+    expect(view.querySelector("output")).toBeNull();
+
+    other.resolve(null);
+    await flush();
+    expect(router.state.location.pathname).toBe("/other");
+    act(() => view.querySelector<HTMLAnchorElement>(`a[href="${roomPath}"]`)!.click());
+    const snapshotRequest = requests
+      .slice(requests.indexOf(post!) + 1)
+      .find(({ url }) => url === snapshotUrl);
+    expect(snapshotRequest).toBeDefined();
+    snapshotRequest!.respond(snapshot);
+    await flush();
+    const membershipRequest = requests.find(({ url }) => url === `/api${roomPath}/me`);
+    if (expected) {
+      expect(new Headers(membershipRequest?.init.headers).get("Authorization")).toBe(
+        `Bearer ${expected}`,
+      );
+      membershipRequest!.respond(currentMembership);
+      await flush();
+    } else {
+      expect(membershipRequest).toBeUndefined();
+    }
+    expect(router.state.location.pathname).toBe(roomPath);
+  },
+);
+
+test.each(["入室", "フォーカス"])(
+  "入室前の本人確認が一致すれば一度だけ作成する（%sのGETが先着）",
+  async (first) => {
+    const { router, view } = await mountAccountEntry();
+    const entrySession = accountSessions()[1]!;
+    act(() => window.dispatchEvent(new Event("focus")));
+    const focusSession = accountSessions()[2]!;
+    const focusedUser = { ...entryUser, name: "フォーカスで確認した名前" };
+    const replyEntry = () => entrySession.respond({ user: entryUser }, 200, sessionHeaders);
+    const replyFocus = () => focusSession.respond({ user: focusedUser }, 200, sessionHeaders);
+    const replies = first === "入室" ? [replyEntry, replyFocus] : [replyFocus, replyEntry];
+    replies[0]!();
+    await flush();
+    expect(roomCreations()).toHaveLength(0);
+
+    replies[1]!();
+    await flush();
+    expect(view.textContent).toContain(focusedUser.name);
+    expect(roomCreations()).toHaveLength(1);
+    roomCreations()[0]!.respond(entry, 201);
+    await flush();
+    expect(router.state.location.pathname).toBe(roomPath);
+    expect(view.querySelector("output")?.textContent).toBe(membership.playerId);
+    expect(readRoomMembershipToken(room.id)).toBe(token);
+    expect(roomCreations()).toHaveLength(1);
+    expect(accountSessions()).toHaveLength(3);
+  },
+);
+
+test.each([
+  "プロフィールID不一致",
+  "本人参照不一致",
+  "入室GETの失敗",
+  "フォーカスGETの失敗",
+  "履歴キャッシュからの復元",
+  "ログアウト",
+])("入室前の競合を引き継がない（%s）", async (scenario) => {
+  const { router, view } = await mountAccountEntry();
+  const entrySession = accountSessions()[1]!;
+  act(() => window.dispatchEvent(new Event("focus")));
+  const focusSession = accountSessions()[2]!;
+  const focusUser =
+    scenario === "プロフィールID不一致"
+      ? { ...entryUser, profileId: otherInstance, name: "別の本人" }
+      : entryUser;
+  focusSession.respond(
+    { user: focusUser },
+    scenario === "フォーカスGETの失敗" ? 503 : 200,
+    scenario === "本人参照不一致" ? { "X-Supporter-Viewer-Ref": "other-session" } : sessionHeaders,
+  );
+  await flush();
+
+  if (scenario === "履歴キャッシュからの復元") {
+    act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+    accountSessions()[3]!.respond({ user: entryUser }, 200, sessionHeaders);
+    await flush();
+  }
+  if (scenario === "ログアウト") press(view, "ログアウト");
+  entrySession.respond(
+    { user: entryUser },
+    scenario === "入室GETの失敗" ? 503 : 200,
+    sessionHeaders,
+  );
+  await flush();
+  expect(roomCreations()).toHaveLength(0);
+  expect(router.state.location.pathname).toBe(lobbyPath);
+  expect(readRoomMembershipToken(room.id)).toBeNull();
+  if (scenario === "ログアウト") expect(view.textContent).toContain("未ログイン");
+  if (scenario === "プロフィールID不一致") expect(view.textContent).toContain(focusUser.name);
+  if (scenario === "フォーカスGETの失敗")
+    expect(view.textContent).toContain("ログイン状態を確認できません");
+});
 
 test.each([
   ["snapshot の省略", { snapshot: undefined }],

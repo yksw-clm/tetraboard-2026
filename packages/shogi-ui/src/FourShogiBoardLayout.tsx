@@ -461,17 +461,7 @@ export function FourShogiBoardLayout({
           </div>
         );
       })}
-      <div
-        ref={boardRef}
-        data-testid="shogi-board"
-        className="[grid-area:board] relative w-[var(--shogi-board-width)] aspect-square place-self-center bg-cover bg-center shadow-[0_8px_24px_#71531c25]"
-        style={{
-          backgroundColor: appearance.face,
-          backgroundImage: appearanceId === "classic" ? `url("${boardImageUrl}")` : undefined,
-        }}
-        role="group"
-        aria-label={standard ? "将棋の盤面" : "四人将棋の盤面"}
-      >
+      <ShogiBoardSurface boardRef={boardRef} standard={standard}>
         <div
           ref={grid}
           style={
@@ -656,7 +646,7 @@ export function FourShogiBoardLayout({
             </div>
           )}
         </div>
-      </div>
+      </ShogiBoardSurface>
       {drag && (
         <div
           aria-hidden="true"
@@ -697,6 +687,37 @@ export function FourShogiBoardLayout({
     </div>
   ) : (
     board
+  );
+}
+
+function ShogiBoardSurface({
+  boardRef,
+  standard,
+  children,
+}: {
+  boardRef?: Ref<HTMLDivElement>;
+  standard: boolean;
+  children: ReactNode;
+}) {
+  const { id, boardPlaceholder } = useShogiAppearance();
+  return (
+    <div
+      ref={boardPlaceholder ? undefined : boardRef}
+      data-testid={boardPlaceholder ? undefined : "shogi-board"}
+      className="[grid-area:board] relative w-[var(--shogi-board-width)] aspect-square place-self-center bg-cover bg-center shadow-[0_8px_24px_#71531c25]"
+      style={
+        boardPlaceholder
+          ? undefined
+          : {
+              backgroundColor: shogiAppearances[id].face,
+              backgroundImage: id === "classic" ? `url("${boardImageUrl}")` : undefined,
+            }
+      }
+      role={boardPlaceholder ? undefined : "group"}
+      aria-label={boardPlaceholder ? undefined : standard ? "将棋の盤面" : "四人将棋の盤面"}
+    >
+      {boardPlaceholder ?? children}
+    </div>
   );
 }
 

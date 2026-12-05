@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import {
   publicGomokuMatchDetailSchema,
   isShogiRoom,
+  roomForEntryResponse,
   type AccountProfile,
 } from "@tetraboard/protocol";
 import { FourShogiBoardLayout } from "@tetraboard/shogi-ui/board";
@@ -11,6 +12,7 @@ import * as shogiImages from "@tetraboard/shogi-ui/images";
 import gomokuArchive from "../../../test-fixtures/matches/gomoku-on-five.json";
 import { AccountLayout } from "../src/features/account/AccountSession";
 import { AccountContext, useAccount } from "../src/features/account/useAccount";
+import { useRoomEntry } from "../src/features/lobby/useRoomEntry";
 import {
   accountRequestGeneration,
   advanceAccountRequestGeneration,
@@ -51,8 +53,9 @@ import {
   token,
   waitingRoom,
 } from "../test/fixtures/rooms";
-import { saveRoomMembershipToken } from "../src/shared/roomMembership";
+import { readRoomMembershipToken, saveRoomMembershipToken } from "../src/shared/roomMembership";
 import { act, clock, flush, press, render, requests, rerender } from "./harness";
+import { guestProfile } from "./guestAccountFixtures";
 import { installSocket, Socket } from "./socket";
 
 let user: AccountProfile;
@@ -207,18 +210,28 @@ function expectBoard(view: HTMLElement, id: "classic" | "futamoji" | "dark") {
   expect(board.style.backgroundImage !== "").toBe(id === "classic");
 }
 
+function expectBoardLoading(view: HTMLElement) {
+  expect(view.querySelector('[data-testid="shogi-board"]')).toBeNull();
+  expect(view.textContent).toContain("盤面を読み込んでいます…");
+}
+
 test.each(["確認中", "401", "503", "通信失敗", "非会員", "旧形式", "本人不一致", "期限切れ"])(
-  "%s は標準を表示し、選択欄・追加画像の読み込みを行わない",
+  "初回照会結果（%s）の待機が終わると標準を表示し、追加画像を読み込まない",
   async (scenario) => {
     const view = render(account(room()));
     open(view);
-    expectBoard(view, "classic");
+    expectBoardLoading(view);
     expect(radios()).toHaveLength(0);
     expectStorageScope(false);
     await flush();
     const request = reads()[0]!;
     expect(request.init.cache).toBe("no-store");
     switch (scenario) {
+      case "確認中":
+        clock.advance(requestTimeout);
+        expect(request.init.signal?.aborted).toBe(true);
+        request.respond(membership());
+        break;
       case "401":
       case "503":
         request.respond({}, Number(scenario));
@@ -265,7 +278,8 @@ test.each(["ゲスト", "未ログイン", "本人未確認"])(
       open(view);
       await settle();
       expect(reads()).toHaveLength(0);
-      expectBoard(view, "classic");
+      if (kind === "本人未確認") expectBoardLoading(view);
+      else expectBoard(view, "classic");
       expect(radios()).toHaveLength(0);
       expectStorageScope(false);
       expect(load).not.toHaveBeenCalled();
@@ -352,7 +366,7 @@ test.each(["404", "遅着"])(
       expect(switches.every((control) => !control.checked)).toBe(true);
       expect(reads()).toHaveLength(1);
       expect(localStorage.getItem(key)).toBe('{"shogi":"dark","reversi":"walnut"}');
-      expect(load).not.toHaveBeenCalled();
+      expect(load.mock.calls.map(([id]) => id)).toEqual(["futamoji", "dark"]);
 
       act(() => document.querySelector<HTMLButtonElement>('[aria-label="閉じる"]')!.click());
       clock.advance(500);
@@ -460,6 +474,252 @@ function AdditionalMembershipConsumer() {
   return null;
 }
 
+function LobbyRoomEntry() {
+  const entry = useRoomEntry("four-shogi");
+  const account = useAccount();
+  return (
+    <>
+      <AppHeader homeTo="/" homeLabel="ロビー" />
+      <output>{account.user?.name}</output>
+      <button type="button" onClick={() => void entry.submitRoom("quick")}>
+        CPUとの待機室へ
+      </button>
+    </>
+  );
+}
+
+test.each(["initial-session", "new-session"])(
+  "CPU待機室への入室では確認したセッション（%s）に応じて再照会中の盤を表示する",
+  async (viewerRef) => {
+    const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+    const headers = { "X-Supporter-Viewer-Ref": "initial-session" };
+    const waiting = waitingShogiRoom();
+    const view = render(
+      <MemoryRouter>
+        <Routes>
+          <Route element={<AccountLayout />}>
+            <Route path="/" element={<LobbyRoomEntry />} />
+            <Route path="/rooms/:id" element={room()} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    sessions()[0]!.respond({ user }, 200, headers);
+    await flush();
+    open(view);
+    await flush();
+    reads()[0]!.respond(membership());
+    await settle();
+    const prepared = prepare.mock.calls.filter(([src]) => src.includes("/assets/sets/"));
+    expect(prepared.length).toBeGreaterThan(0);
+    expect(load).toHaveBeenCalledTimes(1);
+    act(() => document.querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')!.click());
+    press(view, "CPUとの待機室へ");
+    sessions()[1]!.respond({ user }, 200, { "X-Supporter-Viewer-Ref": viewerRef });
+    await flush();
+    requests
+      .find(({ url }) => url === "/api/rooms?snapshot=1")!
+      .respond(
+        { room: roomForEntryResponse(waiting), membership: { ...hostMembership, token } },
+        201,
+      );
+    await settle();
+    expect(sessions()).toHaveLength(2);
+    expect(reads()).toHaveLength(2);
+    if (viewerRef === "initial-session") {
+      expectBoard(view, "futamoji");
+      expect(prepare.mock.calls.filter(([src]) => src.includes("/assets/sets/"))).toEqual(prepared);
+      reads()[1]!.respond({}, 503);
+      await settle();
+      expectBoard(view, "classic");
+    } else {
+      expectBoard(view, "classic");
+      reads()[1]!.respond(membership(viewerRef));
+      await settle();
+      expectBoard(view, "futamoji");
+    }
+  },
+);
+
+test("入室セッションの遅着は、後から確認した本人を上書きしない", async () => {
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const view = render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="/" element={<LobbyRoomEntry />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  const headers = (viewerRef: string) => ({ "X-Supporter-Viewer-Ref": viewerRef });
+  sessions()[0]!.respond({ user }, 200, headers("initial-session"));
+  await flush();
+  press(view, "CPUとの待機室へ");
+  act(() => window.dispatchEvent(new Event("focus")));
+  const other = { ...user, name: "交代後", profileId: crypto.randomUUID() };
+  sessions()[2]!.respond({ user: other }, 200, headers("other-session"));
+  await flush();
+  sessions()[1]!.respond({ user }, 200, headers("initial-session"));
+  await flush();
+  expect(view.querySelector("output")?.textContent).toBe(other.name);
+  expect(requests.some(({ url }) => url === "/api/rooms?snapshot=1")).toBe(false);
+});
+
+test.each([
+  { first: "セッション", confirmedRef: "initial-session", joined: true },
+  { first: "入室", confirmedRef: "initial-session", joined: true },
+  { first: "入室", confirmedRef: "new-session", joined: false },
+])(
+  "入室送信後のフォーカス確認を照合する（$first が先着、$confirmedRef）",
+  async ({ first, confirmedRef, joined }) => {
+    const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+    const headers = (viewerRef: string) => ({ "X-Supporter-Viewer-Ref": viewerRef });
+    const waiting = waitingShogiRoom();
+    const view = render(
+      <MemoryRouter>
+        <Routes>
+          <Route element={<AccountLayout />}>
+            <Route path="/" element={<LobbyRoomEntry />} />
+            <Route path="/rooms/:id" element={<p>入室済み</p>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    sessions()[0]!.respond({ user }, 200, headers("initial-session"));
+    await flush();
+    press(view, "CPUとの待機室へ");
+    sessions()[1]!.respond({ user }, 200, headers("initial-session"));
+    await flush();
+    const creates = () => requests.filter(({ url }) => url === "/api/rooms?snapshot=1");
+    const respondToEntry = () =>
+      creates()[0]!.respond(
+        { room: roomForEntryResponse(waiting), membership: { ...hostMembership, token } },
+        201,
+      );
+    act(() => window.dispatchEvent(new Event("focus")));
+    if (first === "入室") {
+      respondToEntry();
+      await flush();
+      expect(readRoomMembershipToken(waiting.id)).toBeNull();
+      expect(view.textContent).not.toContain("入室済み");
+    }
+    sessions()[2]!.respond({ user }, 200, headers(confirmedRef));
+    await flush();
+    if (first === "セッション") respondToEntry();
+    await flush();
+    expect(readRoomMembershipToken(waiting.id)).toBe(joined ? token : null);
+    expect(view.textContent?.includes("入室済み")).toBe(joined);
+    expect(creates()).toHaveLength(1);
+    expect(sessions()).toHaveLength(3);
+  },
+);
+
+test("初参加ゲストは自分のセッション確定後に待機室を作成できる", async () => {
+  localStorage.setItem("tetraboard:guest-name", "参加者");
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const waiting = waitingShogiRoom();
+  const view = render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="/" element={<LobbyRoomEntry />} />
+          <Route path="/rooms/:id" element={<p>入室済み</p>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user: null });
+  await flush();
+  press(view, "CPUとの待機室へ");
+  sessions()[1]!.respond({ user: null });
+  await flush();
+  const guest = guestProfile("参加者");
+  requests.find(({ url }) => url === "/api/account/guest")!.respond(guest, 201);
+  await flush();
+  sessions()[2]!.respond({ user: guest });
+  await flush();
+  const create = requests.find(({ url }) => url === "/api/rooms?snapshot=1")!;
+  expect(JSON.parse(String(create.init.body)).name).toBe(guest.name);
+  create.respond(
+    { room: roomForEntryResponse(waiting), membership: { ...hostMembership, token } },
+    201,
+  );
+  await flush();
+  expect(view.textContent).toContain("入室済み");
+  expect(readRoomMembershipToken(waiting.id)).toBe(token);
+});
+
+test.each(["期限切れ", "ログアウト", "別セッション"])(
+  "駒セットの取得中に%sが確定すると遅着後も画像を新規取得しない",
+  async (outcome) => {
+    const pending = Promise.withResolvers<shogiImages.ShogiSprites>();
+    load.mockReturnValueOnce(pending.promise);
+    const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+    const view = render(
+      <MemoryRouter>
+        <Routes>
+          <Route element={<AccountLayout />}>
+            <Route path="/" element={room()} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    sessions()[0]!.respond({ user }, 200, { "X-Supporter-Viewer-Ref": "initial-session" });
+    await flush();
+    reads()[0]!.respond(membership("initial-session", true, 1_000));
+    await flush();
+    expect(load).toHaveBeenCalledTimes(1);
+    expectBoardLoading(view);
+    if (outcome === "期限切れ") clock.advance(1_000);
+    else {
+      act(() => window.dispatchEvent(new Event("focus")));
+      sessions()[1]!.respond({ user: outcome === "ログアウト" ? null : user }, 200, {
+        "X-Supporter-Viewer-Ref": "new-session",
+      });
+      await flush();
+      if (outcome === "別セッション") reads()[1]!.respond(membership("new-session", false));
+    }
+    await flush();
+    expectBoard(view, "classic");
+    const prepared = prepare.mock.calls.length;
+    await act(async () => pending.resolve(shogiImages.classicSprites));
+    expect(prepare.mock.calls).toHaveLength(prepared);
+    expectBoard(view, "classic");
+  },
+);
+
+test("ブラウザの履歴キャッシュ復元では同じ本人参照でも資格を取り直す", async () => {
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const headers = { "X-Supporter-Viewer-Ref": "initial-session" };
+  const view = render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="/" element={room()} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  expectBoardLoading(view);
+  sessions()[0]!.respond({ user }, 200, headers);
+  await settle();
+  expectBoardLoading(view);
+  reads()[0]!.respond(membership());
+  await settle();
+  expectBoard(view, "futamoji");
+
+  const restored = Object.assign(new Event("pageshow"), { persisted: true });
+  act(() => window.dispatchEvent(restored));
+  expectBoard(view, "classic");
+  sessions()[1]!.respond({ user }, 200, headers);
+  await settle();
+  expectBoard(view, "classic");
+  reads()[1]!.respond(membership());
+  await settle();
+  expectBoard(view, "futamoji");
+});
+
 test.each(["本人参照あり", "本人参照なし"])(
   "ルーム参加で本人参照が消えたら一度だけセッションを再確認する（応答は%s）",
   async (result) => {
@@ -522,7 +782,7 @@ test("必要分の準備が済んでから反映し、設定の切替と別タ�
   await flush();
   reads()[0]!.respond(membership());
   await settle();
-  expectBoard(view, "classic");
+  expectBoardLoading(view);
   expect(prepare.mock.calls.filter(([src]) => src.includes("/assets/sets/futamoji/"))).toHaveLength(
     18,
   );
@@ -611,7 +871,7 @@ test("表示復帰の再確認中でも期限で標準に戻り、再加入で�
   expectBoard(view, "futamoji");
   expect(localStorage.getItem(appearanceSettingsKey(user.profileId!))).toBe('{"shogi":"futamoji"}');
   rerender(view, account(room("next-room")));
-  expectBoard(view, "classic");
+  expectBoard(view, "futamoji");
   expect(reads()).toHaveLength(5);
 });
 
@@ -625,10 +885,10 @@ test("別アカウント・同じアカウントの再ログインを別要求�
   advanceAccountRequestGeneration();
   rerender(view, account(room(), other, "other-session"));
   expect(old.init.signal?.aborted).toBe(true);
-  expectBoard(view, "classic");
+  expectBoardLoading(view);
   old.respond(membership());
   await settle();
-  expectBoard(view, "classic");
+  expectBoardLoading(view);
   expect(load).not.toHaveBeenCalled();
   reads()[1]!.respond(membership("other-session", true, recheckAfter * 4));
   await settle();
@@ -671,6 +931,9 @@ test("将棋では必要な30枚を準備し、盤上にない画像が1枚失�
   );
   expectBoard(view, "classic");
   expect(localStorage.getItem(appearanceSettingsKey(user.profileId!))).toBe('{"shogi":"futamoji"}');
+  rerender(view, account(room("four-player-room")));
+  await settle();
+  expectBoard(view, "futamoji");
 });
 
 test("準備後に駒画像の表示が失敗すると、そのページではセット全体を標準へ戻す", async () => {

@@ -5,7 +5,11 @@ import type { FourReversiState, Position } from "@tetraboard/four-reversi";
 import { colorNames } from "./stonePresentation";
 import { useBoardMotion } from "./useBoardMotion";
 import type { BoardMotionContext } from "./boardMotion";
-import { useBoardAppearanceSelection } from "../../shared/useBoardAppearanceSettings";
+import {
+  useBoardAppearancePending,
+  useBoardAppearanceSelection,
+} from "../../shared/useBoardAppearanceSettings";
+import { BoardAppearancePlaceholder } from "./BoardAppearancePlaceholder";
 
 export function FourReversiBoard({
   game,
@@ -25,6 +29,7 @@ export function FourReversiBoard({
   onPlaceStone: (position: Position) => void;
 }) {
   const appearance = useBoardAppearanceSelection();
+  const pending = useBoardAppearancePending();
   const boardRef = useBoardMotion({
     context: motion,
     orientation: rotation,
@@ -32,6 +37,11 @@ export function FourReversiBoard({
     destination: game.lastMove,
     flip: true,
   });
+  if (pending) {
+    return (
+      <BoardAppearancePlaceholder className="[grid-area:board] w-[var(--board-size)] aspect-square place-self-center" />
+    );
+  }
   return (
     <div
       ref={boardRef}

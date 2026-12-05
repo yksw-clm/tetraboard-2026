@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { isBoardAppearanceId, type BoardAppearanceFamily } from "./boardAppearance";
 
 const appearanceSettingsPrefix = "tetraboard:appearance:v1:";
@@ -93,6 +94,16 @@ export class BoardAppearanceSettingsStore {
 }
 
 export const boardAppearanceSettings = new BoardAppearanceSettingsStore(() => localStorage);
+
+const classic = () => "classic";
+
+export function useSavedBoardAppearance(profileId: string | null, family: BoardAppearanceFamily) {
+  return useSyncExternalStore(
+    boardAppearanceSettings.subscribe,
+    () => boardAppearanceSettings.getSnapshot(profileId, family),
+    classic,
+  );
+}
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     try {

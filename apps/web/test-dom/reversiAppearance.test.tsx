@@ -130,6 +130,11 @@ function expectAppearance(view: HTMLElement, id: string, cards: number) {
   );
 }
 
+function expectBoardLoading(view: HTMLElement) {
+  expect(board(view)).toBeNull();
+  expect(view.textContent).toContain("盤面を読み込んでいます…");
+}
+
 function button(root: ParentNode, label: string) {
   return root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 }
@@ -162,7 +167,7 @@ test("四人リバーシの対局中は設定を共有し、切替後も合法�
   try {
     const room = playingRoom();
     const { view, socket } = await connect(room, true);
-    expectAppearance(view, "classic", 4);
+    expectBoardLoading(view);
     act(() => view.querySelector<HTMLElement>('[role="tab"][data-key="room"]')!.click());
     const settings = button(view, "表示・サウンド設定");
     act(() => settings.click());
@@ -228,9 +233,9 @@ test("四人リバーシの対局中は設定を共有し、切替後も合法�
   }
 });
 
-test.each([true, false])(
-  "資格照合のJSが保留でも着手でき、取得結果（%s）で盤や接続を作り直さない",
-  async (loaded) => {
+test.each(["正常", "404", "10秒後に成功"])(
+  "資格照合のJSが保留でも接続を進め、取得結果（%s）で着手できる",
+  async (outcome) => {
     const verification =
       Promise.withResolvers<
         Awaited<ReturnType<typeof appearanceVerification.loadBoardAppearanceVerification>>
@@ -242,26 +247,32 @@ test.each([true, false])(
     const restore = installSocket();
     try {
       const { view, socket } = await connect(playingRoom(), true);
-      const standardBoard = board(view);
-      expectAppearance(view, "classic", 4);
+      expectBoardLoading(view);
       expect(load).toHaveBeenCalledTimes(1);
       expect(reads()).toHaveLength(0);
-      act(() =>
-        standardBoard.querySelector<HTMLButtonElement>('button[aria-label$="置けます"]')!.click(),
-      );
-      expect(socket.sent.filter((message) => message.type === "room.game.action")).toHaveLength(1);
+      expect(Socket.instances).toHaveLength(1);
+      if (outcome === "10秒後に成功") {
+        clock.advance(9_999);
+        expectBoardLoading(view);
+        clock.advance(1);
+        expectAppearance(view, "classic", 4);
+      }
+      const fallbackBoard = board(view);
 
-      if (loaded) {
+      if (outcome === "404") {
+        verification.reject(new Error("verification 404"));
+      } else {
         await act(async () => {
           verification.resolve(await import("../src/shared/BoardAppearanceVerification"));
         });
         qualify();
-      } else {
-        verification.reject(new Error("verification 404"));
       }
       await flush();
-      expectAppearance(view, loaded ? "walnut" : "classic", 4);
-      expect(board(view) === standardBoard).toBe(true);
+      expectAppearance(view, outcome === "404" ? "classic" : "walnut", 4);
+      if (fallbackBoard) expect(board(view)).toBe(fallbackBoard);
+      act(() =>
+        board(view).querySelector<HTMLButtonElement>('button[aria-label$="置けます"]')!.click(),
+      );
       expect(Socket.instances).toHaveLength(1);
       expect(socket.sent.filter((message) => message.type === "room.game.action")).toHaveLength(1);
     } finally {
@@ -271,9 +282,35 @@ test.each([true, false])(
   },
 );
 
-test.each([true, false])(
+test.each(["標準", "未設定"])("外観が%sなら資格照合JSを待たず着手できる", async (kind) => {
+  if (kind === "標準") localStorage.setItem(key, '{"reversi":"classic"}');
+  else localStorage.removeItem(key);
+  const verification =
+    Promise.withResolvers<
+      Awaited<ReturnType<typeof appearanceVerification.loadBoardAppearanceVerification>>
+    >();
+  const load = spyOn(appearanceVerification, "loadBoardAppearanceVerification").mockReturnValueOnce(
+    verification.promise,
+  );
+  const restore = installSocket();
+  try {
+    const { view, socket } = await connect(playingRoom(), true);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(reads()).toHaveLength(0);
+    expectAppearance(view, "classic", 4);
+    act(() =>
+      board(view).querySelector<HTMLButtonElement>('button[aria-label$="置けます"]')!.click(),
+    );
+    expect(socket.sent.filter((message) => message.type === "room.game.action")).toHaveLength(1);
+  } finally {
+    load.mockRestore();
+    restore();
+  }
+});
+
+test.each(["正常", "404", "10秒後に成功"])(
   "追加CSSが保留でも棋譜送りと共通設定を使え、取得結果（%s）で局面を失わない",
-  async (loaded) => {
+  async (outcome) => {
     const css = Promise.withResolvers<boolean>();
     const load = spyOn(reversiAppearance, "loadReversiAppearanceStyles").mockReturnValue(
       css.promise,
@@ -287,15 +324,13 @@ test.each([true, false])(
       qualify();
       await flush();
       expect(load).toHaveBeenCalled();
-      expectAppearance(view, "classic", 2);
-      const standardBoard = board(view);
-      const lastMove = () => standardBoard.querySelector('button[aria-label$="直前の手"]');
-      expect(lastMove()).toBeNull();
+      expectBoardLoading(view);
+      const lastMove = () =>
+        board(view)?.querySelector('button[aria-label$="直前の手"]')?.getAttribute("aria-label");
       act(() => button(view, "棋譜を1つ進む").click());
-      const firstMove = lastMove()?.getAttribute("aria-label");
-      expect(firstMove).toBeTruthy();
+      expectBoardLoading(view);
 
-      act(() => button(view, "表示・サウンド設定").click());
+      await act(async () => button(view, "表示・サウンド設定").click());
       const dialog = document.querySelector('[role="dialog"]')!;
       expect(dialog.querySelectorAll('[role="switch"]')).toHaveLength(3);
       expect(dialog.textContent).toContain("このブラウザで共通の設定です。");
@@ -305,13 +340,27 @@ test.each([true, false])(
       expect(JSON.parse(localStorage.getItem(browserSettingsKey)!).boardAnimationsEnabled).toBe(
         false,
       );
-      await act(async () => css.resolve(loaded));
-      expectAppearance(view, loaded ? "walnut" : "classic", 2);
-      expect(board(view) === standardBoard).toBe(true);
-      expect(lastMove()?.getAttribute("aria-label")).toBe(firstMove);
+      if (outcome === "10秒後に成功") {
+        clock.advance(9_999);
+        expectBoardLoading(view);
+        clock.advance(1);
+        await flush();
+        expectAppearance(view, "classic", 2);
+        expect(lastMove()).toBeTruthy();
+      }
+      const fallbackBoard = board(view);
+      const fallbackMove = lastMove();
+      await act(async () => css.resolve(outcome !== "404"));
+      expectAppearance(view, outcome === "404" ? "classic" : "walnut", 2);
+      const firstMove = lastMove();
+      expect(firstMove).toBeTruthy();
+      if (fallbackBoard) {
+        expect(board(view)).toBe(fallbackBoard);
+        expect(firstMove).toBe(fallbackMove);
+      }
       act(() => button(document, "閉じる").click());
       act(() => button(view, "棋譜を1つ進む").click());
-      expect(lastMove()?.getAttribute("aria-label")).not.toBe(firstMove);
+      expect(lastMove()).not.toBe(firstMove);
     } finally {
       load.mockRestore();
     }
@@ -395,7 +444,7 @@ test.each([
     const mount = route(path);
     requests.find(({ url }) => url === `/api${path}?includeMatchKind=1`)!.respond({ match });
     const view = await mount();
-    expectAppearance(view, "classic", cards);
+    expectBoardLoading(view);
     qualify();
     await flush();
     expectAppearance(view, "walnut", cards);

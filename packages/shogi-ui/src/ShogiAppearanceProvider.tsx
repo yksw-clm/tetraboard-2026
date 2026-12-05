@@ -13,6 +13,7 @@ type Appearance = {
   id: ShogiAppearanceId;
   sprites: ShogiSprites;
   onPieceError?: () => void;
+  boardPlaceholder?: ReactNode;
 };
 const classic: Appearance = { id: "classic", sprites: classicSprites };
 const ShogiAppearanceContext = createContext(classic);
@@ -24,10 +25,14 @@ export function useShogiAppearance() {
 export function ShogiAppearanceProvider({
   selected,
   standard = false,
+  prepared,
+  boardPlaceholder,
   children,
 }: {
   selected: ShogiAppearanceId;
   standard?: boolean;
+  prepared?: ShogiSprites;
+  boardPlaceholder?: ReactNode;
   children: ReactNode;
 }) {
   const [ready, setReady] = useState<{
@@ -38,7 +43,7 @@ export function ShogiAppearanceProvider({
   const [failed, setFailed] = useState<Partial<Record<ExtraAppearanceId, true>>>({});
   const requested = selected !== "classic" && !failed[selected] ? selected : null;
   useEffect(() => {
-    if (!requested) return;
+    if (!requested || prepared) return;
     let current = true;
     const fail = () => setFailed((previous) => ({ ...previous, [requested]: true }));
     void (async () => {
@@ -56,17 +61,23 @@ export function ShogiAppearanceProvider({
     return () => {
       current = false;
     };
-  }, [requested, standard]);
+  }, [requested, standard, prepared]);
+
+  const sprites =
+    prepared ??
+    (ready?.id === requested && ready?.standard === standard ? ready.sprites : undefined);
 
   const appearance =
-    requested && ready?.id === requested && ready.standard === standard
+    requested && sprites
       ? {
           id: requested,
-          sprites: ready.sprites,
+          sprites,
           onPieceError: () => setFailed((previous) => ({ ...previous, [requested]: true })),
         }
       : classic;
   return (
-    <ShogiAppearanceContext.Provider value={appearance}>{children}</ShogiAppearanceContext.Provider>
+    <ShogiAppearanceContext.Provider value={{ ...appearance, boardPlaceholder }}>
+      {children}
+    </ShogiAppearanceContext.Provider>
   );
 }
