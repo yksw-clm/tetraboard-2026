@@ -27,49 +27,55 @@
 }
 
 .avatar-frame-gold {
-  isolation: isolate;
   box-shadow: 0 0 0 1px #6b4a12;
 }
 
-.avatar-frame-gold::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  border-radius: inherit;
-  pointer-events: none;
-  background:
-    radial-gradient(
+@supports (background-image: conic-gradient(#000, #fff)) and
+  (mask-image: radial-gradient(circle, transparent, #000)) {
+  .avatar-frame-gold {
+    isolation: isolate;
+  }
+
+  .avatar-frame-gold::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    pointer-events: none;
+    background:
+      radial-gradient(
+        circle closest-side,
+        #5c330b80 calc(100% - 3.5px),
+        transparent calc(100% - 2px),
+        transparent calc(100% - 1px),
+        #fff2b85c 100%
+      ),
+      conic-gradient(
+        from 302deg,
+        #bd8218 0deg,
+        #e8b923 9deg,
+        #fff6cf 16deg,
+        #fffbe8 21deg,
+        #e9b531 32deg,
+        #d4a017 59deg,
+        #986518 104deg,
+        #6b4a12 141deg,
+        #a9741b 173deg,
+        #e8b923 199deg,
+        #f2d575 209deg,
+        #bb811a 222deg,
+        #865817 253deg,
+        #6b4a12 290deg,
+        #8a5a14 322deg,
+        #bd8218 360deg
+      );
+    mask-image: radial-gradient(
       circle closest-side,
-      #5c330b80 calc(100% - 3.5px),
-      transparent calc(100% - 2px),
-      transparent calc(100% - 1px),
-      #fff2b85c 100%
-    ),
-    conic-gradient(
-      from 302deg,
-      #bd8218 0deg,
-      #e8b923 9deg,
-      #fff6cf 16deg,
-      #fffbe8 21deg,
-      #e9b531 32deg,
-      #d4a017 59deg,
-      #986518 104deg,
-      #6b4a12 141deg,
-      #a9741b 173deg,
-      #e8b923 199deg,
-      #f2d575 209deg,
-      #bb811a 222deg,
-      #865817 253deg,
-      #6b4a12 290deg,
-      #8a5a14 322deg,
-      #bd8218 360deg
+      transparent calc(100% - 3.5px),
+      #000 calc(100% - 3px)
     );
-  mask-image: radial-gradient(
-    circle closest-side,
-    transparent calc(100% - 3.5px),
-    #000 calc(100% - 3px)
-  );
+  }
 }
 
 .stone-black {
