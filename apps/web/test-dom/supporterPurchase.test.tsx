@@ -148,6 +148,26 @@ test.each([
   expect(reads()).toHaveLength(1);
   expect(reads()[0]!.init.cache).toBe("no-store");
   if (action === "closed") {
+    expect(view.querySelector("h1")?.textContent).toBe(service);
+    expect(view.querySelector('main img[src="/favicon.ico"]')).not.toBeNull();
+    expect(view.querySelector("main")?.textContent).toContain("Premium");
+    expect(view.querySelector("#supporter-current-benefits + p")?.textContent).toBe(
+      "特典は今後も追加予定です。",
+    );
+    expect(
+      [
+        ...view.querySelectorAll(
+          '[aria-labelledby="supporter-current-benefits"] ul[role="list"] > li > h3',
+        ),
+      ].map((heading) => heading.textContent),
+    ).toEqual([
+      "盤と駒・石の着せ替え",
+      "アバターの金色の枠",
+      "プロフィールのヘッダー画像",
+      "サポーターバッジと連続月数",
+      "共通ヘッダーの Premium 表示",
+    ]);
+    expect(view.querySelector('[aria-labelledby="supporter-offer-benefits"]')).toBeNull();
     expect(view.textContent).not.toContain("申込内容を確認する");
     expect(view.textContent).not.toContain("連携して申し込む");
   } else if (action === "link") {
@@ -195,6 +215,49 @@ test("取得に失敗した場合は申込を出さず、再試行で offer だ�
   expect(posts()).toHaveLength(0);
 });
 
+test("着せ替えの見本は6セットの外観を代替テキストで説明し、画像の失敗時もラベルを残す", async () => {
+  const view = await showOffer({ ...confirm, action: "closed", sale: "closed" });
+  const appearance = [...view.querySelectorAll("h3")]
+    .find((heading) => heading.textContent === "盤と駒・石の着せ替え")!
+    .closest("li")!;
+  const gameGroups = [...appearance.querySelectorAll("h4")];
+  expect(gameGroups.map((heading) => heading.textContent)).toEqual([
+    "将棋",
+    "リバーシ",
+    "五目並べ",
+  ]);
+  const images = [...appearance.querySelectorAll("img")];
+  expect(images.map((img) => img.getAttribute("src"))).toEqual([
+    "/assets/supporter/shogi-futamoji.webp",
+    "/assets/supporter/shogi-dark.webp",
+    "/assets/supporter/reversi-walnut.webp",
+    "/assets/supporter/reversi-slate.webp",
+    "/assets/supporter/gomoku-celadon.webp",
+    "/assets/supporter/gomoku-indigo.webp",
+  ]);
+  expect(images.map((img) => img.alt)).toEqual([
+    "黄土色の盤に、王将や歩兵と書かれた黄色い駒",
+    "白い罫線の墨色の盤に、白字の黒い駒",
+    "茶色の木目の盤に、縁に溝のある黒石と白石",
+    "青灰色の盤に、明るい縁取りの平たい黒石と白石",
+    "淡い緑の盤に、つやのない黒石と乳白色の石",
+    "濃紺の盤に、明るい縁とつやのある黒石と白石",
+  ]);
+  act(() => {
+    for (const image of images) image.dispatchEvent(new Event("error"));
+  });
+  expect(
+    gameGroups.map((heading) =>
+      [...heading.parentElement!.querySelectorAll("figcaption")].map((label) => label.textContent),
+    ),
+  ).toEqual([
+    ["二文字", "ダーク"],
+    ["ウォールナット", "スレート"],
+    ["青磁", "夜藍"],
+  ]);
+  expect(appearance.querySelector("a, button, input, select, textarea, [tabindex]")).toBeNull();
+});
+
 test.each([null, { ...firstUser, isGuest: true }])(
   "連携開始時に /supporter を復帰先に保存する %j",
   async (user) => {
@@ -223,9 +286,14 @@ test.each([null, { ...firstUser, isGuest: true }])(
 
 test("条件と実在する特典を表示し、各段階で3文書を新しいタブで開く", async () => {
   const view = await showOffer({ ...confirm, benefits: ["版に含まれる特典"] });
+  const currentBenefits = view.querySelector('[aria-labelledby="supporter-current-benefits"]');
+  const offerBenefits = view.querySelector('[aria-labelledby="supporter-offer-benefits"]');
   expect(view.querySelector("dl")?.textContent).toContain("料金月額480円");
   expect(view.textContent).toContain("月額480円（支払総額）");
-  expect(view.textContent).toContain("版に含まれる特典");
+  expect(currentBenefits?.textContent).not.toContain("版に含まれる特典");
+  expect([...offerBenefits!.querySelectorAll("li")].map((item) => item.textContent)).toEqual([
+    "版に含まれる特典",
+  ]);
   function documents() {
     const links = [...view.querySelectorAll<HTMLAnchorElement>('a[target="_blank"]')].filter(
       (link) => link.textContent?.includes("新しいタブで開きます"),
@@ -239,7 +307,7 @@ test("条件と実在する特典を表示し、各段階で3文書を新しい�
   documents();
 });
 
-test("旧 offer は terms を表示し、特典の節を省く", async () => {
+test("旧 offer は従来の条件と現在の特典紹介を表示し、申込時の特典の節を省く", async () => {
   const legacyService = "TetraBoard サポーター";
   const view = await showOffer({
     ...confirm,
@@ -250,7 +318,8 @@ test("旧 offer は terms を表示し、特典の節を省く", async () => {
   });
   expect(view.querySelector("h1")?.textContent).toBe(service);
   expect(view.textContent).toContain("従来形式の条件");
-  expect(view.textContent).not.toContain("特典");
+  expect(view.querySelector('[aria-labelledby="supporter-current-benefits"]')).not.toBeNull();
+  expect(view.querySelector('[aria-labelledby="supporter-offer-benefits"]')).toBeNull();
   press(view, "申込内容を確認する");
   expect(view.querySelector("h1")?.textContent).toBe(`${legacyService}の申込内容の最終確認`);
   expect(view.textContent).toContain("従来形式の条件");

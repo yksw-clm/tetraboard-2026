@@ -7,6 +7,7 @@ import { Description, Label, Switch } from "@heroui/react";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
 import { canManageSupporter, supporterContact } from "../supporter/supporterApi";
+import { SupporterBrand } from "../supporter/SupporterBrand";
 import type { useSupporterAvatarFrame } from "./useSupporterAvatarFrame";
 
 const jstDate = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" });
@@ -92,11 +93,6 @@ export function SupporterNavigation({
 }) {
   if (!offer) return null;
   const manage = canManageSupporter(offer);
-  const details = (
-    <AppButtonLink to="/supporter" className={linkClasses}>
-      {supporterServiceName}について
-    </AppButtonLink>
-  );
   return (
     <>
       {manage && (
@@ -128,10 +124,22 @@ export function SupporterNavigation({
           offer.action === "pending") && (
           <>
             {offer.action === "pending" && <p role="status">申込を確認しています</p>}
-            {details}
+            <SupporterIntroLink />
           </>
         )}
     </>
+  );
+}
+
+function SupporterIntroLink() {
+  return (
+    <AppButtonLink
+      to="/supporter"
+      aria-label="TetraBoard Premiumの案内を見る"
+      className="min-h-11 self-start px-3"
+    >
+      <SupporterBrand />
+    </AppButtonLink>
   );
 }
 
