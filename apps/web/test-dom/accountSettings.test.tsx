@@ -253,6 +253,18 @@ test.each([
     rememberLinkAttempt(attemptId, profile.profileId, "discord");
     const { router, view } = openSettings(returnPath(result), true);
     await confirm();
+    const arrived = ({ location, navigation }: typeof router.state) =>
+      navigation.state === "idle" && location.pathname === "/account/settings" && !location.search;
+    if (!arrived(router.state)) {
+      await new Promise<void>((resolve) => {
+        const unsubscribe = router.subscribe((state) => {
+          if (!arrived(state)) return;
+          unsubscribe();
+          resolve();
+        });
+      });
+      await flush();
+    }
     expect(router.state.location).toMatchObject({ pathname: "/account/settings", search: "" });
     expect(view.textContent).not.toContain(message);
     await respondList(providers);

@@ -180,7 +180,10 @@ function SupporterManagement() {
     <AccountPageShell>
       <AppCard>
         <AppCard.Header>
-          <h1 className="text-2xl font-bold">{supporterServiceName}の契約管理</h1>
+          <h1 className="min-w-0 text-2xl font-bold break-keep wrap-anywhere max-[360px]:text-xl">
+            {supporterServiceName}の<wbr />
+            契約管理
+          </h1>
         </AppCard.Header>
         <AppCard.Content>
           <div className="flex flex-col gap-4">
@@ -217,7 +220,10 @@ function SupporterManagement() {
             {confirmation && (
               <div className="flex flex-col items-start gap-3">
                 <h2 className="text-lg font-bold">期間末解約の確認</h2>
-                <p>この契約の期間末解約を申し込みます。Stripe の状態は受付後に確認します。</p>
+                <p>
+                  {supporterServiceName}の契約の期間末解約を申し込みます。Stripe
+                  の状態は受付後に確認します。
+                </p>
                 <AppButton
                   appearance="danger"
                   isDisabled={busy}

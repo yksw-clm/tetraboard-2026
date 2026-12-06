@@ -11,6 +11,7 @@ import {
 import { AccountContext } from "../src/features/account/useAccount";
 import { saveSupporterSetupReturn } from "../src/features/account/supporterCheckoutReturn";
 import { SupporterPage } from "../src/features/supporter/SupporterPage";
+import { updatePageMetadata } from "../src/seo/pageMetadata";
 import { profile } from "../test/fixtures/account";
 import {
   act,
@@ -24,6 +25,7 @@ import {
   rerender,
 } from "./harness";
 
+const service = "TetraBoard プレミアムサポーター";
 const offerPath = "/api/account/supporter/offer";
 const checkoutPath = "/api/account/supporter/checkout";
 const storageKey = "tetraboard:supporter-checkout";
@@ -35,7 +37,7 @@ const otherUser = { ...profile, profileId: "10000000-0000-4000-8000-000000000002
 const confirm: SupporterOffer = {
   action: "confirm",
   sale: "sandbox",
-  service: "TetraBoard サポーター",
+  service,
   amount: 480,
   currency: "JPY",
   interval: "month",
@@ -50,7 +52,7 @@ const confirm: SupporterOffer = {
   documents: [
     { path: "/terms", label: "利用規約", version: "1" },
     { path: "/privacy", label: "プライバシーポリシー", version: "1" },
-    { path: "/commerce", label: "特定商取引法に基づく表記", version: "1" },
+    { path: "/commerce-disclosure", label: "特定商取引法に基づく表記", version: "1" },
   ],
 };
 const transfer = { version: "stripe-1", text: "Stripe への提供に同意します。" };
@@ -81,7 +83,7 @@ const checkoutButton = (view: HTMLElement) =>
     (button) => button.textContent === "Stripe で支払いへ進む",
   )!;
 const confirmationVisible = (view: HTMLElement) =>
-  [...view.querySelectorAll("h2")].some((heading) => heading.textContent === "申込内容の最終確認");
+  view.querySelector("h1")?.textContent === `${service}の申込内容の最終確認`;
 const click = (element: HTMLElement) => act(() => element.click());
 
 function page(user: typeof firstUser | null = firstUser, identityGeneration = 1) {
@@ -130,9 +132,9 @@ test.each([
   ["confirm", "申込内容を確認する"],
   ["resume", "前回の申込を再開できます。"],
   ["pending", "申込みの状態を確認しています。"],
-  ["manage", "サポーターとして登録されています。"],
+  ["manage", "管理できる契約があります。"],
   ["review", "申込みの内容を運営が確認しています。"],
-  ["closed", "現在、サポーターの申込みを受け付けていません。"],
+  ["closed", `現在、${service}の申込みを受け付けていません。`],
 ] as const)("offer の action が %s の場合に案内を出す", async (action, text) => {
   const view = render(page(action === "link" ? null : firstUser));
   reads()[0]!.respond({
@@ -149,12 +151,23 @@ test.each([
     expect(view.textContent).not.toContain("申込内容を確認する");
     expect(view.textContent).not.toContain("連携して申し込む");
   } else if (action === "link") {
+    expect(
+      view.querySelector(`button[aria-label="連携して申し込む（${service}）"]`),
+    ).not.toBeNull();
     press(view, "連携して申し込む");
     expect(document.body.textContent).toContain(
-      "サポーターの申込みは、GoogleまたはDiscordと連携すると利用できます。",
+      `${service}の申込みは、GoogleまたはDiscordと連携すると利用できます。`,
     );
   } else if (action === "finish_registration") {
     expect(view.querySelector('a[href="/account?guestMerge=1"]')?.textContent).toBe("設定を続ける");
+  } else if (action === "confirm") {
+    expect(
+      view.querySelector(`button[aria-label="${service}の申込内容を確認する"]`),
+    ).not.toBeNull();
+  } else if (action === "manage") {
+    expect(view.querySelector('a[href="/account/supporter"]')?.textContent).toBe(
+      `${service}の契約管理へ`,
+    );
   } else if (action === "pending") {
     press(view, "状態を確認");
     expect(reads()).toHaveLength(2);
@@ -225,18 +238,40 @@ test("条件と実在する特典を表示し、各段階で3文書を新しい�
 });
 
 test("旧 offer は terms を表示し、特典の節を省く", async () => {
-  const view = await showOffer({ ...confirm, summary: undefined, benefits: undefined });
+  const legacyService = "TetraBoard サポーター";
+  const view = await showOffer({
+    ...confirm,
+    action: "resume",
+    service: legacyService,
+    summary: undefined,
+    benefits: undefined,
+  });
+  expect(view.querySelector("h1")?.textContent).toBe(service);
   expect(view.textContent).toContain("従来形式の条件");
   expect(view.textContent).not.toContain("特典");
   press(view, "申込内容を確認する");
+  expect(view.querySelector("h1")?.textContent).toBe(`${legacyService}の申込内容の最終確認`);
   expect(view.textContent).toContain("従来形式の条件");
+});
+
+test("申込みと契約管理のタブにはサービス名を表示し、どちらも検索対象外にする", () => {
+  for (const [path, title] of [
+    ["/supporter", service],
+    ["/account/supporter/", `${service}の契約管理`],
+  ] as const) {
+    updatePageMetadata(path);
+    expect(document.title).toBe(title);
+    expect(document.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
+      "noindex,follow",
+    );
+  }
 });
 
 test("未同意、訂正、中止では送信せず、段階の見出しへフォーカスを移す", async () => {
   const view = await showOffer({ ...confirm, transferConsent: transfer });
   for (const exit of ["戻って内容を確かめる", "申し込まない"]) {
     press(view, "申込内容を確認する");
-    expect(document.activeElement?.textContent).toBe("申込内容の最終確認");
+    expect(document.activeElement?.textContent).toBe(`${service}の申込内容の最終確認`);
     expect(checkboxes(view).map(({ checked }) => checked)).toEqual([false, false]);
     expect(view.textContent).toContain("同意の欄にチェックを入れると進めます。");
     expect(checkoutButton(view).disabled).toBe(true);
@@ -467,7 +502,7 @@ test("通信断の確認ボタンは POST せず offer を取り直す", async (
   press(view, "状態を確認");
   reads()[1]!.respond({ ...confirm, action: "manage" });
   await flush();
-  expect(view.textContent).toContain("サポーターとして登録されています。");
+  expect(view.textContent).toContain("管理できる契約があります。");
   expect(posts()).toHaveLength(1);
 });
 
@@ -606,7 +641,7 @@ test("Checkout 応答を照合できず同じ本人に再確認しても、offer
   expect(view.textContent).not.toContain("申込内容を確認する");
   reads()[1]!.respond({ ...confirm, action: "manage" });
   await flush();
-  expect(view.textContent).toContain("サポーターとして登録されています。");
+  expect(view.textContent).toContain("管理できる契約があります。");
   expect(view.querySelector('main [role="alert"]')).toBeNull();
   expect(sessions()).toHaveLength(2);
   expect(posts()).toHaveLength(1);
@@ -626,7 +661,7 @@ test.each([
     posts()[0]!.respond(body, status);
     await flush();
     expect(confirmationVisible(view)).toBe(false);
-    expect(view.textContent).toContain("現在、サポーターの申込みを受け付けていません。");
+    expect(view.textContent).toContain(`現在、${service}の申込みを受け付けていません。`);
     expect(view.querySelector('main [role="alert"]')).toBeNull();
     expect(assign).not.toHaveBeenCalled();
     expect(sessionStorage.getItem(storageKey)).toBeNull();
@@ -735,7 +770,7 @@ test.each([
   expect(view.querySelector("output")?.textContent).toBe(path);
   reads()[0]!.respond({ ...confirm, action: "closed", sale: "closed" });
   await flush();
-  expect(view.textContent).toContain("現在、サポーターの申込みを受け付けていません。");
+  expect(view.textContent).toContain(`現在、${service}の申込みを受け付けていません。`);
   expect(view.textContent).not.toContain("設定を続ける");
 });
 

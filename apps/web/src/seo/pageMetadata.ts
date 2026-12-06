@@ -1,6 +1,6 @@
 import { boardPostPath } from "@tetraboard/protocol/board-presentation";
 import { fourShogiRulesPath, type GameId } from "@tetraboard/protocol/games";
-import { publicPlayerPagePathPattern } from "@tetraboard/protocol";
+import { publicPlayerPagePathPattern, supporterServiceName } from "@tetraboard/protocol";
 import type { DataRouter } from "react-router";
 import type { RoomLoaderData } from "../features/room/roomLoader";
 import type { MatchReplayData } from "../features/room/matchReplayLoader";
@@ -150,6 +150,12 @@ export function updatePageMetadata(
     (path === "/" ? generalLobbyMetadata : game ? lobbyMetadata[game] : null);
   const legalPage = findPublicLegalPage(path);
   const isPlayer = publicPlayerPagePathPattern.test(currentPath);
+  const supporterTitle =
+    currentPath === "/supporter"
+      ? supporterServiceName
+      : currentPath === "/account/supporter"
+        ? `${supporterServiceName}の契約管理`
+        : undefined;
   // 管理対象だけを取り替え、faviconやviewportなどには触れない。
   for (const element of document.head.querySelectorAll(
     'meta[name="description"], meta[name="robots"], link[rel="canonical"], meta[property^="og:"], meta[name^="twitter:"]',
@@ -180,7 +186,8 @@ export function updatePageMetadata(
   setPageTitle(
     legalPage
       ? `${legalPage.label} | TetraBoard`
-      : (metadata?.title ??
+      : (supporterTitle ??
+          metadata?.title ??
           (isDetail
             ? "大会｜TetraBoard"
             : isPlayer

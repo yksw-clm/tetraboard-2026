@@ -65,9 +65,14 @@ export function SupporterConfirmation({
   return (
     <AppCard className="w-full min-w-0">
       <AppCard.Header>
-        <h2 ref={heading} tabIndex={-1} className="text-2xl font-bold">
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          className="min-w-0 text-2xl font-bold break-keep wrap-anywhere max-[360px]:text-xl"
+        >
+          {offer.service}の<wbr />
           申込内容の最終確認
-        </h2>
+        </h1>
       </AppCard.Header>
       <AppCard.Content className="flex flex-col gap-4">
         <SupporterTerms offer={offer} />
