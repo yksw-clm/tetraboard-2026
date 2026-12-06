@@ -1,6 +1,7 @@
 import { AccountMenu } from "../../features/account/AccountMenu";
+import { useIsSupporter } from "../../features/account/useSupporterAvatarFrame";
 import { NotificationBell } from "../../features/notifications/NotificationBell";
-import { type MouseEventHandler, type ReactNode } from "react";
+import { useId, type MouseEventHandler, type ReactNode } from "react";
 import { Link } from "react-router";
 import { cn } from "@heroui/react";
 import { getTournamentSettings } from "@tetraboard/protocol";
@@ -29,6 +30,8 @@ export function AppHeader({
 }) {
   const { tournaments } = useActiveTournaments();
   const appearanceVisit = useRoomEntryVisit();
+  const isSupporter = useIsSupporter();
+  const premiumId = useId();
   const active = tournaments[0];
   return (
     <>
@@ -43,6 +46,7 @@ export function AppHeader({
             className="inline-flex shrink-0 items-center gap-3 text-[25px] font-[750] tracking-[-0.9px] text-ink no-underline [@media(max-width:1023px)]:gap-2 [@media(max-width:1023px)]:text-[19px]"
             to={homeTo}
             aria-label={homeLabel}
+            aria-describedby={isSupporter ? premiumId : undefined}
             onClick={onLogoClick}
           >
             <span className="grid size-8 place-items-center">
@@ -54,8 +58,16 @@ export function AppHeader({
                 alt=""
               />
             </span>
-            <span>
+            <span className="relative">
               Tetra<span className="text-brand">Board</span>
+              {isSupporter && (
+                <span
+                  id={premiumId}
+                  className="pointer-events-none absolute top-full left-0 -mt-1 rounded-full bg-amber-100 px-1.5 text-[10px]/[14px] font-semibold tracking-normal text-amber-900"
+                >
+                  Premium
+                </span>
+              )}
             </span>
           </Link>
           <AppNavigation onNavigate={onNavigate} />

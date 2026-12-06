@@ -39,8 +39,9 @@ export function useSupporterAvatarFrame() {
     sessionViewerRef,
     recheckSupporterSession,
   } = useAccount();
+  const requestGeneration = generation ?? accountRequestGeneration();
   const identity = `${user?.profileId ?? "anonymous"}:${identityGeneration}`;
-  const scope = `${identity}:${generation}:${sessionViewerRef}`;
+  const scope = `${identity}:${requestGeneration}:${sessionViewerRef}`;
   const ready =
     !!user && !user.isGuest && !loading && !error && isConfirmedSession?.(user) === true;
   const [snapshot, setSnapshot] = useState<FrameSnapshot>();
@@ -49,7 +50,6 @@ export function useSupporterAvatarFrame() {
 
   useEffect(() => {
     if (!ready || !sessionViewerRef) return;
-    const requestGeneration = generation ?? accountRequestGeneration();
     let controller: AbortController | undefined;
     let renewal: ReturnType<typeof setTimeout> | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -166,11 +166,11 @@ export function useSupporterAvatarFrame() {
       document.removeEventListener("visibilitychange", retry);
     };
   }, [
-    generation,
     identity,
     isConfirmedSession,
     ready,
     recheckSupporterSession,
+    requestGeneration,
     scope,
     sessionViewerRef,
     user,
@@ -186,15 +186,15 @@ export function useSupporterAvatarFrame() {
     );
     return () => clearTimeout(timer);
   }, [view]);
+  const available = view?.value?.available === true;
+  const fresh = (view?.expiresAt ?? 0) > Date.now();
   return {
     frame:
-      view?.value?.available &&
-      view.value.enabled &&
-      (view.expiresAt ?? 0) > Date.now() &&
-      view.pendingEnabled === undefined
+      view?.value?.available && view.value.enabled && fresh && view.pendingEnabled === undefined
         ? ("gold" as const)
         : undefined,
-    available: view?.value?.available === true,
+    isSupporter: available && fresh && isCurrentAccountRequest(requestGeneration),
+    available,
     enabled: view?.pendingEnabled ?? view?.value?.enabled ?? false,
     saving: view?.pendingEnabled !== undefined,
     loadFailed: view?.value === null,
@@ -212,4 +212,8 @@ export const SupporterFrameContext = createContext<ReturnType<
 
 export function useOwnAvatarFrame() {
   return useContext(SupporterFrameContext)?.frame;
+}
+
+export function useIsSupporter() {
+  return useContext(SupporterFrameContext)?.isSupporter === true;
 }
