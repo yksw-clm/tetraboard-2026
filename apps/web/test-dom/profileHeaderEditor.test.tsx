@@ -4,11 +4,12 @@ import {
   profileHeaderOperationIssuedAt,
 } from "@tetraboard/protocol/profile-header";
 import { expect, test } from "bun:test";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { ProfilePage } from "../src/features/account/AccountPages";
+import { AccountLayout } from "../src/features/account/AccountSession";
 import { AccountContext } from "../src/features/account/useAccount";
 import { profile } from "../test/fixtures/account";
-import { act, enter, flush, press, render, requests, rerender } from "./harness";
+import { act, enter, flush, press, render, requests } from "./harness";
 import { draws, holdImage, installImageBoundary, image, setImage } from "./imageBoundary";
 
 installImageBoundary();
@@ -21,6 +22,7 @@ const viewerRef = "abcdefghijklmnopqrstuv";
 const otherRef = "ABCDEFGHIJKLMNOPQRSTUV";
 const ownerRequests = () =>
   requests.filter(({ url, init }) => url === ownerPath && init.method !== "POST");
+const sessionRequests = () => requests.filter(({ url }) => url === "/api/account/session");
 const operations = () =>
   requests.filter(({ url, init }) => url === ownerPath && init.method === "POST");
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
@@ -34,16 +36,16 @@ const headerDraftAction = (label: string) =>
   [...dialog().querySelectorAll("button")].find((button) => button.textContent?.trim() === label);
 const headerSave = () => headerDraftAction("ヘッダー画像を保存");
 
-function page(user = first, ref: string | null = viewerRef) {
+function page() {
   return (
     <MemoryRouter initialEntries={["/account"]}>
       <AccountContext.Provider
         value={{
-          user,
-          sessionViewerRef: ref ?? undefined,
-          loading: ref === null,
+          user: first,
+          sessionViewerRef: viewerRef,
+          loading: false,
           error: null,
-          isConfirmedSession: (candidate) => candidate === user,
+          isConfirmedSession: (candidate) => candidate === first,
           refresh: async () => {},
           update: () => {},
         }}
@@ -86,6 +88,43 @@ async function loadSavedHeader() {
       "Content-Type": "image/webp",
     });
   await flush();
+}
+
+async function respondSession(user = first, ref = viewerRef) {
+  sessionRequests().at(-1)!.respond({ user }, 200, { "X-Supporter-Viewer-Ref": ref });
+  await flush();
+}
+
+async function openCamera() {
+  await preloadEditor();
+  const view = render(
+    <MemoryRouter initialEntries={["/account"]}>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="/account" element={<ProfilePage />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  await respondSession();
+  press(view, "プロフィールを編集");
+  await flush();
+  ownerRequests()[0]!.respond({ version: null, hasImage: false, canReplace: true, viewerRef });
+  await flush();
+  const camera = headerAction("ヘッダー画像を選ぶ")!;
+  const picker = headerPicker();
+  let pickerOpened = false;
+  picker.addEventListener("click", () => (pickerOpened = true), { once: true });
+  await click(camera);
+  expect(pickerOpened).toBe(true);
+  return { view, camera, picker };
+}
+
+function returnFromPicker() {
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(sessionRequests()).toHaveLength(2);
+  expect(headerAction("ヘッダー画像を選ぶ")).toBeNull();
+  act(() => dialog().focus());
 }
 
 test("未設定から中央切り抜きをプレビューし、取消と保存失敗後の再送を独立して操作できる", async () => {
@@ -287,19 +326,16 @@ test("資格のない保存済み画像は削除だけでき、取消と保存�
 });
 
 test("本人切替後に前の画像変換を反映せず、旧Workerでも編集本体が使える", async () => {
-  await preloadEditor();
-  const view = render(page());
-  press(view, "プロフィールを編集");
-  await flush();
-  ownerRequests()[0]!.respond({ version: null, hasImage: false, canReplace: true, viewerRef });
-  await flush();
+  const { view } = await openCamera();
+  returnFromPicker();
   const completeConversion = holdImage();
   await selectFile();
   await completeConversion.started;
 
-  rerender(view, page(other, otherRef));
+  await respondSession(other, otherRef);
   completeConversion();
   await flush();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
   press(view, "プロフィールを編集");
   await flush();
   ownerRequests().at(-1)!.respond({}, 404);
@@ -313,34 +349,111 @@ test("本人切替後に前の画像変換を反映せず、旧Workerでも編�
   expect(operations()).toHaveLength(0);
 });
 
-test("ファイル選択から先にフォーカスが戻っても同じ本人の再確認をまたいでプレビューする", async () => {
-  await preloadEditor();
-  const view = render(page());
-  press(view, "プロフィールを編集");
-  await flush();
-  ownerRequests()[0]!.respond({ version: null, hasImage: false, canReplace: true, viewerRef });
-  await flush();
-  const picker = dialog().querySelector<HTMLInputElement>(
-    'input[accept="image/jpeg,image/png,image/webp"]',
-  );
-  expect(picker).not.toBeNull();
+test.each(["画像変換", "本人と資格の再確認"])(
+  "ファイル選択からの復帰で%sが先に終わっても、両方の完了後にカメラへ戻る",
+  async (finishedFirst) => {
+    const { camera, picker } = await openCamera();
+    returnFromPicker();
+    expect(camera.isConnected).toBe(false);
+    expect(dialog().contains(picker)).toBe(true);
 
-  rerender(view, page(first, null));
-  expect(dialog().contains(picker)).toBe(true);
-  expect(dialog().textContent).not.toContain("ヘッダー画像を保存");
-  const converted = holdImage();
+    const converted = holdImage();
+    await selectFile();
+    await converted.started;
+    if (finishedFirst === "画像変換") {
+      converted();
+      await flush();
+      expect(headerPreview()).toBeNull();
+    }
+    await respondSession();
+    expect(document.activeElement === dialog()).toBe(true);
+    ownerRequests()[1]!.respond({ version: null, hasImage: false, canReplace: true, viewerRef });
+    if (finishedFirst !== "画像変換") {
+      await flush();
+      expect(headerAction("ヘッダー画像を選ぶ")?.disabled).toBe(true);
+      expect(document.activeElement === dialog()).toBe(true);
+      converted();
+    }
+    await flush();
+    expect(headerPreview()?.getAttribute("src")).toStartWith("blob:");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("別の画像を選ぶ");
+    expect(operations()).toHaveLength(0);
+    await click(headerSave()!);
+    expect(operations()).toHaveLength(1);
+    const body = operations()[0]!.init.body as FormData;
+    expect(JSON.parse(String(body.get("operation")))).toMatchObject({
+      action: "replace",
+      viewerRef,
+    });
+  },
+);
+
+test("再確認中に別の入力へ移したフォーカスはカメラの再表示後も維持する", async () => {
+  await openCamera();
+  returnFromPicker();
   await selectFile();
-  await converted.started;
-  converted();
+  const name = dialog().querySelector<HTMLInputElement>('input[name="name"]')!;
+  act(() => name.focus());
+  expect(document.activeElement === name).toBe(true);
+  await respondSession();
+  ownerRequests()[1]!.respond({ version: null, hasImage: false, canReplace: true, viewerRef });
   await flush();
+  expect(headerPreview()?.src).toStartWith("blob:");
+  expect(document.activeElement === name).toBe(true);
+  expect(operations()).toHaveLength(0);
+});
+
+test("ファイル選択をキャンセルした後の再確認では操作やフォーカスを復帰させない", async () => {
+  const { picker } = await openCamera();
+  returnFromPicker();
+  act(() => picker.dispatchEvent(new Event("cancel", { bubbles: true })));
+  await respondSession();
+  ownerRequests()[1]!.respond({ version: null, hasImage: false, canReplace: true, viewerRef });
+  await flush();
+  expect(headerAction("ヘッダー画像を選ぶ")?.disabled).toBe(false);
+  expect(document.activeElement === dialog()).toBe(true);
   expect(headerPreview()).toBeNull();
+  expect(headerSave()).toBeUndefined();
+  expect(operations()).toHaveLength(0);
+});
+
+test("画像選択中に資格を失うとフォーカスを戻さず、後の資格確認でも復帰を持ち越さない", async () => {
+  await openCamera();
+  returnFromPicker();
+  await selectFile();
+  await respondSession();
+  expect(document.activeElement === dialog()).toBe(true);
+  ownerRequests()[1]!.respond({ version, hasImage: true, canReplace: false, viewerRef });
+  await flush();
+  expect(document.activeElement === dialog()).toBe(true);
+  expect(headerAction("別の画像を選ぶ")).toBeNull();
+  expect(headerPreview()).toBeNull();
+  expect(headerSave()?.disabled).toBe(true);
   expect(operations()).toHaveLength(0);
 
-  rerender(view, page());
+  act(() => window.dispatchEvent(new Event("focus")));
+  await respondSession();
+  ownerRequests()[2]!.respond({ version, hasImage: true, canReplace: true, viewerRef });
   await flush();
-  ownerRequests().at(-1)!.respond({ version: null, hasImage: false, canReplace: true, viewerRef });
+  expect(headerAction("別の画像を選ぶ")?.disabled).toBe(false);
+  expect(document.activeElement === dialog()).toBe(true);
+  expect(operations()).toHaveLength(0);
+});
+
+test("画像選択から戻ってダイアログを閉じると、遅い再確認ではフォーカスや下書きを復帰させない", async () => {
+  const { view } = await openCamera();
+  returnFromPicker();
+  await selectFile();
+  await click(dialog().querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')!);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await respondSession();
+  press(view, "プロフィールを編集");
   await flush();
-  expect(headerPreview()?.getAttribute("src")).toStartWith("blob:");
-  press(dialog(), "ヘッダー画像を保存");
-  expect(operations()).toHaveLength(1);
+  const focusBeforeRead = document.activeElement;
+  ownerRequests()[1]!.respond({ version: null, hasImage: false, canReplace: true, viewerRef });
+  await flush();
+  expect(document.activeElement === focusBeforeRead).toBe(true);
+  expect(headerPreview()).toBeNull();
+  expect(headerSave()).toBeUndefined();
+  expect(operations()).toHaveLength(0);
 });

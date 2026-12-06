@@ -24,12 +24,12 @@ function readServerTime(response: Response) {
   return Number.isFinite(ms) ? { ms, capturedAt: performance.now() } : undefined;
 }
 
-function canRestoreActionFocus(origin: Element, settings: HTMLFieldSetElement | null) {
+function canRestoreActionFocus(origin: Element, editorElement: Element | null) {
   const { activeElement, body } = origin.ownerDocument;
   return (
     activeElement === origin ||
     activeElement === body ||
-    activeElement === settings?.closest('[role="dialog"]')
+    activeElement === editorElement?.closest('[role="dialog"]')
   );
 }
 
@@ -70,6 +70,7 @@ function HeaderEditor({
     [ready, isConfirmedSession, user],
   );
   const [view, setView] = useState<OwnProfileHeader>();
+  const [viewCheckedBy, setViewCheckedBy] = useState<typeof authorized>();
   const [readFailed, setReadFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [draft, setDraft] = useState<Draft>();
@@ -82,6 +83,8 @@ function HeaderEditor({
   const removeButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const actionFocus = useRef<Element>(null);
+  const pickerOrigin = useRef<Element>(null);
+  const cameraFocus = useRef<Element>(null);
   const attempt = useRef<ProfileHeaderOperation | undefined>(undefined);
   const write = useRef<AbortController | undefined>(undefined);
   const conversion = useRef(0);
@@ -114,14 +117,39 @@ function HeaderEditor({
     next?.focus();
   }, [busy, draft]);
 
+  useLayoutEffect(() => {
+    const origin = cameraFocus.current;
+    if (!origin && !pickerOrigin.current) return;
+    const checked = viewCheckedBy === authorized && authorized();
+    const camera = chooseButton.current;
+    if (checked && !camera) {
+      pickerOrigin.current = null;
+      cameraFocus.current = null;
+      return;
+    }
+    if (!origin) return;
+    if (!canRestoreActionFocus(origin, fileInput.current)) {
+      cameraFocus.current = null;
+      return;
+    }
+    // 再確認後の資格を取得するまで、再描画されたカメラへは戻しません。
+    if (busy || !checked) return;
+    cameraFocus.current = null;
+    camera?.focus({ preventScroll: true });
+  });
+
   useEffect(() => {
     if (!ready) return;
     let active = true;
     const controller = new AbortController();
+    function finishRead(next?: OwnProfileHeader) {
+      setViewCheckedBy(() => authorized);
+      setView(next);
+    }
     const timer = setTimeout(() => {
       controller.abort();
       if (active && authorized()) {
-        setView(undefined);
+        finishRead();
         setReadFailed(true);
       }
     }, requestTimeout);
@@ -134,12 +162,12 @@ function HeaderEditor({
         });
         if (!active || !authorized() || controller.signal.aborted) return;
         if (response.status === 404) {
-          setView(undefined);
+          finishRead();
           setReadFailed(false);
           return;
         }
         if (response.status === 401) {
-          setView(undefined);
+          finishRead();
           recheckSupporterSession?.();
           return;
         }
@@ -147,16 +175,16 @@ function HeaderEditor({
         const next = ownProfileHeaderSchema.parse(await response.json());
         if (!active || !authorized() || controller.signal.aborted) return;
         if (next.viewerRef !== viewerRef) {
-          setView(undefined);
+          finishRead();
           recheckSupporterSession?.();
           return;
         }
         serverTime.current = readServerTime(response) ?? serverTime.current;
-        setView(next);
+        finishRead(next);
         setReadFailed(false);
       } catch {
         if (active && authorized()) {
-          setView(undefined);
+          finishRead();
           setReadFailed(true);
         }
       } finally {
@@ -189,6 +217,8 @@ function HeaderEditor({
   }
 
   async function prepare(file?: File) {
+    const origin = pickerOrigin.current;
+    pickerOrigin.current = null;
     if (!file || disabled || write.current) return;
     if (
       !allowedHeaderImageTypes.includes(file.type) ||
@@ -199,8 +229,7 @@ function HeaderEditor({
       return;
     }
     const selected = ++conversion.current;
-    const camera = chooseButton.current;
-    if (camera && canRestoreActionFocus(camera, settings.current)) actionFocus.current = camera;
+    if (origin && canRestoreActionFocus(origin, fileInput.current)) cameraFocus.current = origin;
     setMessage(undefined);
     setProcessing(true);
     try {
@@ -335,6 +364,7 @@ function HeaderEditor({
           void prepare(event.currentTarget.files?.[0]);
           event.currentTarget.value = "";
         }}
+        onCancel={() => (pickerOrigin.current = null)}
       />
       {showSettings && (
         <fieldset
@@ -364,7 +394,11 @@ function HeaderEditor({
                         }
                         className={imageActionClasses}
                         isDisabled={busy}
-                        onPress={() => fileInput.current?.click()}
+                        onPress={(event) => {
+                          cameraFocus.current = null;
+                          pickerOrigin.current = event.target;
+                          fileInput.current?.click();
+                        }}
                       >
                         <AppIcon name="camera" className="size-6" />
                       </AppButton>
