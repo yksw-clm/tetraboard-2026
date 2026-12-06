@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
   supporterServiceName,
@@ -16,19 +16,87 @@ import {
   saveSupporterSetupReturn,
 } from "../account/supporterCheckoutReturn";
 import { useAccount } from "../account/useAccount";
+import { boardPreviewSets } from "./boardPreviewSets";
 import {
   matchesSupporterSession,
   readSupporterOffer,
   supporterContact,
   waitForSupporter,
 } from "./supporterApi";
-import { SupporterBoardPreviews } from "./SupporterBoardPreviews";
 import { SupporterBrand } from "./SupporterBrand";
 import { SupporterConfirmation, SupporterDocuments, SupporterTerms } from "./SupporterConfirmation";
 
 const destination = { path: "/supporter" };
 const failedCheckout = "申込みを開始できませんでした。";
 const uncertainCheckout = "結果を確認できません。状態を確認してください。";
+
+const previewNames = (
+  <ul className="text-sm">
+    {boardPreviewSets.map(({ game, sets }) => (
+      <li key={game}>
+        {game} {sets.map(({ name }) => name).join("、")}
+      </li>
+    ))}
+  </ul>
+);
+
+const SupporterBoardPreviews = lazy(() =>
+  import("./SupporterBoardPreviews").catch(() => ({ default: () => previewNames })),
+);
+
+const currentBenefits = [
+  {
+    title: "盤と駒・石の着せ替え",
+    description:
+      "対局や観戦、棋譜で、将棋の盤と駒、リバーシ・五目並べの盤と石を好みのセットに切り替えられます。",
+    previews: (
+      <Suspense fallback={previewNames}>
+        <SupporterBoardPreviews groups={boardPreviewSets} />
+      </Suspense>
+    ),
+  },
+  {
+    title: "アバターの金色の枠",
+    description:
+      "サポーターの資格がある間は、初期設定で対局や棋譜、チャット、掲示板、大会、ランキング、公開プロフィールなどのアイコンに金色の枠が付きます。ログインしていない人にも枠が見えます。マイページの「プロフィールを編集」でいつでもオン・オフを切り替えられます。",
+  },
+  {
+    title: "プロフィールのヘッダー画像",
+    description:
+      "マイページの「プロフィールを編集」で、名前とアイコンの上に好きな画像を設定できます。公開プロフィールではログインしていない人にも表示されます。",
+  },
+  {
+    title: "サポーターバッジと連続月数",
+    description:
+      "継続期間を確認できた場合、マイページに金色のハートのバッジと連続月数が表示されます。公開プロフィールに表示するかどうかは自分で選べます。",
+  },
+  {
+    title: "共通ヘッダーの Premium 表示",
+    description:
+      "ログイン中の自分の画面では、サイト上部の TetraBoard ロゴの下に Premium が表示されます。",
+  },
+];
+
+const currentBenefitsSection = (
+  <section aria-labelledby="supporter-current-benefits" className="space-y-3">
+    <h2 id="supporter-current-benefits" className="text-lg font-bold">
+      現在の特典
+    </h2>
+    <p className="text-sm leading-relaxed text-ink-secondary">特典は今後も追加予定です。</p>
+    <ul
+      role="list"
+      className="list-none divide-y divide-line rounded-panel border border-solid border-line bg-white px-4 shadow-panel md:px-5"
+    >
+      {currentBenefits.map(({ title, description, previews }) => (
+        <li key={title} className="space-y-1 py-3">
+          <h3 className="font-semibold">{title}</h3>
+          <p className="text-sm leading-relaxed text-muted">{description}</p>
+          {previews}
+        </li>
+      ))}
+    </ul>
+  </section>
+);
 
 type Notice = { role: "alert" | "status"; message: string };
 
@@ -339,49 +407,7 @@ function SupporterPurchase() {
             の運営を応援できる有料サービスです。無料の機能はこれまでどおり使えます。
           </p>
         </div>
-        <section aria-labelledby="supporter-current-benefits" className="space-y-3">
-          <h2 id="supporter-current-benefits" className="text-lg font-bold">
-            現在の特典
-          </h2>
-          <p className="text-sm leading-relaxed text-muted">特典は今後も追加予定です。</p>
-          <ul
-            role="list"
-            className="list-none divide-y divide-line rounded-panel border border-solid border-line bg-white px-4 shadow-panel md:px-5"
-          >
-            <li className="space-y-1 py-3">
-              <h3 className="font-semibold">盤と駒・石の着せ替え</h3>
-              <p className="text-sm leading-relaxed text-muted">
-                対局や観戦、棋譜で、将棋の盤と駒、リバーシ・五目並べの盤と石を好みのセットに切り替えられます。
-              </p>
-              <SupporterBoardPreviews />
-            </li>
-            <li className="space-y-1 py-3">
-              <h3 className="font-semibold">アバターの金色の枠</h3>
-              <p className="text-sm leading-relaxed text-muted">
-                サポーターの資格がある間は、初期設定で対局や棋譜、チャット、掲示板、大会、ランキング、公開プロフィールなどのアイコンに金色の枠が付きます。ログインしていない人にも枠が見えます。マイページの「プロフィールを編集」でいつでもオン・オフを切り替えられます。
-              </p>
-            </li>
-            <li className="space-y-1 py-3">
-              <h3 className="font-semibold">プロフィールのヘッダー画像</h3>
-              <p className="text-sm leading-relaxed text-muted">
-                マイページの「プロフィールを編集」で、名前とアイコンの上に好きな画像を設定できます。公開プロフィールではログインしていない人にも表示されます。
-              </p>
-            </li>
-            <li className="space-y-1 py-3">
-              <h3 className="font-semibold">サポーターバッジと連続月数</h3>
-              <p className="text-sm leading-relaxed text-muted">
-                継続期間を確認できた場合、マイページに金色のハートのバッジと連続月数が表示されます。公開プロフィールに表示するかどうかは自分で選べます。
-              </p>
-            </li>
-            <li className="space-y-1 py-3">
-              <h3 className="font-semibold">共通ヘッダーの Premium 表示</h3>
-              <p className="text-sm leading-relaxed text-muted">
-                ログイン中の自分の画面では、サイト上部の TetraBoard ロゴの下に Premium
-                が表示されます。
-              </p>
-            </li>
-          </ul>
-        </section>
+        {currentBenefitsSection}
       </div>
       <AppCard className="min-w-0">
         <AppCard.Header>

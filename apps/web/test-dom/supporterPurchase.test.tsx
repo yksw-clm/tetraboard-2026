@@ -215,7 +215,7 @@ test("取得に失敗した場合は申込を出さず、再試行で offer だ�
   expect(posts()).toHaveLength(0);
 });
 
-test("着せ替えの見本は6セットをゲーム別に表示し、画像の失敗時もラベルを残す", async () => {
+test("着せ替えの見本は6セットの外観を代替テキストで説明し、画像の失敗時もラベルを残す", async () => {
   const view = await showOffer({ ...confirm, action: "closed", sale: "closed" });
   const appearance = [...view.querySelectorAll("h3")]
     .find((heading) => heading.textContent === "盤と駒・石の着せ替え")!
@@ -234,6 +234,14 @@ test("着せ替えの見本は6セットをゲーム別に表示し、画像の�
     "/assets/supporter/reversi-slate.webp",
     "/assets/supporter/gomoku-celadon.webp",
     "/assets/supporter/gomoku-indigo.webp",
+  ]);
+  expect(images.map((img) => img.alt)).toEqual([
+    "黄土色の盤に、王将や歩兵と書かれた黄色い駒",
+    "白い罫線の墨色の盤に、白字の黒い駒",
+    "茶色の木目の盤に、縁に溝のある黒石と白石",
+    "青灰色の盤に、明るい縁取りの平たい黒石と白石",
+    "淡い緑の盤に、つやのない黒石と乳白色の石",
+    "濃紺の盤に、明るい縁とつやのある黒石と白石",
   ]);
   act(() => {
     for (const image of images) image.dispatchEvent(new Event("error"));

@@ -779,6 +779,9 @@ test.each([
       ["リバーシ", "ウォールナット", "/assets/supporter/reversi-walnut.webp"],
       ["五目並べ", "青磁", "/assets/supporter/gomoku-celadon.webp"],
     ]);
+    expect(
+      [...intro.querySelectorAll("figure img")].map((image) => image.getAttribute("alt")),
+    ).toEqual(["", "", ""]);
     expect(intro.querySelector("a, button, input, select, textarea, [tabindex]")).toBeNull();
     if (action === "confirm") {
       const preview = intro.querySelector("figure img")!;

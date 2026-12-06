@@ -7,8 +7,9 @@ import { Description, Label, Switch } from "@heroui/react";
 import { Link } from "react-router";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
+import { boardPreviewSets } from "../supporter/boardPreviewSets";
 import { canManageSupporter, supporterContact } from "../supporter/supporterApi";
-import { SupporterBoardPreviews } from "../supporter/SupporterBoardPreviews";
+import { SupporterBoardPreview } from "../supporter/SupporterBoardPreview";
 import { SupporterBrand } from "../supporter/SupporterBrand";
 import type { useSupporterAvatarFrame } from "./useSupporterAvatarFrame";
 
@@ -150,7 +151,14 @@ function SupporterIntroLink() {
           の運営を月額で応援しながら、盤面やプロフィールを自分好みにできます。特典は今後も追加予定です。
         </p>
       </div>
-      <SupporterBoardPreviews compact />
+      <div className="grid max-w-72 grid-cols-3 gap-2 text-center text-[11px] leading-tight min-[390px]:text-xs lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:max-w-none lg:self-center">
+        {boardPreviewSets.map(({ game, sets: [preview] }) => (
+          <div key={game} className="grid min-w-0 content-start gap-1">
+            <p className="font-semibold">{game}</p>
+            <SupporterBoardPreview {...preview} />
+          </div>
+        ))}
+      </div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3 lg:contents">
         <ul className="flex min-w-0 list-disc flex-wrap gap-x-7 gap-y-1 pl-5 text-sm leading-relaxed marker:text-amber-700 lg:col-start-1">
           <li>盤と駒・石の着せ替え</li>
