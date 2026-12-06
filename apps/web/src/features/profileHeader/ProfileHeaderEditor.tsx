@@ -198,15 +198,20 @@ function HeaderEditor({
     };
   }, [authorized, ready, recheckSupporterSession, refresh, viewerRef]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const input = fileInput.current;
+    const cancelPicker = () => {
+      pickerOrigin.current = null;
+    };
+    input?.addEventListener("cancel", cancelPicker);
+    return () => {
+      input?.removeEventListener("cancel", cancelPicker);
       conversion.current++;
       write.current?.abort();
       write.current = undefined;
       if (preview.current) URL.revokeObjectURL(preview.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   function selectDraft(next?: Draft) {
     if (preview.current) URL.revokeObjectURL(preview.current);
@@ -364,7 +369,6 @@ function HeaderEditor({
           void prepare(event.currentTarget.files?.[0]);
           event.currentTarget.value = "";
         }}
-        onCancel={() => (pickerOrigin.current = null)}
       />
       {showSettings && (
         <fieldset
