@@ -14,6 +14,7 @@ export const AccountContext = createContext<{
   error: string | null;
   pendingSource?: string | null;
   generation?: number;
+  readonly profileReconnectPending?: boolean;
   sessionViewerRef?: string;
   supporterSession?: SupporterSession;
   sessionFocusRecheck?: SessionFocusRecheck;

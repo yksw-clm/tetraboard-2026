@@ -2,9 +2,10 @@ import {
   profileHeaderMetadataUrl,
   profileHeaderOperationIssuedAt,
 } from "@tetraboard/protocol/profile-header";
-import { expect, test } from "bun:test";
-import { MemoryRouter } from "react-router";
+import { afterEach, expect, test } from "bun:test";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { ProfilePage } from "../src/features/account/AccountPages";
+import { AccountLayout } from "../src/features/account/AccountSession";
 import { AccountContext, type SessionFocusRecheck } from "../src/features/account/useAccount";
 import { profile } from "../test/fixtures/account";
 import { act, clock, enter, flush, press, render, requests, rerender } from "./harness";
@@ -25,6 +26,7 @@ const metadataUrl = profileHeaderMetadataUrl(first.profileId);
 const imageUrl = `${metadataUrl}/${version}`;
 const metadata = () => requests.filter(({ url }) => url === metadataUrl);
 const images = () => requests.filter(({ url }) => url === imageUrl);
+const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
 const ownerRequests = () =>
   requests.filter(({ url, init }) => url === ownerPath && init.method !== "POST");
 const operations = () =>
@@ -35,7 +37,9 @@ const headerPreview = () =>
 const headerImage = () =>
   document.querySelector<HTMLImageElement>('[alt="プロフィールのヘッダー画像"]');
 const settings = () =>
-  [...dialog().querySelectorAll("legend")].find((legend) => legend.textContent === "ヘッダー画像");
+  [...(dialog()?.querySelectorAll("legend") ?? [])].find(
+    (legend) => legend.textContent === "ヘッダー画像",
+  );
 const headerSave = () =>
   [...dialog().querySelectorAll("button")].find(
     (button) => button.textContent === "ヘッダー画像を保存",
@@ -89,6 +93,175 @@ async function preloadEditor() {
   await import("../src/features/profileHeader/ProfileHeaderEditor");
   await import("../src/features/profileHeader/convertProfileHeader");
 }
+
+const originalOnline = Object.getOwnPropertyDescriptor(navigator, "onLine");
+afterEach(() => {
+  if (originalOnline) Object.defineProperty(navigator, "onLine", originalOnline);
+  else Reflect.deleteProperty(navigator, "onLine");
+});
+
+function setOnline(value: boolean) {
+  Object.defineProperty(navigator, "onLine", { configurable: true, value });
+}
+
+function windowEvent(type: string) {
+  act(() => window.dispatchEvent(new Event(type)));
+}
+
+function confirmAccount(user = first, ref = viewerRef) {
+  sessions().at(-1)!.respond({ user }, 200, { "X-Supporter-Viewer-Ref": ref });
+}
+
+async function openConnectedEditor(path = "/account") {
+  setOnline(true);
+  await preloadEditor();
+  const view = render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="/account" element={<ProfilePage />} />
+          <Route path="/login" element={<p>ログイン画面</p>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  confirmAccount();
+  await flush();
+  metadata()[0]!.respond({ imageUrl });
+  await flush();
+  images()[0]!.respond("saved", 200, { "Content-Type": "image/webp" });
+  await flush();
+  press(view, "プロフィールを編集");
+  await flush();
+  ownerRequests()[0]!.respond({ version, hasImage: true, canReplace: true, viewerRef });
+  await flush();
+  expect(headerPreview()?.src).toBe(headerImage()?.src);
+  expect(headerPreview()?.src).toStartWith("blob:");
+}
+
+test.each(["online", "online→focus", "focus→online"])(
+  "再接続（%s）は本人照合を1件にまとめ、本文と保存済みプレビューを新しく取得する",
+  async (order) => {
+    await openConnectedEditor(order === "online" ? "/ACCOUNT/" : "/account");
+    const previous = headerImage()?.src;
+    setOnline(false);
+    windowEvent("offline");
+    expect(headerImage()).toBeNull();
+    expect(headerPreview()).toBeNull();
+    expect(settings()).toBeUndefined();
+    windowEvent("focus");
+    expect(sessions()).toHaveLength(1);
+
+    setOnline(true);
+    for (const type of order.split("→")) {
+      windowEvent(type);
+      expect(headerImage()).toBeNull();
+      expect(headerPreview()).toBeNull();
+      expect(settings()).toBeUndefined();
+      expect(sessions()).toHaveLength(2);
+      expect(metadata()).toHaveLength(1);
+      expect(ownerRequests()).toHaveLength(1);
+      expect(images()).toHaveLength(1);
+    }
+
+    confirmAccount();
+    await flush();
+    expect(metadata()).toHaveLength(2);
+    expect(ownerRequests()).toHaveLength(2);
+    expect(headerImage()).toBeNull();
+    expect(headerPreview()).toBeNull();
+    metadata()[1]!.respond({ imageUrl });
+    ownerRequests()[1]!.respond({ version, hasImage: true, canReplace: true, viewerRef });
+    await flush();
+    images()[1]!.respond("saved", 200, { "Content-Type": "image/webp" });
+    await flush();
+    expect(sessions()).toHaveLength(2);
+    expect(headerImage()?.src).toStartWith("blob:");
+    expect(headerImage()?.src).not.toBe(previous);
+    expect(headerPreview()?.src).toBe(headerImage()?.src);
+  },
+);
+
+test.each(["別本人", "同じプロフィールの別セッション", "失効", "通信失敗"])(
+  "再接続後が%sなら以前の画像、未保存プレビュー、設定を表示しない",
+  async (result) => {
+    await openConnectedEditor();
+    selectFile();
+    await flush();
+    const unsaved = headerPreview()?.src;
+    expect(unsaved).toStartWith("blob:");
+    expect(unsaved).not.toBe(headerImage()?.src);
+    setOnline(false);
+    windowEvent("offline");
+    setOnline(true);
+    windowEvent("online");
+    expect(headerImage()).toBeNull();
+    expect(headerPreview()).toBeNull();
+    expect(settings()).toBeUndefined();
+
+    if (result === "別本人") confirmAccount({ ...other, name: "別の合成本人" }, otherRef);
+    if (result === "同じプロフィールの別セッション") confirmAccount(first, otherRef);
+    if (result === "失効") sessions()[1]!.respond({ user: null });
+    if (result === "通信失敗") sessions()[1]!.reject();
+    await flush();
+
+    expect(sessions()).toHaveLength(2);
+    expect(headerImage()).toBeNull();
+    expect(headerPreview() ?? null).toBeNull();
+    expect(settings()).toBeUndefined();
+    expect(images()).toHaveLength(1);
+    expect(operations()).toHaveLength(0);
+    if (result === "同じプロフィールの別セッション") {
+      expect(metadata()).toHaveLength(2);
+      expect(ownerRequests()).toHaveLength(2);
+      ownerRequests()[1]!.respond({
+        version,
+        hasImage: true,
+        canReplace: true,
+        viewerRef: otherRef,
+      });
+      await flush();
+      expect(settings()).toBeDefined();
+      expect(headerPreview()).toBeNull();
+      expect(headerSave()).toBeUndefined();
+    } else {
+      expect(metadata()).toHaveLength(1);
+      expect(ownerRequests()).toHaveLength(1);
+    }
+    if (result === "別本人") expect(document.querySelector("h1")?.textContent).toBe("別の合成本人");
+    if (result === "失効") expect(document.body.textContent).toContain("ログイン画面");
+  },
+);
+
+test("接続断の前に始まったfocusと再切断前に始まった本人応答は再接続に採用しない", async () => {
+  await openConnectedEditor();
+  windowEvent("focus");
+  const beforeDisconnect = sessions()[1]!;
+  setOnline(false);
+  windowEvent("offline");
+  expect(beforeDisconnect.init.signal?.aborted).toBe(true);
+  setOnline(true);
+  windowEvent("online");
+  const interrupted = sessions()[2]!;
+  setOnline(false);
+  windowEvent("offline");
+  expect(interrupted.init.signal?.aborted).toBe(true);
+  setOnline(true);
+  windowEvent("online");
+  expect(sessions()).toHaveLength(4);
+  beforeDisconnect.respond({ user: first }, 200, { "X-Supporter-Viewer-Ref": viewerRef });
+  interrupted.respond({ user: first }, 200, { "X-Supporter-Viewer-Ref": viewerRef });
+  await flush();
+  expect(headerImage()).toBeNull();
+  expect(headerPreview()).toBeNull();
+  expect(settings()).toBeUndefined();
+  expect(metadata()).toHaveLength(1);
+  expect(ownerRequests()).toHaveLength(1);
+  sessions()[3]!.respond({ user: null });
+  await flush();
+  expect(document.body.textContent).toContain("ログイン画面");
+  expect(images()).toHaveLength(1);
+});
 
 test("中央切り抜きをプレビューし、保存失敗後の再送と削除を他の下書きと独立して操作できる", async () => {
   await preloadEditor();

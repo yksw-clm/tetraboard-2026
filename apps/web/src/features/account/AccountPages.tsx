@@ -270,10 +270,11 @@ function AccountProfilePage({
       : null;
   const badge = useOwnSupporterBadge(badgeScope, viewer);
   const headerSession = useProfileHeaderSession();
-  const headerViewer = headerSession.session?.viewerRef;
+  const headerOwner = session.profileReconnectPending ? undefined : headerSession.session;
+  const headerViewer = headerOwner?.viewerRef;
   const headerScope = `${headerViewer ?? ""}:${headerSession.revision}`;
   const header = useProfileHeader(
-    headerSession.session?.profileId ?? null,
+    headerOwner?.profileId ?? null,
     headerScope,
     headerSession.checking,
   );
