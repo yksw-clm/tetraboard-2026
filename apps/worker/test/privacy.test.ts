@@ -69,7 +69,11 @@ test.each(publicLegalPages)(
     const html = await response.text();
     const { title, sections } = legalDocuments[kind];
     expect(html).toContain(`<title>${title} | TetraBoard</title>`);
-    expect(html).toContain(`<h1>${title}</h1><p>${legalDocumentSignature(kind)}</p>`);
+    const signature =
+      kind === "privacy"
+        ? "TetraBoard・運営：chaossi　文書版：2026-12-06-r2　改定日：2026-12-06"
+        : legalDocumentSignature(kind);
+    expect(html).toContain(`<h1>${title}</h1><p>${signature}</p>`);
     expect(html).toContain("TetraBoard プレミアムサポーター");
     expect(html.match(/<section>.*?<\/section>/g)).toEqual(
       sections.map(
@@ -149,6 +153,7 @@ test("登録者の版別同意は本人とOriginを確認し、再確認まで�
   for (const consent of [
     { version: "2026-11-26", accepted: false },
     { version: legalDocuments.terms.revisedOn, accepted: true },
+    { version: legalDocuments.privacy.version, accepted: true },
   ]) {
     const response = await request("/account/legal", {
       method: "POST",

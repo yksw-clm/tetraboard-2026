@@ -153,8 +153,8 @@ test.each([priceId, "price_older_fixture"])(
     const viewerRef = session.headers.get("X-Supporter-Viewer-Ref");
     expect(viewerRef).toMatch(/^[A-Za-z0-9_-]{22}$/);
     const id = "sub_cancel_fixture";
-    const now = Math.floor(Date.now() / 1000);
-    const through = (now + 10000) * 1000;
+    const periodStart = Math.floor(Date.now() / 1000);
+    const through = (periodStart + 10000) * 1000;
     await activeContract(account, id, through);
     if (purchasedPrice !== priceId)
       await db
@@ -167,6 +167,7 @@ test.each([priceId, "price_older_fixture"])(
     let reflected = false;
     let updates = 0;
     let lostResponse = true;
+    let renewal: ReturnType<typeof invoice> | undefined;
     stripeOperationFixture((url, init) => {
       const remote = {
         ...subscription(id, account.ref, purchasedPrice),
@@ -191,14 +192,7 @@ test.each([priceId, "price_older_fixture"])(
       }
       if (url.pathname === "/v1/checkout/sessions" && url.searchParams.has("subscription"))
         return Response.json(list([]));
-      if (url.pathname === "/v1/invoices") {
-        const billed = invoice("in_renewal", [
-          line(id, now, now + 10000, { price: purchasedPrice }),
-        ]);
-        return Response.json(
-          list([{ ...billed, status_transitions: { paid_at: now, finalized_at: now } }]),
-        );
-      }
+      if (url.pathname === "/v1/invoices") return Response.json(list(renewal ? [renewal] : []));
       throw new Error("Unexpected Stripe call");
     });
 
@@ -222,6 +216,12 @@ test.each([priceId, "price_older_fixture"])(
       acceptedAt: expect.any(String),
       stripeConfirmedAt: null,
     });
+    const acceptedSecond = Math.floor(Date.parse(pending.acceptedAt ?? "") / 1000);
+    expect(acceptedSecond).toBeGreaterThan(0);
+    renewal = {
+      ...invoice("in_renewal", [line(id, periodStart, through / 1000, { price: purchasedPrice })]),
+      status_transitions: { paid_at: acceptedSecond, finalized_at: acceptedSecond },
+    };
     expect((await management(account)).state).toBe("pending");
     expect(updates).toBe(0);
     reachable = true;
@@ -245,9 +245,15 @@ test.each([priceId, "price_older_fixture"])(
       price_id: purchasedPrice,
     });
     expect(
-      await db.prepare("SELECT invoice_id FROM payment_cancellation_renewals").first(),
+      await db
+        .prepare(
+          "SELECT invoice_id, finalized_at_ms, paid_at_ms FROM payment_cancellation_renewals",
+        )
+        .first(),
     ).toEqual({
       invoice_id: "in_renewal",
+      finalized_at_ms: acceptedSecond * 1000,
+      paid_at_ms: acceptedSecond * 1000,
     });
   },
 );

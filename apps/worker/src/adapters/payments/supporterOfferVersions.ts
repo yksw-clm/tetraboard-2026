@@ -19,7 +19,7 @@ export type CheckoutOfferVersion = {
 export const supporterDocumentLinks = publicLegalPages.map(({ kind, path, label }) => ({
   path,
   label,
-  version: legalDocuments[kind].revisedOn,
+  version: legalDocuments[kind].version,
 }));
 
 const sandboxDocumentLinks = publicLegalPages.map(({ path, label }) => ({
@@ -96,8 +96,12 @@ const sandboxPremiumOffer: CheckoutOfferVersion = {
   ...sandboxBadgeOffer,
   version: "sandbox-2026-12-06-v3",
   service: sandboxPremiumService,
-  // この提示版が参照する3文書の改定日を固定する。
-  documents: sandboxDocumentLinks.map((document) => ({ ...document, version: "2026-12-06" })),
+  // この提示版が参照する3文書の版を固定する。
+  documents: publicLegalPages.map(({ kind, path, label }) => ({
+    path,
+    label,
+    version: kind === "privacy" ? "2026-12-06-r2" : "2026-12-06",
+  })),
   terms: sandboxBadgeOffer.terms.replace(sandboxBadgeOffer.service, sandboxPremiumService),
   summary: sandboxBadgeOffer.summary.map(({ label, value }) => ({
     label,

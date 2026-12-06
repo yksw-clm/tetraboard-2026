@@ -227,7 +227,7 @@ const premiumService = "TetraBoard プレミアムサポーター";
 test.each([
   [v1, oldService, ["2026-12-03", "2026-12-03", "2026-12-03"]],
   [v2, oldService, ["2026-12-03", "2026-12-06", "2026-12-03"]],
-  [v3, premiumService, ["2026-12-06", "2026-12-06", "2026-12-06"]],
+  [v3, premiumService, ["2026-12-06", "2026-12-06-r2", "2026-12-06"]],
 ] as const)(
   "%s の表示・同意条件を本人に提示し、同じ版の申込を再開する",
   async (version, service, documentVersions) => {
@@ -266,10 +266,6 @@ test.each([
       expect(current.benefits).toEqual([
         "継続期間を確認できた場合に、マイページでサポーターバッジと連続月数を表示します。公開プロフィールへの表示は、購入後にマイページで選べます。",
       ]);
-    if (version === v3)
-      expect(documentVersions).toEqual(
-        publicLegalPages.map(({ kind }) => legalDocuments[kind].revisedOn),
-      );
     await db
       .prepare(`INSERT INTO payment_checkout_attempts
     (id,account_id,correlator,confirmation_hash,offer_version,accepted_at_ms,origin,
@@ -306,7 +302,17 @@ test("v3 は明示設定・受付中・対象本人のサンドボックスだ�
     expect(configured?.version).toBe(v1);
   }
   const selected = { ...base, SUPPORTER_CHECKOUT_OFFER_VERSION: v3 };
-  const closed = { action: "closed", sale: "closed", offerVersion: null, service: premiumService };
+  const closed = {
+    action: "closed",
+    sale: "closed",
+    offerVersion: null,
+    service: premiumService,
+    documents: publicLegalPages.map(({ kind, label, path }) => ({
+      label,
+      path,
+      version: legalDocuments[kind].version,
+    })),
+  };
   expect(await offer(other, selected)).toMatchObject(closed);
   expect(await offer(account, { ...selected, SUPPORTER_CHECKOUT_ENABLED: "false" })).toMatchObject(
     closed,

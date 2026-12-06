@@ -118,7 +118,11 @@ test.each([
       await act(async () => router.navigate(path));
       expect(router.state.location.pathname).toBe(path);
       expect(view.querySelector("main h1")?.textContent).toBe(label);
-      expect(view.querySelector("main h1 + p")?.textContent).toBe(legalDocumentSignature(kind));
+      expect(view.querySelector("main h1 + p")?.textContent).toBe(
+        kind === "privacy"
+          ? "TetraBoard・運営：chaossi　文書版：2026-12-06-r2　改定日：2026-12-06"
+          : legalDocumentSignature(kind),
+      );
       expect(
         [...view.querySelectorAll("main section")].map((section) => {
           const link = section.querySelector("p + p a");

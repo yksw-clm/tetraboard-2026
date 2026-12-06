@@ -13,6 +13,7 @@ type LegalSection = readonly [
 
 export type LegalDocument = {
   title: string;
+  version: string;
   revisedOn: string;
   sections: readonly LegalSection[];
 };
@@ -20,6 +21,7 @@ export type LegalDocument = {
 export const legalDocuments = {
   privacy: {
     title: legalPages.privacy.label,
+    version: "2026-12-06-r2",
     revisedOn: "2026-12-06",
     sections: [
       [
@@ -90,6 +92,7 @@ export const legalDocuments = {
   },
   terms: {
     title: legalPages.terms.label,
+    version: "2026-12-06",
     revisedOn: "2026-12-06",
     sections: [
       [
@@ -141,6 +144,7 @@ export const legalDocuments = {
   },
   commerce: {
     title: legalPages.commerce.label,
+    version: "2026-12-06",
     revisedOn: "2026-12-06",
     sections: [
       [
@@ -204,5 +208,8 @@ export const legalDocuments = {
 
 export function legalDocumentSignature(kind: LegalDocumentKind): string {
   const attribution = kind === "commerce" ? "TetraBoard" : "TetraBoard・運営：chaossi";
-  return `${attribution}　文書版・改定日：${legalDocuments[kind].revisedOn}`;
+  const { version, revisedOn } = legalDocuments[kind];
+  return version === revisedOn
+    ? `${attribution}　文書版・改定日：${revisedOn}`
+    : `${attribution}　文書版：${version}　改定日：${revisedOn}`;
 }
