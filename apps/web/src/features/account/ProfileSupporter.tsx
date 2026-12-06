@@ -4,9 +4,12 @@ import {
   type SupporterOffer,
 } from "@tetraboard/protocol";
 import { Description, Label, Switch } from "@heroui/react";
+import { Link } from "react-router";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
 import { canManageSupporter, supporterContact } from "../supporter/supporterApi";
+import { SupporterBoardPreviews } from "../supporter/SupporterBoardPreviews";
+import { SupporterBrand } from "../supporter/SupporterBrand";
 import type { useSupporterAvatarFrame } from "./useSupporterAvatarFrame";
 
 const jstDate = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: "Asia/Tokyo" });
@@ -92,11 +95,6 @@ export function SupporterNavigation({
 }) {
   if (!offer) return null;
   const manage = canManageSupporter(offer);
-  const details = (
-    <AppButtonLink to="/supporter" className={linkClasses}>
-      {supporterServiceName}について
-    </AppButtonLink>
-  );
   return (
     <>
       {manage && (
@@ -128,10 +126,42 @@ export function SupporterNavigation({
           offer.action === "pending") && (
           <>
             {offer.action === "pending" && <p role="status">申込を確認しています</p>}
-            {details}
+            <SupporterIntroLink />
           </>
         )}
     </>
+  );
+}
+
+function SupporterIntroLink() {
+  return (
+    <Link
+      to="/supporter"
+      aria-label={`${supporterServiceName}について 特典を見る`}
+      className="grid min-w-0 gap-3 rounded-panel border border-solid border-line bg-white p-4 text-ink no-underline shadow-panel hover:border-brand focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus md:p-5 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-x-8"
+    >
+      <SupporterBrand />
+      <div className="space-y-1">
+        <h2 className="text-lg font-bold wrap-anywhere">
+          プレミアムサポーター<span className="inline-block">について</span>
+        </h2>
+        <p className="text-sm leading-relaxed text-muted">
+          TetraBoard
+          の運営を月額で応援しながら、盤面やプロフィールを自分好みにできます。特典は今後も追加予定です。
+        </p>
+      </div>
+      <SupporterBoardPreviews compact />
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3 lg:contents">
+        <ul className="flex min-w-0 list-disc flex-wrap gap-x-7 gap-y-1 pl-5 text-sm leading-relaxed marker:text-amber-700 lg:col-start-1">
+          <li>盤と駒・石の着せ替え</li>
+          <li>アバターの金色の枠</li>
+          <li>プロフィールのヘッダー画像</li>
+        </ul>
+        <span className="text-sm font-semibold text-brand underline underline-offset-4 lg:col-start-2 lg:row-start-4 lg:justify-self-end">
+          特典を見る <span aria-hidden="true">→</span>
+        </span>
+      </div>
+    </Link>
   );
 }
 
