@@ -283,6 +283,12 @@ mise exec -- bun run --cwd apps/worker wrangler d1 execute tetraboard-lobby-loca
 
 開発者が指定した専用アカウントで、開発 Worker の配信後に実施します。資格・販売条件の判定は[決済仕様](../specs/payments.md)に従います。
 
+通常の開発配信では `SUPPORTER_CHECKOUT_ENABLED=false` が適用され、手動で開いていた限定受付も閉じます。試験中は配信時刻を担当者と調整します。配信後に開発者が再開を承認したら、同じ指定本人（`SUPPORTER_SANDBOX_ACCOUNT_ID`）で限定受付を有効にし、`SUPPORTER_CHECKOUT_OFFER_VERSION=sandbox-2026-12-06-v3` を明示すると、新しい正式名称で申込みを確認できます。既に限定受付が有効な環境では提示版の指定だけで切り替えられます。v2 は `sandbox-2026-12-06-v2`、v1 は `sandbox-2026-12-03-v1` です。未設定・未知の値も従来どおり v1 になります。同じ提示版に有効な申込があれば再開できます。進行中に別の版へ切り替えるとその申込は確認待ちになるため、切替前に進行中の試験を終えます。既に成立した申込は購入時の条件で扱います。
+
+旧版を再開すると、確認画面はその版のサービス名と条件を表示します。提示版に記録した文書の日付も維持します。3文書へのリンクは各文書の現行ページを開くため、そこで読める本文や改定日が旧提示版と異なることがあります。
+
+Hosted Checkout では、申込ボタン付近の確認文は Worker が提示版から渡し、商品見出しは固定 Price に紐づく Stripe Product の名前から表示されます。開発者は対象環境の Price と Product の対応を確認し、見出しをそろえる必要があれば、既存 Price を保ったまま Product の名称を「TetraBoard プレミアムサポーター」に変更します。共有する画面への影響と既存の試験を確認してから行い、既存 Session や申込・同意の記録は更新しません。本番の提示版と設定は販売開始時の別承認です。[Stripe の Checkout 移行ガイド](https://docs.stripe.com/payments/checkout/migration?locale=ja-JP#parameter-conversion)
+
 1. 開発 D1 の migration、登録済みの Stripe アカウントとテストモードを確認します。TB-193 の登録と署名付き Webhook は再利用します。既存7イベントに `checkout.session.expired` を追加します。Stripe の公開情報に利用規約 URL を登録し、テスト用 Hosted Checkout で利用規約への同意を要求できることを確かめます。Worker の制限鍵には、従来の読取に加えて Checkout Session の作成・取得・一覧・明細・失効、契約の読取と期間末解約の更新、Portal 構成・支払方法構成の読取と Portal Session の発行に必要な権限を設定します。Dashboard の正確な権限名、設定変更や試験用 Customer・Test Clock の権限は開発者が確認します。試験専用データの用意と運営設定を購入者向けの鍵で行わないでください。[制限付き API キー](https://docs.stripe.com/keys/restricted-api-keys)
 2. 専用 Portal 構成でカード変更を有効にします。カード以外の支払方法、通常解約、プラン・数量変更、休止、顧客情報の編集、請求履歴、共有ログインを無効にします。Portal の外の Stripe メールや請求書に自動で表示される契約管理リンクも確認し、必要ならサイトの管理画面へ向けます。Portal フローが変更するのは Customer の既定支払方法です。契約に固有の既定支払方法・決済元を持つ例を用意し、その契約のカードが更新されない経路を利用者に案内しないことを確かめます。[Portal のフロー](https://docs.stripe.com/customer-management/portal-deep-links)
    - 固定 SDK `stripe@23.2.0`・API `2026-11-18.endive` で専用構成を取得し、特に `features.subscription_pause.enabled` が明示的に `false` かを記録します。Stripe の公開応答例はこの項目を省いています。実際の応答で休止が無効と確認できない場合は、カード変更を表示・発行せず、通常解約が引き続き使えることを確かめます。保存するのは API 版と各機能の可否だけです。[構成オブジェクト](https://docs.stripe.com/api/customer_portal/configurations/object)・[Portal 設定](https://docs.stripe.com/customer-management/configure-portal)

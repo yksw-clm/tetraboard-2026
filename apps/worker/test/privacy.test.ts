@@ -70,6 +70,7 @@ test.each(publicLegalPages)(
     const { title, sections } = legalDocuments[kind];
     expect(html).toContain(`<title>${title} | TetraBoard</title>`);
     expect(html).toContain(`<h1>${title}</h1><p>${legalDocumentSignature(kind)}</p>`);
+    expect(html).toContain("TetraBoard プレミアムサポーター");
     expect(html.match(/<section>.*?<\/section>/g)).toEqual(
       sections.map(
         ([heading, body, link]) =>

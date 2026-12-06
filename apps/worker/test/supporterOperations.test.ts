@@ -32,85 +32,118 @@ import {
 
 supporterOperationFixtures();
 
-test("Checkout は明示確認・本人・同一 Origin と版を検査し、開いた同一 Session を返す", async () => {
-  const account = await registered();
-  const other = await registered();
-  const settings = fixtureEnv(account);
-  let creates = 0;
-  let session: Record<string, unknown> = {};
-  stripeOperationFixture((url, init) => {
-    if (url.pathname === "/v1/checkout/sessions" && init?.method === "POST") {
-      creates++;
-      const body = new URLSearchParams(String(init.body));
-      expect(body.get("client_reference_id")).toBe(account.ref);
-      expect(body.get("allowed_payment_method_types[0]")).toBe("card");
-      expect(body.get("line_items[0][quantity]")).toBe("1");
-      expect(body.get("consent_collection[terms_of_service]")).toBe("required");
-      expect(body.get("success_url")).toBe(`${env.APP_ORIGIN}/account?supporter=return`);
-      session = {
-        id: checkoutSession,
+test.each([
+  ["sandbox-2026-12-03-v1", "TetraBoard サポーター", false],
+  ["sandbox-2026-12-06-v2", "TetraBoard サポーター", true],
+  ["sandbox-2026-12-06-v3", "TetraBoard プレミアムサポーター", true],
+] as const)(
+  "%s の Checkout は明示確認・本人・同一 Origin と版を検査し、同じ Session を返す",
+  async (version, service, hasBadge) => {
+    const account = await registered();
+    const other = await registered();
+    const settings = { ...fixtureEnv(account), SUPPORTER_CHECKOUT_OFFER_VERSION: version };
+    let creates = 0;
+    let session: Record<string, unknown> = {};
+    stripeOperationFixture((url, init) => {
+      if (url.pathname === "/v1/checkout/sessions" && init?.method === "POST") {
+        creates++;
+        const body = new URLSearchParams(String(init.body));
+        expect(body.get("client_reference_id")).toBe(account.ref);
+        expect(body.get("allowed_payment_method_types[0]")).toBe("card");
+        expect(body.get("line_items[0][price]")).toBe(priceId);
+        expect(body.get("line_items[0][quantity]")).toBe("1");
+        expect(body.get("consent_collection[terms_of_service]")).toBe("required");
+        expect(body.get("success_url")).toBe(`${env.APP_ORIGIN}/account?supporter=return`);
+        expect(body.get("subscription_data[metadata][tb_offer_version]")).toBe(version);
+        const checkoutText = body.get("custom_text[submit][message]");
+        expect(checkoutText).toContain(`${service}1契約、月額480円（12か月で5,760円）`);
+        expect(checkoutText?.includes("サポーターバッジと連続月数")).toBe(hasBadge);
+        session = {
+          id: checkoutSession,
 
-        consent: null,
-        customer: null,
-        subscription: null,
-        status: "open",
-        livemode: false,
-        mode: "subscription",
-        currency: "jpy",
-        payment_method_types: ["card"],
-        amount_total: 480,
-        client_reference_id: account.ref,
-        expires_at: Number(body.get("expires_at")),
-        metadata: { tb_attempt: body.get("metadata[tb_attempt]") },
-        url: "https://checkout.stripe.com/c/pay/fixture",
-      };
-      return Response.json(session);
+          consent: null,
+          customer: null,
+          subscription: null,
+          status: "open",
+          livemode: false,
+          mode: "subscription",
+          currency: "jpy",
+          payment_method_types: ["card"],
+          amount_total: 480,
+          client_reference_id: account.ref,
+          expires_at: Number(body.get("expires_at")),
+          metadata: { tb_attempt: body.get("metadata[tb_attempt]") },
+          url: "https://checkout.stripe.com/c/pay/fixture",
+        };
+        return Response.json(session);
+      }
+      if (url.pathname.endsWith("/line_items"))
+        return Response.json(list([{ id: "li_fixture", price: { id: priceId }, quantity: 1 }]));
+      if (url.pathname.endsWith(checkoutSession)) return Response.json(session);
+      throw new Error("Unexpected Stripe call");
+    });
+    expect((await offer(account)).sale).toBe("closed");
+    await completeEvent({
+      id: "evt_unrelated",
+      livemode: false,
+      type: "customer.subscription.created",
+      data: { object: { id: "sub_unrelated" } },
+    });
+    const input = await checkoutInput(account, settings);
+    const { viewerRef } = await offer(account, settings);
+    expect(viewerRef).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect((await post(account, "checkout", input, settings, "https://other.example")).status).toBe(
+      403,
+    );
+    expect((await post(other, "checkout", input, fixtureEnv(other))).status).toBe(409);
+    expect(
+      (await post(account, "checkout", { ...input, transferConsent: undefined }, settings)).status,
+    ).toBe(409);
+    expect(
+      (await post(account, "checkout", { ...input, offerVersion: "old" }, settings)).status,
+    ).toBe(409);
+    if (version === "sandbox-2026-12-06-v3") {
+      const previous = await checkoutInput(account, {
+        ...settings,
+        SUPPORTER_CHECKOUT_OFFER_VERSION: "sandbox-2026-12-06-v2",
+      });
+      expect((await post(account, "checkout", previous, settings)).status).toBe(409);
+      expect(
+        (await post(account, "checkout", { ...previous, offerVersion: version }, settings)).status,
+      ).toBe(409);
     }
-    if (url.pathname.endsWith("/line_items"))
-      return Response.json(list([{ id: "li_fixture", price: { id: priceId }, quantity: 1 }]));
-    if (url.pathname.endsWith(checkoutSession)) return Response.json(session);
-    throw new Error("Unexpected Stripe call");
-  });
-  expect((await offer(account)).sale).toBe("closed");
-  await completeEvent({
-    id: "evt_unrelated",
-    livemode: false,
-    type: "customer.subscription.created",
-    data: { object: { id: "sub_unrelated" } },
-  });
-  const input = await checkoutInput(account, settings);
-  const { viewerRef } = await offer(account, settings);
-  expect(viewerRef).toMatch(/^[A-Za-z0-9_-]{22}$/);
-  expect((await post(account, "checkout", input, settings, "https://other.example")).status).toBe(
-    403,
-  );
-  expect((await post(other, "checkout", input, fixtureEnv(other))).status).toBe(409);
-  expect(
-    (await post(account, "checkout", { ...input, transferConsent: undefined }, settings)).status,
-  ).toBe(409);
-  expect(
-    (await post(account, "checkout", { ...input, offerVersion: "old" }, settings)).status,
-  ).toBe(409);
-  expect(creates).toBe(0);
-  const first = await post(account, "checkout", input, settings);
-  expect(first.status).toBe(200);
-  expect(await first.json()).toEqual({
-    url: "https://checkout.stripe.com/c/pay/fixture",
-    viewerRef,
-  });
-  expect((await post(account, "checkout", input, settings)).status).toBe(200);
-  expect(creates).toBe(1);
-  await db
-    .prepare(`INSERT INTO payment_subscriptions(subscription_id,account_id,match_state,status,updated_at_ms)
+    expect(creates).toBe(0);
+    const first = await post(account, "checkout", input, settings);
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({
+      url: "https://checkout.stripe.com/c/pay/fixture",
+      viewerRef,
+    });
+    expect(
+      await db
+        .prepare(
+          "SELECT offer_version,transfer_version FROM payment_checkout_attempts WHERE account_id=?",
+        )
+        .bind(account.id)
+        .first(),
+    ).toEqual({
+      offer_version: version,
+      transfer_version: "sandbox-stripe-2026-12-03-v1",
+    });
+    expect((await post(account, "checkout", input, settings)).status).toBe(200);
+    expect(creates).toBe(1);
+    await db
+      .prepare(`INSERT INTO payment_subscriptions(subscription_id,account_id,match_state,status,updated_at_ms)
     VALUES ('sub_discovered',?,'matched','active',0)`)
-    .bind(account.id)
-    .run();
-  const processing = await post(account, "checkout", input, settings);
-  expect(processing.status).toBe(202);
-  expect(processing.headers.get("Retry-After")).toBe("10");
-  expect(await processing.json()).toEqual({ code: "processing", viewerRef });
-  expect(creates).toBe(1);
-});
+      .bind(account.id)
+      .run();
+    const processing = await post(account, "checkout", input, settings);
+    expect(processing.status).toBe(202);
+    expect(processing.headers.get("Retry-After")).toBe("10");
+    expect(await processing.json()).toEqual({ code: "processing", viewerRef });
+    expect(creates).toBe(1);
+  },
+);
 
 test.each([priceId, "price_older_fixture"])(
   "受付と Stripe の反映を分け、旧価格でも継続できる %s",
