@@ -134,10 +134,14 @@ async function reconcileCheckoutProof(
   if (!evidence && before?.subscription_id === subscription.id)
     evidence = withoutCheckoutConsent(before);
   if (!evidence) return unverified;
-  const saved = await saveCheckoutObservation(scope, before, evidence, true, {
-    subscriptionId: subscription.id,
-    lease,
-  });
+  const saved = await saveCheckoutObservation(
+    scope,
+    before,
+    evidence,
+    true,
+    { subscriptionId: subscription.id, lease },
+    !retry,
+  );
   if (!saved) throw new Error("Checkout observation changed during reconciliation");
   const { observed } = saved;
   return {

@@ -1,4 +1,5 @@
 export * from "./domain/membership";
+export * from "./domain/supporterBadge";
 export * from "./domain/paymentEvidence";
 export * from "./domain/subscription";
 export * from "./domain/webhook";

@@ -3,6 +3,8 @@ import { supporterMembership } from "@tetraboard/context-payments";
 import { Hono } from "hono";
 import {
   supporterAvatarFrameInput,
+  supporterBadgeVisibilityInput,
+  supporterBadgeVisibilityPath,
   supporterCancellationInput,
   supporterCheckoutInput,
   type SupporterAvatarFrame,
@@ -42,6 +44,11 @@ import {
 import { reconcileCancellation } from "../adapters/payments/supporterCancellation";
 import { openCardUpdate } from "../adapters/payments/supporterPortal";
 import { readBoardJson } from "./boardInput";
+import {
+  readBadgeVisibility,
+  readSupporterBadgeMonths,
+  saveBadgeVisibility,
+} from "../adapters/payments/supporterBadges";
 
 export const paymentAccountRoutes = new Hono<{ Bindings: Env }>();
 
@@ -63,12 +70,16 @@ paymentAccountRoutes.get("/account/supporter", async (c) => {
     ? null
     : await readConfiguredSupporterMemberships(c.env, [user.id], now);
   const membership = memberships?.get(user.id) ?? supporterMembership([], false, now);
+  const months = membership.active
+    ? await readSupporterBadgeMonths(c.env, user.id).catch(() => null)
+    : null;
   return c.json({
     active: membership.active,
     until: membership.until === null ? null : new Date(membership.until).toISOString(),
     cancelAtPeriodEnd: membership.cancelAtPeriodEnd,
     firstPaidAt:
       membership.firstPaidAt === null ? null : new Date(membership.firstPaidAt).toISOString(),
+    ...(months === null ? {} : { supporterBadgeMonths: months }),
     ...(!user.isAnonymous && sessionId
       ? { viewerRef: await supporterViewerRef(c.env, user.id, sessionId) }
       : {}),
@@ -90,6 +101,32 @@ paymentAccountRoutes.use(`${supporterBase}/*`, async (c, next) => {
 });
 
 paymentAccountRoutes.route("/", ownProfileHeaderRoutes);
+
+paymentAccountRoutes.get(supporterBadgeVisibilityPath, async (c) => {
+  const identity = await accountSessionIdentity(c.req.raw, c.env, { refresh: false });
+  if (!identity) return c.json(supporterSessionRequired, 401);
+  const { user, sessionId } = identity;
+  const view = await readBadgeVisibility(
+    c.env,
+    { accountId: user.id, sessionId },
+    await supporterViewerRef(c.env, user.id, sessionId),
+  );
+  return view ? c.json(view) : c.json(supporterSessionRequired, 401);
+});
+
+paymentAccountRoutes.post(supporterBadgeVisibilityPath, async (c) => {
+  const identity = await accountSessionIdentity(c.req.raw, c.env, { refresh: false });
+  if (!identity) return c.json(supporterSessionRequired, 401);
+  const input = supporterBadgeVisibilityInput.safeParse(await readBoardJson(c.req.raw, 4096));
+  if (!input.success) return c.json({ code: "invalid_input" }, 400);
+  const { user, sessionId } = identity;
+  const owner = { accountId: user.id, sessionId };
+  if (input.data.viewerRef !== (await supporterViewerRef(c.env, user.id, sessionId)))
+    return c.json({ code: "session_changed" }, 409);
+  if (!(await saveBadgeVisibility(c.env, owner, input.data)))
+    return c.json({ code: "badge_visibility_conflict" }, 409);
+  return c.body(null, 204);
+});
 
 paymentAccountRoutes.get(`${supporterBase}/avatar-frame`, async (c) => {
   const identity = await accountIdentityWithSession(c.req.raw, c.env);

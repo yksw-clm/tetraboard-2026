@@ -99,6 +99,8 @@ export function createPaymentReconciler(binding: MatchedStripeAccountBinding) {
       stripe,
       config.priceId,
       async (subscription, budget, lease) => {
+        if (subscription.livemode !== binding.livemode)
+          throw new Error("Unexpected Stripe subscription mode");
         const decision = await subscriptionCheckoutEntitlement(
           { ...binding, stripe, config },
           subscription,

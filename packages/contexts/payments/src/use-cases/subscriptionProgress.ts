@@ -19,6 +19,7 @@ export type SubscriptionProgress = PaidCoverage & {
   invoice: InvoiceProgress | null;
   accountAfter: string | null;
   accountCorrelator: string | null;
+  badgeScan?: { checkpoints: string[]; identity: string; invalid: boolean };
 };
 
 export function startSubscriptionProgress(

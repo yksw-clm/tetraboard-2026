@@ -1,6 +1,5 @@
 import { recordPaidInvoice, linkPaidInvoices } from "./paymentPaidInvoices";
 import { recordDuplicateContracts } from "./purchaseReview";
-import type { MatchedStripeAccountBinding } from "./stripeAccountBinding";
 import {
   hourMs,
   type MatchState,
@@ -14,6 +13,13 @@ import {
 } from "@tetraboard/context-payments";
 import { D1PaymentAccounts } from "./paymentAccounts";
 import { restrictPaymentMembership } from "./paymentMembershipRestriction";
+import { badgeSnapshotStatements } from "./paymentBadgeHistory";
+import {
+  purgePaymentReconciliationData,
+  stageBadgePeriods,
+  type StripeScope,
+} from "./paymentBadgeEvidence";
+import { restrictBadgeHistory } from "./paymentBadgeRestriction";
 
 const openSubscription = "ended_at_ms IS NULL AND status NOT IN ('canceled', 'incomplete_expired')";
 
@@ -23,10 +29,7 @@ export class D1PaymentStore implements Omit<PaymentStore, "recordWebhook"> {
   constructor(
     private readonly db: D1Database,
     secret: string,
-    private readonly stripeScope?: Pick<
-      MatchedStripeAccountBinding,
-      "db" | "accountId" | "livemode"
-    >,
+    private readonly stripeScope?: StripeScope,
   ) {
     this.accounts = new D1PaymentAccounts(db, secret);
   }
@@ -67,13 +70,25 @@ export class D1PaymentStore implements Omit<PaymentStore, "recordWebhook"> {
     return this.accounts.scan(correlator, after, limit);
   }
 
-  restrictSubscription(
+  async restrictSubscription(
     id: string,
     lease: SubscriptionLease,
     subscription: StripeSubscription,
     nowMs: number,
   ) {
-    return restrictPaymentMembership(this.db, id, lease, subscription, nowMs);
+    const restriction = restrictPaymentMembership(this.db, id, lease, subscription, nowMs);
+    if (!this.stripeScope) return (await restriction.run()).meta.changes === 1;
+    const [updated] = await this.db.batch([
+      restriction,
+      ...restrictBadgeHistory(this.stripeScope, id, lease, subscription, nowMs),
+    ]);
+    return updated.meta.changes === 1;
+  }
+
+  async recordBadgePaymentPeriods(
+    ...args: Parameters<NonNullable<PaymentStore["recordBadgePaymentPeriods"]>>
+  ) {
+    if (this.stripeScope) await stageBadgePeriods(this.stripeScope, ...args);
   }
 
   async recordPaidSubscriptionInvoice(
@@ -103,7 +118,10 @@ export class D1PaymentStore implements Omit<PaymentStore, "recordWebhook"> {
     snapshot: SubscriptionSnapshot,
     nowMs: number,
   ) {
-    const statements = [this.updateSubscription(id, lease, snapshot, nowMs)];
+    const badge = this.stripeScope
+      ? await badgeSnapshotStatements(this.stripeScope, id, lease, snapshot, nowMs)
+      : [];
+    const statements = [...badge, this.updateSubscription(id, lease, snapshot, nowMs)];
     // 占有を失って UPDATE できなかった取得結果は、対応表にも書き込みません。
     if (snapshot.accountId && snapshot.correlator)
       statements.push(this.saveAccountMapping(snapshot, nowMs));
@@ -124,14 +142,14 @@ export class D1PaymentStore implements Omit<PaymentStore, "recordWebhook"> {
       statements.push(...linkPaidInvoices(this.stripeScope, id, lease, snapshot, nowMs));
       statements.push(recordDuplicateContracts(this.stripeScope, id, nowMs));
     }
-    const [updated] = await this.db.batch<{
+    const results = await this.db.batch<{
       match_state: MatchState;
       account_id: string | null;
       pending: number;
       is_open: number;
       open_count: number;
     }>(statements);
-    const row = updated.results[0];
+    const row = results[badge.length].results[0];
     return row
       ? {
           pending: Boolean(row.pending),
@@ -267,14 +285,8 @@ export class D1PaymentStore implements Omit<PaymentStore, "recordWebhook"> {
     return results.map((row) => row.subscription_id);
   }
 
-  async purgeWebhookEvents(beforeMs: number) {
-    const [result] = await this.db.batch([
-      this.db.prepare("DELETE FROM payment_webhook_events WHERE received_at_ms<?").bind(beforeMs),
-      this.db.prepare(`DELETE FROM payment_invoice_observations AS o WHERE EXISTS(
-        SELECT 1 FROM payment_subscriptions s WHERE s.subscription_id=o.subscription_id
-          AND s.requested_gen>o.generation)`),
-    ]);
-    return result.meta.changes;
+  purgeWebhookEvents(beforeMs: number) {
+    return purgePaymentReconciliationData(this.db, beforeMs);
   }
 }
 

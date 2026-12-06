@@ -66,6 +66,7 @@ const session = () => requests.findLast((request) => request.url === "/api/accou
 const ratings = () =>
   requests.filter(({ url }) => url.startsWith("/api/players/") && url.endsWith("/game-ratings"));
 const winRequests = () => requests.filter(({ url }) => url.includes("/tournament-wins"));
+const badgeRequests = () => requests.filter(({ url }) => url.endsWith("/supporter-badge"));
 const games = {
   "four-reversi": { status: "rated", rating: 1620 },
   "four-shogi": { status: "placement", games: 2 },
@@ -140,6 +141,53 @@ function open(initialEntry = pagePath, sameUrlLink = false) {
 
 const backButton = (view: HTMLElement) =>
   [...view.querySelectorAll("main button")].find((button) => button.textContent === "戻る");
+
+test("公開本文のバッジをお気に入りの後ろに置き、更新と失効、別プロフィールの遅着を扱う", async () => {
+  const { view, router } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  const first = badgeRequests()[0]!;
+  expect(first.url).toBe(`/api${pagePath}/supporter-badge`);
+  expect(first.init?.credentials).toBe("omit");
+  first.respond({ months: 0 });
+  await flush();
+  const img = view.querySelector<HTMLImageElement>(
+    'img[src="/assets/badges/supporter-heart.webp"]',
+  )!;
+  expect(img.alt).toBe("");
+  expect(
+    view.querySelector('[aria-label="お気に入りゲーム"]')?.nextElementSibling?.textContent,
+  ).toContain("連続0ヶ月");
+  act(() => img.dispatchEvent(new Event("error")));
+  expect(view.textContent).toContain("連続0ヶ月");
+
+  act(() => clock.advance(50_000));
+  badgeRequests().at(-1)!.respond({ months: 1 });
+  await flush();
+  expect(view.textContent).toContain("連続1ヶ月");
+  act(() => clock.advance(50_000));
+  await flush();
+  const expired = badgeRequests().at(-1)!;
+  act(() => clock.advance(10_000));
+  await flush();
+  expect(view.textContent).not.toContain("連続1ヶ月");
+  expect(expired.init?.signal?.aborted).toBe(true);
+
+  act(() => window.dispatchEvent(new Event("focus")));
+  const late = badgeRequests().at(-1)!;
+  await act(async () => {
+    await router.navigate(otherUsernamePath);
+  });
+  profiles().at(-1)!.respond(player("four-reversi", otherId));
+  await flush();
+  late.respond({ months: 123 });
+  badgeRequests().at(-1)!.respond({ months: null });
+  await flush();
+  expect(view.textContent).not.toContain("連続123ヶ月");
+  expect(view.querySelector('img[src="/assets/badges/supporter-heart.webp"]')).toBeNull();
+});
 
 test.each([undefined, "gold"])(
   "公開プロフィールは応答に金色の枠がある場合だけ表示する (%s)",

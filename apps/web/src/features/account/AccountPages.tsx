@@ -1,5 +1,8 @@
 import { ProfileHeaderImage } from "../profileHeader/ProfileHeaderImage";
 import { useProfileHeader } from "../profileHeader/useProfileHeader";
+import { SupporterBadge } from "../supporter/SupporterBadge";
+import { useOwnSupporterBadge } from "../supporter/supporterBadges";
+import { SupporterBadgeVisibilitySetting } from "../supporter/SupporterBadgeVisibilitySetting";
 import {
   SupporterAvatarFrameSetting,
   SupporterCheckoutStatus,
@@ -254,6 +257,16 @@ function AccountProfilePage({
   const supporter = useProfileSupporter(checkoutReturned);
   const session = useAccount();
   const viewer = session.sessionViewerRef;
+  const badgeScope =
+    !user.isGuest &&
+    viewer &&
+    !session.loading &&
+    !session.error &&
+    session.isConfirmedSession?.(user) &&
+    user.profileId
+      ? `${user.profileId}:${session.identityGeneration}:${session.generation}:${viewer}`
+      : null;
+  const badge = useOwnSupporterBadge(badgeScope, viewer);
   const header = useProfileHeader(
     !user.isGuest &&
       viewer &&
@@ -302,6 +315,7 @@ function AccountProfilePage({
               mobile={mobile}
               frame={avatarFrame?.frame}
               headerImage={header.src}
+              badgeMonths={badge.months}
             />
           </>
         }
@@ -317,6 +331,13 @@ function AccountProfilePage({
             )}
             <SupporterNavigation offer={supporter.offer} membership={supporter.membership} />
             {avatarFrame && <SupporterAvatarFrameSetting {...avatarFrame} />}
+            {badgeScope && viewer && (
+              <SupporterBadgeVisibilitySetting
+                key={badgeScope}
+                value={badge.value}
+                refresh={badge.refresh}
+              />
+            )}
             <ProfileGameButtons
               game={game}
               onChange={setGame}
@@ -421,6 +442,7 @@ function AccountProfileCard({
   mobile,
   frame,
   headerImage,
+  badgeMonths,
 }: {
   user: AccountProfile;
   notice: string | null;
@@ -428,6 +450,7 @@ function AccountProfileCard({
   mobile: boolean;
   frame?: "gold";
   headerImage?: string;
+  badgeMonths?: number | null;
 }) {
   const { refresh } = useAccount();
   return (
@@ -459,6 +482,7 @@ function AccountProfileCard({
       {!user.isGuest && (
         <ProfileDetails profileMessage={user.profileMessage} favoriteGames={user.favoriteGames} />
       )}
+      {badgeMonths != null && <SupporterBadge months={badgeMonths} />}
       {mobile && editButton}
       {notice && (
         <p role="status" className="text-sm text-brand">

@@ -4,6 +4,7 @@ import {
   restrictObservedCheckout,
   settleCheckoutReceipts,
 } from "./paymentOperationReceipts";
+import { stopBadgeHistory } from "./paymentBadgeRestriction";
 import { recordDuplicateCheckout } from "./purchaseReview";
 import { queueDeletedSupporter } from "./supporterHandoff";
 
@@ -141,6 +142,7 @@ export async function saveCheckoutObservation(
   evidence: CheckoutSessionEvidence,
   appSession: boolean,
   source?: SubscriptionObservation,
+  confirmed = true,
 ) {
   const known = appSession || Boolean(before?.attempt_id || before?.correlator);
   const observed = preserveTerminalAssociation(before, evidence);
@@ -163,8 +165,21 @@ export async function saveCheckoutObservation(
     statements.push(requestSubscriptionFromOperation(scope.db, subscriptionId, now, true));
   if (observed.account_id && newFacts)
     statements.push(...queueDeletedSupporter(scope.db, observed.account_id, now));
-  if (known && subscriptionId && observed.issue)
+  if (known && subscriptionId && observed.issue) {
     statements.push(restrictObservedCheckout(scope, subscriptionId, observed.session_id));
+    if (confirmed)
+      statements.push(
+        ...stopBadgeHistory(
+          scope,
+          subscriptionId,
+          now,
+          `EXISTS(SELECT 1 FROM payment_checkout_sessions WHERE session_id=?5 AND subscription_id=?3
+        AND stripe_account_id=?1 AND livemode=?2 AND checked_at_ms=?4 AND status='complete'
+        AND issue IS NOT NULL AND issue<>'unrelated' AND requested_gen=reconciled_gen)`,
+          observed.session_id,
+        ),
+      );
+  }
   if (observed.attempt_id)
     statements.push(recordDuplicateCheckout(scope, observed.attempt_id, now));
   statements.push(settleCheckoutReceipts(scope.db, observed.session_id, now));

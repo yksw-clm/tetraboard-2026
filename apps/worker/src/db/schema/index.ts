@@ -14,6 +14,7 @@ export * from "./insights";
 export * from "./tournaments";
 export * from "./board";
 export * from "./payments";
+export * from "./supporterBadges";
 export * from "./paymentInvestigations";
 export * from "./paymentWithdrawals";
 export * from "./profileHeaders";

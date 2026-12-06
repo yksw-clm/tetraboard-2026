@@ -19,6 +19,7 @@ import {
   invoiceLineSubscriptionItem,
   invoiceSubscriptionId,
   nextPageAfter,
+  nonnegativeInteger,
   stripeInvoice,
   stripeInvoiceLine,
   stripePage,
@@ -194,6 +195,11 @@ export class StripePaymentProcessor implements PaymentProcessor {
     }
     return {
       stripeCustomerId,
+      livemode: subscription.livemode,
+      createdAtMs: nonnegativeInteger(subscription.created) ? subscription.created * 1000 : null,
+      cancelRequestedAtMs: nonnegativeInteger(subscription.canceled_at)
+        ? subscription.canceled_at * 1000
+        : null,
       checkoutConsent: entitlement?.checkoutConsent,
       checkoutRetry: entitlement?.checkoutRetry,
       correlator: subscription.metadata[paymentCorrelatorMetadataKey] ?? null,
