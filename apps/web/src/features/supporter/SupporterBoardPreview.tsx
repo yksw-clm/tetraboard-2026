@@ -2,11 +2,11 @@
 export function SupporterBoardPreview({
   id,
   name,
-  alt = "",
+  alt,
 }: {
   id: string;
   name: string;
-  alt?: string;
+  alt: string;
 }) {
   return (
     <figure className="m-0 grid min-w-0 grid-cols-1 content-start gap-1">

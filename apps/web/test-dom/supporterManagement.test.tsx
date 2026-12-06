@@ -120,7 +120,7 @@ const storageKey = "tetraboard:supporter-checkout";
 const inactive = { active: false, until: null, cancelAtPeriodEnd: false, viewerRef };
 const active = { active: true, until: "2027-01-01T23:02:00Z", cancelAtPeriodEnd: true, viewerRef };
 const managementTitle = "TetraBoard プレミアムサポーターの契約管理";
-const offerCardHeading = "プレミアムサポーターについて";
+const introLinkSelector = 'a[href="/supporter"][aria-label="TetraBoard Premiumの案内を見る"]';
 const heading = "TetraBoard プレミアムサポーターの申込状況";
 const waiting = "サポーターの資格をまだ確認できていません。";
 const offers = () => requests.filter(({ url }) => url === offerPath);
@@ -271,7 +271,7 @@ test.each(["別の本人", "記録なし", "期限切れ", "壊れた記録", "�
     } else {
       respondOffer(user.isGuest ? "link" : "confirm");
       await flush();
-      expect(view.textContent).toContain(offerCardHeading);
+      expect(view.querySelector(introLinkSelector)).not.toBeNull();
       expect(offers()).toHaveLength(1);
     }
   },
@@ -290,7 +290,7 @@ test.each(["back_forward", "reload", undefined])(
     expect(view.textContent).not.toContain(heading);
     respondOffer("confirm");
     await flush();
-    expect(view.textContent).toContain(offerCardHeading);
+    expect(view.querySelector(introLinkSelector)).not.toBeNull();
   },
 );
 
@@ -324,7 +324,7 @@ test.each([otherViewerRef, undefined])(
     await flush();
     expect(view.textContent).not.toContain(heading);
     expect(view.textContent).not.toContain("申込みの画面へ");
-    expect(view.textContent).toContain(offerCardHeading);
+    expect(view.querySelector(introLinkSelector)).not.toBeNull();
     expect(view.querySelector("output")?.textContent).toBe("/account");
     expect(sessionStorage.getItem(storageKey)).toBeNull();
   },
@@ -722,17 +722,18 @@ test("フォーカス復帰の同一本人の確認では古い照会を破棄�
 });
 
 test.each([
-  ["link", offerCardHeading],
-  ["finish_registration", offerCardHeading],
-  ["confirm", offerCardHeading],
-  ["resume", offerCardHeading],
-  ["pending", "申込を確認しています"],
-  ["review", "運営の確認待ちです"],
-  ["manage", managementTitle],
-  ["closed", null],
-] as const)("マイページの %s の導線は offer 1回で出す", async (action, expected) => {
+  ["link", true, null],
+  ["finish_registration", true, null],
+  ["confirm", true, null],
+  ["resume", true, null],
+  ["pending", true, "申込を確認しています"],
+  ["review", false, "運営の確認待ちです"],
+  ["manage", false, managementTitle],
+  ["closed", false, null],
+] as const)("マイページの %s の導線は offer 1回で出す", async (action, showsIntro, notice) => {
   const user = action === "link" ? { ...firstUser, isGuest: true } : firstUser;
   const view = render(profilePage("/account", user));
+  expect(view.querySelector('a[href="/supporter"]')).toBeNull();
   respondOffer(action);
   await flush();
   expect(offers()).toHaveLength(1);
@@ -745,54 +746,40 @@ test.each([
   } else {
     expect(memberships()).toHaveLength(0);
   }
-  if (expected) expect(view.textContent).toContain(expected);
-  else expect(view.textContent).not.toContain("サポーター");
+  if (notice) expect(view.textContent).toContain(notice);
+  expect(view.querySelector('a[href="/account/supporter"]')?.textContent).toBe(
+    action === "manage" ? managementTitle : undefined,
+  );
   const introLinks = view.querySelectorAll<HTMLAnchorElement>('a[href="/supporter"]');
-  const showsIntro = expected === offerCardHeading || action === "pending";
   expect(introLinks).toHaveLength(showsIntro ? 1 : 0);
   if (showsIntro) {
     const intro = introLinks[0]!;
+    expect(intro.matches(introLinkSelector)).toBe(true);
     expect(intro.tabIndex).toBe(0);
-    expect(intro.querySelector("h2")?.textContent).toBe(offerCardHeading);
-    expect(intro.querySelector("h2 + p")?.textContent).toBe(
-      "TetraBoard の運営を月額で応援しながら、盤面やプロフィールを自分好みにできます。特典は今後も追加予定です。",
-    );
-    expect(intro.getAttribute("aria-label")).toBe(
-      "TetraBoard プレミアムサポーターについて 特典を見る",
-    );
-    expect(intro.querySelector('img[src="/favicon.ico"]')).not.toBeNull();
-    expect(intro.textContent).toContain("Premium");
-    expect(intro.textContent).toContain("特典を見る");
-    expect([...intro.querySelectorAll("li")].map((item) => item.textContent)).toEqual([
-      "盤と駒・石の着せ替え",
-      "アバターの金色の枠",
-      "プロフィールのヘッダー画像",
-    ]);
     expect(
-      [...intro.querySelectorAll("figure")].map((figure) => [
-        figure.previousElementSibling?.textContent,
-        figure.querySelector("figcaption")?.textContent,
-        figure.querySelector("img")?.getAttribute("src"),
-      ]),
-    ).toEqual([
-      ["将棋", "二文字", "/assets/supporter/shogi-futamoji.webp"],
-      ["リバーシ", "ウォールナット", "/assets/supporter/reversi-walnut.webp"],
-      ["五目並べ", "青磁", "/assets/supporter/gomoku-celadon.webp"],
-    ]);
-    expect(
-      [...intro.querySelectorAll("figure img")].map((image) => image.getAttribute("alt")),
-    ).toEqual(["", "", ""]);
+      [...intro.querySelectorAll("img")].map((image) => [image.getAttribute("src"), image.alt]),
+    ).toEqual([["/favicon.ico", ""]]);
+    expect(intro.textContent).toBe("TetraBoardPremium");
     expect(intro.querySelector("a, button, input, select, textarea, [tabindex]")).toBeNull();
     if (action === "confirm") {
-      const preview = intro.querySelector("figure img")!;
-      act(() => preview.dispatchEvent(new Event("error")));
-      expect(intro.querySelector("figcaption")?.textContent).toBe("二文字");
-      act(() => intro.querySelector("figcaption")!.click());
+      act(() => intro.focus());
+      expect(document.activeElement).toBe(intro);
+      act(() => intro.click());
       expect(view.querySelector("output")?.textContent).toBe("/supporter");
     }
   }
   if (action === "review")
     expect(view.querySelector('a[href="mailto:support@tetraboard.net"]')).not.toBeNull();
+});
+
+test("案内リンクの表示中もプロフィール編集とアカウント設定を使える", async () => {
+  const view = render(profilePage("/account"));
+  respondOffer("confirm");
+  await flush();
+  expect(view.querySelector(introLinkSelector)).not.toBeNull();
+  expect(view.querySelector('a[href="/account/settings"]')?.textContent).toBe("アカウント設定");
+  press(view, "プロフィールを編集");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("プロフィールを編集");
 });
 
 test("運営確認中も管理可能なら資格と契約管理を表示する", async () => {
@@ -812,6 +799,7 @@ test("初回 offer の取得に失敗したら導線を出さない", async () =
   offers()[0]!.respond({}, 503);
   await flush();
   expect(view.textContent).not.toContain("サポーター");
+  expect(view.querySelector('a[href="/supporter"]')).toBeNull();
   expect(memberships()).toHaveLength(0);
 });
 

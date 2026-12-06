@@ -4,12 +4,9 @@ import {
   type SupporterOffer,
 } from "@tetraboard/protocol";
 import { Description, Label, Switch } from "@heroui/react";
-import { Link } from "react-router";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
-import { boardPreviewSets } from "../supporter/boardPreviewSets";
 import { canManageSupporter, supporterContact } from "../supporter/supporterApi";
-import { SupporterBoardPreview } from "../supporter/SupporterBoardPreview";
 import { SupporterBrand } from "../supporter/SupporterBrand";
 import type { useSupporterAvatarFrame } from "./useSupporterAvatarFrame";
 
@@ -136,40 +133,13 @@ export function SupporterNavigation({
 
 function SupporterIntroLink() {
   return (
-    <Link
+    <AppButtonLink
       to="/supporter"
-      aria-label={`${supporterServiceName}について 特典を見る`}
-      className="grid min-w-0 gap-3 rounded-panel border border-solid border-line bg-white p-4 text-ink no-underline shadow-panel hover:border-brand focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus md:p-5 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-x-8"
+      aria-label="TetraBoard Premiumの案内を見る"
+      className="min-h-11 self-start px-3"
     >
       <SupporterBrand />
-      <div className="space-y-1">
-        <h2 className="text-lg font-bold wrap-anywhere">
-          プレミアムサポーター<span className="inline-block">について</span>
-        </h2>
-        <p className="text-sm leading-relaxed text-muted">
-          TetraBoard
-          の運営を月額で応援しながら、盤面やプロフィールを自分好みにできます。特典は今後も追加予定です。
-        </p>
-      </div>
-      <div className="grid max-w-72 grid-cols-3 gap-2 text-center text-[11px] leading-tight min-[390px]:text-xs lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:max-w-none lg:self-center">
-        {boardPreviewSets.map(({ game, sets: [preview] }) => (
-          <div key={game} className="grid min-w-0 content-start gap-1">
-            <p className="font-semibold">{game}</p>
-            <SupporterBoardPreview {...preview} />
-          </div>
-        ))}
-      </div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3 lg:contents">
-        <ul className="flex min-w-0 list-disc flex-wrap gap-x-7 gap-y-1 pl-5 text-sm leading-relaxed marker:text-amber-700 lg:col-start-1">
-          <li>盤と駒・石の着せ替え</li>
-          <li>アバターの金色の枠</li>
-          <li>プロフィールのヘッダー画像</li>
-        </ul>
-        <span className="text-sm font-semibold text-brand underline underline-offset-4 lg:col-start-2 lg:row-start-4 lg:justify-self-end">
-          特典を見る <span aria-hidden="true">→</span>
-        </span>
-      </div>
-    </Link>
+    </AppButtonLink>
   );
 }
 
