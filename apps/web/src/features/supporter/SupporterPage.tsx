@@ -304,34 +304,34 @@ function SupporterPurchase() {
   const message = notice && <p role={notice.role}>{notice.message}</p>;
   if (confirming && offer)
     return (
-      <>
-        <h1 className="sr-only">{offer.service}</h1>
-        <SupporterConfirmation
-          offer={offer}
-          consent={consent}
-          onConsentChange={setConsent}
-          busy={submission !== null || !ready}
-          notice={
-            submission === "processing" ? <p role="status">決済画面を準備しています。</p> : message
-          }
-          onBack={() => {
-            setNotice(null);
-            showDescription();
-          }}
-          onSubmit={() => void send()}
-        />
-      </>
+      <SupporterConfirmation
+        offer={offer}
+        consent={consent}
+        onConsentChange={setConsent}
+        busy={submission !== null || !ready}
+        notice={
+          submission === "processing" ? <p role="status">決済画面を準備しています。</p> : message
+        }
+        onBack={() => {
+          setNotice(null);
+          showDescription();
+        }}
+        onSubmit={() => void send()}
+      />
     );
 
   return (
     <div className="grid w-full min-w-0 gap-5 [@media(min-width:1024px)]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <div className="min-w-0 space-y-5">
-        <h1 ref={descriptionHeading} tabIndex={-1} className="text-2xl font-bold">
-          {offer?.service ?? supporterServiceName}
+        <h1
+          ref={descriptionHeading}
+          tabIndex={-1}
+          className="min-w-0 text-2xl font-bold break-keep wrap-anywhere max-[360px]:text-xl"
+        >
+          {supporterServiceName}
         </h1>
         <p>
-          TetraBoard サポーターは、TetraBoard
-          の運営を応援していただく月額制の有料サービスです。無料の機能は、申し込まなくてもこれまでどおり使えます。
+          月額で TetraBoard の運営を応援できる有料サービスです。無料の機能はこれまでどおり使えます。
         </p>
         {offer?.benefits && offer.benefits.length > 0 && (
           <section className="space-y-2">
@@ -377,7 +377,7 @@ function SupporterPurchase() {
           ) : readState === "rechecking" ? (
             <p role="status">アカウントを確認しています。</p>
           ) : !ready || readState === "loading" ? (
-            <p role="status">サポーターの状態を確認しています…</p>
+            <p role="status">{supporterServiceName}の申込状況を確認しています…</p>
           ) : uncertain ? (
             <AppButton className="min-h-11" onPress={() => refreshOffer()}>
               状態を確認
@@ -403,7 +403,7 @@ function SupporterPurchase() {
         <AccountLinkDialog
           destination={destination}
           analyticsEntry="account-link"
-          feature="サポーターの申込み"
+          feature={`${supporterServiceName}の申込み`}
           onClose={() => setLinking(false)}
         />
       )}
@@ -425,8 +425,8 @@ function SupporterOfferAction({
   onRefresh: () => void;
 }) {
   const management = (
-    <AppButtonLink className="min-h-11" to="/account/supporter">
-      契約管理へ
+    <AppButtonLink className="min-h-11 whitespace-normal" to="/account/supporter">
+      {supporterServiceName}の契約管理へ
     </AppButtonLink>
   );
   switch (offer.action) {
@@ -434,10 +434,14 @@ function SupporterOfferAction({
       return (
         <>
           <p>
-            サポーターの申込みには、Google または Discord
+            {supporterServiceName}の申込みには、Google または Discord
             との連携が必要です。ゲストで遊んだ記録は引き継げます。
           </p>
-          <AppButton className="min-h-11" onPress={onLink}>
+          <AppButton
+            className="min-h-11"
+            aria-label={`連携して申し込む（${supporterServiceName}）`}
+            onPress={onLink}
+          >
             連携して申し込む
           </AppButton>
         </>
@@ -463,7 +467,11 @@ function SupporterOfferAction({
       return (
         <>
           {offer.action === "resume" && <p>前回の申込を再開できます。</p>}
-          <AppButton className="min-h-11" onPress={onConfirm}>
+          <AppButton
+            className="min-h-11"
+            aria-label={`${supporterServiceName}の申込内容を確認する`}
+            onPress={onConfirm}
+          >
             申込内容を確認する
           </AppButton>
         </>
@@ -482,7 +490,7 @@ function SupporterOfferAction({
     case "manage":
       return (
         <>
-          <p>サポーターとして登録されています。</p>
+          <p>管理できる契約があります。</p>
           {management}
         </>
       );
@@ -499,6 +507,6 @@ function SupporterOfferAction({
         </>
       );
     case "closed":
-      return <p>現在、サポーターの申込みを受け付けていません。</p>;
+      return <p>現在、{supporterServiceName}の申込みを受け付けていません。</p>;
   }
 }

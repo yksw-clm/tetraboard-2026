@@ -4,6 +4,8 @@ import {
   type SupporterMembership,
   type SupporterOffer,
 } from "@tetraboard/protocol";
+import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
+import { legalDocuments } from "@tetraboard/protocol/privacy";
 import { expect, test } from "vitest";
 import { configuredCheckoutOffer } from "../src/adapters/payments/supporterOfferVersions";
 import { guestFenceFixture } from "./guestFenceFixtures";
@@ -216,33 +218,111 @@ test.each(["初回設定前", "引き継ぎ確認待ち"])(
   },
 );
 
-test("試験本人に提示版の表示行と特典を返し、申込枠と既存の契約も表示する", async () => {
-  const account = await registered();
-  const settings = fixtureEnv(account);
-  const version = configuredCheckoutOffer(settings, account.id)!;
-  expect(await offer(account, settings)).toMatchObject({
-    action: "confirm",
-    offerVersion: version.version,
-    summary: version.summary,
-    benefits: [],
-    confirmationToken: expect.any(String),
-  });
-  await db
-    .prepare(`INSERT INTO payment_checkout_attempts
+const v1 = "sandbox-2026-12-03-v1";
+const v2 = "sandbox-2026-12-06-v2";
+const v3 = "sandbox-2026-12-06-v3";
+const oldService = "TetraBoard サポーター";
+const premiumService = "TetraBoard プレミアムサポーター";
+
+test.each([
+  [v1, oldService, ["2026-12-03", "2026-12-03", "2026-12-03"]],
+  [v2, oldService, ["2026-12-03", "2026-12-06", "2026-12-03"]],
+  [v3, premiumService, ["2026-12-06", "2026-12-06-r2", "2026-12-06"]],
+] as const)(
+  "%s の表示・同意条件を本人に提示し、同じ版の申込を再開する",
+  async (version, service, documentVersions) => {
+    const account = await registered();
+    const settings = { ...fixtureEnv(account), SUPPORTER_CHECKOUT_OFFER_VERSION: version };
+    const current = await offer(account, settings);
+    expect(current).toMatchObject({
+      action: "confirm",
+      sale: "sandbox",
+      offerVersion: version,
+      service,
+      amount: 480,
+      currency: "JPY",
+      interval: "month",
+      quantity: 1,
+      transferConsent: {
+        version: "sandbox-stripe-2026-12-03-v1",
+        text: "Stripe にテスト決済のための照合情報を提供することに同意します。",
+      },
+      confirmationToken: expect.any(String),
+    });
+    expect(current.summary?.[0]).toEqual({
+      label: "サービス",
+      value: `${service}（テスト決済専用）`,
+    });
+    expect(current.terms).toContain(`${service}1契約、カード払いで月額480円。`);
+    expect(current.documents).toEqual(
+      publicLegalPages.map(({ label, path }, index) => ({
+        label,
+        path,
+        version: documentVersions[index],
+      })),
+    );
+    if (version === v1) expect(current.benefits).toEqual([]);
+    else
+      expect(current.benefits).toEqual([
+        "継続期間を確認できた場合に、マイページでサポーターバッジと連続月数を表示します。公開プロフィールへの表示は、購入後にマイページで選べます。",
+      ]);
+    await db
+      .prepare(`INSERT INTO payment_checkout_attempts
     (id,account_id,correlator,confirmation_hash,offer_version,accepted_at_ms,origin,
       stripe_account_id,livemode,price_id,params_json,expires_at_ms,send_before_ms)
     VALUES('offer-test',?,?, 'fixture',?,0,'https://example.test','acct_fixture',0,
       'price_fixture','{}',0,0)`)
-    .bind(account.id, account.ref, version.version)
-    .run();
-  expect(await offer(account, settings)).toMatchObject({
-    action: "resume",
-    confirmationToken: expect.any(String),
-  });
-  await db
-    .prepare("UPDATE payment_checkout_attempts SET state='complete' WHERE id='offer-test'")
-    .run();
-  expect((await offer(account, settings)).action).toBe("pending");
-  await activeContract(account, "sub_offer_test", Date.now() + 60_000);
-  expect((await offer(account)).action).toBe("manage");
+      .bind(account.id, account.ref, version)
+      .run();
+    expect(await offer(account, settings)).toMatchObject({
+      action: "resume",
+      confirmationToken: expect.any(String),
+    });
+    const switched = { ...settings, SUPPORTER_CHECKOUT_OFFER_VERSION: version === v3 ? v2 : v3 };
+    expect(await offer(account, switched)).toMatchObject({ action: "review" });
+    await db
+      .prepare("UPDATE payment_checkout_attempts SET state='complete' WHERE id='offer-test'")
+      .run();
+    expect((await offer(account, settings)).action).toBe("pending");
+    await activeContract(account, "sub_offer_test", Date.now() + 60_000);
+    expect((await offer(account, switched)).action).toBe("manage");
+    expect((await offer(account)).action).toBe("manage");
+  },
+);
+
+test("v3 は明示設定・受付中・対象本人のサンドボックスだけに提示する", async () => {
+  const account = await registered();
+  const other = await registered();
+  const base = fixtureEnv(account);
+  for (const version of [undefined, "unknown"]) {
+    const configured = configuredCheckoutOffer(
+      { ...base, SUPPORTER_CHECKOUT_OFFER_VERSION: version },
+      account.id,
+    );
+    expect(configured?.version).toBe(v1);
+  }
+  const selected = { ...base, SUPPORTER_CHECKOUT_OFFER_VERSION: v3 };
+  const closed = {
+    action: "closed",
+    sale: "closed",
+    offerVersion: null,
+    service: premiumService,
+    documents: publicLegalPages.map(({ kind, label, path }) => ({
+      label,
+      path,
+      version: legalDocuments[kind].version,
+    })),
+  };
+  expect(await offer(other, selected)).toMatchObject(closed);
+  expect(await offer(account, { ...selected, SUPPORTER_CHECKOUT_ENABLED: "false" })).toMatchObject(
+    closed,
+  );
+
+  const live: Env = {
+    ...selected,
+    APP_ORIGIN: "https://tetraboard.net",
+    STRIPE_SECRET_KEY: "sk_live_fixture",
+  };
+  expect(configuredCheckoutOffer(live, account.id)).toBeNull();
+  expect(await offer(account, live)).toMatchObject(closed);
 });

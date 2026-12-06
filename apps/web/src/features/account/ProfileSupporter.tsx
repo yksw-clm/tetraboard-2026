@@ -1,4 +1,8 @@
-import type { SupporterMembership, SupporterOffer } from "@tetraboard/protocol";
+import {
+  supporterServiceName,
+  type SupporterMembership,
+  type SupporterOffer,
+} from "@tetraboard/protocol";
 import { Description, Label, Switch } from "@heroui/react";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
@@ -11,7 +15,7 @@ const jstDateTime = new Intl.DateTimeFormat("ja-JP", {
   timeStyle: "short",
   timeZone: "Asia/Tokyo",
 });
-const linkClasses = "min-h-11 self-start max-md:w-full";
+const linkClasses = "min-h-11 self-start whitespace-normal max-md:w-full";
 const contact = (
   <a className="inline-flex min-h-11 items-center underline" href={supporterContact}>
     お問い合わせ
@@ -32,7 +36,7 @@ export function SupporterCheckoutStatus({
   return (
     <AppCard className="w-full min-w-0">
       <AppCard.Header>
-        <h2 className="text-lg font-bold">サポーターの状態</h2>
+        <h2 className="text-lg font-bold">{supporterServiceName}の申込状況</h2>
       </AppCard.Header>
       <AppCard.Content className="flex flex-col gap-3">
         {membership?.active ? (
@@ -44,7 +48,7 @@ export function SupporterCheckoutStatus({
               。
             </p>
             <AppButtonLink to="/account/supporter" className={linkClasses}>
-              契約管理へ
+              {supporterServiceName}の契約管理へ
             </AppButtonLink>
           </>
         ) : (
@@ -68,7 +72,7 @@ export function SupporterCheckoutStatus({
             )}
             {(offer?.action === "resume" || offer?.action === "confirm") && (
               <AppButtonLink to="/supporter" className={linkClasses}>
-                申込みの画面へ
+                {supporterServiceName}の申込みの画面へ
               </AppButtonLink>
             )}
             {checkoutStatus === "checked" && offer?.action === "review" && contact}
@@ -90,7 +94,7 @@ export function SupporterNavigation({
   const manage = canManageSupporter(offer);
   const details = (
     <AppButtonLink to="/supporter" className={linkClasses}>
-      サポーターについて
+      {supporterServiceName}について
     </AppButtonLink>
   );
   return (
@@ -106,7 +110,7 @@ export function SupporterNavigation({
             </p>
           )}
           <AppButtonLink to="/account/supporter" className={linkClasses}>
-            サポーターの契約管理
+            {supporterServiceName}の契約管理
           </AppButtonLink>
         </>
       )}

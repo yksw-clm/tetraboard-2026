@@ -73,6 +73,9 @@ test("確認を開くまで送信せず、通信失敗では成功表示をせ�
   expect(view.textContent).toContain("日割り返金はありません");
   expect(posts()).toHaveLength(0);
   press(view, "解約内容を確認");
+  expect(view.textContent).toContain(
+    "TetraBoard プレミアムサポーターの契約の期間末解約を申し込みます。",
+  );
   expect(posts()).toHaveLength(0);
   press(view, "解約を申し込む");
   expect(JSON.parse(String(posts()[0]!.init.body))).toEqual({
@@ -116,7 +119,9 @@ const membershipPath = "/api/account/supporter";
 const storageKey = "tetraboard:supporter-checkout";
 const inactive = { active: false, until: null, cancelAtPeriodEnd: false, viewerRef };
 const active = { active: true, until: "2027-01-01T23:02:00Z", cancelAtPeriodEnd: true, viewerRef };
-const heading = "サポーターの状態";
+const managementTitle = "TetraBoard プレミアムサポーターの契約管理";
+const offerLinkText = "TetraBoard プレミアムサポーターについて";
+const heading = "TetraBoard プレミアムサポーターの申込状況";
 const waiting = "サポーターの資格をまだ確認できていません。";
 const offers = () => requests.filter(({ url }) => url === offerPath);
 const memberships = () => requests.filter(({ url }) => url === membershipPath);
@@ -233,7 +238,9 @@ test.each(["return", "cancel"])(
       "サポーターの資格が有効です（日本時間の2027年1月2日 8:02まで）。",
     );
     expect(view.textContent).not.toMatch(/成功しました|失敗しました|中止しました/);
-    expect(view.querySelector('a[href="/account/supporter"]')?.textContent).toBe("契約管理へ");
+    expect(view.querySelector('a[href="/account/supporter"]')?.textContent).toBe(
+      `${managementTitle}へ`,
+    );
     expect(offers()).toHaveLength(1);
     expect(memberships()).toHaveLength(1);
     expect(sessionReads()).toHaveLength(0);
@@ -263,7 +270,7 @@ test.each(["別の本人", "記録なし", "期限切れ", "壊れた記録", "�
     } else {
       respondOffer(user.isGuest ? "link" : "confirm");
       await flush();
-      expect(view.textContent).toContain("サポーターについて");
+      expect(view.textContent).toContain(offerLinkText);
       expect(offers()).toHaveLength(1);
     }
   },
@@ -282,7 +289,7 @@ test.each(["back_forward", "reload", undefined])(
     expect(view.textContent).not.toContain(heading);
     respondOffer("confirm");
     await flush();
-    expect(view.textContent).toContain("サポーターについて");
+    expect(view.textContent).toContain(offerLinkText);
   },
 );
 
@@ -316,7 +323,7 @@ test.each([otherViewerRef, undefined])(
     await flush();
     expect(view.textContent).not.toContain(heading);
     expect(view.textContent).not.toContain("申込みの画面へ");
-    expect(view.textContent).toContain("サポーターについて");
+    expect(view.textContent).toContain(offerLinkText);
     expect(view.querySelector("output")?.textContent).toBe("/account");
     expect(sessionStorage.getItem(storageKey)).toBeNull();
   },
@@ -351,7 +358,9 @@ test("受付が closed でも照合した資格が有効なら期限と契約管
   expect(view.textContent).toContain(
     "サポーターの資格が有効です（日本時間の2027年1月2日 8:02まで）。",
   );
-  expect(view.querySelector('a[href="/account/supporter"]')?.textContent).toBe("契約管理へ");
+  expect(view.querySelector('a[href="/account/supporter"]')?.textContent).toBe(
+    `${managementTitle}へ`,
+  );
   clock.advance(65_000);
   expect(memberships()).toHaveLength(1);
   expect(offers()).toHaveLength(1);
@@ -441,7 +450,7 @@ test.each([nextUser, null])(
     await flush();
     expect(view.textContent).not.toContain(heading);
     expect(view.textContent).not.toContain("サポーターの資格が有効です");
-    expect(view.textContent).not.toContain("サポーターの契約管理");
+    expect(view.textContent).not.toContain(managementTitle);
     expect(offers()).toHaveLength(1);
     respondSession(1, currentUser, otherViewerRef);
     await flush();
@@ -453,7 +462,7 @@ test.each([nextUser, null])(
       expect(view.querySelector("output")?.textContent).toBe("/login");
       expect(offers()).toHaveLength(1);
     }
-    expect(view.textContent).not.toContain("サポーターの契約管理");
+    expect(view.textContent).not.toContain(managementTitle);
     clock.advance(65_000);
     expect(memberships()).toHaveLength(2);
   },
@@ -474,7 +483,7 @@ test("同じ本人の再確認後、通常の導線を新しいセッション�
   await flush();
   memberships()[1]!.respond({ ...active, viewerRef: otherViewerRef });
   await flush();
-  expect(view.textContent).toContain("サポーターの契約管理");
+  expect(view.textContent).toContain(managementTitle);
   expect(view.textContent).toContain("サポーター（日本時間");
   expect(view.textContent).not.toContain(heading);
 });
@@ -546,7 +555,7 @@ test.each([false, true])(
     expect(offers()[0]!.init.signal?.aborted).toBe(true);
     expect(memberships()[0]!.init.signal?.aborted).toBe(true);
     expect(view.textContent).not.toContain(heading);
-    expect(view.textContent).not.toContain("サポーターの契約管理");
+    expect(view.textContent).not.toContain(managementTitle);
 
     respondSession(latestSession, nextUser, otherViewerRef);
     await flush();
@@ -560,7 +569,7 @@ test.each([false, true])(
     });
     await flush();
     expect(view.textContent).toContain("サポーター（日本時間の2027年2月2日まで）");
-    expect(view.textContent).toContain("サポーターの契約管理");
+    expect(view.textContent).toContain(managementTitle);
     expect(view.textContent).not.toContain(heading);
 
     respondOffer("pending");
@@ -589,7 +598,7 @@ test.each(["別のセッション", "ログアウト", "一時的な失敗"])(
     await flush();
     expect(view.textContent).not.toContain(heading);
     expect(view.textContent).not.toContain("2027年1月2日");
-    expect(view.textContent).not.toContain("サポーターの契約管理");
+    expect(view.textContent).not.toContain(managementTitle);
     expect(offers()).toHaveLength(1);
     expect(memberships()).toHaveLength(1);
     expect(sessionReads()).toHaveLength(2);
@@ -606,7 +615,7 @@ test.each(["別のセッション", "ログアウト", "一時的な失敗"])(
       expect(view.querySelector('[role="alert"]')?.textContent).toContain(
         "ログイン状態を確認できません",
       );
-      expect(view.textContent).not.toContain("サポーターの契約管理");
+      expect(view.textContent).not.toContain(managementTitle);
       expect(offers()).toHaveLength(1);
       press(view, "再試行");
       respondSession(2, firstUser, otherViewerRef);
@@ -616,7 +625,7 @@ test.each(["別のセッション", "ログアウト", "一時的な失敗"])(
     await flush();
     respondOffer("manage", undefined, 1, otherViewerRef);
     await flush();
-    expect(view.textContent).not.toContain("サポーターの契約管理");
+    expect(view.textContent).not.toContain(managementTitle);
     memberships()[1]!.respond({
       ...active,
       until: "2027-02-01T23:02:00Z",
@@ -633,7 +642,7 @@ test("未確認の本人には通常の導線を取得しない", async () => {
   const view = render(profilePage("/account", firstUser, 1, false, null, false));
   await flush();
   expect(offers()).toHaveLength(0);
-  expect(view.textContent).not.toContain("サポーターの契約管理");
+  expect(view.textContent).not.toContain(managementTitle);
 });
 
 test("本人を切り替えると以前の資格照会とタイマーを止め、遅着した応答を表示しない", async () => {
@@ -712,13 +721,13 @@ test("フォーカス復帰の同一本人の確認では古い照会を破棄�
 });
 
 test.each([
-  ["link", "サポーターについて"],
-  ["finish_registration", "サポーターについて"],
-  ["confirm", "サポーターについて"],
-  ["resume", "サポーターについて"],
+  ["link", offerLinkText],
+  ["finish_registration", offerLinkText],
+  ["confirm", offerLinkText],
+  ["resume", offerLinkText],
   ["pending", "申込を確認しています"],
   ["review", "運営の確認待ちです"],
-  ["manage", "サポーターの契約管理"],
+  ["manage", managementTitle],
   ["closed", null],
 ] as const)("マイページの %s の導線は offer 1回で出す", async (action, expected) => {
   const user = action === "link" ? { ...firstUser, isGuest: true } : firstUser;
@@ -727,7 +736,7 @@ test.each([
   await flush();
   expect(offers()).toHaveLength(1);
   if (action === "manage") {
-    expect(view.textContent).not.toContain("サポーターの契約管理");
+    expect(view.textContent).not.toContain(managementTitle);
     memberships()[0]!.respond(active);
     await flush();
     expect(view.textContent).toContain("サポーター（日本時間の2027年1月2日まで）");
@@ -748,7 +757,7 @@ test("運営確認中も管理可能なら資格と契約管理を表示する",
   memberships()[0]!.respond(active);
   await flush();
   expect(view.textContent).toContain("運営の確認待ちです");
-  expect(view.textContent).toContain("サポーターの契約管理");
+  expect(view.textContent).toContain(managementTitle);
   expect(view.textContent).toContain("サポーター（日本時間の2027年1月2日まで）");
   expect(offers()).toHaveLength(1);
 });
@@ -767,7 +776,7 @@ test("通常のマイページでは offer と資格が別の viewerRef なら�
   await flush();
   memberships()[0]!.respond({ ...active, viewerRef: otherViewerRef });
   await flush();
-  expect(view.textContent).not.toContain("サポーターの契約管理");
+  expect(view.textContent).not.toContain(managementTitle);
   expect(view.textContent).not.toContain("サポーター（日本時間");
 });
 
@@ -803,7 +812,7 @@ test.each([
     await flush();
     expect(view.querySelector("h1")?.textContent).toBe(firstUser.name);
     expect(view.textContent).not.toContain(heading);
-    expect(view.textContent).not.toContain("サポーターの契約管理");
+    expect(view.textContent).not.toContain(managementTitle);
     expect(view.textContent).not.toContain("2027年1月2日");
     expect(memberships()).toHaveLength(oldMemberships);
     expect(sessionReads()).toHaveLength(sessionIndex + 1);
@@ -817,7 +826,7 @@ test.each([
     await flush();
     expect(view.querySelector("h1")?.textContent).toBe(currentUser.name);
     expect(view.textContent).toContain("サポーター（日本時間の2027年1月2日まで）");
-    expect(view.textContent).toContain("サポーターの契約管理");
+    expect(view.textContent).toContain(managementTitle);
   },
 );
 
@@ -831,7 +840,7 @@ test("旧形式の本人確認は一度だけ取り直し、参照値がなけ�
   await flush();
   expect(sessionReads()).toHaveLength(2);
   expect(memberships()).toHaveLength(0);
-  expect(view.textContent).not.toContain("サポーターの契約管理");
+  expect(view.textContent).not.toContain(managementTitle);
 });
 
 test("契約管理の GET が本人確認と異なるときは、別の契約の操作を表示しない", async () => {
