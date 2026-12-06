@@ -142,9 +142,9 @@ export function SupporterAvatarFrameSetting({
 }: ReturnType<typeof useSupporterAvatarFrame>) {
   if (loadFailed)
     return (
-      <div className="flex flex-col items-start gap-2">
+      <div className="flex w-full flex-col items-start gap-2">
         <p role="status">金色の枠の設定を読み込めませんでした。</p>
-        <AppButton appearance="secondary" onPress={retry}>
+        <AppButton type="button" appearance="secondary" onPress={retry}>
           再試行
         </AppButton>
       </div>
@@ -153,15 +153,23 @@ export function SupporterAvatarFrameSetting({
   return (
     <div className="flex w-full min-w-0 max-w-[560px] flex-col gap-2">
       <Switch
-        aria-label="アイコンに金色の枠を付ける"
+        aria-label="Premium枠をつける"
         isSelected={enabled}
-        isDisabled={saving}
+        isReadOnly={saving}
         onChange={(enabled) => void save(enabled)}
-        className="w-full [--switch-control-bg-checked:var(--color-brand)] [--switch-control-bg-checked-hover:var(--color-brand-hover)]"
+        className="w-full [--switch-control-bg-checked:var(--color-brand)] [--switch-control-bg-checked-hover:var(--color-brand-hover)] data-[readonly=true]:[--cursor-interactive:default]"
       >
         <Switch.Content className="w-full min-h-12 justify-between gap-3 rounded-control text-sm">
-          <Label className="text-ink font-[650]">アイコンに金色の枠を付ける</Label>
-          <Switch.Control>
+          <span className="flex items-center gap-2">
+            <Label className="text-ink">Premium枠をつける</Label>
+            <span
+              aria-hidden="true"
+              className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900"
+            >
+              Premium
+            </span>
+          </span>
+          <Switch.Control className={saving ? "opacity-50" : undefined}>
             <Switch.Thumb />
           </Switch.Control>
         </Switch.Content>

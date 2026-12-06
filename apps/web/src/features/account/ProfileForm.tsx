@@ -8,7 +8,8 @@ import {
   gameIds,
   type AccountProfile,
 } from "@tetraboard/protocol";
-import { useOwnAvatarFrame } from "./useSupporterAvatarFrame";
+import { SupporterFrameContext } from "./useSupporterAvatarFrame";
+import { SupporterAvatarFrameSetting } from "./ProfileSupporter";
 import { AppAvatar } from "../../shared/ui/AppAvatar";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppTextField } from "../../shared/ui/AppTextField";
@@ -17,7 +18,7 @@ import { useProfileDraft } from "./useProfileDraft";
 import { cn } from "@heroui/react";
 import { LobbyBoardPreview } from "../lobby/LobbyBoardPreview";
 import { gameAccentClasses, type AppTheme } from "../../shared/ui/appTheme";
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useContext, useEffect, useState, type KeyboardEvent } from "react";
 import { beginRegistrationEntry } from "./registrationAnalytics";
 import { AccountLinkDialog } from "./AccountLinkDialog";
 export function ProfileForm({
@@ -35,7 +36,7 @@ export function ProfileForm({
   locked?: boolean;
   theme?: AppTheme;
 }) {
-  const frame = useOwnAvatarFrame();
+  const avatarFrame = useContext(SupporterFrameContext);
   const [linkFeature, setLinkFeature] = useState<string | null>(null);
   const [linkBusy, setLinkBusy] = useState(false);
   const {
@@ -97,7 +98,7 @@ export function ProfileForm({
           <div className="relative size-24">
             <AppAvatar
               src={image}
-              frame={!user.isGuest && !saving && !error ? frame : undefined}
+              frame={!user.isGuest && !saving && !error ? avatarFrame?.frame : undefined}
               label="アイコンのプレビュー"
               className="size-24 [&_svg]:size-10"
             />
@@ -176,6 +177,9 @@ export function ProfileForm({
             <br />
             変更・削除はプロフィールの保存で反映されます。
           </p>
+          {!setup && !user.isGuest && avatarFrame && (
+            <SupporterAvatarFrameSetting {...avatarFrame} />
+          )}
           {processing && (
             <p role="status" className="text-sm text-muted">
               画像を読み込んでいます…
