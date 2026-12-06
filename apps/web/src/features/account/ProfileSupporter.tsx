@@ -159,9 +159,11 @@ export function SupporterAvatarFrameSetting({
         onChange={(enabled) => void save(enabled)}
         className="w-full [--switch-control-bg-checked:var(--color-brand)] [--switch-control-bg-checked-hover:var(--color-brand-hover)] data-[readonly=true]:[--cursor-interactive:default]"
       >
-        <Switch.Content className="w-full min-h-12 justify-between gap-3 rounded-control text-sm">
+        <Switch.Content className="w-full min-h-12 justify-between gap-2 rounded-control text-sm">
           <span className="flex items-center gap-2">
-            <Label className="text-ink">Premium枠をつける</Label>
+            <Label className="text-ink [@media(max-width:359px)]:text-[13px]">
+              Premium枠をつける
+            </Label>
             <span
               aria-hidden="true"
               className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900"
