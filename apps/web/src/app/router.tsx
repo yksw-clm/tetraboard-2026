@@ -19,6 +19,7 @@ import {
 } from "@tetraboard/protocol/games";
 import type { ComponentType } from "react";
 import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
+import { supporterServiceName } from "@tetraboard/protocol";
 export const lobbyRoutes = {
   "four-gomoku": {
     path: gameCatalog["four-gomoku"].lobbyPath,
@@ -219,7 +220,9 @@ export const router = createBrowserRouter([
         lazy: async () => ({
           Component: (await import("../features/supporter/SupporterPage")).SupporterPage,
         }),
-        hydrateFallbackElement: <AppPageLoading message="サポーターの案内を読み込んでいます…" />,
+        hydrateFallbackElement: (
+          <AppPageLoading message={`${supporterServiceName}の案内を読み込んでいます…`} />
+        ),
       },
       {
         path: "/account/supporter",

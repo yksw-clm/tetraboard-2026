@@ -98,4 +98,4 @@ export type SupporterManagement = {
   confirmationToken?: string;
 };
 
-export const supporterServiceName = "TetraBoard サポーター";
+export const supporterServiceName = "TetraBoard プレミアムサポーター";

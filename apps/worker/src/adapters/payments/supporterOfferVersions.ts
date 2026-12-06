@@ -1,11 +1,13 @@
 import type { SupporterOffer } from "@tetraboard/protocol";
 import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
+import { legalDocuments } from "@tetraboard/protocol/privacy";
 import { paymentConfig } from "./config";
 import type { SupporterEnvironment } from "./supporterAccess";
 
 export type CheckoutOfferVersion = {
   channel: "sandbox" | "live";
   version: string;
+  service: string;
   terms: string;
   summary: readonly { label: string; value: string }[];
   benefits: readonly string[];
@@ -14,7 +16,13 @@ export type CheckoutOfferVersion = {
   transfer: { decision: "required"; version: string; text: string } | { decision: "not_required" };
 };
 
-export const supporterDocumentLinks = publicLegalPages.map(({ path, label }) => ({
+export const supporterDocumentLinks = publicLegalPages.map(({ kind, path, label }) => ({
+  path,
+  label,
+  version: legalDocuments[kind].version,
+}));
+
+const sandboxDocumentLinks = publicLegalPages.map(({ path, label }) => ({
   path,
   label,
   version: "2026-12-03",
@@ -23,7 +31,8 @@ export const supporterDocumentLinks = publicLegalPages.map(({ path, label }) => 
 const sandboxOffer: CheckoutOfferVersion = {
   channel: "sandbox",
   version: "sandbox-2026-12-03-v1",
-  documents: supporterDocumentLinks,
+  service: "TetraBoard サポーター",
+  documents: sandboxDocumentLinks,
   transfer: {
     decision: "required",
     version: "sandbox-stripe-2026-12-03-v1",
@@ -73,7 +82,7 @@ const sandboxOffer: CheckoutOfferVersion = {
 const sandboxBadgeOffer: CheckoutOfferVersion = {
   ...sandboxOffer,
   version: "sandbox-2026-12-06-v2",
-  documents: supporterDocumentLinks.map((document) =>
+  documents: sandboxDocumentLinks.map((document) =>
     document.path === "/privacy" ? { ...document, version: "2026-12-06" } : document,
   ),
   benefits: [
@@ -81,6 +90,30 @@ const sandboxBadgeOffer: CheckoutOfferVersion = {
   ],
   checkoutText: `${sandboxOffer.checkoutText} サポーターバッジと連続月数は、継続期間が確認できた場合にマイページで表示します。`,
 };
+
+const sandboxPremiumService = "TetraBoard プレミアムサポーター";
+const sandboxPremiumOffer: CheckoutOfferVersion = {
+  ...sandboxBadgeOffer,
+  version: "sandbox-2026-12-06-v3",
+  service: sandboxPremiumService,
+  // この提示版が参照する3文書の版を固定する。
+  documents: publicLegalPages.map(({ kind, path, label }) => ({
+    path,
+    label,
+    version: kind === "privacy" ? "2026-12-06-r2" : "2026-12-06",
+  })),
+  terms: sandboxBadgeOffer.terms.replace(sandboxBadgeOffer.service, sandboxPremiumService),
+  summary: sandboxBadgeOffer.summary.map(({ label, value }) => ({
+    label,
+    value: value.replace(sandboxBadgeOffer.service, sandboxPremiumService),
+  })),
+  checkoutText: sandboxBadgeOffer.checkoutText.replace(
+    sandboxBadgeOffer.service,
+    sandboxPremiumService,
+  ),
+};
+
+const sandboxOffers = [sandboxOffer, sandboxBadgeOffer, sandboxPremiumOffer];
 
 // 本番向けに承認された文面・文書版・提供同意の判定は、版を追加して固定します。
 const approvedLiveOffers: readonly CheckoutOfferVersion[] = [];
@@ -97,7 +130,8 @@ export function configuredCheckoutOffer(env: SupporterEnvironment, accountId: st
       ) ?? null
     );
   if (!accountId || accountId !== env.SUPPORTER_SANDBOX_ACCOUNT_ID) return null;
-  return env.SUPPORTER_CHECKOUT_OFFER_VERSION === sandboxBadgeOffer.version
-    ? sandboxBadgeOffer
-    : sandboxOffer;
+  return (
+    sandboxOffers.find((offer) => offer.version === env.SUPPORTER_CHECKOUT_OFFER_VERSION) ??
+    sandboxOffer
+  );
 }

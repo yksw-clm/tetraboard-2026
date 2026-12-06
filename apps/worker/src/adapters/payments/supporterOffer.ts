@@ -118,7 +118,7 @@ function describeOffer(configured: CheckoutOfferVersion | null, signedIn: boolea
     action: configured && !signedIn ? "link" : "closed",
     sale: configured?.channel ?? "closed",
     offerVersion: configured?.version ?? null,
-    service: supporterServiceName,
+    service: configured?.service ?? supporterServiceName,
     amount: 480,
     currency: "JPY",
     interval: "month",
