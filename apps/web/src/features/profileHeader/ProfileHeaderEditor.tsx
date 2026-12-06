@@ -6,7 +6,7 @@ import {
   type OwnProfileHeader,
   type ProfileHeaderOperation,
 } from "@tetraboard/protocol/profile-header";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AppButton } from "../../shared/ui/AppButton";
 import { useAccount } from "../account/useAccount";
 import { ProfileHeaderImage } from "./ProfileHeaderImage";
@@ -22,28 +22,22 @@ function readServerTime(response: Response) {
 }
 
 type HeaderEditorProps = {
+  viewerRef: string;
+  retaining: boolean;
   currentImage?: string;
   disabled?: boolean;
   onChange: () => void;
   onBusyChange: (busy: boolean) => void;
 };
 
-export function ProfileHeaderEditor(props: HeaderEditorProps) {
-  const { user, sessionViewerRef } = useAccount();
-  const [lastViewer, setLastViewer] = useState(sessionViewerRef);
-  if (sessionViewerRef && sessionViewerRef !== lastViewer) setLastViewer(sessionViewerRef);
-  if (!user?.profileId || user.isGuest || !lastViewer) return null;
-  // A temporary session recheck leaves the editor mounted. A different verified session does not.
-  return <HeaderEditor key={`${user.profileId}:${lastViewer}`} viewerRef={lastViewer} {...props} />;
-}
-
-function HeaderEditor({
+export function ProfileHeaderEditor({
   currentImage,
   disabled,
+  retaining,
   onBusyChange,
   onChange,
   viewerRef,
-}: HeaderEditorProps & { viewerRef: string }) {
+}: HeaderEditorProps): ReactNode {
   const {
     user,
     loading,
@@ -65,6 +59,7 @@ function HeaderEditor({
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ kind: "error" | "success"; text: string }>();
   const fileInput = useRef<HTMLInputElement>(null);
+  const pickerPending = useRef(false);
   const attempt = useRef<ProfileHeaderOperation | undefined>(undefined);
   const write = useRef<AbortController | undefined>(undefined);
   const conversion = useRef(0);
@@ -152,7 +147,9 @@ function HeaderEditor({
   }
 
   async function prepare(file?: File) {
-    if (!file || disabled || write.current) return;
+    const pickedWhileAuthorized = pickerPending.current;
+    pickerPending.current = false;
+    if (!file || disabled || write.current || (!pickedWhileAuthorized && !authorized())) return;
     if (
       !allowedHeaderImageTypes.includes(file.type) ||
       file.size === 0 ||
@@ -283,8 +280,8 @@ function HeaderEditor({
     }
   }
 
-  const showSettings = ready && (view || readFailed || draft || message);
-  const busy = disabled || ownBusy;
+  const showSettings = (ready || retaining) && (view || readFailed || draft || message);
+  const busy = disabled || ownBusy || !ready;
   return (
     <>
       <input
@@ -324,7 +321,11 @@ function HeaderEditor({
                     size="compact"
                     appearance="secondary"
                     isDisabled={busy}
-                    onPress={() => fileInput.current?.click()}
+                    onPress={() => {
+                      if (!authorized()) return;
+                      pickerPending.current = true;
+                      fileInput.current?.click();
+                    }}
                   >
                     {view.hasImage || draftSrc ? "別の画像を選ぶ" : "ヘッダー画像を選ぶ"}
                   </AppButton>
@@ -335,7 +336,9 @@ function HeaderEditor({
                     size="compact"
                     appearance="quiet"
                     isDisabled={busy}
-                    onPress={() => selectDraft("remove")}
+                    onPress={() => {
+                      if (authorized()) selectDraft("remove");
+                    }}
                   >
                     ヘッダー画像を削除
                   </AppButton>
@@ -347,7 +350,9 @@ function HeaderEditor({
                       size="compact"
                       appearance="quiet"
                       isDisabled={busy}
-                      onPress={() => selectDraft()}
+                      onPress={() => {
+                        if (authorized()) selectDraft();
+                      }}
                     >
                       画像の変更を取り消す
                     </AppButton>
@@ -379,7 +384,10 @@ function HeaderEditor({
                 type="button"
                 size="compact"
                 appearance="quiet"
-                onPress={() => setRefresh((value) => value + 1)}
+                isDisabled={busy}
+                onPress={() => {
+                  if (authorized()) setRefresh((value) => value + 1);
+                }}
               >
                 再試行
               </AppButton>

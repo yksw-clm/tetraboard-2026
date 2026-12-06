@@ -1,10 +1,13 @@
-import { profileHeaderOperationIssuedAt } from "@tetraboard/protocol/profile-header";
+import {
+  profileHeaderMetadataUrl,
+  profileHeaderOperationIssuedAt,
+} from "@tetraboard/protocol/profile-header";
 import { expect, test } from "bun:test";
 import { MemoryRouter } from "react-router";
 import { ProfilePage } from "../src/features/account/AccountPages";
-import { AccountContext } from "../src/features/account/useAccount";
+import { AccountContext, type SessionFocusRecheck } from "../src/features/account/useAccount";
 import { profile } from "../test/fixtures/account";
-import { act, enter, flush, press, render, requests, rerender } from "./harness";
+import { act, clock, enter, flush, press, render, requests, rerender } from "./harness";
 import { draws, holdImage, installImageBoundary, image, setImage } from "./imageBoundary";
 
 installImageBoundary();
@@ -15,24 +18,54 @@ const other = { ...profile, profileId: "20000000-0000-4000-8000-000000000002" };
 const version = "30000000-0000-4000-8000-000000000003";
 const viewerRef = "abcdefghijklmnopqrstuv";
 const otherRef = "ABCDEFGHIJKLMNOPQRSTUV";
+const supporterSession = { profileId: first.profileId, viewerRef };
+const replacementSession = { profileId: first.profileId, viewerRef: otherRef };
+const otherSession = { profileId: other.profileId, viewerRef: otherRef };
+const metadataUrl = profileHeaderMetadataUrl(first.profileId);
+const imageUrl = `${metadataUrl}/${version}`;
+const metadata = () => requests.filter(({ url }) => url === metadataUrl);
+const images = () => requests.filter(({ url }) => url === imageUrl);
 const ownerRequests = () =>
   requests.filter(({ url, init }) => url === ownerPath && init.method !== "POST");
 const operations = () =>
   requests.filter(({ url, init }) => url === ownerPath && init.method === "POST");
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
 const headerPreview = () =>
-  dialog().querySelector<HTMLImageElement>('img[alt="ヘッダー画像のプレビュー"]');
+  dialog()?.querySelector<HTMLImageElement>('img[alt="ヘッダー画像のプレビュー"]');
+const headerImage = () =>
+  document.querySelector<HTMLImageElement>('[alt="プロフィールのヘッダー画像"]');
+const settings = () =>
+  [...dialog().querySelectorAll("legend")].find((legend) => legend.textContent === "ヘッダー画像");
+const headerSave = () =>
+  [...dialog().querySelectorAll("button")].find(
+    (button) => button.textContent === "ヘッダー画像を保存",
+  );
 
-function page(user = first, ref: string | null = viewerRef) {
+function page(
+  user = first,
+  ref: string | null = viewerRef,
+  recheck?: SessionFocusRecheck,
+  error: string | null = null,
+) {
+  const confirmed =
+    ref === viewerRef
+      ? supporterSession
+      : ref === otherRef
+        ? user === first
+          ? replacementSession
+          : otherSession
+        : undefined;
   return (
     <MemoryRouter initialEntries={["/account"]}>
       <AccountContext.Provider
         value={{
           user,
           sessionViewerRef: ref ?? undefined,
-          loading: ref === null,
-          error: null,
-          isConfirmedSession: (candidate) => candidate === user,
+          supporterSession: confirmed,
+          sessionFocusRecheck: recheck,
+          loading: ref === null && !error,
+          error,
+          isConfirmedSession: (candidate) => ref !== null && candidate === user,
           refresh: async () => {},
           update: () => {},
         }}
@@ -177,8 +210,10 @@ test("ファイル選択から先にフォーカスが戻っても同じ本人�
     'input[accept="image/jpeg,image/png,image/webp"]',
   );
   expect(picker).not.toBeNull();
+  press(dialog(), "ヘッダー画像を選ぶ");
 
-  rerender(view, page(first, null));
+  const recheck = { session: supporterSession, deadline: 10_000 };
+  rerender(view, page(first, null, recheck));
   expect(dialog().contains(picker)).toBe(true);
   expect(dialog().textContent).not.toContain("ヘッダー画像を保存");
   const converted = holdImage();
@@ -186,14 +221,96 @@ test("ファイル選択から先にフォーカスが戻っても同じ本人�
   await converted.started;
   converted();
   await flush();
-  expect(headerPreview()).toBeNull();
+  const draft = headerPreview()?.getAttribute("src");
+  expect(draft).toStartWith("blob:");
+  expect(headerSave()?.disabled).toBe(true);
+  press(dialog(), "ヘッダー画像を保存");
   expect(operations()).toHaveLength(0);
 
-  rerender(view, page());
+  rerender(view, page(first, viewerRef, recheck));
   await flush();
   ownerRequests().at(-1)!.respond({ version: null, hasImage: false, canReplace: true, viewerRef });
   await flush();
-  expect(headerPreview()?.getAttribute("src")).toStartWith("blob:");
+  expect(headerPreview()?.getAttribute("src")).toBe(draft);
   press(dialog(), "ヘッダー画像を保存");
   expect(operations()).toHaveLength(1);
 });
+
+test("同じ本人のフォーカス再確認中は本文、保存済みプレビュー、設定を保持する", async () => {
+  await preloadEditor();
+  const view = render(page());
+  metadata()[0]!.respond({ imageUrl });
+  await flush();
+  images()[0]!.respond("saved", 200, { "Content-Type": "image/webp" });
+  await flush();
+  press(view, "プロフィールを編集");
+  await flush();
+  ownerRequests()[0]!.respond({ version, hasImage: true, canReplace: true, viewerRef });
+  await flush();
+  const src = headerImage()?.src;
+  const originalSettings = settings();
+  expect(src).toStartWith("blob:");
+  expect(headerPreview()?.src).toBe(src);
+  expect(originalSettings).toBeDefined();
+
+  const recheck = { session: supporterSession, deadline: 10_000 };
+  rerender(view, page(first, null, recheck));
+  expect(headerImage()?.src).toBe(src);
+  expect(headerPreview()?.src).toBe(src);
+  expect(settings()).toBe(originalSettings);
+  press(dialog(), "ヘッダー画像を削除");
+  expect(headerPreview()?.src).toBe(src);
+  expect(ownerRequests()).toHaveLength(1);
+  expect(metadata()).toHaveLength(1);
+
+  rerender(view, page(first, viewerRef, recheck));
+  expect(headerImage()?.src).toBe(src);
+  expect(headerPreview()?.src).toBe(src);
+  metadata()[1]!.respond({ imageUrl });
+  await flush();
+  expect(images()).toHaveLength(1);
+  expect(ownerRequests()).toHaveLength(2);
+});
+
+test.each(["別セッション", "確認失敗", "期限切れ", "期限切れ直後の応答", "明示再確認"])(
+  "%sでは本人のヘッダー設定と下書きを再表示しない",
+  async (result) => {
+    await preloadEditor();
+    const view = render(page());
+    press(view, "プロフィールを編集");
+    await flush();
+    ownerRequests()[0]!.respond({ version, hasImage: true, canReplace: true, viewerRef });
+    await flush();
+    selectFile();
+    await flush();
+    const draft = headerPreview()?.src;
+    expect(draft).toStartWith("blob:");
+
+    const recheck = { session: supporterSession, deadline: 10_000 };
+    rerender(view, page(first, null, result === "明示再確認" ? undefined : recheck));
+    if (result !== "明示再確認") expect(headerPreview()?.src).toBe(draft);
+    if (result === "別セッション") rerender(view, page(first, otherRef));
+    if (result === "確認失敗") rerender(view, page(first, null, undefined, "接続エラー"));
+    if (result === "期限切れ") clock.advance(10_000);
+    if (result === "期限切れ直後の応答") {
+      // 非表示中にタイマーが抑制された状態で、本人確認応答だけが先に届きます。
+      clock.now = 10_000;
+      rerender(view, page(first, viewerRef, recheck));
+    }
+    expect(headerPreview()).toBeNull();
+    expect(settings()).toBeUndefined();
+    if (result !== "別セッション") rerender(view, page());
+    ownerRequests()
+      .at(-1)!
+      .respond({
+        version,
+        hasImage: true,
+        canReplace: true,
+        viewerRef: result === "別セッション" ? otherRef : viewerRef,
+      });
+    await flush();
+    expect(settings()).toBeDefined();
+    expect(headerPreview()).toBeNull();
+    expect(headerSave()).toBeUndefined();
+  },
+);

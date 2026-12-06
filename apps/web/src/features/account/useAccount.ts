@@ -4,7 +4,8 @@ import type { AccountRecoveryResult } from "./accountRequestScope";
 import type { ReadRoomEntrySession, RoomEntryAccountScope } from "./accountApi";
 
 export type SupporterSession = Readonly<{ profileId: string; viewerRef: string }>;
-export type BoardFocusRecheck = Readonly<{ session: SupporterSession; deadline: number }>;
+export type SessionFocusRecheck = Readonly<{ session: SupporterSession; deadline: number }>;
+export type BoardFocusRecheck = SessionFocusRecheck;
 export type BoardHistory = Readonly<{ hidden: boolean }>;
 
 export const AccountContext = createContext<{
@@ -15,6 +16,7 @@ export const AccountContext = createContext<{
   generation?: number;
   sessionViewerRef?: string;
   supporterSession?: SupporterSession;
+  sessionFocusRecheck?: SessionFocusRecheck;
   // 本人と資格を照会し直す間、直前に描画した盤との照合に使います。
   boardFocusRecheck?: BoardFocusRecheck;
   boardHistory?: BoardHistory;
