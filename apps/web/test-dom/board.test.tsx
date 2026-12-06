@@ -2969,11 +2969,33 @@ test("タイムラインの返信数、いいね、通報は独立した操作�
   expect(latest().url).toBe(postUrl + "/like");
   expect(latest().init.method).toBe("PUT");
   await respond({ liked: true, likeCount: 3 });
+
+  function waitForElement(find: () => HTMLElement | null | undefined) {
+    return new Promise<HTMLElement>((resolve) => {
+      const check = () => {
+        const element = find();
+        if (element || !view.isConnected) observer.disconnect();
+        if (element) resolve(element);
+      };
+      const observer = new MutationObserver(check);
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+      check();
+    });
+  }
+
+  const enabledReport = await waitForElement(() => {
+    const currentCard = articles(view)[0];
+    const trigger = currentCard && reportButton(currentCard);
+    return trigger && !trigger.disabled && trigger.getAttribute("aria-disabled") !== "true"
+      ? trigger
+      : null;
+  });
+  const opened = waitForElement(dialog);
   await act(async () => {
-    report.click();
+    enabledReport.click();
     await import("../src/features/board/BoardReportDialog");
   });
-  expect(dialog().textContent).toContain("投稿を通報");
+  expect((await opened).textContent).toContain("投稿を通報");
   expect(view.querySelector("h1")?.textContent).toBe("四人将棋の掲示板");
   expect(requests).toHaveLength(2);
 });
