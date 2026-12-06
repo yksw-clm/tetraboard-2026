@@ -6,7 +6,7 @@ import {
   type OwnProfileHeader,
   type ProfileHeaderOperation,
 } from "@tetraboard/protocol/profile-header";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppIcon } from "../../shared/ui/AppIcon";
 import { useAccount } from "../account/useAccount";
@@ -34,28 +34,22 @@ function canRestoreActionFocus(origin: Element, editorElement: Element | null) {
 }
 
 type HeaderEditorProps = {
+  viewerRef: string;
+  retaining: boolean;
   currentImage?: string;
   disabled?: boolean;
   onChange: () => void;
   onBusyChange: (busy: boolean) => void;
 };
 
-export function ProfileHeaderEditor(props: HeaderEditorProps) {
-  const { user, sessionViewerRef } = useAccount();
-  const [lastViewer, setLastViewer] = useState(sessionViewerRef);
-  if (sessionViewerRef && sessionViewerRef !== lastViewer) setLastViewer(sessionViewerRef);
-  if (!user?.profileId || user.isGuest || !lastViewer) return null;
-  // A temporary session recheck leaves the editor mounted. A different verified session does not.
-  return <HeaderEditor key={`${user.profileId}:${lastViewer}`} viewerRef={lastViewer} {...props} />;
-}
-
-function HeaderEditor({
+export function ProfileHeaderEditor({
   currentImage,
   disabled,
+  retaining,
   onBusyChange,
   onChange,
   viewerRef,
-}: HeaderEditorProps & { viewerRef: string }) {
+}: HeaderEditorProps): ReactNode {
   const {
     user,
     loading,
@@ -83,7 +77,7 @@ function HeaderEditor({
   const removeButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const actionFocus = useRef<Element>(null);
-  const pickerOrigin = useRef<Element>(null);
+  const pickerPending = useRef<Element>(null);
   const cameraFocus = useRef<Element>(null);
   const attempt = useRef<ProfileHeaderOperation | undefined>(undefined);
   const write = useRef<AbortController | undefined>(undefined);
@@ -91,7 +85,9 @@ function HeaderEditor({
   const preview = useRef<string | undefined>(undefined);
   const serverTime = useRef<{ ms: number; capturedAt: number } | undefined>(undefined);
   const ownBusy = processing || saving;
-  const busy = disabled || ownBusy;
+  const busy = disabled || ownBusy || !ready;
+  const viewChecked = viewCheckedBy === authorized;
+  const actionsBusy = busy || !viewChecked;
   useLayoutEffect(() => {
     onBusyChange(ownBusy);
     return () => onBusyChange(false);
@@ -102,7 +98,7 @@ function HeaderEditor({
 
   useLayoutEffect(() => {
     const origin = actionFocus.current;
-    if (busy || !origin) return;
+    if (actionsBusy || !origin) return;
     actionFocus.current = null;
     if (!canRestoreActionFocus(origin, settings.current)) return;
     if (origin instanceof HTMLButtonElement && origin.isConnected && !origin.disabled) {
@@ -115,15 +111,15 @@ function HeaderEditor({
       removeButton.current ??
       settings.current;
     next?.focus();
-  }, [busy, draft]);
+  }, [actionsBusy, draft]);
 
   useLayoutEffect(() => {
     const origin = cameraFocus.current;
-    if (!origin && !pickerOrigin.current) return;
-    const checked = viewCheckedBy === authorized && authorized();
+    if (!origin && !pickerPending.current) return;
+    const checked = viewChecked && authorized();
     const camera = chooseButton.current;
     if (checked && !camera) {
-      pickerOrigin.current = null;
+      pickerPending.current = null;
       cameraFocus.current = null;
       return;
     }
@@ -201,7 +197,7 @@ function HeaderEditor({
   useEffect(() => {
     const input = fileInput.current;
     const cancelPicker = () => {
-      pickerOrigin.current = null;
+      pickerPending.current = null;
     };
     input?.addEventListener("cancel", cancelPicker);
     return () => {
@@ -222,9 +218,16 @@ function HeaderEditor({
   }
 
   async function prepare(file?: File) {
-    const origin = pickerOrigin.current;
-    pickerOrigin.current = null;
-    if (!file || disabled || write.current) return;
+    const origin = pickerPending.current;
+    pickerPending.current = null;
+    if (
+      !file ||
+      disabled ||
+      write.current ||
+      !view?.canReplace ||
+      (!origin && (!viewChecked || !authorized()))
+    )
+      return;
     if (
       !allowedHeaderImageTypes.includes(file.type) ||
       file.size === 0 ||
@@ -256,7 +259,7 @@ function HeaderEditor({
     if (
       !draft ||
       !view ||
-      disabled ||
+      actionsBusy ||
       !authorized() ||
       write.current ||
       (draft !== "remove" && !view.canReplace)
@@ -357,7 +360,7 @@ function HeaderEditor({
     }
   }
 
-  const showSettings = ready && (view || readFailed || draft || message);
+  const showSettings = (ready || retaining) && (view || readFailed || draft || message);
   return (
     <>
       <input
@@ -397,10 +400,11 @@ function HeaderEditor({
                           view.hasImage || draftSrc ? "別の画像を選ぶ" : "ヘッダー画像を選ぶ"
                         }
                         className={imageActionClasses}
-                        isDisabled={busy}
+                        isDisabled={actionsBusy}
                         onPress={(event) => {
+                          if (!authorized()) return;
                           cameraFocus.current = null;
-                          pickerOrigin.current = event.target;
+                          pickerPending.current = event.target;
                           fileInput.current?.click();
                         }}
                       >
@@ -420,8 +424,9 @@ function HeaderEditor({
                             ? `${imageActionClasses} absolute left-full ml-2`
                             : imageActionClasses
                         }
-                        isDisabled={busy}
+                        isDisabled={actionsBusy}
                         onPress={(event) => {
+                          if (!authorized()) return;
                           actionFocus.current = event.target;
                           selectDraft(view.hasImage ? "remove" : undefined);
                         }}
@@ -451,8 +456,9 @@ function HeaderEditor({
                     type="button"
                     size="compact"
                     appearance="quiet"
-                    isDisabled={busy}
+                    isDisabled={actionsBusy}
                     onPress={(event) => {
+                      if (!authorized()) return;
                       actionFocus.current = event.target;
                       selectDraft();
                     }}
@@ -463,7 +469,7 @@ function HeaderEditor({
                     type="button"
                     size="compact"
                     isPending={saving}
-                    isDisabled={busy || (draft !== "remove" && !view.canReplace)}
+                    isDisabled={actionsBusy || (draft !== "remove" && !view.canReplace)}
                     onPress={(event) => void save(event.target)}
                   >
                     ヘッダー画像を保存
@@ -486,7 +492,10 @@ function HeaderEditor({
                 type="button"
                 size="compact"
                 appearance="quiet"
-                onPress={() => setRefresh((value) => value + 1)}
+                isDisabled={busy}
+                onPress={() => {
+                  if (authorized()) setRefresh((value) => value + 1);
+                }}
               >
                 再試行
               </AppButton>

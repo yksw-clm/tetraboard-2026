@@ -1,5 +1,5 @@
 import { ProfileHeaderImage } from "../profileHeader/ProfileHeaderImage";
-import { useProfileHeader } from "../profileHeader/useProfileHeader";
+import { useProfileHeader, useProfileHeaderSession } from "../profileHeader/useProfileHeader";
 import { SupporterBadge } from "../supporter/SupporterBadge";
 import { useOwnSupporterBadge } from "../supporter/supporterBadges";
 import { SupporterBadgeVisibilitySetting } from "../supporter/SupporterBadgeVisibilitySetting";
@@ -52,7 +52,9 @@ import {
   saveRegistrationReturn,
 } from "./registrationReturn";
 import { useNavigate } from "react-router";
-const ProfileHeaderEditor = lazy(async () => {
+const ProfileHeaderEditor = lazy<
+  typeof import("../profileHeader/ProfileHeaderEditor").ProfileHeaderEditor
+>(async () => {
   const editor = await import("../profileHeader/ProfileHeaderEditor").catch(() => null);
   return { default: editor?.ProfileHeaderEditor ?? (() => null) };
 });
@@ -263,15 +265,14 @@ function AccountProfilePage({
       ? `${user.profileId}:${session.identityGeneration}:${session.generation}:${viewer}`
       : null;
   const badge = useOwnSupporterBadge(badgeScope, viewer);
+  const headerSession = useProfileHeaderSession();
+  const headerOwner = session.profileReconnectPending ? undefined : headerSession.session;
+  const headerViewer = headerOwner?.viewerRef;
+  const headerScope = `${headerViewer ?? ""}:${headerSession.revision}`;
   const header = useProfileHeader(
-    !user.isGuest &&
-      viewer &&
-      !session.loading &&
-      !session.error &&
-      session.isConfirmedSession?.(user)
-      ? (user.profileId ?? null)
-      : null,
-    viewer ?? "",
+    headerOwner?.profileId ?? null,
+    headerScope,
+    headerSession.checking,
   );
   const avatarFrame = useContext(SupporterFrameContext);
   const showGameRatings = !user.isGuest;
@@ -405,14 +406,19 @@ function AccountProfilePage({
           busy={busy || headerBusy}
           onClose={() => setEditing(false)}
         >
-          <Suspense fallback={null}>
-            <ProfileHeaderEditor
-              currentImage={header.src}
-              disabled={busy}
-              onBusyChange={setHeaderBusy}
-              onChange={header.refresh}
-            />
-          </Suspense>
+          {headerViewer && header.available && (
+            <Suspense fallback={null}>
+              <ProfileHeaderEditor
+                key={headerScope}
+                viewerRef={headerViewer}
+                currentImage={header.src}
+                disabled={busy}
+                retaining={headerSession.checking}
+                onBusyChange={setHeaderBusy}
+                onChange={header.refresh}
+              />
+            </Suspense>
+          )}
           <ProfileForm
             user={user}
             setup={false}

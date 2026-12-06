@@ -1,6 +1,13 @@
 // eslint-disable react/globals -- Test probes expose hook values to assertions.
 import { expect, spyOn, test } from "bun:test";
-import { MemoryRouter, Routes, Route, useLocation } from "react-router";
+import {
+  createMemoryRouter,
+  MemoryRouter,
+  RouterProvider,
+  Routes,
+  Route,
+  useLocation,
+} from "react-router";
 import { AccountLayout } from "../src/features/account/AccountSession";
 import { RegistrationCompletion } from "../src/features/account/RegistrationCompletion";
 import { useAccount } from "../src/features/account/useAccount";
@@ -50,6 +57,50 @@ test("focusで認証を再確認し、失敗時にアカウントをゲストへ
   expect(account.user).toBeNull();
   expect(account.error).toBeNull();
 });
+
+test.each([false, true])(
+  "別画面で接続が戻った場合はマイページで中止した本人確認だけを再開する（中止=%s）",
+  async (interrupted) => {
+    const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+    function SessionStatus() {
+      const { loading, user } = useAccount();
+      return <p>{loading ? "本人確認中" : user?.name}</p>;
+    }
+    const router = createMemoryRouter(
+      [
+        {
+          element: <AccountLayout />,
+          children: [
+            { path: "/account", element: <SessionStatus /> },
+            { path: "/users/:handle", element: <SessionStatus /> },
+          ],
+        },
+      ],
+      { initialEntries: ["/account"] },
+    );
+    const view = render(<RouterProvider router={router} />);
+    sessions()[0]!.respond({ user: profile });
+    await flush();
+    if (interrupted) act(() => window.dispatchEvent(new Event("focus")));
+    act(() => window.dispatchEvent(new Event("offline")));
+    if (interrupted) expect(sessions()[1]!.init.signal?.aborted).toBe(true);
+
+    await act(async () => {
+      await router.navigate("/users/@public_player");
+    });
+    act(() => window.dispatchEvent(new Event("online")));
+    if (interrupted) {
+      expect(sessions()).toHaveLength(3);
+      expect(view.textContent).toContain("本人確認中");
+      sessions()[2]!.respond({ user: profile });
+      await flush();
+    } else {
+      expect(sessions()).toHaveLength(1);
+    }
+    expect(view.textContent).not.toContain("本人確認中");
+    expect(view.textContent).toContain(profile.name);
+  },
+);
 
 test("ログアウト中はセッション参照を外し、失敗したら本人確認から取り直す", async () => {
   const sessions = () => requests.filter((request) => request.url === "/api/account/session");
