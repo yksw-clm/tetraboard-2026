@@ -3,11 +3,7 @@ import { useProfileHeader } from "../profileHeader/useProfileHeader";
 import { SupporterBadge } from "../supporter/SupporterBadge";
 import { useOwnSupporterBadge } from "../supporter/supporterBadges";
 import { SupporterBadgeVisibilitySetting } from "../supporter/SupporterBadgeVisibilitySetting";
-import {
-  SupporterAvatarFrameSetting,
-  SupporterCheckoutStatus,
-  SupporterNavigation,
-} from "./ProfileSupporter";
+import { SupporterCheckoutStatus, SupporterNavigation } from "./ProfileSupporter";
 import { useProfileSupporter } from "./useProfileSupporter";
 import { SupporterFrameContext } from "./useSupporterAvatarFrame";
 import {
@@ -330,7 +326,6 @@ function AccountProfilePage({
               </AppButtonLink>
             )}
             <SupporterNavigation offer={supporter.offer} membership={supporter.membership} />
-            {avatarFrame && <SupporterAvatarFrameSetting {...avatarFrame} />}
             {badgeScope && viewer && (
               <SupporterBadgeVisibilitySetting
                 key={badgeScope}
