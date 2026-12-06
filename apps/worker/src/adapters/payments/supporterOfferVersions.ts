@@ -70,6 +70,18 @@ const sandboxOffer: CheckoutOfferVersion = {
     "テスト決済専用。TetraBoard サポーター1契約、月額480円（12か月で5,760円）、カード払いで毎月自動更新。通常解約は期間末、日割り返金なし。退会受付時に資格終了、受付後に確定した決済は返金対象。18歳未満は法定代理人の同意が必要です。確定前にこの画面で入力を訂正するか、サイトへ戻って中止できます。テストカードを使用してください。",
 };
 
+const sandboxBadgeOffer: CheckoutOfferVersion = {
+  ...sandboxOffer,
+  version: "sandbox-2026-12-06-v2",
+  documents: supporterDocumentLinks.map((document) =>
+    document.path === "/privacy" ? { ...document, version: "2026-12-06" } : document,
+  ),
+  benefits: [
+    "継続期間を確認できた場合に、マイページでサポーターバッジと連続月数を表示します。公開プロフィールへの表示は、購入後にマイページで選べます。",
+  ],
+  checkoutText: `${sandboxOffer.checkoutText} サポーターバッジと連続月数は、継続期間が確認できた場合にマイページで表示します。`,
+};
+
 // 本番向けに承認された文面・文書版・提供同意の判定は、版を追加して固定します。
 const approvedLiveOffers: readonly CheckoutOfferVersion[] = [];
 
@@ -84,5 +96,8 @@ export function configuredCheckoutOffer(env: SupporterEnvironment, accountId: st
           offer.channel === "live" && offer.version === env.SUPPORTER_CHECKOUT_OFFER_VERSION,
       ) ?? null
     );
-  return accountId && accountId === env.SUPPORTER_SANDBOX_ACCOUNT_ID ? sandboxOffer : null;
+  if (!accountId || accountId !== env.SUPPORTER_SANDBOX_ACCOUNT_ID) return null;
+  return env.SUPPORTER_CHECKOUT_OFFER_VERSION === sandboxBadgeOffer.version
+    ? sandboxBadgeOffer
+    : sandboxOffer;
 }

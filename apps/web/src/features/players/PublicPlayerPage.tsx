@@ -1,5 +1,7 @@
 import { ProfileHeaderImage } from "../profileHeader/ProfileHeaderImage";
 import { useProfileHeader } from "../profileHeader/useProfileHeader";
+import { SupporterBadge } from "../supporter/SupporterBadge";
+import { usePublicSupporterBadge } from "../supporter/supporterBadges";
 import {
   getPlayerGameRatingsContract,
   avatarFramesHeaders,
@@ -165,7 +167,7 @@ function PublicPlayerContent({
   onModeChange: (mode: RoomMode) => void;
   onUnavailable: () => void;
 }) {
-  const { user, identityGeneration, sessionViewerRef } = useAccount();
+  const { user, identityGeneration, sessionViewerRef, generation } = useAccount();
   const location = useLocation();
   const profile = usePublicPlayerRequest(
     playerProfileApiUrl(target, game, { includeRating: false }),
@@ -208,6 +210,10 @@ function PublicPlayerContent({
   const { src: headerImage } = useProfileHeader(
     leaving ? null : playerProfileId,
     `${identityGeneration ?? ""}:${sessionViewerRef ?? ""}`,
+  );
+  const badgeMonths = usePublicSupporterBadge(
+    leaving ? null : playerProfileId,
+    `${location.pathname}:${generation ?? ""}:${identityGeneration ?? ""}:${sessionViewerRef ?? ""}`,
   );
   const history = usePublicPlayerRequest(
     historyProfileId && !leaving
@@ -261,6 +267,7 @@ function PublicPlayerContent({
           retryProfile={profile.retry}
           recheckProfile={profile.recheck}
           loading={profile.result.status === "loading"}
+          badgeMonths={badgeMonths}
         />
       </AppCard>
       <div className="flex flex-col gap-3">
@@ -341,12 +348,14 @@ function PlayerIdentity({
   retryProfile,
   recheckProfile,
   loading,
+  badgeMonths,
 }: {
   profile: PublicAccountProfile | null;
   winsProfileId?: string;
   retryProfile: () => void;
   recheckProfile: () => void;
   loading: boolean;
+  badgeMonths?: number | null;
 }) {
   return (
     <>
@@ -384,6 +393,7 @@ function PlayerIdentity({
           favoriteGames={profile.favoriteGames}
         />
       )}
+      {profile && badgeMonths != null && <SupporterBadge months={badgeMonths} />}
     </>
   );
 }

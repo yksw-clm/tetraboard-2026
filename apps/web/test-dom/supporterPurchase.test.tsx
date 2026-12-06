@@ -661,6 +661,70 @@ function sessionPage(path = "/supporter") {
   );
 }
 
+test("マイページで本人だけのバッジの期限を守り、公開の明示操作と取得保留中の解除を扱う", async () => {
+  const view = sessionPage("/account");
+  respondSession(0, { ...firstUser, favoriteGames: ["reversi"] });
+  await flush();
+  const visibility = () =>
+    requests.filter(({ url }) => url === "/api/account/supporter/badge-visibility");
+  const initial = {
+    intervalId: "10000000-0000-4000-8000-000000000010",
+    revision: null,
+    enabled: false,
+    viewerRef,
+    supporterBadgeMonths: 123,
+    serverTimeMs: Date.now() - 3_600_000,
+    badgeUntil: new Date(Date.now() - 3_600_000 + 1000).toISOString(),
+  };
+  visibility()[0]!.respond(initial);
+  await flush();
+  expect(
+    view.querySelector('[aria-label="お気に入りゲーム"]')?.nextElementSibling?.textContent,
+  ).toContain("連続123ヶ月");
+  expect(view.textContent).toContain("ログインしていない人にも");
+  expect(visibility()).toHaveLength(1);
+  press(view, "公開する");
+  const enabling = visibility().at(-1)!;
+  expect(JSON.parse(String(enabling.init?.body))).toEqual({
+    intervalId: initial.intervalId,
+    revision: null,
+    enabled: true,
+    viewerRef,
+    consentVersion: "2026-12-06",
+  });
+  enabling.respond({}, 200);
+  await flush();
+  const revision = "10000000-0000-4000-8000-000000000011";
+  visibility()
+    .at(-1)!
+    .respond({ ...initial, revision, enabled: true });
+  await flush();
+  clock.advance(999);
+  expect(view.textContent).toContain("連続123ヶ月");
+  clock.advance(1);
+  await flush();
+  expect(view.textContent).not.toContain("連続123ヶ月");
+  act(() => clock.advance(50_000));
+  visibility()
+    .at(-1)!
+    .respond({
+      ...initial,
+      intervalId: null,
+      revision,
+      enabled: true,
+      supporterBadgeMonths: null,
+      badgeUntil: null,
+    });
+  await flush();
+  press(view, "公開を解除する");
+  const disabling = visibility().at(-1)!;
+  expect(JSON.parse(String(disabling.init?.body))).toMatchObject({
+    intervalId: null,
+    revision,
+    enabled: false,
+  });
+});
+
 test.each([
   ["/supporter", "受付停止"],
   ["/supporter/", "試験対象外"],

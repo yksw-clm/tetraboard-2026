@@ -1,8 +1,6 @@
-import type {
-  PaymentReconciliationErrorKind,
-  SubscriptionLease,
-} from "@tetraboard/context-payments";
+import type { PaymentReconciliationErrorKind } from "@tetraboard/context-payments";
 import type { MatchedStripeAccountBinding } from "./stripeAccountBinding";
+import { stopBadgeHistory } from "./paymentBadgeRestriction";
 
 export const pendingPaymentSql = "requested_gen>reconciled_gen";
 const pendingPageSize = 100;
@@ -78,6 +76,15 @@ export async function confirmMissingPayment(
       .prepare(`UPDATE payment_webhook_events SET processed_at_ms=?
       WHERE subscription_id=? AND processed_at_ms IS NULL AND changes()=1`)
       .bind(nowMs, id),
+    ...stopBadgeHistory(
+      binding,
+      id,
+      nowMs,
+      `EXISTS(SELECT 1 FROM payment_subscriptions
+      WHERE subscription_id=?3 AND match_state='missing' AND missing_confirmed_at_ms=?4
+        AND missing_confirmed_account_id=?1 AND missing_confirmed_gen=?5)`,
+      candidate.requestedGen,
+    ),
   ]);
   return claimed.meta.changes === 1 && confirmed.meta.changes === 1;
 }

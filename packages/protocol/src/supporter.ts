@@ -56,7 +56,35 @@ export type SupporterMembership = {
   cancelAtPeriodEnd: boolean;
   firstPaidAt: string | null;
   viewerRef?: string;
+  supporterBadgeMonths?: number;
 };
+
+export const supporterBadgeMonthsSchema = z.int().nonnegative();
+export const supporterBadgeVisibilityPath = "/account/supporter/badge-visibility";
+export const supporterBadgePlayerPath = "/players/:profileId/supporter-badge";
+export const publicSupporterBadgeSchema = z.strictObject({
+  months: supporterBadgeMonthsSchema.nullable(),
+});
+export const supporterBadgeConsentVersion = "2026-12-06";
+export const supporterBadgeVisibilityLabel = "公開プロフィールにバッジと連続月数を表示";
+export const supporterBadgeConsentText =
+  "ログインしていない人にもサポーターであることと継続月数が見えます。公開はこの連続期間に限られ、いつでも解除できます。";
+const supporterBadgeSelection = z.strictObject({
+  intervalId: z.uuid().nullable(),
+  revision: z.uuid().nullable(),
+  enabled: z.boolean(),
+  viewerRef: z.string().min(1).max(128),
+});
+export const supporterBadgeVisibilitySchema = supporterBadgeSelection.extend({
+  supporterBadgeMonths: supporterBadgeMonthsSchema.nullable(),
+  badgeUntil: z.iso.datetime().nullable(),
+  serverTimeMs: z.int().nonnegative().optional(),
+});
+export const supporterBadgeVisibilityInput = supporterBadgeSelection.extend({
+  consentVersion: z.literal(supporterBadgeConsentVersion),
+});
+export type SupporterBadgeVisibility = z.infer<typeof supporterBadgeVisibilitySchema>;
+export type SupporterBadgeVisibilityInput = z.infer<typeof supporterBadgeVisibilityInput>;
 
 export type SupporterManagement = {
   viewerRef?: string;

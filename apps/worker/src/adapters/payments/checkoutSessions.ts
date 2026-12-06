@@ -83,6 +83,13 @@ function observedCheckoutConflict(before: SessionRow, session: Stripe.Checkout.S
 
 async function invalidateCheckoutResponse(connection: SupporterConnection, previous: SessionRow) {
   if (previous.subscription_id)
-    await saveCheckoutObservation(connection, previous, withoutCheckoutConsent(previous), true);
+    await saveCheckoutObservation(
+      connection,
+      previous,
+      withoutCheckoutConsent(previous),
+      true,
+      undefined,
+      false,
+    );
   return null;
 }

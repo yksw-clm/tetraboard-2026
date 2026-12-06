@@ -1,7 +1,13 @@
 import { hourMs, memberUntilMs } from "../domain/membership";
 import { isCorrelator, matchSubscription } from "../domain/subscription";
 import { PaymentReconciliationError } from "./paymentReconciliationError";
-import type { PaymentProcessor, PaymentStore, SavedSubscription, SubscriptionLease } from "./ports";
+import type {
+  PaymentProcessor,
+  PaymentStore,
+  SavedSubscription,
+  StripeSubscription,
+  SubscriptionLease,
+} from "./ports";
 import {
   ReconciliationBudgetExceeded,
   requireReconciliationBudget,
@@ -59,12 +65,24 @@ async function readSnapshot(
 ) {
   const { hasPrice, correlator, supporterPriceId, ...state } = subscription;
   const record = store.recordPaidSubscriptionInvoice?.bind(store);
+  const recordBadge = store.recordBadgePaymentPeriods?.bind(store);
+  const badgeScan = progress.badgeScan;
+  const livemode = subscription.livemode;
   await scanSubscriptionInvoices(
     {
       processor,
       subscriptionId: id,
       priceId: supporterPriceId,
       budget,
+      badgeScope:
+        recordBadge && badgeScan && hasPrice && isCorrelator(correlator) && livemode !== undefined
+          ? {
+              customerId: subscription.stripeCustomerId,
+              livemode,
+              record: (periods) =>
+                recordBadge(id, lease, subscription, lease.token, periods, now()),
+            }
+          : undefined,
       recordPaidInvoice:
         record && hasPrice && isCorrelator(correlator)
           ? (invoice) => record(id, lease, subscription, invoice, now())
@@ -86,6 +104,11 @@ async function readSnapshot(
     correlator: account ? correlator : null,
     matchState,
     supporterPriceId: hasPrice ? supporterPriceId : null,
+    badgeScan: badgeScan && {
+      scanIds: [...badgeScan.checkpoints, lease.token],
+      invalid: badgeScan.invalid,
+      createdAtMs: subscription.createdAtMs ?? null,
+    },
     memberUntilMs:
       state.checkoutConsent === "pending" || state.checkoutConsent === "unverified"
         ? null
@@ -97,6 +120,24 @@ function retryDelayMs(attempts: number): number {
   return Math.min(hourMs, 60_000 * 2 ** Math.min(attempts, 6));
 }
 
+function startBadgeScan(
+  progress: SubscriptionProgress,
+  subscription: StripeSubscription,
+): SubscriptionProgress {
+  const identity = JSON.stringify([
+    subscription.livemode,
+    subscription.stripeCustomerId,
+    subscription.correlator,
+    subscription.supporterPriceId,
+  ]);
+  if (progress.badgeScan?.identity === identity && Array.isArray(progress.badgeScan.checkpoints))
+    return progress;
+  return {
+    ...startSubscriptionProgress(null, progress.generation),
+    badgeScan: { checkpoints: [], identity, invalid: false },
+  };
+}
+
 async function reconcileWithLease(
   reconciliation: PaymentReconciliation,
   id: string,
@@ -104,15 +145,18 @@ async function reconcileWithLease(
   budget: ReconciliationBudget,
 ): Promise<SavedSubscription | "checkpointed" | "failed" | null> {
   const { store, now } = reconciliation;
-  const progress = startSubscriptionProgress(lease.progress, lease.generation);
+  let progress = startSubscriptionProgress(lease.progress, lease.generation);
   try {
     const subscription = await reconciliation.processor.readSubscription(id, budget, lease);
     if (!(await store.restrictSubscription(id, lease, subscription, now()))) return null;
+    if (store.recordBadgePaymentPeriods) progress = startBadgeScan(progress, subscription);
     const snapshot = await readSnapshot(reconciliation, id, progress, budget, subscription, lease);
     return await store.saveSubscription(id, lease, snapshot, now());
   } catch (error) {
     const stoppedAt = now();
     if (error instanceof ReconciliationBudgetExceeded) {
+      // Later attempts can reuse periods only after this checkpoint commits.
+      progress.badgeScan?.checkpoints.push(lease.token);
       const checkpointed = await store.checkpointSubscription(
         id,
         lease,

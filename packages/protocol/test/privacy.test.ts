@@ -13,7 +13,7 @@ test("公開文書の改定日と同意版を区別し、3文書の署名行と�
     "TetraBoard・運営：chaossi　文書版・改定日：2026-12-03",
   );
   expect(legalDocumentSignature("privacy")).toBe(
-    "TetraBoard・運営：chaossi　文書版・改定日：2026-12-05",
+    "TetraBoard・運営：chaossi　文書版・改定日：2026-12-06",
   );
   expect(legalDocumentSignature("commerce")).toBe("TetraBoard　文書版・改定日：2026-12-03");
 });

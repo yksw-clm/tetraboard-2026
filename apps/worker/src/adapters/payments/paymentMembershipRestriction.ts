@@ -1,6 +1,6 @@
 import type { StripeSubscription, SubscriptionLease } from "@tetraboard/context-payments";
 
-export async function restrictPaymentMembership(
+export function restrictPaymentMembership(
   db: D1Database,
   id: string,
   lease: SubscriptionLease,
@@ -11,7 +11,7 @@ export async function restrictPaymentMembership(
     "EXISTS(SELECT 1 FROM deleted_accounts WHERE id=payment_subscriptions.account_id)";
   const ineligible = `?9 IN ('pending','unverified') OR ?1=0 OR ?2 IN ('unpaid', 'incomplete', 'incomplete_expired') OR ${deleted}`;
   const restricted = `${ineligible} OR ?3 IS NOT NULL OR ?4=1`;
-  const result = await db
+  return db
     .prepare(`UPDATE payment_subscriptions SET
       match_state=CASE WHEN ?1=0 THEN 'wrong_price' WHEN ${deleted} THEN 'deleted_account' ELSE match_state END,
       checkout_consent=CASE WHEN ?9 IN ('pending','unverified') THEN ?9 ELSE checkout_consent END,
@@ -33,7 +33,5 @@ export async function restrictPaymentMembership(
       nowMs,
       lease.generation,
       subscription.checkoutConsent ?? null,
-    )
-    .run();
-  return result.meta.changes === 1;
+    );
 }

@@ -36,7 +36,7 @@ export async function requestDeletion(
     captureProviderRevocations(db, deletion, checked?.strict ?? false),
     ...holds,
     ...(checked ? [consumeSeatedChallenge(db, checked.proof, now)] : []),
-    ...deletionCascadeStatements(db, deletion, reporterHash),
+    ...(await deletionCascadeStatements(env, deletion, reporterHash)),
     ...captureSupporterDeletion(db, deletion, now),
     ...(checked?.strict ? retireLinkedCredentials(db, deletion) : []),
     ...queueDeletionStatements(db, deletion),

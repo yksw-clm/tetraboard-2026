@@ -24,6 +24,7 @@ import {
   supporterPath,
   webRequest,
 } from "./paymentFixtures";
+import { registered } from "./supporterOperationFixtures";
 
 paymentFixtures();
 
@@ -246,6 +247,106 @@ test("Stripe の呼び出しを残り予算で打ち切ったときは、失敗�
     paid_through_ms: null,
   });
 });
+
+test("通常の取得障害でも最後に保存したページから再開し、失敗した試行の期間を混ぜない", async () => {
+  const id = "sub_badge_checkpoint_failure";
+  const start = Date.parse("2032-01-31T00:20:30+09:00");
+  const paidUntil = Date.parse("2032-02-29T00:20:30+09:00");
+  const resumed = paidUntil + 2 * 86_400_000;
+  const end = Date.parse("2032-03-31T00:20:30+09:00");
+  let now = start;
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  const account = await registered();
+  await db
+    .prepare("UPDATE session SET expiresAt=? WHERE userId=?")
+    .bind(new Date(end).toISOString(), account.id)
+    .run();
+  const contract = { ...subscription(id, account.ref), created: start / 1000 };
+  const first = {
+    ...invoice("in_checkpoint_first", [line(id, start / 1000, paidUntil / 1000)]),
+    billing_reason: "subscription_create",
+  };
+  const staleBridge = invoice("in_checkpoint_old", [line(id, paidUntil / 1000, resumed / 1000)]);
+  const actual = invoice("in_checkpoint_new", [line(id, resumed / 1000, end / 1000)]);
+  const cursors: Array<string | null> = [];
+  let phase: "checkpoint" | "fail" | "recover" = "checkpoint";
+  stripeReconciliationHttp((url) => {
+    if (url.pathname !== "/v1/invoices") return Response.json(contract);
+    const after = url.searchParams.get("starting_after");
+    cursors.push(after);
+    if (after === null) return Response.json(list([first], true));
+    if (phase === "checkpoint") {
+      now += subscriptionReconciliationBudgetMs;
+      return Response.json(list([staleBridge], true));
+    }
+    if (phase === "fail") {
+      if (after === first.id) return Response.json(list([staleBridge], true));
+      return Response.json({ error: { type: "api_error" } }, { status: 503 });
+    }
+    return Response.json(list([actual]));
+  });
+  await new D1PaymentStore(db, config.correlationSecret).requestReconciliation(id, start);
+  const reconciler = await verifiedPaymentReconciler();
+  expect(await reconciler.reconcileSubscription(id)).toMatchObject({ failed: false, saved: null });
+  expect(await savedProgress(id)).toMatchObject({ invoiceAfter: first.id });
+  now = resumed;
+  phase = "fail";
+  expect(await reconciler.reconcileSubscription(id)).toMatchObject({ failed: true, saved: null });
+  expect(await savedProgress(id)).toMatchObject({ invoiceAfter: first.id });
+  phase = "recover";
+  expect(await reconciler.reconcileSubscription(id)).toMatchObject({
+    failed: false,
+    saved: { pending: false },
+  });
+  expect(cursors).toEqual([null, first.id, first.id, staleBridge.id, first.id]);
+  const response = await webRequest(supporterPath, { headers: account.headers }).response;
+  expect(await response.json()).toMatchObject({
+    active: true,
+    firstPaidAt: new Date(start).toISOString(),
+    supporterBadgeMonths: 0,
+  });
+});
+
+test.each([0, 1])(
+  "初照合が支払い済み期間の終端から %d ms 後なら猶予の証明に従う",
+  async (delay) => {
+    const id = "sub_badge_grace_boundary";
+    const start = Date.parse("2032-01-31T00:20:30+09:00");
+    const renewal = Date.parse("2032-02-29T00:20:30+09:00");
+    const end = Date.parse("2032-03-31T00:20:30+09:00");
+    let now = renewal + delay;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const account = await registered();
+    await db
+      .prepare("UPDATE session SET expiresAt=? WHERE userId=?")
+      .bind(new Date(end + 86_400_000).toISOString(), account.id)
+      .run();
+    const contract = { ...subscription(id, account.ref), created: start / 1000 };
+    const first = {
+      ...invoice("in_grace_boundary_first", [line(id, start / 1000, renewal / 1000)]),
+      billing_reason: "subscription_create",
+    };
+    const second = invoice("in_grace_boundary_second", [line(id, renewal / 1000, end / 1000)]);
+    second.status_transitions.paid_at = (renewal + 2000) / 1000;
+    const third = invoice("in_grace_boundary_third", [
+      line(id, end / 1000, end / 1000 + 2_592_000),
+    ]);
+    const scenarios = [
+      { at: renewal + delay, paid: [first], months: 1 },
+      { at: renewal + 3000, paid: [second, first], months: 1 },
+      { at: end + 1000, paid: [third, second, first], months: 2 },
+    ];
+    for (const [index, { at, paid, months }] of scenarios.entries()) {
+      now = at;
+      installStripe({ [id]: contract }, { [id]: paid });
+      await completeEvent(subscriptionEvent(`evt_badge_grace_boundary_${index}`, id));
+      const response = await webRequest(supporterPath, { headers: account.headers }).response;
+      const value = await response.json<Record<string, unknown>>();
+      expect(value).toMatchObject({ active: true });
+      expect(value.supporterBadgeMonths).toBe(delay === 0 ? months : undefined);
+    }
+  },
+);
 
 test("7.5秒ずつかかる複数の明細ページを続きから読み、次世代の通知でも途中値を公開しない", async () => {
   const account = await paymentAccount();

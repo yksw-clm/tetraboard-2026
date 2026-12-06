@@ -4,6 +4,7 @@ import {
   type InvoiceLineEvidence,
 } from "../domain/paymentEvidence";
 import { paidCoverage } from "../domain/subscription";
+import type { BadgePaymentPeriod } from "../domain/supporterBadge";
 import type { PaidSubscriptionInvoice, PaymentProcessor } from "./ports";
 import { requireReconciliationBudget, type ReconciliationBudget } from "./reconciliationBudget";
 import type { InvoiceProgress, SubscriptionProgress } from "./subscriptionProgress";
@@ -14,13 +15,37 @@ type InvoiceScan = {
   priceId: string;
   budget: ReconciliationBudget;
   recordPaidInvoice?: (invoice: PaidSubscriptionInvoice) => Promise<void>;
+  badgeScope?: {
+    customerId: string;
+    livemode: boolean;
+    record: (periods: BadgePaymentPeriod[]) => Promise<void>;
+  };
 };
 
-function includeLines(scan: InvoiceScan, invoice: InvoiceProgress, lines: InvoiceLineEvidence[]) {
-  const coverage = paidCoverage(
-    lines.filter((line) => isPaidSubscriptionLine(line, scan.subscriptionId, scan.priceId)),
-    invoice,
+async function includeLines(
+  scan: InvoiceScan,
+  progress: SubscriptionProgress,
+  invoice: InvoiceProgress,
+  lines: InvoiceLineEvidence[],
+) {
+  const matching = lines.filter((line) =>
+    isPaidSubscriptionLine(line, scan.subscriptionId, scan.priceId),
   );
+  const badge = scan.badgeScope;
+  if (badge && progress.badgeScan && matching.length) {
+    if (invoice.customerId !== badge.customerId || invoice.livemode !== badge.livemode) {
+      progress.badgeScan.invalid = true;
+    } else if (invoice.paidAtMs !== undefined) {
+      const paidAtMs = invoice.paidAtMs;
+      const initial = invoice.billingReason === "subscription_create";
+      const periods = matching.flatMap(({ startMs, endMs }) => {
+        const start = Math.max(startMs, paidAtMs);
+        return start < endMs ? [{ startMs: start, endMs, initial }] : [];
+      });
+      if (periods.length) await badge.record(periods);
+    }
+  }
+  const coverage = paidCoverage(matching, invoice);
   invoice.paidThroughMs = coverage.paidThroughMs;
   invoice.firstPaidAtMs = coverage.firstPaidAtMs;
 }
@@ -33,7 +58,8 @@ async function finishInvoice(
   while (invoice.after !== null) {
     requireReconciliationBudget(scan.budget);
     const page = await scan.processor.listInvoiceLines(invoice.id, invoice.after, scan.budget);
-    includeLines(scan, invoice, page.items);
+    if (page.nextAfter === invoice.after) throw new Error("Invoice line cursor did not advance");
+    await includeLines(scan, progress, invoice, page.items);
     invoice.after = page.nextAfter;
   }
   const { paidThroughMs, firstPaidAtMs, paidAtMs, amountPaid, billingReason, finalizedAtMs } =
@@ -69,11 +95,8 @@ export async function scanSubscriptionInvoices(scan: InvoiceScan, progress: Subs
   if (progress.invoice) await finishInvoice(scan, progress, progress.invoice);
   for (;;) {
     requireReconciliationBudget(scan.budget);
-    const page = await scan.processor.listPaidInvoices(
-      scan.subscriptionId,
-      progress.invoiceAfter,
-      scan.budget,
-    );
+    const after = progress.invoiceAfter;
+    const page = await scan.processor.listPaidInvoices(scan.subscriptionId, after, scan.budget);
     for (const invoice of page.items) {
       requireReconciliationBudget(scan.budget);
       if (invoice.subscriptionId === scan.subscriptionId && isPaidSubscriptionInvoice(invoice)) {
@@ -90,10 +113,12 @@ export async function scanSubscriptionInvoices(scan: InvoiceScan, progress: Subs
           subscriptionId: invoice.subscriptionId,
           livemode: invoice.livemode,
         };
+        await includeLines(scan, progress, lineProgress, invoice.lines);
         progress.invoice = lineProgress;
-        includeLines(scan, lineProgress, invoice.lines);
         await finishInvoice(scan, progress, lineProgress);
       } else {
+        if (progress.badgeScan && isPaidSubscriptionInvoice(invoice))
+          progress.badgeScan.invalid = true;
         progress.invoiceAfter = invoice.id;
       }
     }
@@ -101,5 +126,7 @@ export async function scanSubscriptionInvoices(scan: InvoiceScan, progress: Subs
       progress.invoicesComplete = true;
       return;
     }
+    if (page.nextAfter === after || page.nextAfter !== progress.invoiceAfter)
+      throw new Error("Invoice cursor did not advance");
   }
 }

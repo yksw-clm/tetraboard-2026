@@ -1,4 +1,5 @@
 import { withdrawProfileHeaderStatements } from "../../adapters/payments/profileHeaderCleanup";
+import { withdrawSupporterBadgeStatements } from "../../adapters/payments/supporterBadges";
 import { retiredName } from "@tetraboard/context-privacy";
 import type { AuthEnv } from "../../adapters/account/auth";
 import { deactivateDeletedAccountStatements } from "../../adapters/account/deletionWrites";
@@ -15,17 +16,19 @@ import { hideDeletedRoomPlayersStatements } from "../../adapters/room/indexDelet
 import type { DeletionScope } from "../../db/deletionGuard";
 import { feedbackAccountHash } from "./feedbackAccountHash";
 
-export function deletionCascadeStatements(
-  db: D1Database,
+export async function deletionCascadeStatements(
+  env: AuthEnv,
   deletion: DeletionScope,
   reporterHash: string,
 ) {
+  const db = env.APP_DB;
   return [
     hideDeletedFeedbackStatement(db, deletion, reporterHash),
     ...withdrawBoardStatements(db, deletion),
     ...hideDeletedRoomPlayersStatements(db, deletion, retiredName),
     ...queueDeletionImagesStatements(db, deletion),
     ...withdrawProfileHeaderStatements(db, deletion),
+    ...(await withdrawSupporterBadgeStatements(env, deletion)),
     ...retireDeletedAccountClaimStatements(db, deletion),
     ...scrubDeletedAccountRecordsStatements(db, deletion),
     ...deactivateDeletedAccountStatements(db, deletion, retiredName),
@@ -39,7 +42,7 @@ export async function reapplyDeletionCascade(env: AuthEnv, accountId: string) {
     .prepare("SELECT avatarKey FROM user WHERE id=?")
     .bind(accountId)
     .first<string>("avatarKey");
-  const statements = deletionCascadeStatements(db, { accountId }, reporterHash);
+  const statements = await deletionCascadeStatements(env, { accountId }, reporterHash);
   // 完了済みの台帳からは画像キーが消えているため、復元したキーを匿名化前に予約します。
   if (avatarKey && avatarKeyPattern.test(avatarKey))
     statements.unshift(queueRestoredAvatarStatement(db, accountId, avatarKey));

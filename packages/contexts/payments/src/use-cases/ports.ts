@@ -1,6 +1,7 @@
 import type { InvoiceEvidence, InvoiceLineEvidence } from "../domain/paymentEvidence";
 import type { MatchState, MembershipTerm, SubscriptionState } from "../domain/membership";
 import type { PaymentAccount } from "../domain/subscription";
+import type { BadgePaymentPeriod } from "../domain/supporterBadge";
 import type { WebhookReceipt } from "../domain/webhook";
 import type { PaymentReconciliationErrorKind } from "./paymentReconciliationError";
 import type { ReconciliationBudget } from "./reconciliationBudget";
@@ -16,6 +17,9 @@ export type StripeSubscription = SubscriptionState & {
   currentPeriodEndMs: number | null;
   checkoutConsent?: CheckoutConsent;
   checkoutRetry?: boolean;
+  livemode?: boolean;
+  createdAtMs?: number | null;
+  cancelRequestedAtMs?: number | null;
 };
 
 export type SubscriptionSnapshot = SubscriptionState &
@@ -29,6 +33,7 @@ export type SubscriptionSnapshot = SubscriptionState &
     supporterPriceId?: string | null;
     checkoutConsent?: CheckoutConsent;
     checkoutRetry?: boolean;
+    badgeScan?: { scanIds: string[]; invalid: boolean; createdAtMs: number | null };
   };
 
 export type SubscriptionLease = {
@@ -119,6 +124,14 @@ export interface PaymentStore {
     lease: SubscriptionLease,
     subscription: StripeSubscription,
     invoice: PaidSubscriptionInvoice,
+    nowMs: number,
+  ): Promise<void>;
+  recordBadgePaymentPeriods?(
+    id: string,
+    lease: SubscriptionLease,
+    subscription: StripeSubscription,
+    scanId: string,
+    periods: BadgePaymentPeriod[],
     nowMs: number,
   ): Promise<void>;
   checkpointSubscription(

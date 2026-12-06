@@ -89,6 +89,9 @@ export async function clearPayments() {
     db.prepare("DELETE FROM payment_purchase_review_resolutions"),
     db.prepare("DELETE FROM payment_withdrawal_invoices"),
     db.prepare("DELETE FROM payment_invoice_observations"),
+    db.prepare("DELETE FROM payment_badge_history"),
+    db.prepare("DELETE FROM payment_badge_periods"),
+    db.prepare("DELETE FROM supporter_badge_visibility"),
   ]);
 }
 

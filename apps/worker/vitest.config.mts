@@ -64,6 +64,7 @@ export function workerTestConfig(extraBindings: Record<string, string> = {}) {
           d1Databases: {
             APP_DB: "app-tests",
             PAYMENT_TEST_DB: "payment-tests",
+            SUPPORTER_BADGE_LIVE_TEST_DB: "supporter-badge-live-tests",
             PAYMENT_WEBHOOK_BOUNDARY_TEST_DB: "payment-webhook-boundary-tests",
             ADMIN_USERS_TEST_DB: "admin-users-tests",
             OAUTH_CUTOVER_TEST_DB: "oauth-cutover-tests",
