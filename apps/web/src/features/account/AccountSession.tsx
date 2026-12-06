@@ -14,7 +14,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { Navigate, Outlet, useLocation, useNavigationType } from "react-router";
+import { matchPath, Navigate, Outlet, useLocation, useNavigationType } from "react-router";
 import { publicPlayerPagePathPattern, type AccountProfile } from "@tetraboard/protocol";
 import {
   accountRequestGeneration,
@@ -27,6 +27,7 @@ import {
   AccountContext,
   type BoardFocusRecheck,
   type BoardHistory,
+  type SessionFocusRecheck,
   type SupporterSession,
 } from "./useAccount";
 import {
@@ -44,6 +45,8 @@ function accountIdentity(user: AccountProfile | null) {
 }
 
 type RoomEntrySession = Readonly<{ profileId: string; reference: string; guest: boolean }>;
+type FocusRechecks = { account: SessionFocusRecheck; board: BoardFocusRecheck };
+type SessionCheckReason = "focus" | "history" | "profile-reconnect";
 
 function matchesRoomEntrySession(
   session: RoomEntrySession | undefined,
@@ -69,8 +72,10 @@ export function AccountLayout() {
     error: string | null;
     pendingSource: string | null;
     generation: number;
+    profileReconnectPending?: boolean;
     sessionViewerRef?: string;
     supporterSession?: SupporterSession;
+    sessionFocusRecheck?: SessionFocusRecheck;
     boardFocusRecheck?: BoardFocusRecheck;
     boardHistory?: BoardHistory & { locationKey: string };
     roomEntrySessionChanged?: boolean;
@@ -97,8 +102,11 @@ export function AccountLayout() {
   const active = useRef<{
     controller: AbortController;
     promise: Promise<AccountRecoveryResult>;
-    reason?: "focus" | "history";
+    reason?: SessionCheckReason;
+    sessionFocusRecheck?: SessionFocusRecheck;
   } | null>(null);
+  const offline = useRef(navigator.onLine === false);
+  const interruptedCheck = useRef<number>(undefined);
   const recovery = useRef<{ generation: number; promise: Promise<AccountRecoveryResult> } | null>(
     null,
   );
@@ -107,6 +115,7 @@ export function AccountLayout() {
     state.boardHistory?.locationKey === location.key ? state.boardHistory : undefined;
   if (state.boardHistory && !boardHistory) setState({ ...state, boardHistory: undefined });
   const currentLocationKey = useEffectEvent(() => location.key);
+  const onAccountProfile = useEffectEvent(() => Boolean(matchPath("/account", location.pathname)));
   const navigationType = useNavigationType();
   useLayoutEffect(() => {
     if (navigationType === "PUSH" && location.state?.scrollToTop === true) window.scrollTo(0, 0);
@@ -126,7 +135,7 @@ export function AccountLayout() {
         roomEntryRef,
       }: { viewerRef?: string; roomEntryRef?: string } = {},
       roomEntry = false,
-      focusRecheck?: BoardFocusRecheck,
+      focusRechecks?: FocusRechecks,
     ) => {
       const previousUser = userRef.current;
       const sessionLost = preserveSessionLoss && Boolean(previousUser && !user);
@@ -159,9 +168,13 @@ export function AccountLayout() {
         user,
         sessionViewerRef,
         supporterSession,
+        sessionFocusRecheck:
+          supporterSession && previousSession === supporterSession
+            ? focusRechecks?.account
+            : undefined,
         boardFocusRecheck:
           supporterSession && previousSession === supporterSession
-            ? (focusRecheck ?? (roomEntry ? previous.boardFocusRecheck : undefined))
+            ? (focusRechecks?.board ?? (roomEntry ? previous.boardFocusRecheck : undefined))
             : undefined,
         boardHistory: previous.boardHistory,
         roomEntrySessionChanged,
@@ -210,7 +223,7 @@ export function AccountLayout() {
     };
   }, []);
   const verify = useCallback(
-    (source?: string, reason?: "focus" | "history") => {
+    (source?: string, reason?: SessionCheckReason) => {
       if (signingOut.current)
         return Promise.resolve<AccountRecoveryResult>({
           status: "stale",
@@ -222,10 +235,19 @@ export function AccountLayout() {
       const controller = new AbortController();
       confirmed.current = false;
       const previousSession = supporterSessionRef.current;
-      const boardFocusRecheck =
-        reason === "focus" && previousSession
-          ? beginSupporterFocusRecheck(previousSession, performance.now() + accountSessionTimeoutMs)
-          : undefined;
+      let focusRechecks: FocusRechecks | undefined;
+      if (reason === "focus" && previousSession) {
+        const deadline = performance.now() + accountSessionTimeoutMs;
+        const pendingFocus = previous?.sessionFocusRecheck;
+        focusRechecks = {
+          account:
+            pendingFocus?.session === previousSession
+              ? pendingFocus
+              : { session: previousSession, deadline },
+          board: beginSupporterFocusRecheck(previousSession, deadline),
+        };
+      }
+      const sessionFocusRecheck = focusRechecks?.account;
       if (reason !== "focus") {
         supporterSessionRef.current = undefined;
         roomEntrySessionRef.current = undefined;
@@ -233,9 +255,11 @@ export function AccountLayout() {
       setState((previous) => ({
         ...previous,
         loading: true,
+        profileReconnectPending: reason === "profile-reconnect" || previous.profileReconnectPending,
         sessionViewerRef: undefined,
         supporterSession: undefined,
-        boardFocusRecheck,
+        sessionFocusRecheck,
+        boardFocusRecheck: focusRechecks?.board,
         pendingSource: source ?? null,
         error: source ? previous.error : null,
       }));
@@ -244,7 +268,7 @@ export function AccountLayout() {
           const { user, ...session } = await readAccountSessionWithTimeout(controller);
           if (current !== version.current)
             return { status: "stale", generation: accountRequestGeneration() };
-          const generation = confirm(user, true, session, false, boardFocusRecheck);
+          const generation = confirm(user, true, session, false, focusRechecks);
           return { status: user ? "authenticated" : "signed-out", generation };
         } catch {
           if (current !== version.current)
@@ -254,6 +278,8 @@ export function AccountLayout() {
           setState((previous) => ({
             ...previous,
             loading: false,
+            profileReconnectPending: false,
+            sessionFocusRecheck: undefined,
             boardFocusRecheck: undefined,
             pendingSource: null,
             error: "ログイン状態を確認できません。再試行してください。",
@@ -263,7 +289,7 @@ export function AccountLayout() {
           if (active.current?.controller === controller) active.current = null;
         }
       })();
-      active.current = { controller, promise, reason };
+      active.current = { controller, promise, reason, sessionFocusRecheck };
       return promise;
     },
     [confirm],
@@ -328,7 +354,7 @@ export function AccountLayout() {
     [confirm, verify],
   );
   const refresh = useCallback(
-    async (source?: string, reason?: "focus" | "history") => {
+    async (source?: string, reason?: SessionCheckReason) => {
       if (source !== "supporter-session") supporterRecheckUsed.current = false;
       recovery.current = null;
       await verify(source, reason);
@@ -348,6 +374,7 @@ export function AccountLayout() {
       ...previous,
       sessionViewerRef: undefined,
       supporterSession: undefined,
+      sessionFocusRecheck: undefined,
       boardFocusRecheck: undefined,
       generation,
     }));
@@ -404,8 +431,41 @@ export function AccountLayout() {
     // 外部のセッション取得結果を画面へ同期します。
     // eslint-disable-next-line react/set-state-in-effect
     void refresh();
+    const onOffline = () => {
+      offline.current = true;
+      if (!onAccountProfile()) return;
+      const pending = active.current;
+      if (pending) {
+        interruptedCheck.current = ++version.current;
+        active.current = null;
+        pending.controller.abort();
+      }
+      setState((previous) => ({ ...previous, profileReconnectPending: true }));
+    };
+    const onOnline = () => {
+      if (!offline.current) return;
+      offline.current = false;
+      // 別画面に移った場合も、切断で中止した本人確認は完了させます。
+      const resumeInterrupted = interruptedCheck.current === version.current;
+      interruptedCheck.current = undefined;
+      if (onAccountProfile() || resumeInterrupted) {
+        void refresh(undefined, "profile-reconnect");
+      } else {
+        setState((previous) =>
+          previous.profileReconnectPending
+            ? { ...previous, profileReconnectPending: false }
+            : previous,
+        );
+      }
+    };
     const onFocus = () => {
-      if (active.current?.reason !== "history") void refresh(undefined, "focus");
+      const reason = active.current?.reason;
+      if (reason === "history" || reason === "profile-reconnect") return;
+      if (offline.current && onAccountProfile()) {
+        if (navigator.onLine !== false) onOnline();
+        return;
+      }
+      void refresh(undefined, "focus");
     };
     const onPageHide = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
@@ -436,6 +496,8 @@ export function AccountLayout() {
     };
     window.addEventListener(accountPrivacyEvent, onPrivacy);
     window.addEventListener("focus", onFocus);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", onPageShow);
     const requests = version;
@@ -448,6 +510,8 @@ export function AccountLayout() {
       advanceAccountRequestGeneration();
       window.removeEventListener(accountPrivacyEvent, onPrivacy);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("pageshow", onPageShow);
     };

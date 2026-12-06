@@ -1,5 +1,5 @@
 import { ProfileHeaderImage } from "../profileHeader/ProfileHeaderImage";
-import { useProfileHeader } from "../profileHeader/useProfileHeader";
+import { useProfileHeader, useProfileHeaderSession } from "../profileHeader/useProfileHeader";
 import { SupporterBadge } from "../supporter/SupporterBadge";
 import { usePublicSupporterBadge } from "../supporter/supporterBadges";
 import {
@@ -167,7 +167,7 @@ function PublicPlayerContent({
   onModeChange: (mode: RoomMode) => void;
   onUnavailable: () => void;
 }) {
-  const { user, identityGeneration, sessionViewerRef, generation } = useAccount();
+  const { user, loading, error, identityGeneration, sessionViewerRef, generation } = useAccount();
   const location = useLocation();
   const profile = usePublicPlayerRequest(
     playerProfileApiUrl(target, game, { includeRating: false }),
@@ -207,9 +207,14 @@ function PublicPlayerContent({
   const historyProfileId = player?.profileId ?? legacyProfileId;
   const ratingsRequestId = ratingProfileId ?? legacyProfileId;
   const leaving = ownProfile || redirectToCanonical;
+  const headerSession = useProfileHeaderSession();
+  const waitingForViewer =
+    headerSession.historyPending ||
+    (user && !user.isGuest && (loading || error) && !headerSession.checking);
   const { src: headerImage } = useProfileHeader(
-    leaving ? null : playerProfileId,
-    `${identityGeneration ?? ""}:${sessionViewerRef ?? ""}`,
+    leaving || waitingForViewer ? null : playerProfileId,
+    `${identityGeneration ?? ""}:${headerSession.session?.viewerRef ?? sessionViewerRef ?? ""}:${headerSession.revision}`,
+    headerSession.session ? headerSession.checking : undefined,
   );
   const badgeMonths = usePublicSupporterBadge(
     leaving ? null : playerProfileId,

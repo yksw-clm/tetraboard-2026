@@ -1157,9 +1157,13 @@ test("公開ヘッダーを再照合し、同じ版の再転送を避けて60秒
   expect(header()).toBeNull();
   expect(view.querySelector("h1")?.textContent).toBe("公開プレイヤー");
 
+  act(() => window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })));
   act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
   expect(header()).toBeNull();
+  expect(metadata()[2]!.init.signal?.aborted).toBe(true);
   metadata()[2]!.respond({ imageUrl });
+  session().respond({ user: null });
+  await flush();
   metadata()[3]!.respond({}, 404);
   await flush();
   expect(header()).toBeNull();
@@ -1192,4 +1196,83 @@ test("公開プロフィールが切り替わると前の画像の遅着を破�
   await flush();
   expect(view.querySelector('img[alt="プロフィールのヘッダー画像"]')).toBeNull();
   expect(view.querySelector("h1")?.textContent).toBe("移動先のプレイヤー");
+});
+
+test("ログイン済みの公開プロフィールで履歴復元後も同じ閲覧セッションの通常focusを区別する", async () => {
+  const { view } = open(usernamePath);
+  const user = { ...signedIn, profileId: viewerId };
+  const viewer = { "X-Supporter-Viewer-Ref": "abcdefghijklmnopqrstuv" };
+  const metadataPath = `/api${pagePath}/header`;
+  const imageUrl = `${metadataPath}/30000000-0000-4000-8000-000000000003`;
+  const metadata = () => requests.filter(({ url }) => url === metadataPath);
+  const images = () => requests.filter(({ url }) => url === imageUrl);
+  const image = () => view.querySelector<HTMLImageElement>('[alt="プロフィールのヘッダー画像"]');
+  async function confirmImage() {
+    metadata().at(-1)!.respond({ imageUrl });
+    await flush();
+    images().at(-1)!.respond("saved", 200, { "Content-Type": "image/webp" });
+    await flush();
+    expect(image()?.src).toStartWith("blob:");
+  }
+
+  session().respond({ user }, 200, viewer);
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  await confirmImage();
+  const original = image()?.src;
+
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(image()?.src).toBe(original);
+  expect(metadata()).toHaveLength(1);
+  session().respond({ user }, 200, viewer);
+  await flush();
+  metadata()[1]!.respond({ imageUrl });
+  await flush();
+  expect(images()).toHaveLength(1);
+  expect(image()?.src).toBe(original);
+
+  act(() => window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })));
+  expect(image()).toBeNull();
+  act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+  expect(image()).toBeNull();
+  expect(metadata()).toHaveLength(2);
+  session().respond({ user }, 200, viewer);
+  await flush();
+  await confirmImage();
+  expect(images()).toHaveLength(2);
+  const restored = image()?.src;
+  expect(restored).not.toBe(original);
+
+  clock.advance(11_000);
+  act(() => window.dispatchEvent(new Event("focus")));
+  session().respond({ user }, 200, viewer);
+  await flush();
+  metadata()[3]!.respond({ imageUrl });
+  await flush();
+  clock.advance(11_000);
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(image()?.src).toBe(restored);
+  expect(metadata()).toHaveLength(4);
+  session().respond({ user }, 200, { "X-Supporter-Viewer-Ref": "ABCDEFGHIJKLMNOPQRSTUV" });
+  await flush();
+  expect(image()).toBeNull();
+  await confirmImage();
+  expect(images()).toHaveLength(3);
+
+  const replacement = { "X-Supporter-Viewer-Ref": "ABCDEFGHIJKLMNOPQRSTUV" };
+  const confirmedSrc = image()?.src;
+  act(() => window.dispatchEvent(new Event("focus")));
+  const firstFocus = session();
+  clock.advance(5_000);
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(firstFocus.init.signal?.aborted).toBe(true);
+  expect(image()?.src).toBe(confirmedSrc);
+  clock.advance(5_000);
+  expect(image()).toBeNull();
+  session().respond({ user }, 200, replacement);
+  await flush();
+  expect(image()).toBeNull();
+  await confirmImage();
+  expect(images()).toHaveLength(4);
 });

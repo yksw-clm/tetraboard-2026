@@ -6,14 +6,17 @@ import {
   type OwnProfileHeader,
   type ProfileHeaderOperation,
 } from "@tetraboard/protocol/profile-header";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AppButton } from "../../shared/ui/AppButton";
+import { AppIcon } from "../../shared/ui/AppIcon";
 import { useAccount } from "../account/useAccount";
 import { ProfileHeaderImage } from "./ProfileHeaderImage";
 
 const path = `/api${profileHeaderAccountPath}`;
 const requestTimeout = 15_000;
 const allowedHeaderImageTypes = ["image/jpeg", "image/png", "image/webp"];
+const imageActionClasses =
+  "size-11 min-h-11 rounded-full border-0 bg-black/50 p-0 text-white enabled:hover:bg-black/65 enabled:hover:text-white data-[hovered=true]:bg-black/65 data-[hovered=true]:text-white";
 type Draft = { image: Blob; src: string } | "remove";
 
 function readServerTime(response: Response) {
@@ -21,29 +24,32 @@ function readServerTime(response: Response) {
   return Number.isFinite(ms) ? { ms, capturedAt: performance.now() } : undefined;
 }
 
+function canRestoreActionFocus(origin: Element, editorElement: Element | null) {
+  const { activeElement, body } = origin.ownerDocument;
+  return (
+    activeElement === origin ||
+    activeElement === body ||
+    activeElement === editorElement?.closest('[role="dialog"]')
+  );
+}
+
 type HeaderEditorProps = {
+  viewerRef: string;
+  retaining: boolean;
   currentImage?: string;
   disabled?: boolean;
   onChange: () => void;
   onBusyChange: (busy: boolean) => void;
 };
 
-export function ProfileHeaderEditor(props: HeaderEditorProps) {
-  const { user, sessionViewerRef } = useAccount();
-  const [lastViewer, setLastViewer] = useState(sessionViewerRef);
-  if (sessionViewerRef && sessionViewerRef !== lastViewer) setLastViewer(sessionViewerRef);
-  if (!user?.profileId || user.isGuest || !lastViewer) return null;
-  // A temporary session recheck leaves the editor mounted. A different verified session does not.
-  return <HeaderEditor key={`${user.profileId}:${lastViewer}`} viewerRef={lastViewer} {...props} />;
-}
-
-function HeaderEditor({
+export function ProfileHeaderEditor({
   currentImage,
   disabled,
+  retaining,
   onBusyChange,
   onChange,
   viewerRef,
-}: HeaderEditorProps & { viewerRef: string }) {
+}: HeaderEditorProps): ReactNode {
   const {
     user,
     loading,
@@ -58,6 +64,7 @@ function HeaderEditor({
     [ready, isConfirmedSession, user],
   );
   const [view, setView] = useState<OwnProfileHeader>();
+  const [viewCheckedBy, setViewCheckedBy] = useState<typeof authorized>();
   const [readFailed, setReadFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [draft, setDraft] = useState<Draft>();
@@ -65,26 +72,80 @@ function HeaderEditor({
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ kind: "error" | "success"; text: string }>();
   const fileInput = useRef<HTMLInputElement>(null);
+  const settings = useRef<HTMLFieldSetElement>(null);
+  const chooseButton = useRef<HTMLButtonElement>(null);
+  const removeButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const actionFocus = useRef<Element>(null);
+  const pickerPending = useRef<Element>(null);
+  const cameraFocus = useRef<Element>(null);
   const attempt = useRef<ProfileHeaderOperation | undefined>(undefined);
   const write = useRef<AbortController | undefined>(undefined);
   const conversion = useRef(0);
   const preview = useRef<string | undefined>(undefined);
   const serverTime = useRef<{ ms: number; capturedAt: number } | undefined>(undefined);
   const ownBusy = processing || saving;
+  const busy = disabled || ownBusy || !ready;
+  const viewChecked = viewCheckedBy === authorized;
+  const actionsBusy = busy || !viewChecked;
   useLayoutEffect(() => {
     onBusyChange(ownBusy);
     return () => onBusyChange(false);
   }, [onBusyChange, ownBusy]);
   const draftSrc = draft && draft !== "remove" ? draft.src : undefined;
+  const imageSrc = view?.canReplace && draft !== "remove" ? (draftSrc ?? currentImage) : undefined;
+  const showRemove = draft !== "remove" && (view?.hasImage || (view?.canReplace && !!draftSrc));
+
+  useLayoutEffect(() => {
+    const origin = actionFocus.current;
+    if (actionsBusy || !origin) return;
+    actionFocus.current = null;
+    if (!canRestoreActionFocus(origin, settings.current)) return;
+    if (origin instanceof HTMLButtonElement && origin.isConnected && !origin.disabled) {
+      origin.focus({ preventScroll: true });
+      return;
+    }
+    const next =
+      (draft === "remove" ? cancelButton.current : null) ??
+      chooseButton.current ??
+      removeButton.current ??
+      settings.current;
+    next?.focus();
+  }, [actionsBusy, draft]);
+
+  useLayoutEffect(() => {
+    const origin = cameraFocus.current;
+    if (!origin && !pickerPending.current) return;
+    const checked = viewChecked && authorized();
+    const camera = chooseButton.current;
+    if (checked && !camera) {
+      pickerPending.current = null;
+      cameraFocus.current = null;
+      return;
+    }
+    if (!origin) return;
+    if (!canRestoreActionFocus(origin, fileInput.current)) {
+      cameraFocus.current = null;
+      return;
+    }
+    // 再確認後の資格を取得するまで、再描画されたカメラへは戻しません。
+    if (busy || !checked) return;
+    cameraFocus.current = null;
+    camera?.focus({ preventScroll: true });
+  });
 
   useEffect(() => {
     if (!ready) return;
     let active = true;
     const controller = new AbortController();
+    function finishRead(next?: OwnProfileHeader) {
+      setViewCheckedBy(() => authorized);
+      setView(next);
+    }
     const timer = setTimeout(() => {
       controller.abort();
       if (active && authorized()) {
-        setView(undefined);
+        finishRead();
         setReadFailed(true);
       }
     }, requestTimeout);
@@ -97,12 +158,12 @@ function HeaderEditor({
         });
         if (!active || !authorized() || controller.signal.aborted) return;
         if (response.status === 404) {
-          setView(undefined);
+          finishRead();
           setReadFailed(false);
           return;
         }
         if (response.status === 401) {
-          setView(undefined);
+          finishRead();
           recheckSupporterSession?.();
           return;
         }
@@ -110,16 +171,16 @@ function HeaderEditor({
         const next = ownProfileHeaderSchema.parse(await response.json());
         if (!active || !authorized() || controller.signal.aborted) return;
         if (next.viewerRef !== viewerRef) {
-          setView(undefined);
+          finishRead();
           recheckSupporterSession?.();
           return;
         }
         serverTime.current = readServerTime(response) ?? serverTime.current;
-        setView(next);
+        finishRead(next);
         setReadFailed(false);
       } catch {
         if (active && authorized()) {
-          setView(undefined);
+          finishRead();
           setReadFailed(true);
         }
       } finally {
@@ -133,15 +194,20 @@ function HeaderEditor({
     };
   }, [authorized, ready, recheckSupporterSession, refresh, viewerRef]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const input = fileInput.current;
+    const cancelPicker = () => {
+      pickerPending.current = null;
+    };
+    input?.addEventListener("cancel", cancelPicker);
+    return () => {
+      input?.removeEventListener("cancel", cancelPicker);
       conversion.current++;
       write.current?.abort();
       write.current = undefined;
       if (preview.current) URL.revokeObjectURL(preview.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   function selectDraft(next?: Draft) {
     if (preview.current) URL.revokeObjectURL(preview.current);
@@ -152,7 +218,16 @@ function HeaderEditor({
   }
 
   async function prepare(file?: File) {
-    if (!file || disabled || write.current) return;
+    const origin = pickerPending.current;
+    pickerPending.current = null;
+    if (
+      !file ||
+      disabled ||
+      write.current ||
+      !view?.canReplace ||
+      (!origin && (!viewChecked || !authorized()))
+    )
+      return;
     if (
       !allowedHeaderImageTypes.includes(file.type) ||
       file.size === 0 ||
@@ -162,6 +237,7 @@ function HeaderEditor({
       return;
     }
     const selected = ++conversion.current;
+    if (origin && canRestoreActionFocus(origin, fileInput.current)) cameraFocus.current = origin;
     setMessage(undefined);
     setProcessing(true);
     try {
@@ -179,11 +255,11 @@ function HeaderEditor({
     }
   }
 
-  async function save() {
+  async function save(focusOrigin: Element) {
     if (
       !draft ||
       !view ||
-      disabled ||
+      actionsBusy ||
       !authorized() ||
       write.current ||
       (draft !== "remove" && !view.canReplace)
@@ -205,6 +281,7 @@ function HeaderEditor({
     if (draft !== "remove") data.set("image", draft.image, "header.webp");
     const controller = new AbortController();
     write.current = controller;
+    actionFocus.current = focusOrigin;
     const current = () =>
       write.current === controller && !controller.signal.aborted && authorized();
     const failed = () =>
@@ -283,8 +360,7 @@ function HeaderEditor({
     }
   }
 
-  const showSettings = ready && (view || readFailed || draft || message);
-  const busy = disabled || ownBusy;
+  const showSettings = (ready || retaining) && (view || readFailed || draft || message);
   return (
     <>
       <input
@@ -298,18 +374,74 @@ function HeaderEditor({
         }}
       />
       {showSettings && (
-        <fieldset className="mb-6 flex min-w-0 flex-col gap-3 rounded-lg border border-line p-3">
-          <legend className="px-1 font-semibold">ヘッダー画像</legend>
-          <p className="text-sm text-muted">
-            資格がある間は、マイページと公開プロフィールに表示されます。ログインしていない人にも画像が見え、サポーターであることが分かります。
-            資格が終わると非公開になります。最新の1枚は自分で削除するか退会するまで保存され、資格が戻ると自動で再公開されます。
-          </p>
+        <fieldset
+          ref={settings}
+          tabIndex={-1}
+          className="mb-6 flex min-w-0 flex-col gap-3 rounded-lg border border-line p-3"
+        >
+          <legend className="px-1 font-semibold">
+            ヘッダー画像
+            <span className="ml-2 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+              Premium
+            </span>
+          </legend>
           {view && (
             <>
-              {draft === "remove" ? (
+              {(view.canReplace || showRemove) && (
+                <div className="relative aspect-[4/1] w-full rounded-lg bg-surface-muted">
+                  <ProfileHeaderImage src={imageSrc} preview />
+                  <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2">
+                    {view.canReplace && (
+                      <AppButton
+                        ref={chooseButton}
+                        type="button"
+                        appearance="quiet"
+                        aria-label={
+                          view.hasImage || draftSrc ? "別の画像を選ぶ" : "ヘッダー画像を選ぶ"
+                        }
+                        className={imageActionClasses}
+                        isDisabled={actionsBusy}
+                        onPress={(event) => {
+                          if (!authorized()) return;
+                          cameraFocus.current = null;
+                          pickerPending.current = event.target;
+                          fileInput.current?.click();
+                        }}
+                      >
+                        <AppIcon name="camera" className="size-6" />
+                      </AppButton>
+                    )}
+                    {showRemove && (
+                      <AppButton
+                        ref={removeButton}
+                        type="button"
+                        appearance="quiet"
+                        aria-label={
+                          view.hasImage ? "ヘッダー画像を削除" : "プレビュー画像を取り消す"
+                        }
+                        className={
+                          view.canReplace
+                            ? `${imageActionClasses} absolute left-full ml-2`
+                            : imageActionClasses
+                        }
+                        isDisabled={actionsBusy}
+                        onPress={(event) => {
+                          if (!authorized()) return;
+                          actionFocus.current = event.target;
+                          selectDraft(view.hasImage ? "remove" : undefined);
+                        }}
+                      >
+                        <AppIcon name="close" className="size-6" />
+                      </AppButton>
+                    )}
+                  </div>
+                </div>
+              )}
+              {view.canReplace && (
+                <p className="text-sm text-muted">JPEG・PNG・WebP（5 MiB以下）</p>
+              )}
+              {draft === "remove" && (
                 <p className="text-sm">保存するとヘッダー画像を削除します。</p>
-              ) : (
-                <ProfileHeaderImage src={draftSrc ?? currentImage} preview />
               )}
               {view.hasImage && !view.canReplace && (
                 <p className="text-sm">保存済みの画像は非公開です。ここから削除できます。</p>
@@ -317,52 +449,33 @@ function HeaderEditor({
               {!view.canReplace && !view.hasImage && (
                 <p className="text-sm">画像を設定できるのはサポーターの資格がある間です。</p>
               )}
-              <div className="flex flex-wrap gap-2">
-                {view.canReplace && (
+              {draft && (
+                <div className="flex flex-wrap gap-2">
                   <AppButton
-                    type="button"
-                    size="compact"
-                    appearance="secondary"
-                    isDisabled={busy}
-                    onPress={() => fileInput.current?.click()}
-                  >
-                    {view.hasImage || draftSrc ? "別の画像を選ぶ" : "ヘッダー画像を選ぶ"}
-                  </AppButton>
-                )}
-                {view.hasImage && draft !== "remove" && (
-                  <AppButton
+                    ref={cancelButton}
                     type="button"
                     size="compact"
                     appearance="quiet"
-                    isDisabled={busy}
-                    onPress={() => selectDraft("remove")}
+                    isDisabled={actionsBusy}
+                    onPress={(event) => {
+                      if (!authorized()) return;
+                      actionFocus.current = event.target;
+                      selectDraft();
+                    }}
                   >
-                    ヘッダー画像を削除
+                    画像の変更を取り消す
                   </AppButton>
-                )}
-                {draft && (
-                  <>
-                    <AppButton
-                      type="button"
-                      size="compact"
-                      appearance="quiet"
-                      isDisabled={busy}
-                      onPress={() => selectDraft()}
-                    >
-                      画像の変更を取り消す
-                    </AppButton>
-                    <AppButton
-                      type="button"
-                      size="compact"
-                      isPending={saving}
-                      isDisabled={busy || (draft !== "remove" && !view.canReplace)}
-                      onPress={() => void save()}
-                    >
-                      ヘッダー画像を保存
-                    </AppButton>
-                  </>
-                )}
-              </div>
+                  <AppButton
+                    type="button"
+                    size="compact"
+                    isPending={saving}
+                    isDisabled={actionsBusy || (draft !== "remove" && !view.canReplace)}
+                    onPress={(event) => void save(event.target)}
+                  >
+                    ヘッダー画像を保存
+                  </AppButton>
+                </div>
+              )}
             </>
           )}
           {processing && (
@@ -379,7 +492,10 @@ function HeaderEditor({
                 type="button"
                 size="compact"
                 appearance="quiet"
-                onPress={() => setRefresh((value) => value + 1)}
+                isDisabled={busy}
+                onPress={() => {
+                  if (authorized()) setRefresh((value) => value + 1);
+                }}
               >
                 再試行
               </AppButton>
