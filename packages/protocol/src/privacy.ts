@@ -1,5 +1,6 @@
 import { publicRecordNotice } from "./legalConsent";
 import { legalPages, type LegalDocumentKind } from "./legalPages";
+import { supporterServiceName } from "./supporter";
 
 export { legalVersion, legalAcknowledgement, publicRecordNotice } from "./legalConsent";
 export const analyticsRetentionMs = 90 * 86400000;
@@ -12,6 +13,7 @@ type LegalSection = readonly [
 
 export type LegalDocument = {
   title: string;
+  version: string;
   revisedOn: string;
   sections: readonly LegalSection[];
 };
@@ -19,6 +21,7 @@ export type LegalDocument = {
 export const legalDocuments = {
   privacy: {
     title: legalPages.privacy.label,
+    version: "2026-12-06-r2",
     revisedOn: "2026-12-06",
     sections: [
       [
@@ -70,8 +73,8 @@ export const legalDocuments = {
         "認証にGoogle・Discord、配信とデータ・画像の保存と利用状況の計測にCloudflareを利用します。これらのサービスの処理に伴い、日本国外で情報が取り扱われる場合があります。各提供者のポリシーと契約に従って委託し、通信の暗号化、管理者権限の制限などの対策を行います。Googleから取得した情報は説明したログイン・本人確認等の用途に限定し、必要最小限の権限を求めます。取得情報を広告目的に販売・提供しません。",
       ],
       [
-        "サポーターの決済（受付開始前）",
-        "有料のTetraBoard サポーターは、現在お申し込みを受け付けていません。受付を始めたら、決済にはStripeの決済画面を利用します。カード情報はStripeの画面に入力していただき、TetraBoardのサーバーと画面はカード番号やセキュリティコードを受け取りません。棋譜・戦績・レートなどのゲーム情報、公開プロフィール、Google・Discordの認証情報とそこから取得したメールアドレス、利用計測の情報はStripeに送りません。Stripeが取り扱う情報、TetraBoardが保持する決済の記録とその保存期間、日本国外での取扱いなどは、受付を始める前にこのポリシーに記載してお知らせします。Stripeへの情報の提供に同意が必要な場合は、提供する前に同意をお願いします。",
+        `${supporterServiceName}の決済（受付開始前）`,
+        `${supporterServiceName}は、現在お申し込みを受け付けていません。受付を始めたら、決済にはStripeの決済画面を利用します。カード情報はStripeの画面に入力していただき、TetraBoardのサーバーと画面はカード番号やセキュリティコードを受け取りません。棋譜・戦績・レートなどのゲーム情報、公開プロフィール、Google・Discordの認証情報とそこから取得したメールアドレス、利用計測の情報はStripeに送りません。Stripeが取り扱う情報、TetraBoardが保持する決済の記録とその保存期間、日本国外での取扱いなどは、受付を始める前にこのポリシーに記載してお知らせします。Stripeへの情報の提供に同意が必要な場合は、提供する前に同意をお願いします。`,
       ],
       [
         "退会と削除",
@@ -89,7 +92,8 @@ export const legalDocuments = {
   },
   terms: {
     title: legalPages.terms.label,
-    revisedOn: "2026-12-03",
+    version: "2026-12-06",
+    revisedOn: "2026-12-06",
     sections: [
       [
         "利用条件",
@@ -124,8 +128,8 @@ export const legalDocuments = {
         "認証情報を安全に管理してください。退会は「アカウント設定」の「アカウントを削除」から、登録方法による再認証と確認を行います。在室中は退室が必要で、退室時の勝敗は各ゲームのルールに従います。退会後は旧名・画像・本人参照を除去した棋譜と結果を保持し、相手の履歴・戦績を維持します。掲示板の本人の投稿・返信は本文を消して「削除された投稿」として扱い、本人が押したいいねを消します。退会したアカウントの履歴・バッジを復元しません。削除対象と進捗・例外はプライバシーポリシーを参照してください。",
       ],
       [
-        "TetraBoard サポーター",
-        "TetraBoard サポーターは、希望する方が申し込める月額480円（支払総額）の有料サービスで、現在はお申し込みを受け付けていません。受付を始める前に、特典の内容や提供の時期などをこの規約と特定商取引法に基づく表記に記載し、お知らせでご案内します。無料で利用できる機能は、申し込まなくても引き続き利用できます。お申し込みにはGoogleまたはDiscordと連携したアカウントが必要で、1つのアカウントにつき同時に1つの契約まで利用できます。お申し込みの前に契約の条件を確認していただきます。18歳未満の方は、この契約と毎月の支払いについて保護者の同意を得てください。支払いはクレジットカードで、解約するまで1か月ごとに自動で更新します。解約はいつでもでき、支払い済みの期間の終わりまで特典を利用できます。日割りの返金はありません。本人が退会した場合は、退会の受付時に契約を終了し、特典も利用できなくなります。自己都合による残りの期間の料金は原則として返金しませんが、退会の受付後に確定した決済は全額を返金します。運営の事情で特典を提供できない場合や誤った請求は、自己都合の解約・退会とは区別して対応します。これらの定めは、法令上認められる取消し・解除などの権利を制限しません。販売条件の詳細は特定商取引法に基づく表記をご覧ください。",
+        supporterServiceName,
+        `${supporterServiceName}は、希望する方が申し込める月額480円（支払総額）の有料サービスで、現在はお申し込みを受け付けていません。受付を始める前に、特典の内容や提供の時期などをこの規約と特定商取引法に基づく表記に記載し、お知らせでご案内します。無料で利用できる機能は、申し込まなくても引き続き利用できます。お申し込みにはGoogleまたはDiscordと連携したアカウントが必要で、1つのアカウントにつき同時に1つの契約まで利用できます。お申し込みの前に契約の条件を確認していただきます。18歳未満の方は、この契約と毎月の支払いについて保護者の同意を得てください。支払いはクレジットカードで、解約するまで1か月ごとに自動で更新します。解約はいつでもでき、支払い済みの期間の終わりまで特典を利用できます。日割りの返金はありません。本人が退会した場合は、退会の受付時に契約を終了し、特典も利用できなくなります。自己都合による残りの期間の料金は原則として返金しませんが、退会の受付後に確定した決済は全額を返金します。運営の事情で特典を提供できない場合や誤った請求は、自己都合の解約・退会とは区別して対応します。これらの定めは、法令上認められる取消し・解除などの権利を制限しません。販売条件の詳細は特定商取引法に基づく表記をご覧ください。`,
         { label: legalPages.commerce.label, href: legalPages.commerce.path },
       ],
       [
@@ -140,11 +144,12 @@ export const legalDocuments = {
   },
   commerce: {
     title: legalPages.commerce.label,
-    revisedOn: "2026-12-03",
+    version: "2026-12-06",
+    revisedOn: "2026-12-06",
     sections: [
       [
         "お申し込みの受付状況",
-        "TetraBoard サポーターは、現在お申し込みを受け付けていません。この表記は、受付を始める前に販売条件をお知らせするためのものです。受付を始めるときは、サイト内のお知らせでご案内します。特典の内容や提供の時期など、ここに記載していない事項は、受付を始める前にこのページに記載します。",
+        `${supporterServiceName}は、現在お申し込みを受け付けていません。この表記は、受付を始める前に販売条件をお知らせするためのものです。受付を始めるときは、サイト内のお知らせでご案内します。特典の内容や提供の時期など、ここに記載していない事項は、受付を始める前にこのページに記載します。`,
       ],
       [
         "販売事業者・所在地・電話番号",
@@ -163,7 +168,7 @@ export const legalDocuments = {
       ],
       [
         "サービスの名称と内容",
-        "TetraBoard サポーター。希望する方が申し込める月額制の有料サービスです。1つのアカウントにつき、同時に1つの契約まで利用できます。無料で利用できる機能は、申し込まなくても引き続き利用できます。",
+        `${supporterServiceName}。希望する方が申し込める月額制の有料サービスです。1つのアカウントにつき、同時に1つの契約まで利用できます。無料で利用できる機能は、申し込まなくても引き続き利用できます。`,
       ],
       [
         "販売価格",
@@ -203,5 +208,8 @@ export const legalDocuments = {
 
 export function legalDocumentSignature(kind: LegalDocumentKind): string {
   const attribution = kind === "commerce" ? "TetraBoard" : "TetraBoard・運営：chaossi";
-  return `${attribution}　文書版・改定日：${legalDocuments[kind].revisedOn}`;
+  const { version, revisedOn } = legalDocuments[kind];
+  return version === revisedOn
+    ? `${attribution}　文書版・改定日：${revisedOn}`
+    : `${attribution}　文書版：${version}　改定日：${revisedOn}`;
 }
