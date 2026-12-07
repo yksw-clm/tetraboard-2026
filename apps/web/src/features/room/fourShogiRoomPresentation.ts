@@ -1,4 +1,9 @@
-import { createInitialState, sides, type Side, type FourShogiState } from "@tetraboard/four-shogi";
+import {
+  createInitialState,
+  sides,
+  type Side,
+  type FourShogiState,
+} from "@tetraboard/four-shogi/game";
 import type {
   FourShogiPublicState,
   FourShogiRoom,

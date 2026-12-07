@@ -1,4 +1,4 @@
-import { createInitialState, applyAction } from "./index";
+import { createInitialState, applyAction } from "./game";
 import { positionForSide } from "./board";
 import { positionKey } from "./repetition";
 import { sides, type FourShogiAction, type FourShogiState } from "./types";

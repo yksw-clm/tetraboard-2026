@@ -8,6 +8,8 @@
     "./definition": "./src/definition.ts",
     "./board": "./src/board.ts",
     "./catalog": "./src/catalog.ts",
+    "./cpu": "./src/cpu.ts",
+    "./game": "./src/game.ts",
     "./replay": "./src/replay.ts",
     "./formation-catalog": "./src/formationCatalog.ts"
   },

@@ -1,4 +1,4 @@
-import { sides } from "@tetraboard/four-shogi";
+import { sides } from "@tetraboard/four-shogi/game";
 import {
   getFourShogiReplayContract,
   fourShogiPublicStateSchema,

@@ -9,7 +9,7 @@ import {
   getLegalActions,
   type FourShogiState,
   type Side,
-} from "@tetraboard/four-shogi";
+} from "@tetraboard/four-shogi/game";
 import { applyReplayEvent as applyFourShogiReplayEvent } from "@tetraboard/four-shogi/replay";
 export { applyFourShogiReplayEvent };
 import {
