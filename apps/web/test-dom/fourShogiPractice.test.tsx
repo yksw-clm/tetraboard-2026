@@ -1,0 +1,266 @@
+import { expect, spyOn, test } from "bun:test";
+import { getLegalActions, type FourShogiAction } from "@tetraboard/four-shogi/game";
+import { fourShogiPracticePath, gameCatalog } from "@tetraboard/protocol/games";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { AccountLayout } from "../src/features/account/AccountSession";
+import FourShogiPracticeView from "../src/features/practice/FourShogiPracticeView";
+import type { CpuActionRequest } from "../src/features/practice/cpuActionRequest";
+import { readPracticeMatch } from "../src/features/practice/practiceStorage";
+import { useFourShogiPractice } from "../src/features/practice/useFourShogiPractice";
+import { ActiveTournamentProvider } from "../src/features/tournaments/ActiveTournamentProvider";
+import { profile } from "../test/fixtures/account";
+import { act, clock, flush, press, render, renderHook, requests } from "./harness";
+import { installSocket, Socket } from "./socket";
+
+const lobbyPath = gameCatalog["four-shogi"].lobbyPath;
+const storageKey = "tetraboard:four-shogi-practice";
+
+function fakeCpu() {
+  const calls: {
+    request: CpuActionRequest;
+    signal?: AbortSignal;
+    resolve: (action: FourShogiAction | null) => void;
+    reject: (reason: unknown) => void;
+  }[] = [];
+  const create = () => ({
+    chooseCpuAction: (request: CpuActionRequest, signal?: AbortSignal) =>
+      new Promise<FourShogiAction | null>((resolve, reject) => {
+        calls.push({ request, signal, resolve, reject });
+      }),
+    dispose() {},
+  });
+  async function answer(index: number) {
+    const call = calls[index]!;
+    await act(async () => call.resolve(getLegalActions(call.request.state)[0]!));
+  }
+  return { calls, create, answer };
+}
+
+function renderPractice(resume = false) {
+  const router = createMemoryRouter(
+    [
+      {
+        element: (
+          <ActiveTournamentProvider>
+            <AccountLayout />
+          </ActiveTournamentProvider>
+        ),
+        children: [
+          { path: fourShogiPracticePath, element: <FourShogiPracticeView resume={resume} /> },
+          { path: "/", element: <p>トップ</p> },
+          { path: lobbyPath, element: <p>四人将棋ロビー</p> },
+          { path: "/login", element: <p>ログイン画面</p> },
+        ],
+      },
+    ],
+    { initialEntries: ["/", fourShogiPracticePath], initialIndex: 1 },
+  );
+  const view = render(<RouterProvider router={router} />);
+  return { router, view };
+}
+
+function dialog() {
+  const node = document.querySelector<HTMLElement>('[role="dialog"]');
+  if (!node) throw new Error("ダイアログがありません。");
+  return node;
+}
+
+test("CPUは1秒以上待ち、人間の着手を拒否する間は遅いCPUの結果も待つ", async () => {
+  const random = spyOn(Math, "random").mockReturnValue(0.99);
+  const cpu = fakeCpu();
+  try {
+    const hook = renderHook(() => useFourShogiPractice(false, cpu.create), undefined);
+    expect(hook.current!.match.level).toBe(1);
+    expect(hook.current!.canPlay).toBe(true);
+    expect(cpu.calls).toHaveLength(0);
+    act(() => hook.current!.handleShogiAction(getLegalActions(hook.current!.match.state)[0]!));
+    expect(hook.current!.canPlay).toBe(false);
+    expect(hook.current!.handleShogiAction(getLegalActions(hook.current!.match.state)[0]!)).toBe(
+      false,
+    );
+    await cpu.answer(0);
+    clock.advance(999);
+    expect(hook.current!.match.state.moveNumber).toBe(1);
+    clock.advance(1);
+    expect(hook.current!.match.state.moveNumber).toBe(2);
+    clock.advance(2000);
+    expect(hook.current!.match.state.moveNumber).toBe(2);
+    await cpu.answer(1);
+    clock.advance(0);
+    expect(hook.current!.match.state.moveNumber).toBe(3);
+  } finally {
+    random.mockRestore();
+  }
+});
+
+test("中止を破棄し、現局のnullとエラーは再試行できる", async () => {
+  const random = spyOn(Math, "random").mockReturnValue(0);
+  const cpu = fakeCpu();
+  try {
+    const hook = renderHook(() => useFourShogiPractice(false, cpu.create), undefined);
+    const oldId = hook.current!.match.id;
+    act(() => hook.current!.start(2, "restart"));
+    expect(hook.current!.match.id).not.toBe(oldId);
+    expect(cpu.calls[0]!.signal?.aborted).toBe(true);
+    await act(async () => cpu.calls[0]!.resolve(null));
+    expect(hook.current!.cpuFailed).toBe(false);
+    await act(async () => cpu.calls[1]!.resolve(null));
+    expect(hook.current!.cpuFailed).toBe(true);
+    act(() => hook.current!.retryCpu());
+    await act(async () => cpu.calls[2]!.reject(new Error("CPUの読み込みに失敗")));
+    expect(hook.current!.cpuFailed).toBe(true);
+    expect(hook.current!.match.state.moveNumber).toBe(0);
+    act(() => hook.current!.retryCpu());
+    await cpu.answer(3);
+    clock.advance(1000);
+    expect(hook.current!.cpuFailed).toBe(false);
+    expect(hook.current!.match.state.moveNumber).toBe(1);
+    hook.unmount();
+    expect(cpu.calls[4]!.signal?.aborted).toBe(true);
+  } finally {
+    random.mockRestore();
+  }
+});
+
+test("再読み込みで局とレベルを復元し、CPU の待ち時間を数え直す", async () => {
+  const random = spyOn(Math, "random").mockReturnValue(0.99);
+  const cpu = fakeCpu();
+  try {
+    const old = renderHook(() => useFourShogiPractice(false, cpu.create), undefined);
+    act(() => old.current!.start(2, "restart"));
+    act(() => old.current!.handleShogiAction(getLegalActions(old.current!.match.state)[0]!));
+    const saved = old.current!.match;
+    await cpu.answer(0);
+    clock.advance(800);
+    old.unmount();
+    const resumed = renderHook(() => useFourShogiPractice(true, cpu.create), undefined);
+    await flush();
+    expect(resumed.current!.match).toEqual(saved);
+    expect(cpu.calls[1]!.request.level).toBe(2);
+    await cpu.answer(1);
+    clock.advance(999);
+    expect(resumed.current!.match.state.moveNumber).toBe(1);
+    clock.advance(1);
+    expect(resumed.current!.match.state.moveNumber).toBe(2);
+  } finally {
+    random.mockRestore();
+  }
+});
+
+test.each([
+  null,
+  { ...profile, isGuest: true },
+  { ...profile, avatarUrl: "/profile-example.webp" },
+])("本人確認を待たずに開始し、登録者の名前とアバターだけを表示する", async (user) => {
+  const random = spyOn(Math, "random").mockReturnValue(0.99);
+  const restoreSocket = installSocket();
+  const complete = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "complete")!;
+  const width = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "naturalWidth")!;
+  Object.defineProperty(HTMLImageElement.prototype, "complete", { ...complete, get: () => true });
+  Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", { ...width, get: () => 32 });
+  try {
+    const { view, router } = renderPractice();
+    const playerCard = () =>
+      view.querySelector('[data-testid="player-card"][aria-label*="あなた"]')!;
+    const start = sessionStorage.getItem(storageKey);
+    expect(playerCard().getAttribute("aria-label")).toContain("プレイヤー");
+    expect(playerCard().querySelector("img")).toBeNull();
+    expect(view.textContent).toContain("あなたの手番");
+    expect(view.textContent).not.toMatch(/引分提案|秒読み|準備完了/);
+    expect(view.querySelector('[aria-label="対局時計"]')).toBeNull();
+    requests.find(({ url }) => url === "/api/account/session")!.respond({ user });
+    await flush();
+    const registered = Boolean(user && !("isGuest" in user));
+    expect(playerCard().getAttribute("aria-label")).toContain(
+      registered ? profile.name : "プレイヤー",
+    );
+    expect(playerCard().querySelector("img")?.getAttribute("src") ?? null).toBe(
+      registered ? "/profile-example.webp" : null,
+    );
+    expect(playerCard().querySelector("button")).toBeNull();
+    expect(sessionStorage.getItem(storageKey)).toBe(start);
+    press(view, "投了");
+    press(dialog(), "キャンセル");
+    expect(view.textContent).toContain("あなたの手番");
+    press(view, "投了");
+    press(dialog(), "投了する");
+    await flush();
+    expect(dialog().textContent).toContain("4位");
+    expect(dialog().querySelectorAll('a[href="/login"]')).toHaveLength(registered ? 0 : 1);
+    clock.advance(5500);
+    expect(Socket.instances).toHaveLength(0);
+    expect(requests.map(({ url, init }) => [url, init.method ?? "GET"])).toEqual([
+      ["/api/account/session", "GET"],
+    ]);
+    router.dispose();
+  } finally {
+    random.mockRestore();
+    restoreSocket();
+    Object.defineProperty(HTMLImageElement.prototype, "complete", complete);
+    Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", width);
+  }
+});
+
+test("壊れた保存の案内、結果からの再戦、やり直しと戻る操作の確認", async () => {
+  const random = spyOn(Math, "random").mockReturnValue(0.99);
+  sessionStorage.setItem(storageKey, "{");
+  const { router, view } = renderPractice(true);
+  try {
+    await flush();
+    expect(view.textContent).toContain("前の対局を続けられなかったため、新しい対局を始めました。");
+    const original = (await readPracticeMatch()).match!;
+    press(view, "投了");
+    press(dialog(), "投了する");
+    random.mockReturnValue(0);
+    press(dialog(), "Lv2");
+    press(dialog(), "もう一局");
+    const next = (await readPracticeMatch()).match!;
+    expect(next.level).toBe(2);
+    expect(next.humanSide).not.toBe(original.humanSide);
+    expect(next.id).not.toBe(original.id);
+    const resign = [...view.querySelectorAll("button")].find(
+      (button) => button.textContent === "投了",
+    );
+    expect(resign?.disabled).toBe(true);
+    random.mockReturnValue(0.99);
+    press(view, "やり直す");
+    press(dialog(), "Lv1");
+    press(dialog(), "やり直す");
+    const restarted = (await readPracticeMatch()).match!;
+    expect(restarted.id).not.toBe(next.id);
+    expect(restarted.level).toBe(1);
+    await act(async () => router.navigate(-1));
+    expect(dialog().textContent).toContain("退室しますか？");
+    press(dialog(), "キャンセル");
+    expect(router.state.location.pathname).toBe(fourShogiPracticePath);
+    press(view, "退室");
+    press(dialog(), "退室する");
+    await flush();
+    expect(router.state.location.pathname).toBe("/");
+    expect(sessionStorage.getItem(storageKey)).toBeNull();
+  } finally {
+    random.mockRestore();
+    router.dispose();
+  }
+});
+
+test.each([
+  { label: "オンラインで遊ぶ", path: lobbyPath, create: false },
+  { label: "友達とルームを作る", path: lobbyPath, create: true },
+  { label: "トップへ", path: "/", create: false },
+  { label: "ログイン", path: "/login", create: false },
+])("結果から $label へ移る", async ({ label, path, create }) => {
+  const random = spyOn(Math, "random").mockReturnValue(0.99);
+  const { router, view } = renderPractice();
+  try {
+    press(view, "投了");
+    press(dialog(), "投了する");
+    const link = [...dialog().querySelectorAll("a")].find((node) => node.textContent === label)!;
+    await act(async () => link.click());
+    expect(router.state.location.pathname).toBe(path);
+    expect(router.state.location.state?.roomEntryIntent === "create").toBe(create);
+  } finally {
+    random.mockRestore();
+    router.dispose();
+  }
+});

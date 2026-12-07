@@ -28,7 +28,7 @@ export function RoomBoardLayout({
 
 export function RoomLayout({
   desktop,
-  tab,
+  tab = "board",
   onTabChange,
   board,
   info,
@@ -42,15 +42,15 @@ export function RoomLayout({
   recheckBoardMembership = false,
 }: {
   desktop: boolean;
-  tab: string;
-  onTabChange: (tab: string) => void;
+  tab?: string;
+  onTabChange?: (tab: string) => void;
   board: ReactNode;
-  info: ReactNode;
+  info?: ReactNode;
   status: ReactNode;
   boardOverlay?: ReactNode;
   myTurn?: boolean;
-  chat: ReactNode;
-  replay: ReactNode;
+  chat?: ReactNode;
+  replay?: ReactNode;
   showChatTab?: boolean;
   statusBelowBoard?: boolean;
   recheckBoardMembership?: boolean;
@@ -59,6 +59,20 @@ export function RoomLayout({
   // 待機室でも盤を描画します。定期照会の有無とは独立に表示済みとして扱います。
   useReportBoardAppearance(boardVisible && Boolean(board));
   useBoardAppearanceVisibility("board", recheckBoardMembership && boardVisible);
+  if (info === undefined) {
+    return (
+      <div className="flex flex-1 min-h-0 w-full max-w-5xl flex-col gap-2 self-center p-2 [@media(max-width:767px)]:p-1">
+        <section
+          className="relative flex-1 min-h-0 min-w-0 overflow-auto [container-type:size]"
+          aria-label="盤面とプレイヤー"
+        >
+          {board}
+        </section>
+        {status}
+        {replay}
+      </div>
+    );
+  }
   return (
     <>
       {desktop ? (
@@ -91,7 +105,7 @@ export function RoomLayout({
         <AppTabs
           className="flex-1 min-w-0 min-h-0 grid grid-cols-1 grid-rows-[minmax(0,1fr)_auto_auto] gap-2 pt-[6px] px-3 pb-[max(6px,env(safe-area-inset-bottom))] [@media(max-width:767px)]:pt-1 [@media(max-width:767px)]:px-1 [@media(max-width:767px)]:pb-[max(4px,env(safe-area-inset-bottom))] [@media(max-width:767px)]:gap-[6px]"
           selectedKey={tab}
-          onSelectionChange={(key) => onTabChange(String(key))}
+          onSelectionChange={(key) => onTabChange?.(String(key))}
         >
           <AppTabs.List aria-label="ルームの表示" className="col-start-1 row-start-3 w-full h-12">
             {(Object.keys(tabLabels) as (keyof typeof tabLabels)[])

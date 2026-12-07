@@ -644,6 +644,8 @@ D1 migration `0017_general_lobby.sql` はチャット・送信者・再送台帳
 
 ## 共通ロビーと四人将棋UI
 
+練習対局の入口は `features/practice/FourShogiPracticePage.tsx` です。盤と結果表示はオンライン対局と共用し、`useFourShogiPractice` がブラウザ内の対局を進めます。CPUを待つ処理は、局のやり直しや画面の終了で中止します。再読み込みでは着手列を小分けに再生して局面を復元します。初回JSの検査はルートが静的に読み込むコードを測り、盤面やCPUの処理はその後に読み込みます。
+
 四人将棋の盤上駒と持ち駒は、PC・スマートフォンとも `shogiPieceDirection(side, viewerSide)` で同じ向きを求めます。`FourShogiBoardLayout` はスマートフォン用の `FourShogiHand` に上2席は `reverseOrder=true`、下2席は `false` を指定して、向きと駒種の並び順を分けます。PCと通常将棋は方向から求めた既定の並び順を使います。対局・観戦・ルーム内棋譜・保存済み棋譜は同じ部品を共用します。表示仕様の正本は [README](../README.md#四人将棋のルーム画面) です。
 
 全6ゲームは `features/lobby/LobbyView` を共用します。スマートフォンのタブ配置は[ロビー仕様](../README.md#四人リバーシのロビー)に従います。投稿タブには既存の掲示板タイムラインを使います。ロビーとタイムラインは `MobileLobbyHeader` を共用します。投稿タイムラインは共通案内から大会詳細へ進む際にも、投稿詳細への遷移と同じ訪問保存を使います。ロビー初回JSには掲示板全体を含めません。PCの「みんなの投稿」は `LobbyPostPreview` が見出し・スケルトン・計測を受け持ち、取得と一覧は `loadLobbyPostPreview` を動的 import します。チャンクの読み込み失敗は投稿の取得失敗と分け、区画の中の手動の再読み込み（`preloadRecovery.reload`）で扱います。公開ルームの更新操作は見出し行に置きます。総合・ゲーム別ロビーの一覧は `AppSkeleton` と `AppSkeletonCard` を共用します。

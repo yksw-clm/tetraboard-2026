@@ -1,11 +1,11 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { AppButton } from "./AppButton";
 import { AppDialog } from "./AppDialog";
 import { AppIcon } from "./AppIcon";
-import BrowserSettingsDialogContent, {
-  type BrowserSettingsDialogContentProps,
-} from "./BrowserSettingsDialogContent";
+import type { BrowserSettingsDialogContentProps } from "./BrowserSettingsDialogContent";
 import type { AppTheme } from "./appTheme";
+
+const BrowserSettingsDialogContent = lazy(() => import("./BrowserSettingsDialogContent"));
 
 export function BrowserSettingsButton({
   theme = "default",
@@ -15,6 +15,7 @@ export function BrowserSettingsButton({
   disabled = false,
   appearanceScope = "header",
   appearanceVisit,
+  showStampSetting,
 }: {
   theme?: AppTheme;
   compact?: boolean;
@@ -23,6 +24,7 @@ export function BrowserSettingsButton({
   disabled?: boolean;
   appearanceScope?: BrowserSettingsDialogContentProps["appearanceScope"];
   appearanceVisit?: BrowserSettingsDialogContentProps["appearanceVisit"];
+  showStampSetting?: boolean;
 }) {
   const [localOpen, setLocalOpen] = useState(false);
   const open = isOpen ?? localOpen;
@@ -55,10 +57,13 @@ export function BrowserSettingsButton({
           size="compact"
           onClose={() => setOpen(false)}
         >
-          <BrowserSettingsDialogContent
-            appearanceScope={appearanceScope}
-            appearanceVisit={appearanceVisit}
-          />
+          <Suspense fallback={<p role="status">設定を読み込んでいます…</p>}>
+            <BrowserSettingsDialogContent
+              appearanceScope={appearanceScope}
+              appearanceVisit={appearanceVisit}
+              showStampSetting={showStampSetting}
+            />
+          </Suspense>
         </AppDialog>
       )}
     </>

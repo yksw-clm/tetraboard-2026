@@ -26,6 +26,7 @@ type Props = Pick<
   presence?: Pick<RoomPresence, "hostPlayerId" | "connectedPlayerIds">;
   clockTimeMs?: number;
   showPlayerProfiles?: boolean;
+  showReadyBadge?: boolean;
 };
 
 export function FourShogiRoomBoard({
@@ -36,6 +37,7 @@ export function FourShogiRoomBoard({
   presence,
   clockTimeMs,
   showPlayerProfiles = false,
+  showReadyBadge = true,
   game,
   canPlay,
   eliminatedHands,
@@ -61,6 +63,7 @@ export function FourShogiRoomBoard({
         connected={presence && !!player && presence.connectedPlayerIds.includes(player.id)}
         now={clockTimeMs}
         showPlayerProfile={showPlayerProfiles}
+        showReadyBadge={showReadyBadge}
       />
     );
   }

@@ -10,7 +10,13 @@ import { badgeNotificationResponseSchema, type BadgeNotification } from "@tetrab
 import { BadgeToastDetails } from "./BadgeToastDetails";
 import { badgeToastTitle } from "./badgeNotificationPresentation";
 
-export function BadgeNotificationProvider({ children }: { children: ReactNode }) {
+export function BadgeNotificationProvider({
+  children,
+  enabled = true,
+}: {
+  children: ReactNode;
+  enabled?: boolean;
+}) {
   const { user, loading, error } = useAccount();
   const identity = user?.profileId ?? user?.username ?? null;
   const [queue] = useState(() => new ToastQueue<AppToastContent>());
@@ -23,7 +29,7 @@ export function BadgeNotificationProvider({ children }: { children: ReactNode })
     return () => queue.clear();
   }, [queue]);
   useEffect(() => {
-    if (!identity) return;
+    if (!enabled || !identity) return;
     const token = createUuid();
     const controller = new AbortController();
     let stopped = false;
@@ -121,11 +127,11 @@ export function BadgeNotificationProvider({ children }: { children: ReactNode })
       document.removeEventListener("visibilitychange", wake);
       if (active) queue.close(active.key);
     };
-  }, [identity, queue]);
+  }, [enabled, identity, queue]);
   return (
     <AppToastContext.Provider value={queue}>
       {children}
-      <AppToastRegion queue={queue} accountIdentity={identity} />
+      {enabled && <AppToastRegion queue={queue} accountIdentity={identity} />}
     </AppToastContext.Provider>
   );
 }

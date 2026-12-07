@@ -78,11 +78,15 @@ export function initializePracticeMatch(
   };
 }
 
-function applyEvent(match: PracticeMatch, event: PracticeEvent): PracticeMatch {
+export function applyPracticeEvent(
+  match: PracticeMatch,
+  event: PracticeEvent,
+  repetitionLookup?: Parameters<typeof applyAction>[3],
+): PracticeMatch {
   const result =
     event.type === "action"
-      ? applyAction(match.state, event.side, event.action)
-      : eliminateSide(match.state, event.side, event.reason);
+      ? applyAction(match.state, event.side, event.action, repetitionLookup)
+      : eliminateSide(match.state, event.side, event.reason, repetitionLookup);
   if (!result.ok) return match;
   const state = result.eliminations.some(({ side }) => side === match.humanSide)
     ? finishWithoutHumans(result.state)
@@ -96,17 +100,21 @@ function applyEvent(match: PracticeMatch, event: PracticeEvent): PracticeMatch {
 }
 
 export function applyHumanAction(match: PracticeMatch, action: FourShogiAction): PracticeMatch {
-  return applyEvent(match, { type: "action", side: match.humanSide, action });
+  return applyPracticeEvent(match, { type: "action", side: match.humanSide, action });
 }
 
 export function applyCpuAction(match: PracticeMatch, action: FourShogiAction): PracticeMatch {
   const { turn } = match.state;
   if (turn === null || turn === match.humanSide) return match;
-  return applyEvent(match, { type: "action", side: turn, action });
+  return applyPracticeEvent(match, { type: "action", side: turn, action });
 }
 
 export function resign(match: PracticeMatch): PracticeMatch {
-  return applyEvent(match, { type: "eliminate", side: match.humanSide, reason: "resigned" });
+  return applyPracticeEvent(match, {
+    type: "eliminate",
+    side: match.humanSide,
+    reason: "resigned",
+  });
 }
 
 export function selfRank({ state, humanSide }: PracticeMatch): number | null {
@@ -161,7 +169,10 @@ function toPublicGame(state: FourShogiState): FourShogiPublicState {
       };
 }
 
-export function toRoomView(match: PracticeMatch): FourShogiRoom {
+export function toRoomView(
+  match: PracticeMatch,
+  identity: { name: string; avatarUrl: string | null } = { name: "プレイヤー", avatarUrl: null },
+): FourShogiRoom {
   const { state, startedAtMs, level } = match;
   const game = toPublicGame(state);
   const shared = {
@@ -182,7 +193,7 @@ export function toRoomView(match: PracticeMatch): FourShogiRoom {
   const players = sides.map((side) => {
     const seat = { id: state.players[side], side, ready: true, reconnectDeadline: null } as const;
     return side === match.humanSide
-      ? ({ ...seat, kind: "human", name: "プレイヤー", avatarUrl: null } as const)
+      ? ({ ...seat, kind: "human", ...identity } as const)
       : ({ ...seat, kind: "cpu", name: `CPU ${++cpuNumber}`, level } as const);
   });
   if (game.status === "playing") {

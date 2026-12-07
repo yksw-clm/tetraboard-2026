@@ -1,9 +1,10 @@
-import type { GameId } from "./games";
+import { fourShogiPracticePath, type GameId } from "./games";
 
 // 訪問の開始、ページの表示、ブラウザのエラーで共通に使う画面の種類です。
 export const usagePageTypes = [
   "general-lobby",
   "lobby",
+  "practice",
   "room",
   "replay",
   "setup",
@@ -14,6 +15,7 @@ export const usagePageTypes = [
 export type UsagePageType = (typeof usagePageTypes)[number];
 
 export function usagePageType(path: string): UsagePageType {
+  if (path.replace(/\/$/, "") === fourShogiPracticePath) return "practice";
   return path === "/"
     ? "general-lobby"
     : path.startsWith("/games/")

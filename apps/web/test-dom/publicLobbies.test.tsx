@@ -442,6 +442,29 @@ test("ロビーとルールを往復すると先頭へ戻り、共通ナビと�
   }
 });
 
+test("四人将棋ロビーから練習対局へ移ると canonical を消し、戻るとロビーの検索向け情報を復元する", () => {
+  const previousHead = document.head.innerHTML;
+  const readMetadata = () => ({
+    title: document.title,
+    description: document.head.querySelector('meta[name="description"]')?.getAttribute("content"),
+    canonical: document.head.querySelector('link[rel="canonical"]')?.getAttribute("href"),
+  });
+  try {
+    updatePageMetadata("/games/four-shogi");
+    const lobby = readMetadata();
+    expect(lobby.canonical).toBe("https://tetraboard.net/games/four-shogi");
+    updatePageMetadata("/games/four-shogi/practice");
+    expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
+      "noindex,follow",
+    );
+    expect(readMetadata().canonical).toBeUndefined();
+    updatePageMetadata("/games/four-shogi");
+    expect(readMetadata()).toEqual(lobby);
+  } finally {
+    document.head.innerHTML = previousHead;
+  }
+});
+
 test("全公開ロビーの初期HTMLと画面内遷移は同じtitle・description・OGPを持つ", async () => {
   const previousHead = document.head.innerHTML;
   const template = await Bun.file(new URL("../index.html", import.meta.url)).text();

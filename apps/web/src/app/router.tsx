@@ -11,6 +11,7 @@ import { AppRouteErrorPage } from "../shared/ui/AppErrorPage";
 import { gameThemes } from "../shared/ui/appTheme";
 import { allBoardPath } from "../shared/siteNavigation";
 import {
+  fourShogiPracticePath,
   fourShogiRulesPath,
   gameIds,
   gameCatalog,
@@ -96,6 +97,13 @@ export const router = createBrowserRouter([
       </PlayerProfileProvider>
     ),
     children: [
+      {
+        path: fourShogiPracticePath,
+        lazy: () => import("../features/practice/FourShogiPracticePage"),
+        hydrateFallbackElement: (
+          <AppPageLoading message="練習対局を読み込んでいます…" theme="four-shogi" />
+        ),
+      },
       {
         path: fourShogiRulesPath,
         lazy: () => import("../features/lobby/fourShogiRulesRoute"),

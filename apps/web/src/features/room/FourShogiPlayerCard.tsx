@@ -20,6 +20,7 @@ export function FourShogiPlayerCard({
   now,
   position,
   showPlayerProfile = true,
+  showReadyBadge = true,
 }: {
   player: FourShogiRoom["players"][number] | null;
   room: FourShogiRoom;
@@ -31,6 +32,7 @@ export function FourShogiPlayerCard({
   now?: number;
   position: "top" | "bottom" | "left" | "right";
   showPlayerProfile?: boolean;
+  showReadyBadge?: boolean;
 }) {
   const playing = room.status === "playing";
   // 再戦の席順と前局の方向は異なるため、閲覧局面の順位を参加者IDで対応付けます。
@@ -61,7 +63,7 @@ export function FourShogiPlayerCard({
       score={
         playing ? (
           <ShogiSideBadge side={side} proposed={room.game.drawProposals.includes(side)} />
-        ) : player?.ready ? (
+        ) : showReadyBadge && player?.ready ? (
           <PlayerReadyBadge />
         ) : null
       }
