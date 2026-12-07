@@ -2,6 +2,7 @@ import { avatarPresetUrl, type FourShogiRoom } from "@tetraboard/protocol";
 import { gameCatalog } from "@tetraboard/protocol/games";
 import { useCallback, useMemo, useState } from "react";
 import { useBlocker, useNavigate } from "react-router";
+import { preloadRecovery } from "../../shared/preloadRecovery";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppDialog } from "../../shared/ui/AppDialog";
 import { AppPageLoading } from "../../shared/ui/AppPageState";
@@ -12,13 +13,12 @@ import { CpuLevelSelector } from "../room/CpuLevelSelector";
 import { FourShogiGameResultView } from "../room/FourShogiGameResultView";
 import { FourShogiRoomBoard } from "../room/FourShogiRoomBoard";
 import { ReplayCard } from "../room/ReplayCard";
-import { RoomLayout } from "../room/RoomLayout";
+import { RoomBoardOnlyLayout } from "../room/RoomLayout";
 import { RoomStatusCard } from "../room/RoomStatusCard";
 import { ShogiRoomAppearance } from "../room/ShogiRoomAppearance";
 import { displayShogiGameForRoom } from "../room/fourShogiRoomPresentation";
 import { playerName } from "../room/roomCommonPresentation";
 import { useEventRoomReplay } from "../room/useEventRoomReplay";
-import { useRoomDesktop } from "../room/useRoomDesktop";
 import { toRoomView } from "./fourShogiPracticeGame";
 import { clearPracticeMatch } from "./practiceStorage";
 import { useFourShogiPractice } from "./useFourShogiPractice";
@@ -65,7 +65,6 @@ function PracticeRound({
   const { match, canPlay } = session;
   const playing = room.status === "playing";
   const navigate = useNavigate();
-  const desktop = useRoomDesktop();
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       playing && currentLocation.pathname !== nextLocation.pathname,
@@ -210,20 +209,33 @@ function PracticeRound({
             : "このブラウザでは、再読み込みすると対局を続けられません。"}
         </p>
       )}
-      {session.cpuFailed && (
+      {session.cpuFailure && (
         <div
           className="mx-2 flex items-center justify-center gap-2 text-xs text-danger"
           role="alert"
         >
-          CPUが着手できませんでした。
-          <AppButton size="compact" appearance="secondary" onPress={session.retryCpu}>
-            再試行
-          </AppButton>
+          {session.cpuFailure === "reload" ? (
+            <>
+              CPUを読み込めませんでした。アプリが更新された可能性があります。
+              <AppButton
+                size="compact"
+                appearance="secondary"
+                onPress={() => preloadRecovery.reload()}
+              >
+                再読み込み
+              </AppButton>
+            </>
+          ) : (
+            <>
+              CPUが着手できませんでした。
+              <AppButton size="compact" appearance="secondary" onPress={session.retryCpu}>
+                再試行
+              </AppButton>
+            </>
+          )}
         </div>
       )}
-      <RoomLayout
-        desktop={desktop}
-        recheckBoardMembership
+      <RoomBoardOnlyLayout
         board={board}
         status={status}
         replay={replay.frame && <ReplayCard replay={replay} theme={theme} placement="footer" />}
@@ -243,7 +255,9 @@ function PracticeRound({
         >
           <p>
             {requestedDialog === "leave"
-              ? "退室すると、この対局は終了します。"
+              ? playing
+                ? "退室すると、この対局は終了します。"
+                : "退室すると、トップへ戻ります。"
               : requestedDialog === "resign"
                 ? "投了すると脱落になります。"
                 : "この対局を終了し、選んだCPUレベルで新しい対局を始めます。"}

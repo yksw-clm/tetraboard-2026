@@ -8,7 +8,9 @@ type PendingAction = {
   removeAbortListener: () => void;
 };
 
-export function createCpuClient() {
+export class CpuChunkLoadError extends Error {}
+
+export function createCpuClient(loadMainThread = () => import("./cpuActionRequest")) {
   let worker: Worker | null = null;
   let workerUnavailable = false;
   let pending: PendingAction | null = null;
@@ -33,7 +35,9 @@ export function createCpuClient() {
 
   async function runOnMainThread(current: PendingAction) {
     try {
-      const { handleCpuActionRequest } = await import("./cpuActionRequest");
+      const { handleCpuActionRequest } = await loadMainThread().catch((cause: unknown) => {
+        throw new CpuChunkLoadError("Could not load the practice CPU", { cause });
+      });
       if (pending !== current) return;
       const { action } = handleCpuActionRequest(current.request);
       takePending()?.resolve(action);

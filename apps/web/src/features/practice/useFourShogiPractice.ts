@@ -3,7 +3,7 @@ import type { FourShogiAction } from "@tetraboard/four-shogi/game";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { createUuid } from "../../shared/createUuid";
 import { roomSounds, useSoundEffects } from "../../shared/soundEffects";
-import { createCpuClient } from "./cpuClient";
+import { CpuChunkLoadError, createCpuClient } from "./cpuClient";
 import {
   applyCpuAction,
   applyHumanAction,
@@ -32,7 +32,7 @@ export function useFourShogiPractice(
   const [match, setMatch] = useState(() => (resume ? null : startMatch()));
   const [restoreFailed, setRestoreFailed] = useState(false);
   const [storageFailed, setStorageFailed] = useState(false);
-  const [cpuFailed, setCpuFailed] = useState(false);
+  const [cpuFailure, setCpuFailure] = useState<"retry" | "reload" | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [cpu] = useState(makeCpuClient);
@@ -53,7 +53,14 @@ export function useFourShogiPractice(
   useLayoutEffect(() => {
     if (!match || leaving) return;
     const saved = savePracticeMatch(match);
-    setStorageFailed(!saved);
+    let current = true;
+    // 再読み込みに備えて保存は描画直後に済ませ、案内だけ後から更新します。
+    queueMicrotask(() => {
+      if (current) setStorageFailed(!saved);
+    });
+    return () => {
+      current = false;
+    };
   }, [leaving, match]);
 
   useEffect(() => {
@@ -63,8 +70,9 @@ export function useFourShogiPractice(
     const controller = new AbortController();
     const deadline = performance.now() + cpuDelayMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    function fail() {
-      if (!controller.signal.aborted) setCpuFailed(true);
+    function fail(error?: unknown) {
+      if (!controller.signal.aborted)
+        setCpuFailure(error instanceof CpuChunkLoadError ? "reload" : "retry");
     }
     void cpu
       .chooseCpuAction(
@@ -100,12 +108,12 @@ export function useFourShogiPractice(
     canPlay,
     restoreFailed,
     storageFailed,
-    cpuFailed,
+    cpuFailure,
     leave() {
       setLeaving(true);
     },
     retryCpu() {
-      setCpuFailed(false);
+      setCpuFailure(null);
       setAttempt((value) => value + 1);
     },
     handleShogiAction(action: FourShogiAction) {
@@ -122,7 +130,8 @@ export function useFourShogiPractice(
       roomSounds.play(["end"]);
     },
     start(level: CpuLevel, entry: "rematch" | "restart") {
-      setCpuFailed(false);
+      setRestoreFailed(false);
+      setCpuFailure(null);
       setMatch(startMatch(level, entry));
       roomSounds.play(["start"]);
     },

@@ -232,10 +232,10 @@ test.each(["確認中", "401", "503", "通信失敗", "非会員", "旧形式", 
   async (scenario) => {
     const view = render(account(room()));
     open(view);
+    await flush();
     expectBoardLoading(view);
     expect(radios()).toHaveLength(0);
     expectStorageScope(false);
-    await flush();
     const request = reads()[0]!;
     expect(request.init.cache).toBe("no-store");
     switch (scenario) {

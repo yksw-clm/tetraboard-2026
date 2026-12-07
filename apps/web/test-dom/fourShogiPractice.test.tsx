@@ -5,11 +5,12 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { AccountLayout } from "../src/features/account/AccountSession";
 import FourShogiPracticeView from "../src/features/practice/FourShogiPracticeView";
 import type { CpuActionRequest } from "../src/features/practice/cpuActionRequest";
+import { CpuChunkLoadError } from "../src/features/practice/cpuClient";
 import { readPracticeMatch } from "../src/features/practice/practiceStorage";
 import { useFourShogiPractice } from "../src/features/practice/useFourShogiPractice";
 import { ActiveTournamentProvider } from "../src/features/tournaments/ActiveTournamentProvider";
 import { profile } from "../test/fixtures/account";
-import { act, clock, flush, press, render, renderHook, requests } from "./harness";
+import { act, clock, denyStorage, flush, press, render, renderHook, requests } from "./harness";
 import { installSocket, Socket } from "./socket";
 
 const lobbyPath = gameCatalog["four-shogi"].lobbyPath;
@@ -103,21 +104,56 @@ test("中止を破棄し、現局のnullとエラーは再試行できる", asyn
     expect(hook.current!.match.id).not.toBe(oldId);
     expect(cpu.calls[0]!.signal?.aborted).toBe(true);
     await act(async () => cpu.calls[0]!.resolve(null));
-    expect(hook.current!.cpuFailed).toBe(false);
+    expect(hook.current!.cpuFailure).toBeNull();
     await act(async () => cpu.calls[1]!.resolve(null));
-    expect(hook.current!.cpuFailed).toBe(true);
+    expect(hook.current!.cpuFailure).toBe("retry");
     act(() => hook.current!.retryCpu());
-    await act(async () => cpu.calls[2]!.reject(new Error("CPUの読み込みに失敗")));
-    expect(hook.current!.cpuFailed).toBe(true);
+    await act(async () => cpu.calls[2]!.reject(new Error("CPUの着手に失敗")));
+    expect(hook.current!.cpuFailure).toBe("retry");
     expect(hook.current!.match.state.moveNumber).toBe(0);
     act(() => hook.current!.retryCpu());
     await cpu.answer(3);
     clock.advance(1000);
-    expect(hook.current!.cpuFailed).toBe(false);
+    expect(hook.current!.cpuFailure).toBeNull();
     expect(hook.current!.match.state.moveNumber).toBe(1);
     hook.unmount();
     expect(cpu.calls[4]!.signal?.aborted).toBe(true);
   } finally {
+    random.mockRestore();
+  }
+});
+
+test("CPUチャンクが取得できないときは局を保ったまま再読み込みを選ぶ", async () => {
+  const random = spyOn(Math, "random").mockReturnValue(0);
+  const cpu = fakeCpu();
+  try {
+    const hook = renderHook(() => useFourShogiPractice(false, cpu.create), undefined);
+    const original = hook.current!.match;
+    await act(async () => cpu.calls[0]!.reject(new CpuChunkLoadError("Missing CPU chunk")));
+    expect(hook.current!.cpuFailure).toBe("reload");
+    expect(hook.current!.match).toBe(original);
+    expect((await readPracticeMatch()).match).toEqual(original);
+  } finally {
+    random.mockRestore();
+  }
+});
+
+test("保存に失敗しても進行し、次の保存が成功したら案内を解除する", async () => {
+  const random = spyOn(Math, "random").mockReturnValue(0.99);
+  const storage = denyStorage();
+  try {
+    const cpu = fakeCpu();
+    const hook = renderHook(() => useFourShogiPractice(false, cpu.create), undefined);
+    await flush();
+    expect(hook.current!.storageFailed).toBe(true);
+    expect(hook.current!.canPlay).toBe(true);
+    storage.mockRestore();
+    act(() => hook.current!.handleShogiAction(getLegalActions(hook.current!.match.state)[0]!));
+    await flush();
+    expect(hook.current!.storageFailed).toBe(false);
+    expect((await readPracticeMatch()).match?.state.moveNumber).toBe(1);
+  } finally {
+    storage.mockRestore();
     random.mockRestore();
   }
 });
@@ -214,6 +250,7 @@ test("壊れた保存の案内、結果からの再戦、やり直しと戻る�
     random.mockReturnValue(0);
     press(dialog(), "Lv2");
     press(dialog(), "もう一局");
+    expect(view.textContent).not.toContain("前の対局を続けられなかった");
     const next = (await readPracticeMatch()).match!;
     expect(next.level).toBe(2);
     expect(next.humanSide).not.toBe(original.humanSide);
@@ -238,6 +275,26 @@ test("壊れた保存の案内、結果からの再戦、やり直しと戻る�
     await flush();
     expect(router.state.location.pathname).toBe("/");
     expect(sessionStorage.getItem(storageKey)).toBeNull();
+  } finally {
+    random.mockRestore();
+    router.dispose();
+  }
+});
+
+test("終局後の退室ではトップに戻ることを案内する", async () => {
+  const random = spyOn(Math, "random").mockReturnValue(0.99);
+  const { router, view } = renderPractice();
+  try {
+    press(view, "投了");
+    press(dialog(), "投了する");
+    act(() =>
+      dialog().querySelector<HTMLButtonElement>('[data-slot="modal-close-trigger"]')!.click(),
+    );
+    press(view, "退室");
+    expect(dialog().textContent).toContain("退室すると、トップへ戻ります。");
+    press(dialog(), "退室する");
+    await flush();
+    expect(router.state.location.pathname).toBe("/");
   } finally {
     random.mockRestore();
     router.dispose();

@@ -180,6 +180,7 @@ test("四人リバーシの対局中は設定を共有し、切替後も合法�
     act(() => view.querySelector<HTMLElement>('[role="tab"][data-key="room"]')!.click());
     const settings = button(view, "表示・サウンド設定");
     act(() => settings.click());
+    await flush();
     expect(document.querySelectorAll('[role="dialog"] [role="switch"]')).toHaveLength(3);
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
       "このブラウザで共通の設定です。",

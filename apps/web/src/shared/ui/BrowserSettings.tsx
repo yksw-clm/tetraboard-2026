@@ -1,11 +1,44 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { preloadRecovery } from "../preloadRecovery";
 import { AppButton } from "./AppButton";
 import { AppDialog } from "./AppDialog";
 import { AppIcon } from "./AppIcon";
 import type { BrowserSettingsDialogContentProps } from "./BrowserSettingsDialogContent";
 import type { AppTheme } from "./appTheme";
+import { importBrowserSettingsDialogContent } from "./importBrowserSettingsDialogContent";
 
-const BrowserSettingsDialogContent = lazy(() => import("./BrowserSettingsDialogContent"));
+type SettingsContent = Awaited<ReturnType<typeof importBrowserSettingsDialogContent>>["default"];
+
+function BrowserSettingsContent(props: BrowserSettingsDialogContentProps) {
+  const [Content, setContent] = useState<SettingsContent | "failed">();
+  useEffect(() => {
+    let active = true;
+    void importBrowserSettingsDialogContent().then(
+      ({ default: content }) => {
+        if (active) setContent(() => content);
+      },
+      () => {
+        if (active) setContent("failed");
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (Content === "failed")
+    return (
+      <div className="grid justify-items-start gap-3">
+        <p className="m-0" role="alert">
+          設定を読み込めませんでした。アプリが更新された可能性があります。
+        </p>
+        <AppButton size="compact" appearance="secondary" onPress={() => preloadRecovery.reload()}>
+          再読み込み
+        </AppButton>
+      </div>
+    );
+  return Content ? <Content {...props} /> : <p role="status">設定を読み込んでいます…</p>;
+}
 
 export function BrowserSettingsButton({
   theme = "default",
@@ -57,13 +90,11 @@ export function BrowserSettingsButton({
           size="compact"
           onClose={() => setOpen(false)}
         >
-          <Suspense fallback={<p role="status">設定を読み込んでいます…</p>}>
-            <BrowserSettingsDialogContent
-              appearanceScope={appearanceScope}
-              appearanceVisit={appearanceVisit}
-              showStampSetting={showStampSetting}
-            />
-          </Suspense>
+          <BrowserSettingsContent
+            appearanceScope={appearanceScope}
+            appearanceVisit={appearanceVisit}
+            showStampSetting={showStampSetting}
+          />
         </AppDialog>
       )}
     </>
