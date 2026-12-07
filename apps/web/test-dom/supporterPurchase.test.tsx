@@ -175,6 +175,7 @@ test.each([
       view.querySelector(`button[aria-label="連携して申し込む（${service}）"]`),
     ).not.toBeNull();
     press(view, "連携して申し込む");
+    await flush();
     expect(document.body.textContent).toContain(
       `${service}の申込みは、GoogleまたはDiscordと連携すると利用できます。`,
     );
@@ -267,6 +268,7 @@ test.each([null, { ...firstUser, isGuest: true }])(
       reads()[0]!.respond({ ...confirm, action: "link", viewerRef: undefined });
       await flush();
       press(view, "連携して申し込む");
+      await flush();
       press(document.querySelector<HTMLElement>('[role="dialog"]')!, "Googleで続ける");
       await flush();
       const oauth = requests.find(({ url }) => url === "/api/auth/sign-in/social")!;
