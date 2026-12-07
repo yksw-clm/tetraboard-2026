@@ -7,7 +7,6 @@ import {
 } from "@tetraboard/protocol";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
-import { AccountLinkDialog } from "../account/AccountLinkDialog";
 import { AccountPageShell } from "../account/AccountPageShell";
 import { accountRequestGeneration, isCurrentAccountRequest } from "../account/accountRequestScope";
 import { saveRegistrationReturn } from "../account/registrationReturn";
@@ -29,6 +28,10 @@ import { SupporterConfirmation, SupporterDocuments, SupporterTerms } from "./Sup
 const destination = { path: "/supporter" };
 const failedCheckout = "申込みを開始できませんでした。";
 const uncertainCheckout = "結果を確認できません。状態を確認してください。";
+
+const AccountLinkDialog = lazy(async () => ({
+  default: (await import("../account/AccountLinkDialog")).AccountLinkDialog,
+}));
 
 const previewNames = (
   <ul className="text-sm">
@@ -474,16 +477,18 @@ function SupporterPurchase() {
               onRefresh={() => refreshOffer()}
             />
           ) : null}
+          {linking && (
+            <Suspense fallback={<p role="status">連携画面を読み込んでいます…</p>}>
+              <AccountLinkDialog
+                destination={destination}
+                analyticsEntry="account-link"
+                feature={`${supporterServiceName}の申込み`}
+                onClose={() => setLinking(false)}
+              />
+            </Suspense>
+          )}
         </AppCard.Content>
       </AppCard>
-      {linking && (
-        <AccountLinkDialog
-          destination={destination}
-          analyticsEntry="account-link"
-          feature={`${supporterServiceName}の申込み`}
-          onClose={() => setLinking(false)}
-        />
-      )}
     </div>
   );
 }
