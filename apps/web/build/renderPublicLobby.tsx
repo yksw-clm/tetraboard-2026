@@ -22,6 +22,7 @@ import { FourShogiRulesPage } from "../src/features/lobby/FourShogiRulesPage";
 import { StaticRouter } from "react-router";
 import { LobbyBoardPreview } from "../src/features/lobby/LobbyBoardPreview";
 import { LobbyGameListHeading } from "../src/features/lobby/LobbyGameListHeading";
+import { LocalCpuMatchLink } from "../src/features/lobby/LocalCpuMatchLink";
 import type { LobbyBoardSources } from "./lobbyBoardAssets";
 import {
   generalLobbyMetadata,
@@ -196,6 +197,9 @@ export function renderGeneralLobby(template: string, boardSources: LobbyBoardSou
     <div className="app-theme lobby-background min-h-dvh text-ink">
       <InitialNavigation current="home" boardSrc={boardSources[defaultGameId]} />
       <main className="max-w-[1148px] mx-auto px-5 py-6 flex flex-col gap-5">
+        <StaticRouter location="/">
+          <LocalCpuMatchLink />
+        </StaticRouter>
         <h1>総合ロビー</h1>
         <p>{generalLobbyMetadata.description}</p>
         <section aria-labelledby="game-list-title">

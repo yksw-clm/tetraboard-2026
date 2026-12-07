@@ -1,21 +1,25 @@
 import type { CpuLevel } from "@tetraboard/four-shogi/cpu";
 import type { FourShogiAction } from "@tetraboard/four-shogi/game";
-import { useEffect, useLayoutEffect, useState } from "react";
+import type { LocalCpuMatchEntry } from "@tetraboard/protocol/funnel-events";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createUuid } from "../../shared/createUuid";
+import { sendFunnelEvent } from "../../shared/funnelEvents";
 import { roomSounds, useSoundEffects } from "../../shared/soundEffects";
 import { CpuChunkLoadError, createCpuClient } from "./cpuClient";
 import {
   applyCpuAction,
   applyHumanAction,
   createPracticeMatch,
+  moveCount,
   resign,
-  type PracticeEntry,
+  selfRank,
+  type PracticeMatch,
 } from "./fourShogiPracticeGame";
 import { readPracticeMatch, savePracticeMatch } from "./practiceStorage";
 
 const cpuDelayMs = 1000;
 
-function startMatch(level: CpuLevel = 1, entry: PracticeEntry = "direct") {
+function startMatch(level: CpuLevel, entry: LocalCpuMatchEntry) {
   return createPracticeMatch({
     level,
     entry,
@@ -25,11 +29,46 @@ function startMatch(level: CpuLevel = 1, entry: PracticeEntry = "direct") {
   });
 }
 
+function reportMatchEnd(
+  match: PracticeMatch,
+  report: { matchId: string; ended: boolean } | null,
+  abandonment?: "left" | "restart",
+): void {
+  if (report?.matchId !== match.id || report.ended) return;
+  const fields = {
+    name: "local_cpu_match_ended",
+    game: "four-shogi",
+    localMatchId: match.id,
+    cpuLevel: match.level,
+    moveCount: moveCount(match),
+    durationMs: Math.max(0, Date.now() - match.startedAtMs),
+  } as const;
+  const rank = selfRank(match);
+  if (rank !== null) {
+    const elimination = match.state.eliminations.find(({ side }) => side === match.humanSide);
+    const reason = elimination?.reason;
+    report.ended = true;
+    sendFunnelEvent({
+      ...fields,
+      result: "completed",
+      rank,
+      reason:
+        reason === "resigned" || reason === "checkmate" || reason === "no_legal_actions"
+          ? reason
+          : "finished",
+    });
+  } else if (abandonment) {
+    report.ended = true;
+    sendFunnelEvent({ ...fields, result: "abandoned", reason: abandonment, rank: null });
+  }
+}
+
 export function useFourShogiPractice(
-  resume: boolean,
+  { resume, entry = "direct" }: { resume: boolean; entry?: "direct" | "top_button" },
   makeCpuClient: () => ReturnType<typeof createCpuClient> = createCpuClient,
 ) {
-  const [match, setMatch] = useState(() => (resume ? null : startMatch()));
+  const [match, setMatch] = useState(() => (resume ? null : startMatch(1, entry)));
+  const report = useRef<{ matchId: string; ended: boolean } | null>(null);
   const [restoreFailed, setRestoreFailed] = useState(false);
   const [storageFailed, setStorageFailed] = useState(false);
   const [cpuFailure, setCpuFailure] = useState<"retry" | "reload" | null>(null);
@@ -44,15 +83,34 @@ export function useFourShogiPractice(
     const controller = new AbortController();
     void readPracticeMatch({ signal: controller.signal }).then(({ match, failed }) => {
       if (controller.signal.aborted) return;
+      if (match) {
+        report.current = {
+          matchId: match.id,
+          ended: match.endReported || match.state.status === "finished",
+        };
+      }
       setRestoreFailed(failed);
-      setMatch(match ?? startMatch());
+      setMatch(match ?? startMatch(1, entry));
     });
     return () => controller.abort();
-  }, [resume]);
+  }, [entry, resume]);
 
   useLayoutEffect(() => {
     if (!match || leaving) return;
-    const saved = savePracticeMatch(match);
+    if (report.current?.matchId !== match.id) {
+      report.current = { matchId: match.id, ended: false };
+      sendFunnelEvent({
+        name: "local_cpu_match_started",
+        game: "four-shogi",
+        localMatchId: match.id,
+        cpuLevel: match.level,
+        entry: match.entry,
+        mode: "singles",
+        cpus: 3,
+      });
+    }
+    if (match.state.status === "finished") reportMatchEnd(match, report.current);
+    const saved = savePracticeMatch({ ...match, endReported: report.current.ended });
     let current = true;
     // 再読み込みに備えて保存は描画直後に済ませ、案内だけ後から更新します。
     queueMicrotask(() => {
@@ -110,6 +168,7 @@ export function useFourShogiPractice(
     storageFailed,
     cpuFailure,
     leave() {
+      reportMatchEnd(match, report.current, "left");
       setLeaving(true);
     },
     retryCpu() {
@@ -130,6 +189,7 @@ export function useFourShogiPractice(
       roomSounds.play(["end"]);
     },
     start(level: CpuLevel, entry: "rematch" | "restart") {
+      reportMatchEnd(match, report.current, "restart");
       setRestoreFailed(false);
       setCpuFailure(null);
       setMatch(startMatch(level, entry));

@@ -4,6 +4,7 @@ import {
   type FourShogiAction,
   type Position,
 } from "@tetraboard/four-shogi/game";
+import { localCpuMatchEntries } from "@tetraboard/protocol/funnel-events";
 import {
   applyPracticeEvent,
   initializePracticeMatch,
@@ -103,7 +104,8 @@ function readAction(value: unknown): FourShogiAction | null {
 
 function readSnapshot(value: unknown) {
   if (!isRecord(value) || value.version !== version || !isRecord(value.players)) return null;
-  const { id, level, startedAtMs, entry, endReported, moves, resigned } = value;
+  const { id, level, startedAtMs, endReported, moves, resigned } = value;
+  const entry = localCpuMatchEntries.find((entry) => entry === value.entry);
   const { south, west, north, east } = value.players;
   const humanSide = sides.find((side) => side === value.humanSide);
   if (
@@ -117,7 +119,7 @@ function readSnapshot(value: unknown) {
     typeof startedAtMs !== "number" ||
     !Number.isSafeInteger(startedAtMs) ||
     startedAtMs < 0 ||
-    (entry !== "direct" && entry !== "top_button" && entry !== "restart" && entry !== "rematch") ||
+    !entry ||
     typeof endReported !== "boolean" ||
     !Array.isArray(moves) ||
     typeof resigned !== "boolean"

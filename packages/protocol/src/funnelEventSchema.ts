@@ -3,6 +3,9 @@ import { gameIds } from "./games";
 import type { RoomError } from "./rooms";
 import {
   entryFailureReasons,
+  localCpuAbandonmentReasons,
+  localCpuCompletionReasons,
+  localCpuMatchEntries,
   roomEntryIntents,
   usagePageTypes,
   type EntryFailureReason,
@@ -11,6 +14,17 @@ import {
 
 const game = z.enum(gameIds);
 const intent = z.enum(roomEntryIntents);
+const localCpuMatchFields = {
+  game: z.literal("four-shogi"),
+  localMatchId: z.uuidv4(),
+  cpuLevel: z.literal([1, 2]),
+};
+const localCpuMatchEndFields = {
+  ...localCpuMatchFields,
+  name: z.literal("local_cpu_match_ended"),
+  moveCount: z.int().nonnegative(),
+  durationMs: z.int().nonnegative(),
+};
 
 export const funnelEventInputSchema = z.discriminatedUnion("name", [
   z.strictObject({
@@ -39,6 +53,27 @@ export const funnelEventInputSchema = z.discriminatedUnion("name", [
     game,
     reason: z.enum(entryFailureReasons),
   }),
+  z.strictObject({
+    ...localCpuMatchFields,
+    name: z.literal("local_cpu_match_started"),
+    entry: z.enum(localCpuMatchEntries),
+    mode: z.literal("singles"),
+    cpus: z.literal(3),
+  }),
+  z.discriminatedUnion("result", [
+    z.strictObject({
+      ...localCpuMatchEndFields,
+      result: z.literal("completed"),
+      reason: z.enum(localCpuCompletionReasons),
+      rank: z.int().min(1).max(4),
+    }),
+    z.strictObject({
+      ...localCpuMatchEndFields,
+      result: z.literal("abandoned"),
+      reason: z.enum(localCpuAbandonmentReasons),
+      rank: z.null(),
+    }),
+  ]),
 ]) satisfies z.ZodType<FunnelEventInput>;
 
 // ルームAPIのエラー種別を増やしたら、失敗の理由にも足します。

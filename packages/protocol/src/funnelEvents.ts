@@ -64,7 +64,19 @@ export const entryFailureReasons = [
 ] as const;
 export type EntryFailureReason = (typeof entryFailureReasons)[number];
 
-/** 画面から送る、最初の1局までの段階のイベントです。 */
+export const localCpuMatchEntries = ["direct", "top_button", "restart", "rematch"] as const;
+export type LocalCpuMatchEntry = (typeof localCpuMatchEntries)[number];
+export const localCpuCompletionReasons = [
+  "finished",
+  "checkmate",
+  "no_legal_actions",
+  "resigned",
+] as const;
+export const localCpuAbandonmentReasons = ["left", "restart"] as const;
+
+type LocalCpuMatchFields = { game: "four-shogi"; localMatchId: string; cpuLevel: 1 | 2 };
+
+/** 画面から送る、最初の1局までの段階とローカルCPU対局のイベントです。 */
 export type FunnelEventInput =
   | { name: "page_viewed"; page: UsagePageType; game: GameId | null }
   | { name: "entry_opened"; intent: RoomEntryIntent; game: GameId }
@@ -77,7 +89,21 @@ export type FunnelEventInput =
       cpus: number;
     }
   | { name: "room_joined"; intent: "join"; game: GameId; roomInstanceId: string }
-  | { name: "entry_failed"; intent: RoomEntryIntent; game: GameId; reason: EntryFailureReason };
+  | { name: "entry_failed"; intent: RoomEntryIntent; game: GameId; reason: EntryFailureReason }
+  | (LocalCpuMatchFields & {
+      name: "local_cpu_match_started";
+      entry: LocalCpuMatchEntry;
+      mode: "singles";
+      cpus: 3;
+    })
+  | (LocalCpuMatchFields & {
+      name: "local_cpu_match_ended";
+      moveCount: number;
+      durationMs: number;
+    } & (
+        | { result: "completed"; reason: (typeof localCpuCompletionReasons)[number]; rank: number }
+        | { result: "abandoned"; reason: (typeof localCpuAbandonmentReasons)[number]; rank: null }
+      ));
 
 /** KPI のテスト判定から外す、段階の計測だけのイベントです（サーバーで記録するものを含む）。 */
 export const funnelEventNames = [
@@ -89,6 +115,8 @@ export const funnelEventNames = [
   "entry_failed",
   "guest_created",
   "room_closed_unstarted",
+  "local_cpu_match_started",
+  "local_cpu_match_ended",
 ] as const satisfies readonly string[];
 
 const funnelPath = "/funnel-events";

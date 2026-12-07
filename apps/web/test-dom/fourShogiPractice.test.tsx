@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { getLegalActions, type FourShogiAction } from "@tetraboard/four-shogi/game";
 import { fourShogiPracticePath, gameCatalog } from "@tetraboard/protocol/games";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -9,12 +9,34 @@ import { CpuChunkLoadError } from "../src/features/practice/cpuClient";
 import { readPracticeMatch } from "../src/features/practice/practiceStorage";
 import { useFourShogiPractice } from "../src/features/practice/useFourShogiPractice";
 import { ActiveTournamentProvider } from "../src/features/tournaments/ActiveTournamentProvider";
+import { resetFunnelEventsForTest } from "../src/shared/funnelEvents";
 import { profile } from "../test/fixtures/account";
 import { act, clock, denyStorage, flush, press, render, renderHook, requests } from "./harness";
 import { installSocket, Socket } from "./socket";
 
 const lobbyPath = gameCatalog["four-shogi"].lobbyPath;
 const storageKey = "tetraboard:four-shogi-practice";
+
+const originalBeacon = Object.getOwnPropertyDescriptor(navigator, "sendBeacon");
+let beacon: ReturnType<typeof mock<(url: string, body: Blob) => boolean>>;
+beforeEach(() => {
+  resetFunnelEventsForTest();
+  beacon = mock((_url: string, _body: Blob) => true);
+  Object.defineProperty(navigator, "sendBeacon", { configurable: true, value: beacon });
+});
+afterEach(() => {
+  if (originalBeacon) Object.defineProperty(navigator, "sendBeacon", originalBeacon);
+  else Reflect.deleteProperty(navigator, "sendBeacon");
+});
+
+async function sent() {
+  return Promise.all(
+    beacon.mock.calls.map(async ([url, body]) => {
+      expect(url).toBe("/api/funnel-events");
+      return JSON.parse(await body.text()) as Record<string, unknown>;
+    }),
+  );
+}
 
 function fakeCpu() {
   const calls: {
@@ -70,7 +92,7 @@ test("CPUは1秒以上待ち、人間の着手を拒否する間は遅いCPUの�
   const random = spyOn(Math, "random").mockReturnValue(0.99);
   const cpu = fakeCpu();
   try {
-    const hook = renderHook(() => useFourShogiPractice(false, cpu.create), undefined);
+    const hook = renderHook(() => useFourShogiPractice({ resume: false }, cpu.create), undefined);
     expect(hook.current!.match.level).toBe(1);
     expect(hook.current!.canPlay).toBe(true);
     expect(cpu.calls).toHaveLength(0);
@@ -98,7 +120,7 @@ test("中止を破棄し、現局のnullとエラーは再試行できる", asyn
   const random = spyOn(Math, "random").mockReturnValue(0);
   const cpu = fakeCpu();
   try {
-    const hook = renderHook(() => useFourShogiPractice(false, cpu.create), undefined);
+    const hook = renderHook(() => useFourShogiPractice({ resume: false }, cpu.create), undefined);
     const oldId = hook.current!.match.id;
     act(() => hook.current!.start(2, "restart"));
     expect(hook.current!.match.id).not.toBe(oldId);
@@ -127,7 +149,7 @@ test("CPUチャンクが取得できないときは局を保ったまま再読�
   const random = spyOn(Math, "random").mockReturnValue(0);
   const cpu = fakeCpu();
   try {
-    const hook = renderHook(() => useFourShogiPractice(false, cpu.create), undefined);
+    const hook = renderHook(() => useFourShogiPractice({ resume: false }, cpu.create), undefined);
     const original = hook.current!.match;
     await act(async () => cpu.calls[0]!.reject(new CpuChunkLoadError("Missing CPU chunk")));
     expect(hook.current!.cpuFailure).toBe("reload");
@@ -143,7 +165,7 @@ test("保存に失敗しても進行し、次の保存が成功したら案内�
   const storage = denyStorage();
   try {
     const cpu = fakeCpu();
-    const hook = renderHook(() => useFourShogiPractice(false, cpu.create), undefined);
+    const hook = renderHook(() => useFourShogiPractice({ resume: false }, cpu.create), undefined);
     await flush();
     expect(hook.current!.storageFailed).toBe(true);
     expect(hook.current!.canPlay).toBe(true);
@@ -162,22 +184,67 @@ test("再読み込みで局とレベルを復元し、CPU の待ち時間を数�
   const random = spyOn(Math, "random").mockReturnValue(0.99);
   const cpu = fakeCpu();
   try {
-    const old = renderHook(() => useFourShogiPractice(false, cpu.create), undefined);
+    const old = renderHook(() => useFourShogiPractice({ resume: false }, cpu.create), undefined);
     act(() => old.current!.start(2, "restart"));
     act(() => old.current!.handleShogiAction(getLegalActions(old.current!.match.state)[0]!));
     const saved = old.current!.match;
     await cpu.answer(0);
     clock.advance(800);
     old.unmount();
-    const resumed = renderHook(() => useFourShogiPractice(true, cpu.create), undefined);
+    const resumed = renderHook(() => useFourShogiPractice({ resume: true }, cpu.create), undefined);
     await flush();
     expect(resumed.current!.match).toEqual(saved);
+    expect(beacon).toHaveBeenCalledTimes(3);
     expect(cpu.calls[1]!.request.level).toBe(2);
     await cpu.answer(1);
     clock.advance(999);
     expect(resumed.current!.match.state.moveNumber).toBe(1);
     clock.advance(1);
     expect(resumed.current!.match.state.moveNumber).toBe(2);
+  } finally {
+    random.mockRestore();
+  }
+});
+
+test("トップからの初回はLv1で、終局の計測は再読み込みしても重複しない", async () => {
+  const random = spyOn(Math, "random").mockReturnValue(0.99);
+  const cpu = fakeCpu();
+  try {
+    const first = renderHook(
+      () => useFourShogiPractice({ resume: false, entry: "top_button" }, cpu.create),
+      undefined,
+    );
+    const localMatchId = first.current!.match.id;
+    clock.advance(1234);
+    act(() => first.current!.handleResignClick());
+    expect((await readPracticeMatch()).match?.endReported).toBe(true);
+    first.unmount();
+    const resumed = renderHook(() => useFourShogiPractice({ resume: true }, cpu.create), undefined);
+    await flush();
+    expect(resumed.current!.match.id).toBe(localMatchId);
+    act(() => resumed.current!.leave());
+    expect(await sent()).toEqual([
+      {
+        name: "local_cpu_match_started",
+        game: "four-shogi",
+        localMatchId,
+        cpuLevel: 1,
+        entry: "top_button",
+        mode: "singles",
+        cpus: 3,
+      },
+      {
+        name: "local_cpu_match_ended",
+        game: "four-shogi",
+        localMatchId,
+        cpuLevel: 1,
+        result: "completed",
+        reason: "resigned",
+        rank: 4,
+        moveCount: 0,
+        durationMs: 1234,
+      },
+    ]);
   } finally {
     random.mockRestore();
   }
@@ -275,6 +342,57 @@ test("壊れた保存の案内、結果からの再戦、やり直しと戻る�
     await flush();
     expect(router.state.location.pathname).toBe("/");
     expect(sessionStorage.getItem(storageKey)).toBeNull();
+    const events = (await sent()).map(({ localMatchId, entry, reason, result, cpuLevel }) => ({
+      localMatchId,
+      entry,
+      reason,
+      result,
+      cpuLevel,
+    }));
+    expect(events).toEqual([
+      {
+        localMatchId: original.id,
+        entry: "direct",
+        reason: undefined,
+        result: undefined,
+        cpuLevel: 1,
+      },
+      {
+        localMatchId: original.id,
+        entry: undefined,
+        reason: "resigned",
+        result: "completed",
+        cpuLevel: 1,
+      },
+      {
+        localMatchId: next.id,
+        entry: "rematch",
+        reason: undefined,
+        result: undefined,
+        cpuLevel: 2,
+      },
+      {
+        localMatchId: next.id,
+        entry: undefined,
+        reason: "restart",
+        result: "abandoned",
+        cpuLevel: 2,
+      },
+      {
+        localMatchId: restarted.id,
+        entry: "restart",
+        reason: undefined,
+        result: undefined,
+        cpuLevel: 1,
+      },
+      {
+        localMatchId: restarted.id,
+        entry: undefined,
+        reason: "left",
+        result: "abandoned",
+        cpuLevel: 1,
+      },
+    ]);
   } finally {
     random.mockRestore();
     router.dispose();
