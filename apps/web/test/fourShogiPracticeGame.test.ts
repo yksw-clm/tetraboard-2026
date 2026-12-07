@@ -6,7 +6,7 @@ import {
   getLegalActions,
   type Side,
 } from "@tetraboard/four-shogi";
-import { chooseCpuAction } from "@tetraboard/four-shogi/cpu";
+import { chooseCpuAction, chooseCpuActionWithDiagnostics } from "@tetraboard/four-shogi/cpu";
 import { fourShogiRoomSchema } from "@tetraboard/protocol";
 import { seededRandom } from "../../../packages/four-shogi/bench/measurement";
 import { fixture, move } from "../../../packages/four-shogi/bench/positionFixture";
@@ -192,9 +192,13 @@ test.each([
       newId: () => crypto.randomUUID(),
       startedAtMs: 0,
     });
-    while (match.state.status === "playing" && moveCount(match) < 600) {
+    while (match.state.status === "playing" && moveCount(match) < expectedMoves) {
       const humanTurn = match.state.turn === match.humanSide;
-      const action = chooseCpuAction(match.state, humanTurn ? 1 : level, random);
+      // 通し対局では、各手の進行を確かめるために探索量を固定します。
+      const action =
+        !humanTurn && level === 2
+          ? chooseCpuActionWithDiagnostics(match.state, { maxWork: 128 }).action
+          : chooseCpuAction(match.state, 1, random);
       if (!action) throw new Error("着手がありません。");
       expect(getLegalActions(match.state)).toContainEqual(action);
       const next = humanTurn ? applyHumanAction(match, action) : applyCpuAction(match, action);
