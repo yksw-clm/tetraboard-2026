@@ -1,6 +1,7 @@
 import { usageDataPoint, type UsageEvent } from "../src/usageEvents/events";
 import type { EventRows } from "../src/kpi/calculations";
 import type { UsageEventQuery, QueryRow } from "../src/kpi/query";
+import { funnelEventNames } from "@tetraboard/protocol/funnel-events";
 
 export function eventRow(event: UsageEvent, count = 1): QueryRow {
   const point = usageDataPoint(event);
@@ -19,13 +20,17 @@ export function eventRow(event: UsageEvent, count = 1): QueryRow {
 export function eventRows(events: QueryRow[]): EventRows {
   const named = (name: string) => events.filter((row) => row.blob1 === name);
   return {
-    tests: events.filter((row) => row.blob2 === "1"),
+    tests: events.filter(
+      (row) => row.blob2 === "1" && !funnelEventNames.some((name) => name === row.blob1),
+    ),
     visits: named("visit_started"),
     participants: named("match_participant"),
     starts: named("match_started"),
     ends: named("match_ended"),
     registration: named("registration"),
     matchmaking: named("matchmaking"),
+    localCpuStarts: named("local_cpu_match_started"),
+    localCpuEnds: named("local_cpu_match_ended"),
   };
 }
 
@@ -77,6 +82,50 @@ export function visit(browserId: string, accountId?: string) {
     referrerClass: "search",
     utmSource: "source",
     device: "pc",
+  });
+}
+
+export function localStart(
+  browserId: string,
+  localMatchId: string,
+  accountId?: string,
+  secondDay = false,
+) {
+  return {
+    ...eventRow({
+      name: "local_cpu_match_started",
+      game: "four-shogi",
+      isTest: false,
+      browserId,
+      accountId,
+      localMatchId,
+      cpuLevel: secondDay ? 2 : 1,
+      entry: secondDay ? "restart" : "top_button",
+      mode: "singles",
+      cpus: 3,
+    }),
+    timestamp: secondDay ? "1981-01-01 15:00:00" : "1980-12-31T15:00:00Z",
+  };
+}
+
+export function localEnd(
+  browserId: string,
+  localMatchId: string,
+  moves: number,
+  cpuLevel: 1 | 2 = 1,
+) {
+  return eventRow({
+    name: "local_cpu_match_ended",
+    game: "four-shogi",
+    isTest: false,
+    browserId,
+    localMatchId,
+    cpuLevel,
+    result: "completed",
+    reason: "finished",
+    rank: 1,
+    moveCount: moves,
+    durationMs: moves * 1000,
   });
 }
 

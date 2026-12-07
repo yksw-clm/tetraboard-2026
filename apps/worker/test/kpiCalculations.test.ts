@@ -8,7 +8,7 @@ import {
   waitingPercentiles,
 } from "../src/kpi/calculations";
 import { dayMs, japanDayStart, kpiPeriod, previousJapanMonth } from "../src/kpi/period";
-import { eventRow, eventRows, visit } from "./kpiFixtures";
+import { eventRow, eventRows, localEnd, localStart, visit } from "./kpiFixtures";
 import type { UsageEvent } from "../src/usageEvents/events";
 
 const eventPeriod = kpiPeriod({ from: "1981-01-01", to: "1981-01-31" });
@@ -358,6 +358,60 @@ test("後からテストと判明したブラウザ・アカウントとテス�
   ]);
   expect(rows).toEqual(before);
   expect(calculateEventKpi(eventRows([]), eventPeriod).matchCompletionRate).toEqual(ratio(0, 0));
+});
+
+test("対局開始率の分子はオンラインとローカルCPUのブラウザを重複なく数える", () => {
+  const rows = eventRows([
+    ...["local", "online", "both", "idle", "tester", "test-alias"].map((id) =>
+      visit(id, id === "test-alias" ? "test-account" : undefined),
+    ),
+    ...["online", "both"].map((browserId) =>
+      eventRow({
+        name: "match_participant",
+        isTest: false,
+        browserId,
+        matchId: "online-match",
+        isGuest: true,
+      }),
+    ),
+    eventRow({
+      name: "client_error",
+      isTest: true,
+      browserId: "tester",
+      accountId: "test-account",
+      page: "lobby",
+      kind: "error",
+      message: "test",
+    }),
+    localStart("local", "one"),
+    localStart("local", "one"),
+    localStart("both", "two"),
+    localStart("no-visit", "three", undefined, true),
+    localStart("tester", "four"),
+    localStart("test-alias", "five", "test-account"),
+    localEnd("local", "one", 14),
+    localEnd("local", "one", 14),
+    localEnd("wrong-browser", "two", 1000),
+    localEnd("no-visit", "three", 26, 2),
+    localEnd("tester", "four", 1000),
+    localEnd("unmatched", "no-start", 1000),
+  ]);
+  const result = calculateEventKpi(rows, eventPeriod);
+  expect(result.matchStartRate).toEqual(ratio(2, 4));
+  expect(result.matchStartRateIncludingLocalCpu).toEqual(ratio(3, 4));
+  expect(result.localCpuMatches.daily.slice(0, 3)).toEqual([
+    {
+      date: "1981-01-01",
+      breakdown: [{ entry: "top_button", cpuLevel: 1, started: 2, completed: 1 }],
+    },
+    {
+      date: "1981-01-02",
+      breakdown: [{ entry: "restart", cpuLevel: 2, started: 1, completed: 1 }],
+    },
+    { date: "1981-01-03", breakdown: [] },
+  ]);
+  expect(result.localCpuMatches.medianMoveCount).toBe(20);
+  expect(result.localCpuMatches.medianDurationMs).toBe(20_000);
 });
 
 test("新規登録はregisteredのアカウントIDを数え、重複・IDなし・他段階・テスト本人を除く", () => {
