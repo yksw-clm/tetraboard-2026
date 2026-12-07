@@ -1,4 +1,8 @@
-import { detectFormations, formationAnalysisVersion, formationIds } from "@tetraboard/four-shogi";
+import {
+  detectFormations,
+  formationAnalysisVersion,
+  formationIds,
+} from "@tetraboard/four-shogi/game";
 import type { FourShogiRoom } from "@tetraboard/protocol";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { advanceFormationTracker, initialFormationTracker } from "./shogiFormationNotice";

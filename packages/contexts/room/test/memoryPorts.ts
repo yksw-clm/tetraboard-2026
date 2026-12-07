@@ -102,6 +102,7 @@ export class MemoryPorts {
   settingsResult: SettingsResult | { status: "room_changed" } = { status: "unchanged" };
   afterDrawResult: ProgressFor<"reversi"> | null = null;
   keepWithoutHumans = false;
+  closedRoomUsage: RoomEffect[] = [];
   failWaiting = false;
 
   readonly state: RoomStatePort = {
@@ -190,6 +191,13 @@ export class MemoryPorts {
       this.calls.push("finishTournament");
     },
     excludeWaitingTournamentPlayer: () => this.tournamentWaiting,
+    openRoomUsage: () => {
+      this.calls.push("openUsage");
+    },
+    closeRoomUsage: () => {
+      this.calls.push("closeUsage");
+      return this.closedRoomUsage;
+    },
     startMatchUsage: () => {
       this.calls.push("startUsage");
       return [this.usage("completed")];

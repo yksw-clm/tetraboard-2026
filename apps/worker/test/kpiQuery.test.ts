@@ -103,7 +103,7 @@ test("登録だけは10分前から時刻順で1点ずつ読み、他のクエ�
     expect(query).toContain('FROM events.analyticsEngine."usage"');
     expect(query).toContain("timestamp >= $from AND timestamp < $to");
     expect(query).toContain("ORDER BY");
-    expect(query).not.toMatch(/JOIN|FORMAT|_sample_interval|quantile/i);
+    expect(query).not.toMatch(/\bJOIN\b|FORMAT|_sample_interval|quantile/i);
     if (query.includes("'registration'")) {
       expect(query).toContain("SELECT timestamp, blob2, blob4, blob5, blob6, blob7, blob8, blob3");
       expect(query).toContain("ORDER BY timestamp ASC");

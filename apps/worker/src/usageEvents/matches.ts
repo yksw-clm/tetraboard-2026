@@ -23,3 +23,6 @@ export type AnalyticsMatch = {
 // 進行中の局と席を引き継ぐため、保存キーは既存の名前を保ちます。
 export const analyticsActiveKey = "analytics-active";
 export const analyticsPlayerKey = (id: string) => `analytics-player:${id}`;
+// 利用者が作ったルームの待ち始め。対局が始まったら消し、残ったまま閉じたら未開始として記録します。
+export const analyticsWaitingRoomKey = "analytics-waiting-room";
+export type AnalyticsWaitingRoom = { openedAtMs: number; isTest: boolean };

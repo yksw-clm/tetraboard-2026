@@ -30,6 +30,7 @@ export type MatchUsageEvent = {
       rated: boolean;
       humans: number;
     }
+  | { name: "room_closed_unstarted"; roomInstanceId: string; waitingMs: number; cpus: number }
 );
 
 export type RoomEffect =

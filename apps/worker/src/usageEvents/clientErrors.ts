@@ -1,12 +1,13 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import { usagePageTypes } from "@tetraboard/protocol/funnel-events";
 import { browserIdFromRequest } from "./browserId";
 import { readBody } from "./readBody";
 import { createUsageEventWriter } from "./writer";
 
 const maxBodyBytes = 2048;
 const inputSchema = z.strictObject({
-  page: z.enum(["general-lobby", "lobby", "room", "replay", "setup", "login", "account", "other"]),
+  page: z.enum(usagePageTypes),
   kind: z.string().refine((value) => Array.from(value).length <= 100),
   message: z.string().refine((value) => Array.from(value).length <= 200),
 });

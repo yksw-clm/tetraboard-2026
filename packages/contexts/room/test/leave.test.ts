@@ -27,6 +27,27 @@ test("待機の最後の人間の退室は全接続を閉じてから本人を�
   ]);
 });
 
+test("最後の人間の退室で閉じるルームは、未開始の記録を返す", () => {
+  const m = new MemoryPorts();
+  const closed = {
+    type: "usage" as const,
+    event: {
+      name: "room_closed_unstarted" as const,
+      isTest: false,
+      game: "reversi",
+      roomInstanceId: "instance",
+      waitingMs: 10,
+      cpus: 0,
+    },
+  };
+  m.closedRoomUsage = [closed];
+  const result = m.run((op) => leaveRoom(op, "host-token"));
+  expect(result.effects.filter((e) => e.type === "usage")).toEqual([
+    expect.objectContaining({ event: expect.objectContaining({ name: "match_ended" }) }),
+    closed,
+  ]);
+});
+
 test.each(["not_found", "time_expired", "unauthorized"] as const)("退室の拒否: %s", (status) => {
   const m = new MemoryPorts();
   if (status === "not_found") m.room = null;

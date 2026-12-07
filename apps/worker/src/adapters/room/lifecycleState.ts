@@ -42,7 +42,12 @@ import { hasCpuCapacity } from "./cpuCapacity";
 import { tournamentReservation } from "../../flows/tournamentRoom/reservations";
 import { tournamentPlayersConnected } from "../../flows/tournamentRoom/start";
 import { isTournamentGameRoom } from "@tetraboard/context-tournament";
-import { collectMatchEnded, collectMatchStarted } from "./usage";
+import {
+  collectMatchEnded,
+  collectMatchStarted,
+  collectWaitingRoomClosed,
+  openWaitingRoomUsage,
+} from "./usage";
 
 export type LifecycleIdentity = { admission?: AccountAdmission; analytics?: AnalyticsIdentity };
 export function lifecycleState(
@@ -93,6 +98,8 @@ export function lifecycleState(
     closeReservations: (room) => closeReservations(runtime, room),
     finishTournament: (room) => finishTournament(runtime, room),
     excludeWaitingTournamentPlayer: (room, id) => excludeWaitingTournamentPlayer(runtime, room, id),
+    openRoomUsage: (at) => openWaitingRoomUsage(runtime, at, identity.analytics),
+    closeRoomUsage: (room, at) => collectWaitingRoomClosed(runtime, room, at),
     startMatchUsage: (id, room, at) => collectMatchStarted(runtime, id, room, at),
     endMatchUsage: (status, at, game) =>
       collectMatchEnded(runtime, status, at, game && matchEndFacts(game)),

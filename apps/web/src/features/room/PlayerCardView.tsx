@@ -60,7 +60,7 @@ export function PlayerCardView({
   rank: { rank: number; label: string } | null;
   clock: RoomClockPresentation | null;
   shogi?: boolean;
-  profileTarget?: PlayerProfileTarget;
+  profileTarget?: PlayerProfileTarget | null;
   profileMode?: RoomMode;
   game?: GameId;
 }) {

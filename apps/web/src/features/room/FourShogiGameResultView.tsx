@@ -1,7 +1,7 @@
 import { ratedMatchmakingRules, type FourReversiRatingResult } from "@tetraboard/protocol";
 import { RatingResultLabel } from "../matchmaking/RatingResultLabel";
 import { resultPlayer } from "./gameResultPresentation";
-import { type Side } from "@tetraboard/four-shogi";
+import type { Side } from "@tetraboard/four-shogi";
 import type { FourShogiLastRound, Room } from "@tetraboard/protocol";
 import { shogiSideNames } from "./fourShogiRoomPresentation";
 import { ShogiSideBadge } from "./FourShogiPlayerCard";
