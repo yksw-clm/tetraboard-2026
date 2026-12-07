@@ -16,6 +16,7 @@ import { currentRoomStateVersion, roomStateVersionKey } from "./roomStateVersion
 import { shogiMatchStartKey, standardShogiMatchStartKey } from "../record/shogiMatchStore";
 import { tournamentCredentialVersionKey } from "@tetraboard/context-tournament";
 import { departedKey } from "./state";
+import { analyticsWaitingRoomKey } from "../../usageEvents/matches";
 export function clearRoom(runtime: RoomRuntime): void {
   runtime.ctx.storage.kv.delete(roomStorageKey);
   runtime.ctx.storage.kv.delete(roomStateVersionKey);
@@ -27,6 +28,7 @@ export function clearRoom(runtime: RoomRuntime): void {
   runtime.ctx.storage.kv.delete(chatKey);
   runtime.ctx.storage.kv.delete(mutedKey);
   runtime.ctx.storage.kv.delete(viewerSecretKey);
+  runtime.ctx.storage.kv.delete(analyticsWaitingRoomKey);
   runtime.ctx.storage.kv.delete(shogiCpuJobKey);
   runtime.ctx.storage.kv.delete("standard-shogi-cpu-job");
   runtime.ctx.storage.kv.delete(gomokuCpuJobKey);

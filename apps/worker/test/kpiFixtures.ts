@@ -33,10 +33,16 @@ export function fixedUsageQuery(events: QueryRow[]): UsageEventQuery {
   return {
     async rows(sql, params) {
       const name = /blob1 = '([a-z_]+)'/.exec(sql)?.[1];
+      const excluded = new Set(
+        /blob1 NOT IN \(([^)]*)\)/
+          .exec(sql)?.[1]
+          ?.split(",")
+          .map((value) => value.trim().replace(/^'|'$/g, "")) ?? [],
+      );
       const rows = (
         name
           ? events.filter((row) => row.blob1 === name)
-          : events.filter((row) => row.blob2 === "1")
+          : events.filter((row) => row.blob2 === "1" && !excluded.has(String(row.blob1)))
       ).filter(
         (row) =>
           String(row.timestamp) >= String(params.from) && String(row.timestamp) < String(params.to),
@@ -72,4 +78,87 @@ export function visit(browserId: string, accountId?: string) {
     utmSource: "source",
     device: "pc",
   });
+}
+
+export function fakeEventRows(registeredAccountId = "registered-account") {
+  return [
+    visit("visitor"),
+    visit("visitor"),
+    visit("other"),
+    eventRow({
+      name: "match_participant",
+      isTest: false,
+      browserId: "visitor",
+      matchId: "match",
+      isGuest: true,
+    }),
+    eventRow({
+      name: "match_started",
+      isTest: false,
+      matchId: "match",
+      mode: "singles",
+      matchKind: "normal",
+      humans: 2,
+      cpus: 0,
+    }),
+    eventRow({
+      name: "match_ended",
+      isTest: false,
+      matchId: "match",
+      result: "completed",
+      reason: "done",
+      durationMs: 10,
+    }),
+    eventRow({
+      name: "registration",
+      isTest: false,
+      flowId: "flow",
+      stage: "entry",
+      entry: "login-page",
+    }),
+    ...["visitor", "other"].map((browserId) =>
+      eventRow({
+        name: "registration",
+        isTest: false,
+        browserId,
+        accountId: registeredAccountId,
+        flowId: "flow",
+        stage: "registered",
+        entry: "login-page",
+      }),
+    ),
+    eventRow({
+      name: "matchmaking",
+      isTest: false,
+      operationId: "operation",
+      stage: "matched",
+      reason: null,
+      rated: true,
+      waitingMs: 1000,
+    }),
+  ];
+}
+
+// 段階のイベント。テストの印があっても、KPI のテスト判定には使わない前提の行です。
+export function funnelEventRows() {
+  const game = "reversi" as const;
+  const room = "01234567-89ab-4cde-8fab-0123456789ab";
+  return (["visitor", "other"] as const).flatMap((browserId) =>
+    (
+      [
+        { name: "page_viewed", page: "lobby", game },
+        { name: "entry_opened", intent: "quick", game },
+        { name: "entry_submitted", intent: "quick", game },
+        { name: "room_created", intent: "quick", game, roomInstanceId: room, cpus: 1 },
+        { name: "room_joined", intent: "join", game, roomInstanceId: room },
+        { name: "entry_failed", intent: "join", game, reason: "room_full" },
+        { name: "guest_created" },
+        { name: "room_closed_unstarted", game, roomInstanceId: room, waitingMs: 5000, cpus: 1 },
+      ] as const
+    ).flatMap((event) =>
+      [false, true].map((isTest) =>
+        eventRow({ ...event, isTest, browserId, accountId: "registered-account" }),
+      ),
+    ),
+  );
 }

@@ -1,4 +1,5 @@
 import type { KpiQuery } from "@tetraboard/protocol";
+import { funnelEventNames } from "@tetraboard/protocol/funnel-events";
 import { calculateEventKpi, registrationLookbackMs } from "./calculations";
 import { kpiPeriod } from "./period";
 import { usageDataset, type UsageEventQuery } from "./query";
@@ -21,9 +22,11 @@ export async function readEventKpi(
     );
   const identity = ["blob2", "blob4", "blob5"];
   // client_error も含め、期間内に一度でもテストと記録された本人を除外します。
+  // 最初の1局までの段階のイベントは、既存の KPI を変えないようテストの判定に使いません。
   const tests = await query.rows(
     `SELECT blob4, blob5, COUNT(*) AS count FROM ${dataset}
-     WHERE blob2 = '1' AND timestamp >= $from AND timestamp < $to
+     WHERE blob2 = '1' AND blob1 NOT IN (${funnelEventNames.map((name) => `'${name}'`).join(", ")})
+       AND timestamp >= $from AND timestamp < $to
      GROUP BY blob4, blob5 ORDER BY blob4, blob5`,
     { from, to },
   );

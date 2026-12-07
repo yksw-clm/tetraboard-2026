@@ -34,8 +34,17 @@ import { roomSounds, useSoundEffects } from "../../shared/soundEffects";
 import { readGuestName, saveGuestName } from "../../shared/guestName";
 import { createRoomShareIntent, consumeRoomShareIntent } from "../room/roomShareIntent";
 import { useRoomEntryVisit } from "../../shared/useRoomEntryVisit";
+import { sendFunnelEvent } from "../../shared/funnelEvents";
+import type { EntryFailureReason, RoomEntryIntent } from "@tetraboard/protocol/funnel-events";
 
-export type RoomEntryIntent = "create" | "quick" | "join";
+function entryFailureReason(error: unknown): EntryFailureReason {
+  if (error instanceof RoomEntryError) return error.reason;
+  if (error instanceof Response && error.status === 404) return "not_found";
+  if (error instanceof Response && error.status === 410) return "room_changed";
+  return "unknown";
+}
+
+export type { RoomEntryIntent };
 
 function defaultRoomName(user: AccountProfile | null, nickname: string): string {
   const hostName = (getRoomEntryProfile(user)?.name ?? nickname).trim();
@@ -115,14 +124,22 @@ export function useRoomEntry(game: GameId = defaultGameId) {
 
     setMessage(null);
     setEntryFromResult(friendRoom !== undefined);
+    // 結果画面の「友達と遊ぶ」は入室ダイアログを通らないため、段階の計測に含めません。
+    const recordEntry = friendRoom === undefined;
+    const entryFailed = (reason: EntryFailureReason) => {
+      if (recordEntry) sendFunnelEvent({ name: "entry_failed", intent, game, reason });
+    };
+    if (recordEntry) sendFunnelEvent({ name: "entry_submitted", intent, game });
 
     if (intent === "join" && !roomCodeSchema.safeParse(selectedRoomCode).success) {
       setMessage("部屋番号は5桁の数字で入力してください。");
+      entryFailed("invalid_room_code");
       return;
     }
 
     if (!canStoreRoomMembership()) {
       setMessage("このタブでは参加情報を保存できません。ブラウザの設定を確認してください。");
+      entryFailed("storage_unavailable");
       return;
     }
 
@@ -154,6 +171,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
         if (account.user && !user)
           throw new RoomEntryError(
             "ログインの有効期限が切れました。ログインするか、ニックネームを入力して参加してください。",
+            "session_expired",
           );
       }
       if (user && !user.profileCompleted) return;
@@ -167,13 +185,22 @@ export function useRoomEntry(game: GameId = defaultGameId) {
             } catch (error) {
               throw new RoomEntryError(
                 error instanceof Error ? error.message : "ゲスト情報を保存できませんでした。",
+                "guest_failed",
               );
             }
           },
         });
         await scope.waitCurrent();
         scope.assertCurrent();
-        if (result.joined) roomSounds.playJoin(result.room.instanceId, result.membership.playerId);
+        if (result.joined) {
+          sendFunnelEvent({
+            name: "room_joined",
+            intent: "join",
+            game,
+            roomInstanceId: result.room.instanceId,
+          });
+          roomSounds.playJoin(result.room.instanceId, result.membership.playerId);
+        }
         await navigate(getRoomContract.pathFor(selectedRoomCode));
         return;
       }
@@ -201,6 +228,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
       );
       if (!request.success) {
         setMessage("ニックネームを1〜10文字で入力してください。");
+        entryFailed("invalid_name");
         return;
       }
 
@@ -210,6 +238,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
         } catch (error) {
           throw new RoomEntryError(
             error instanceof Error ? error.message : "ゲスト情報を保存できませんでした。",
+            "guest_failed",
           );
         }
       }
@@ -249,6 +278,14 @@ export function useRoomEntry(game: GameId = defaultGameId) {
           throw new Error("Failed to store membership");
         }
         if (!currentVisit) return;
+        if (recordEntry)
+          sendFunnelEvent({
+            name: "room_created",
+            intent,
+            game,
+            roomInstanceId: result.room.instanceId,
+            cpus: result.room.players.filter((player) => player.kind === "cpu").length,
+          });
         saveGuestName(entryName);
         roomSounds.playJoin(result.room.instanceId, result.membership.playerId);
         saveRoomEntryHandoff(result, initial, receivedAt);
@@ -263,10 +300,12 @@ export function useRoomEntry(game: GameId = defaultGameId) {
       } else {
         const error = contract.error.parse(body);
         setMessage(entryErrorMessage(error, intent));
+        entryFailed(error.error);
       }
     } catch (error) {
       await scope.waitForFocus();
       if (!scope.isCurrent()) return;
+      entryFailed(entryFailureReason(error));
       setMessage(
         error instanceof RoomEntryError
           ? error.message

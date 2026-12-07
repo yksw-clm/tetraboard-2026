@@ -20,7 +20,9 @@
     "./privacy": "./src/privacy.ts",
     "./profile-header": "./src/profileHeader.ts",
     "./visits": "./src/visits.ts",
-    "./visit-schema": "./src/visitSchema.ts"
+    "./visit-schema": "./src/visitSchema.ts",
+    "./funnel-events": "./src/funnelEvents.ts",
+    "./funnel-event-schema": "./src/funnelEventSchema.ts"
   },
   "scripts": {
     "lint": "oxlint .",

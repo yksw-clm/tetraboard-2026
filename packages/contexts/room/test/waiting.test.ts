@@ -31,6 +31,7 @@ test("作成は本人資格と復帰期限、入室ログを保存する", () =>
   expect(m.memberships.get("host-token")).toEqual({ playerId: "host", role: "host" });
   expect(m.disconnected.get("host")).toBe(now);
   expect(m.calls).toContain("admit:host");
+  expect(m.calls).toContain("openUsage");
   expect(m.chat).toEqual([{ event: "joined", text: "hostが入室しました", at: now }]);
   expect(created.effects).toEqual([{ type: "chatChanged" }]);
   expect(m.run((op) => createRoom(op, waiting(), "other", "secret")).value).toBeNull();

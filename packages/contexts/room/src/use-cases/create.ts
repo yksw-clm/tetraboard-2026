@@ -37,6 +37,7 @@ export function createRoom(
   op.state.saveIdentity(hostId);
   const saved = op.state.saveRoom(pendingRoom);
   op.state.initializeRoom(viewerSecret);
+  op.state.openRoomUsage(op.now);
   op.state.saveMembership(hash, { playerId: hostId, role: "host" });
   op.state.savePlayerToken(hostId, hash);
   op.state.saveDisconnectedAt(hostId, op.now);

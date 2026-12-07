@@ -7,6 +7,7 @@ import { authSecret } from "../adapters/account/authTokens";
 import { readLimitedBody } from "./readLimitedBody";
 import { accountIdentity, publicProfile } from "../adapters/account/auth";
 import { createGuestAccount } from "./guestSession";
+import { writeGuestCreated } from "../usageEvents/funnelEvents";
 async function guestInput(request: Request): Promise<{
   name?: unknown;
   avatarPresetId?: unknown;
@@ -88,10 +89,9 @@ guestRoutes.post("/account/guest", async (c) => {
     now = Date.now();
   if (!(await allowGuestCreation(new D1GuestAccounts(c.env.APP_DB), key, now)))
     return c.json({ message: "作成が多すぎます。1分ほど待ってください。" }, 429);
-  return c.json(
-    publicProfile(await createGuestAccount(c.req.raw, c.env, name.data, avatarPresetId)),
-    201,
-  );
+  const guest = await createGuestAccount(c.req.raw, c.env, name.data, avatarPresetId);
+  writeGuestCreated(c.req.raw, c.env, guest.id);
+  return c.json(publicProfile(guest), 201);
 });
 guestRoutes.patch("/account/guest/name", async (c) => {
   if (c.req.header("Origin") !== c.env.APP_ORIGIN)

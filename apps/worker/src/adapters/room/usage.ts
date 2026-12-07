@@ -7,8 +7,10 @@ import type { MatchmakingRoomReservation } from "@tetraboard/context-matchmaking
 import {
   analyticsActiveKey,
   analyticsPlayerKey,
+  analyticsWaitingRoomKey,
   type AnalyticsIdentity,
   type AnalyticsMatch,
+  type AnalyticsWaitingRoom,
 } from "../../usageEvents/matches";
 import { matchEndFacts } from "../../usageEvents/matchLifecycle";
 
@@ -30,7 +32,42 @@ export function collectMatchStarted(
       clearMatchmakingSearches(runtime, reservation),
     );
   runtime.ctx.storage.kv.put(analyticsActiveKey, record);
+  runtime.ctx.storage.kv.delete(analyticsWaitingRoomKey);
   return effects;
+}
+
+export function openWaitingRoomUsage(
+  runtime: RoomRuntime,
+  at: number,
+  identity: AnalyticsIdentity | undefined,
+): void {
+  runtime.ctx.storage.kv.put(analyticsWaitingRoomKey, {
+    openedAtMs: at,
+    isTest: identity?.isTest ?? false,
+  } satisfies AnalyticsWaitingRoom);
+}
+
+export function collectWaitingRoomClosed(
+  runtime: RoomRuntime,
+  room: Room,
+  at: number,
+): RoomEffect[] {
+  const waiting = runtime.ctx.storage.kv.get<AnalyticsWaitingRoom>(analyticsWaitingRoomKey);
+  if (!waiting) return [];
+  runtime.ctx.storage.kv.delete(analyticsWaitingRoomKey);
+  return [
+    {
+      type: "usage",
+      event: {
+        name: "room_closed_unstarted",
+        game: room.settings.game,
+        isTest: waiting.isTest,
+        roomInstanceId: room.instanceId,
+        waitingMs: Math.max(0, at - waiting.openedAtMs),
+        cpus: room.players.filter((p) => p.kind === "cpu").length,
+      },
+    },
+  ];
 }
 
 export function collectMatchEnded(

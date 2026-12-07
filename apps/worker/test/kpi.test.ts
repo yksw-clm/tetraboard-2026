@@ -8,7 +8,7 @@ import { readKpi } from "../src/kpi/report";
 import { savePreviousMonthKpi } from "../src/kpi/monthly";
 import { readBusinessKpi } from "../src/kpi/business";
 import { accountFixture, markGoogleSession, origin } from "./accountFixtures";
-import { eventRow, fixedUsageQuery, visit } from "./kpiFixtures";
+import { eventRow, fakeEventRows, fixedUsageQuery, visit } from "./kpiFixtures";
 import { kpiPeriod } from "../src/kpi/period";
 import type { UsageEvent } from "../src/usageEvents/events";
 
@@ -99,62 +99,7 @@ async function completed(endedAt: number, ids: string[], cpuCount = 0) {
 }
 
 function fakeEvents(registeredAccountId = "registered-account") {
-  return fixedUsageQuery([
-    visit("visitor"),
-    visit("visitor"),
-    visit("other"),
-    eventRow({
-      name: "match_participant",
-      isTest: false,
-      browserId: "visitor",
-      matchId: "match",
-      isGuest: true,
-    }),
-    eventRow({
-      name: "match_started",
-      isTest: false,
-      matchId: "match",
-      mode: "singles",
-      matchKind: "normal",
-      humans: 2,
-      cpus: 0,
-    }),
-    eventRow({
-      name: "match_ended",
-      isTest: false,
-      matchId: "match",
-      result: "completed",
-      reason: "done",
-      durationMs: 10,
-    }),
-    eventRow({
-      name: "registration",
-      isTest: false,
-      flowId: "flow",
-      stage: "entry",
-      entry: "login-page",
-    }),
-    ...["visitor", "other"].map((browserId) =>
-      eventRow({
-        name: "registration",
-        isTest: false,
-        browserId,
-        accountId: registeredAccountId,
-        flowId: "flow",
-        stage: "registered",
-        entry: "login-page",
-      }),
-    ),
-    eventRow({
-      name: "matchmaking",
-      isTest: false,
-      operationId: "operation",
-      stage: "matched",
-      reason: null,
-      rated: true,
-      waitingMs: 1000,
-    }),
-  ]);
+  return fixedUsageQuery(fakeEventRows(registeredAccountId));
 }
 
 test("/apiあり・なしの管理APIは管理者だけが読め、実D1と偽物のイベントをスキーマどおり返す", async () => {
