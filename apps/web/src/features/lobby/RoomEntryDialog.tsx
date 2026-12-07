@@ -20,7 +20,8 @@ import { AppDialog } from "../../shared/ui/AppDialog";
 import { AppIcon } from "../../shared/ui/AppIcon";
 import { type RoomEntryIntent } from "./useRoomEntry";
 import { type AppTheme } from "../../shared/ui/appTheme";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { sendFunnelEvent } from "../../shared/funnelEvents";
 import { type AvatarPresetId } from "@tetraboard/protocol";
 import { randomGuestAvatar } from "../account/guestAvatar";
 import { RoomModeSetting } from "./RoomModeSetting";
@@ -81,6 +82,13 @@ export function RoomEntryDialog({
 }) {
   const account = useAccount();
   const [avatarPresetId, setAvatarPresetId] = useState(randomGuestAvatar);
+  const opened = useRef(false);
+  useEffect(() => {
+    // 開発時の StrictMode の再実行でも、1回の表示で1回だけ送ります。
+    if (opened.current) return;
+    opened.current = true;
+    sendFunnelEvent({ name: "entry_opened", intent, game });
+  }, [game, intent]);
   const parsedRoomName = roomNameInputSchema.safeParse(
     intent === "join" ? "" : (roomNameDraft?.value ?? ""),
   );

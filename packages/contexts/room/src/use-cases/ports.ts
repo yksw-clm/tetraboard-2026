@@ -49,6 +49,9 @@ export interface RoomStatePort {
   closeReservations(room: Room | null): void;
   finishTournament(room: Room): void;
   excludeWaitingTournamentPlayer(room: Room, playerId: string): boolean;
+  /** 利用者が作ったルームの待ち始めを覚え、対局が始まらずに閉じたときの記録に使います。 */
+  openRoomUsage(at: number): void;
+  closeRoomUsage(room: Room, at: number): RoomEffect[];
   startMatchUsage(id: string, room: Room, at: number): RoomEffect[];
   endMatchUsage(
     status: "completed" | "abandoned",
