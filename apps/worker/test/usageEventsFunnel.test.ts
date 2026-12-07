@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { localCpuMaxDurationMs, localCpuMaxMoveCount } from "@tetraboard/protocol/funnel-events";
 import { expect, test, vi } from "vitest";
 import worker from "../src/worker";
 
@@ -87,6 +88,19 @@ test.each([
     [2, 0, 24, 75_000],
     room,
   ],
+  [
+    {
+      ...practiceEnd,
+      moveCount: localCpuMaxMoveCount,
+      durationMs: localCpuMaxDurationMs,
+      result: "completed",
+      reason: "finished",
+      rank: 1,
+    },
+    ["completed", "finished"],
+    [2, 1, localCpuMaxMoveCount, localCpuMaxDurationMs],
+    room,
+  ],
 ] as const)("%j をブラウザIDだけで記録し、D1を読まない", async (body, details, doubles, id) => {
   const client = fixture();
   const response = await client.post(body);
@@ -119,6 +133,26 @@ test.each([
   ["ローカル対局に指し手を追加", { ...practiceStart, moves: [] }],
   ["ローカル対局にアカウントIDを追加", { ...practiceStart, accountId: "example" }],
   ["ローカル対局のレベルが範囲外", { ...practiceStart, cpuLevel: 3 }],
+  [
+    "ローカル対局の手数が上限を超えた",
+    {
+      ...practiceEnd,
+      result: "completed",
+      reason: "finished",
+      rank: 1,
+      moveCount: localCpuMaxMoveCount + 1,
+    },
+  ],
+  [
+    "ローカル対局の時間が上限を超えた",
+    {
+      ...practiceEnd,
+      result: "completed",
+      reason: "finished",
+      rank: 1,
+      durationMs: localCpuMaxDurationMs + 1,
+    },
+  ],
   [
     "未完了のローカル対局に順位を指定",
     { ...practiceEnd, result: "abandoned", reason: "left", rank: 1 },

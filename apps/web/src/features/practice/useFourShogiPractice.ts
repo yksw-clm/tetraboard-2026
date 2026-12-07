@@ -1,6 +1,10 @@
 import type { CpuLevel } from "@tetraboard/four-shogi/cpu";
 import type { FourShogiAction } from "@tetraboard/four-shogi/game";
-import type { LocalCpuMatchEntry } from "@tetraboard/protocol/funnel-events";
+import {
+  localCpuMaxDurationMs,
+  localCpuMaxMoveCount,
+  type LocalCpuMatchEntry,
+} from "@tetraboard/protocol/funnel-events";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createUuid } from "../../shared/createUuid";
 import { sendFunnelEvent } from "../../shared/funnelEvents";
@@ -40,8 +44,8 @@ function reportMatchEnd(
     game: "four-shogi",
     localMatchId: match.id,
     cpuLevel: match.level,
-    moveCount: moveCount(match),
-    durationMs: Math.max(0, Date.now() - match.startedAtMs),
+    moveCount: Math.min(localCpuMaxMoveCount, moveCount(match)),
+    durationMs: Math.min(localCpuMaxDurationMs, Math.max(0, Date.now() - match.startedAtMs)),
   } as const;
   const rank = selfRank(match);
   if (rank !== null) {

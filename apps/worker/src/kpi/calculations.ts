@@ -1,4 +1,6 @@
 import type { EventKpi, KpiRatio } from "@tetraboard/protocol";
+import { eventNumber as number, eventText as text, eventTimestamp } from "./eventColumns";
+import { summarizeLocalCpuMatches } from "./localCpuMatches";
 import { dayMs, japanDayStart } from "./period";
 import type { QueryRow } from "./query";
 
@@ -58,34 +60,7 @@ export function replayWithin7Days(
   return { ...ratio(numerator, denominator), observing };
 }
 
-const text = (row: QueryRow, column: string): string => {
-  const value = row[column];
-  if (typeof value !== "string") throw new Error(`Invalid event column: ${column}`);
-  return value;
-};
-const number = (row: QueryRow, column: string): number => {
-  const value = row[column];
-  if (
-    (typeof value !== "number" && typeof value !== "string") ||
-    value === "" ||
-    !Number.isFinite(Number(value)) ||
-    Number(value) < 0
-  )
-    throw new Error(`Invalid event column: ${column}`);
-  return Number(value);
-};
-
 export const registrationLookbackMs = 10 * 60 * 1000;
-
-function registrationTimestamp(row: QueryRow) {
-  const timestamp = text(row, "timestamp");
-  // Analytics Engine のタイムゾーンなしの時刻も UTC として扱います。
-  const atMs = Date.parse(
-    /(?:Z|[+-]\d{2}:?\d{2})$/i.test(timestamp) ? timestamp : `${timestamp.replace(" ", "T")}Z`,
-  );
-  if (!Number.isFinite(atMs)) throw new Error("Invalid registration timestamp");
-  return atMs;
-}
 
 type RegistrationEvent = { row: QueryRow; atMs: number };
 
@@ -121,7 +96,7 @@ function pairUnmatchedRegistrationEvents(
 /** 同時刻の開始・成功を「直前」とせず、入力を変更せずに手続きへ対応づけます。 */
 export function attributeRegistrationEvents(rows: QueryRow[]): QueryRow[] {
   const events = rows
-    .map((row) => ({ row: { ...row }, atMs: registrationTimestamp(row) }))
+    .map((row) => ({ row: { ...row }, atMs: eventTimestamp(row) }))
     .sort((a, b) => a.atMs - b.atMs);
   const starts = new Map<string, RegistrationEvent>();
   const successes = new Map<string, RegistrationEvent>();
@@ -174,6 +149,8 @@ export type EventRows = {
   ends: QueryRow[];
   registration: QueryRow[];
   matchmaking: QueryRow[];
+  localCpuStarts: QueryRow[];
+  localCpuEnds: QueryRow[];
 };
 
 function eligibleEventFilter(tests: QueryRow[]) {
@@ -185,7 +162,7 @@ function eligibleEventFilter(tests: QueryRow[]) {
     !testAccounts.has(text(r, "blob5"));
 }
 
-function groupAcquisition(visits: QueryRow[]) {
+function summarizeAcquisition(visits: QueryRow[], participants: Set<string>) {
   const acquisition = new Map<string, { columns: string[]; browsers: Set<string> }>();
   for (const row of visits) {
     const browser = text(row, "blob4");
@@ -198,7 +175,15 @@ function groupAcquisition(visits: QueryRow[]) {
     group.browsers.add(browser);
     acquisition.set(key, group);
   }
-  return acquisition;
+  return [...acquisition.values()].map(({ columns, browsers }) => ({
+    referrerClass: columns[0]!,
+    utmSource: columns[1]!,
+    utmMedium: columns[2]!,
+    utmCampaign: columns[3]!,
+    device: columns[4]!,
+    visitingBrowsers: browsers.size,
+    participatingBrowsers: [...browsers].filter((id) => participants.has(id)).length,
+  }));
 }
 
 function summarizeRegistration(rows: QueryRow[], period: { fromMs: number; toMs: number }) {
@@ -206,7 +191,7 @@ function summarizeRegistration(rows: QueryRow[], period: { fromMs: number; toMs:
   const registeredAccounts = new Set<string>();
   const attributed = attributeRegistrationEvents(rows);
   for (const row of attributed) {
-    const atMs = registrationTimestamp(row);
+    const atMs = eventTimestamp(row);
     if (atMs < period.fromMs || atMs >= period.toMs) continue;
     const stage = text(row, "blob7");
     const accountId = text(row, "blob5");
@@ -260,14 +245,22 @@ export function calculateEventKpi(
   );
   const visits = rows.visits.filter(eligible);
   const browsers = new Set(visits.map((r) => text(r, "blob4")).filter(Boolean));
-  const participating = (ids: Set<string>) => [...ids].filter((id) => participants.has(id)).length;
-  const acquisition = groupAcquisition(visits);
+  const localCpu = summarizeLocalCpuMatches(
+    rows.localCpuStarts.filter(eligible),
+    rows.localCpuEnds.filter(eligible),
+    period,
+  );
   const registration = summarizeRegistration(rows.registration.filter(eligible), period);
   const matchmaking = groupMatchmaking(rows.matchmaking.filter(eligible));
   return {
     newRegistrations: registration.registeredAccounts.size,
     visitingBrowsers: browsers.size,
-    matchStartRate: ratio(participating(browsers), browsers.size),
+    matchStartRate: ratio([...browsers].filter((id) => participants.has(id)).length, browsers.size),
+    matchStartRateIncludingLocalCpu: ratio(
+      [...browsers].filter((id) => participants.has(id) || localCpu.browsers.has(id)).length,
+      browsers.size,
+    ),
+    localCpuMatches: localCpu.matchesKpi,
     matchCompletionRate: ratio(
       [...starts.keys()].filter((id) => completed.has(id)).length,
       starts.size,
@@ -276,15 +269,7 @@ export function calculateEventKpi(
       [...starts.values()].filter((r) => number(r, "double2") === 0).length,
       starts.size,
     ),
-    acquisition: [...acquisition.values()].map(({ columns, browsers }) => ({
-      referrerClass: columns[0]!,
-      utmSource: columns[1]!,
-      utmMedium: columns[2]!,
-      utmCampaign: columns[3]!,
-      device: columns[4]!,
-      visitingBrowsers: browsers.size,
-      participatingBrowsers: participating(browsers),
-    })),
+    acquisition: summarizeAcquisition(visits, participants),
     registration: [...registration.groups.values()].map(({ entry, stage, ids }) => ({
       entry,
       stage,

@@ -1,6 +1,7 @@
 import type { KpiQuery } from "@tetraboard/protocol";
 import { funnelEventNames } from "@tetraboard/protocol/funnel-events";
 import { calculateEventKpi, registrationLookbackMs } from "./calculations";
+import { readLocalCpuMatchRows } from "./localCpuMatches";
 import { kpiPeriod } from "./period";
 import { usageDataset, type UsageEventQuery } from "./query";
 
@@ -53,8 +54,9 @@ export async function readEventKpi(
     { from: new Date(fromMs - registrationLookbackMs).toISOString(), to },
   );
   const matchmaking = await grouped("matchmaking", [...identity, "blob7", "double1"]);
+  const localCpu = await readLocalCpuMatchRows(query, dataset, bounds, nowMs);
   return calculateEventKpi(
-    { tests, visits, participants, starts, ends, registration, matchmaking },
+    { tests, visits, participants, starts, ends, registration, matchmaking, ...localCpu },
     bounds,
   );
 }

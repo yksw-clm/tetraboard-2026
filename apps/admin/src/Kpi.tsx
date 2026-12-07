@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import {
   kpiQuerySchema,
   kpiReportSchema,
+  type EventKpi,
   type KpiQuery,
   type KpiRatio,
 } from "@tetraboard/protocol";
@@ -10,6 +11,7 @@ import { percent, quantity } from "./presentation";
 import { Button } from "./components/ui/button";
 import { Card } from "./components/ui/card";
 import { Input } from "./components/ui/input";
+import { NativeSelect, NativeSelectOption } from "./components/ui/native-select";
 import {
   Table,
   TableHeader,
@@ -97,20 +99,36 @@ function KpiTable({
   headers,
   rows,
   unavailableReason,
+  children,
+  scrollable,
 }: {
   title: string;
   headers: string[];
   rows: ReactNode[][] | undefined;
   unavailableReason?: string;
+  children?: ReactNode;
+  scrollable?: boolean;
 }) {
   return (
     <Card className="gap-4 p-5">
       <h2 className="font-semibold">{title}</h2>
       {rows ? (
         <>
-          <Table>
+          {children}
+          <Table
+            containerProps={
+              scrollable
+                ? {
+                    className: "max-h-72 overflow-auto",
+                    tabIndex: 0,
+                    role: "region",
+                    "aria-label": title,
+                  }
+                : undefined
+            }
+          >
             <TableCaption className="sr-only">{title}</TableCaption>
-            <TableHeader>
+            <TableHeader className={scrollable ? "sticky top-0 z-10 bg-card" : undefined}>
               <TableRow>
                 {headers.map((header) => (
                   <TableHead key={header}>{header}</TableHead>
@@ -135,6 +153,81 @@ function KpiTable({
     </Card>
   );
 }
+
+const localCpuEntryNames = {
+  top_button: "トップのボタン",
+  direct: "URLの直接表示",
+  restart: "やり直す",
+  rematch: "もう一局",
+};
+
+function LocalCpuMatches({
+  matches,
+  unavailableReason,
+}: {
+  matches?: EventKpi["localCpuMatches"];
+  unavailableReason: string;
+}) {
+  const [entry, setEntry] = useState("");
+  const [level, setLevel] = useState("");
+  const rows = matches?.daily
+    .map(({ date, breakdown }) => {
+      const groups = breakdown.filter(
+        (row) => (!entry || row.entry === entry) && (!level || String(row.cpuLevel) === level),
+      );
+      const starts = groups.reduce((total, group) => total + group.started, 0);
+      const completions = groups.reduce((total, group) => total + group.completed, 0);
+      return [
+        date,
+        quantity(starts),
+        quantity(completions),
+        percent(starts ? completions / starts : null),
+      ];
+    })
+    .reverse();
+  return (
+    <KpiTable
+      title="ローカルCPU対局（日別）"
+      headers={["開始日", "開始数", "完了数", "完了率"]}
+      rows={rows}
+      unavailableReason={unavailableReason}
+      scrollable
+    >
+      {matches && (
+        <>
+          <p className="text-sm text-muted-foreground">
+            期間内に開始して完了した対局の中央値は、手数 {quantity(matches.medianMoveCount)} 手、
+            対局時間{" "}
+            {quantity(matches.medianDurationMs === null ? null : matches.medianDurationMs / 1000)}{" "}
+            秒です。
+          </p>
+          <div className="flex flex-wrap gap-4">
+            <label className="space-y-2 text-sm">
+              入口
+              <NativeSelect value={entry} onChange={(event) => setEntry(event.target.value)}>
+                <NativeSelectOption value="">すべて</NativeSelectOption>
+                {Object.entries(localCpuEntryNames).map(([value, label]) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </label>
+            <label className="space-y-2 text-sm">
+              CPUレベル
+              <NativeSelect value={level} onChange={(event) => setLevel(event.target.value)}>
+                <NativeSelectOption value="">すべて</NativeSelectOption>
+                <NativeSelectOption value="1">Lv1</NativeSelectOption>
+                <NativeSelectOption value="2">Lv2</NativeSelectOption>
+              </NativeSelect>
+            </label>
+          </div>
+        </>
+      )}
+    </KpiTable>
+  );
+}
+
 function KpiResults({ period }: { period: KpiQuery }) {
   const report = useAdminData(`/api/admin/kpi?${new URLSearchParams(period)}`, parseKpi);
   const data = report.data,
@@ -155,10 +248,14 @@ function KpiResults({ period }: { period: KpiQuery }) {
       )}
       {data && (
         <>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
             {[
-              ["訪問ブラウザ数", events ? quantity(events.visitingBrowsers) : unavailable],
               ["対局開始率", events ? <Ratio value={events.matchStartRate} /> : unavailable],
+              [
+                "対局開始率（ローカルCPUを含む）",
+                events ? <Ratio value={events.matchStartRateIncludingLocalCpu} /> : unavailable,
+              ],
+              ["訪問ブラウザ数", events ? quantity(events.visitingBrowsers) : unavailable],
               ["対局完了率", events ? <Ratio value={events.matchCompletionRate} /> : unavailable],
               ["完了対局数", quantity(data.completedMatches)],
               ["対局者数", quantity(data.players)],
@@ -177,6 +274,10 @@ function KpiResults({ period }: { period: KpiQuery }) {
               </Card>
             ))}
           </div>
+          <LocalCpuMatches
+            matches={events?.localCpuMatches}
+            unavailableReason={unavailableReason}
+          />
           <KpiTable
             title="週次アクティブプレイヤー（12 週）"
             headers={["週（月曜の日付）", "プレイヤー数", "連携済み", "連携率"]}

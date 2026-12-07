@@ -66,6 +66,8 @@ export type EntryFailureReason = (typeof entryFailureReasons)[number];
 
 export const localCpuMatchEntries = ["direct", "top_button", "restart", "rematch"] as const;
 export type LocalCpuMatchEntry = (typeof localCpuMatchEntries)[number];
+export const localCpuMaxMoveCount = 10_000;
+export const localCpuMaxDurationMs = 24 * 60 * 60 * 1000;
 export const localCpuCompletionReasons = [
   "finished",
   "checkmate",

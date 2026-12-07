@@ -6,6 +6,8 @@ import {
   localCpuAbandonmentReasons,
   localCpuCompletionReasons,
   localCpuMatchEntries,
+  localCpuMaxDurationMs,
+  localCpuMaxMoveCount,
   roomEntryIntents,
   usagePageTypes,
   type EntryFailureReason,
@@ -22,8 +24,8 @@ const localCpuMatchFields = {
 const localCpuMatchEndFields = {
   ...localCpuMatchFields,
   name: z.literal("local_cpu_match_ended"),
-  moveCount: z.int().nonnegative(),
-  durationMs: z.int().nonnegative(),
+  moveCount: z.int().nonnegative().max(localCpuMaxMoveCount),
+  durationMs: z.int().nonnegative().max(localCpuMaxDurationMs),
 };
 
 export const funnelEventInputSchema = z.discriminatedUnion("name", [

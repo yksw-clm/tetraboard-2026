@@ -30,6 +30,22 @@ function report(overrides: Partial<KpiReport> = {}): KpiReport {
     events: {
       visitingBrowsers: 20,
       matchStartRate: { numerator: 9, denominator: 20, rate: 0.45 },
+      matchStartRateIncludingLocalCpu: { numerator: 12, denominator: 20, rate: 0.6 },
+      localCpuMatches: {
+        daily: [
+          { date: "2026-11-30", breakdown: [] },
+          {
+            date: "2026-12-01",
+            breakdown: [
+              { entry: "top_button", cpuLevel: 1, started: 8, completed: 6 },
+              { entry: "restart", cpuLevel: 1, started: 4, completed: 4 },
+              { entry: "restart", cpuLevel: 2, started: 6, completed: 4 },
+            ],
+          },
+        ],
+        medianMoveCount: 24,
+        medianDurationMs: 75_000,
+      },
       matchCompletionRate: { numerator: 0, denominator: 0, rate: null },
       humanMatchRate: { numerator: 3, denominator: 5, rate: 0.6 },
       acquisition: [
@@ -90,6 +106,9 @@ test("日本時間の今日を含む30日で取得し、実数・割合・分母
   expect(card(view, "訪問ブラウザ数").querySelector("p")?.textContent).toBe("20");
   expect(card(view, "対局開始率").querySelector("p")?.textContent).toBe("45.0%（9 / 20）");
   expect(card(view, "対局開始率").querySelector("small")?.textContent).toBe("（9 / 20）");
+  expect(card(view, "対局開始率（ローカルCPUを含む）").querySelector("p")?.textContent).toBe(
+    "60.0%（12 / 20）",
+  );
   expect(card(view, "対局完了率").querySelector("p")?.textContent).toBe("—（0 / 0）");
   expect(card(view, "完了対局数").querySelector("p")?.textContent).toBe("1,234");
   expect(card(view, "対局者数").querySelector("p")?.textContent).toBe("567");
@@ -97,7 +116,7 @@ test("日本時間の今日を含む30日で取得し、実数・割合・分母
   expect(card(view, "7 日以内の再対局率").querySelector("p")?.textContent).toBe("25.0%（2 / 8）");
   expect(card(view, "7 日以内の再対局率").textContent).toContain("観測中 3 人");
   expect(card(view, "新規登録数").querySelector("p")?.textContent).toBe("12");
-  const tables = [...view.querySelectorAll("table")].slice(1);
+  const tables = [...view.querySelectorAll("table")].slice(2);
   expect(tables).toHaveLength(3);
   const cells = (table: HTMLTableElement, row = 0) =>
     [...table.querySelectorAll("tbody tr")[row]!.querySelectorAll("td")].map(
@@ -125,6 +144,34 @@ test("日本時間の今日を含む30日で取得し、実数・割合・分母
   const link = view.querySelector('a[href="https://dash.cloudflare.com/"]')!;
   expect(link.getAttribute("target")).toBe("_blank");
   expect(link.getAttribute("rel")).toContain("noopener");
+});
+
+test("ローカルCPU対局の日別の実数と完了率を、入口とCPUレベルで絞り込む", async () => {
+  const view = render(<Kpi />);
+  requests[0]!.respond(report());
+  await flush();
+  const local = card(view, "ローカルCPU対局（日別）");
+  const rows = () =>
+    [...local.querySelectorAll("tbody tr")].map((row) =>
+      [...row.querySelectorAll("td")].map((cell) => cell.textContent),
+    );
+  expect(local.textContent).toContain("手数 24 手");
+  expect(local.textContent).toContain("対局時間 75 秒");
+  expect(rows()).toEqual([
+    ["2026-12-01", "18", "14", "77.8%"],
+    ["2026-11-30", "0", "0", "—"],
+  ]);
+  const [entry, level] = local.querySelectorAll("select");
+  act(() => {
+    entry!.value = "restart";
+    entry!.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(rows()[0]).toEqual(["2026-12-01", "10", "8", "80.0%"]);
+  act(() => {
+    level!.value = "2";
+    level!.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(rows()[0]).toEqual(["2026-12-01", "6", "4", "66.7%"]);
 });
 
 test("週次アクティブプレイヤーの実数・連携率・集計中を12週の表に表示する", async () => {
@@ -253,6 +300,8 @@ test("イベントを取得できない場合は各該当箇所に理由を示�
   for (const title of [
     "訪問ブラウザ数",
     "対局開始率",
+    "対局開始率（ローカルCPUを含む）",
+    "ローカルCPU対局（日別）",
     "対局完了率",
     "対人戦の割合",
     "新規登録数",
