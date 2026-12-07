@@ -154,6 +154,26 @@ export function funnelEventRows() {
         { name: "entry_failed", intent: "join", game, reason: "room_full" },
         { name: "guest_created" },
         { name: "room_closed_unstarted", game, roomInstanceId: room, waitingMs: 5000, cpus: 1 },
+        {
+          name: "local_cpu_match_started",
+          game: "four-shogi",
+          localMatchId: room,
+          cpuLevel: 1,
+          entry: "top_button",
+          mode: "singles",
+          cpus: 3,
+        },
+        {
+          name: "local_cpu_match_ended",
+          game: "four-shogi",
+          localMatchId: room,
+          cpuLevel: 1,
+          result: "completed",
+          reason: "finished",
+          rank: 1,
+          moveCount: 24,
+          durationMs: 75_000,
+        },
       ] as const
     ).flatMap((event) =>
       [false, true].map((isTest) =>

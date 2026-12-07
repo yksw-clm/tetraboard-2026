@@ -15,8 +15,8 @@ import {
 import type { CpuLevel } from "@tetraboard/four-shogi/cpu";
 import type { FourShogiReplayEvent } from "@tetraboard/four-shogi/replay";
 import type { FourShogiPublicState, FourShogiRoom } from "@tetraboard/protocol";
+import type { LocalCpuMatchEntry } from "@tetraboard/protocol/funnel-events";
 
-export type PracticeEntry = "direct" | "top_button" | "restart" | "rematch";
 type PracticeEvent =
   | Extract<FourShogiReplayEvent, { type: "action" }>
   | {
@@ -30,7 +30,7 @@ export type PracticeMatch = Readonly<{
   humanSide: Side;
   level: CpuLevel;
   startedAtMs: number;
-  entry: PracticeEntry;
+  entry: LocalCpuMatchEntry;
   endReported: boolean;
   state: FourShogiState;
   eliminatedHands: EliminatedHands;
@@ -48,7 +48,7 @@ export function createPracticeMatch({
   random: () => number;
   newId: () => string;
   startedAtMs: number;
-  entry?: PracticeEntry;
+  entry?: LocalCpuMatchEntry;
 }): PracticeMatch {
   const id = newId();
   const humanId = newId();

@@ -129,6 +129,18 @@ function funnelFields(event: FunnelEvent): EventFields {
         details: [],
         doubles: [event.waitingMs, event.cpus],
       };
+    case "local_cpu_match_started":
+      return {
+        id: event.localMatchId,
+        details: [event.entry, event.mode],
+        doubles: [event.cpuLevel, event.cpus],
+      };
+    case "local_cpu_match_ended":
+      return {
+        id: event.localMatchId,
+        details: [event.result, event.reason],
+        doubles: [event.cpuLevel, event.rank ?? 0, event.moveCount, event.durationMs],
+      };
   }
 }
 

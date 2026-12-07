@@ -393,6 +393,9 @@ test("総合ロビーの初期HTMLは全ゲームへの入口と正規URLを持�
   expect(html).toContain('href="https://tetraboard.net/"');
   expect(html).toContain("<h1>総合ロビー</h1>");
   expect(html).toMatch(
+    /href="\/games\/four-shogi\/practice\?from=top"[^>]*>今すぐCPUと1局<\/a>.*四人将棋・登録不要・記録に残りません.*<h1>総合ロビー<\/h1>/s,
+  );
+  expect(html).toMatch(
     /<nav[^>]*aria-label="メインナビゲーション"[\s\S]*?href="\/posts"[\s\S]*?掲示板<\/a>/,
   );
   expect(html).toMatch(

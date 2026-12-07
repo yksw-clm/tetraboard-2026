@@ -5,6 +5,20 @@ import worker from "../src/worker";
 const browserId = "01234567-89ab-4cde-8fab-0123456789ab";
 const room = "11111111-2222-4333-8444-555555555555";
 const game = "reversi";
+const practice = { game: "four-shogi", localMatchId: room, cpuLevel: 2 } as const;
+const practiceStart = {
+  ...practice,
+  name: "local_cpu_match_started",
+  entry: "top_button",
+  mode: "singles",
+  cpus: 3,
+} as const;
+const practiceEnd = {
+  ...practice,
+  name: "local_cpu_match_ended",
+  moveCount: 24,
+  durationMs: 75_000,
+} as const;
 
 function fixture() {
   const write = vi.fn((_point: AnalyticsEngineDataPoint) => {});
@@ -60,6 +74,19 @@ test.each([
     [],
     "",
   ],
+  [practiceStart, ["top_button", "singles"], [2, 3], room],
+  [
+    { ...practiceEnd, result: "completed", reason: "checkmate", rank: 3 },
+    ["completed", "checkmate"],
+    [2, 3, 24, 75_000],
+    room,
+  ],
+  [
+    { ...practiceEnd, result: "abandoned", reason: "left", rank: null },
+    ["abandoned", "left"],
+    [2, 0, 24, 75_000],
+    room,
+  ],
 ] as const)("%j をブラウザIDだけで記録し、D1を読まない", async (body, details, doubles, id) => {
   const client = fixture();
   const response = await client.post(body);
@@ -89,6 +116,17 @@ test.each([
     { name: "room_created", intent: "quick", game, roomInstanceId: room, cpus: 4 },
   ],
   ["ルームIDがUUIDでない", { name: "room_joined", intent: "join", game, roomInstanceId: "12345" }],
+  ["ローカル対局に指し手を追加", { ...practiceStart, moves: [] }],
+  ["ローカル対局にアカウントIDを追加", { ...practiceStart, accountId: "example" }],
+  ["ローカル対局のレベルが範囲外", { ...practiceStart, cpuLevel: 3 }],
+  [
+    "未完了のローカル対局に順位を指定",
+    { ...practiceEnd, result: "abandoned", reason: "left", rank: 1 },
+  ],
+  [
+    "ローカル対局の完了と終了理由が矛盾",
+    { ...practiceEnd, result: "completed", reason: "left", rank: 1 },
+  ],
   ["本文の上限超過", JSON.stringify({ name: "entry_opened", intent: "quick", game }).padEnd(513)],
 ] as const)("%s は記録せず400を返す", async (_label, body) => {
   const client = fixture();

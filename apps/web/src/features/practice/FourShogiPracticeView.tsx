@@ -28,8 +28,14 @@ const lobbyPath = gameCatalog[theme].lobbyPath;
 type Session = NonNullable<ReturnType<typeof useFourShogiPractice>>;
 type Dialog = "resign" | "restart" | "leave" | "settings" | null;
 
-export default function FourShogiPracticeView({ resume }: { resume: boolean }) {
-  const session = useFourShogiPractice(resume);
+export default function FourShogiPracticeView({
+  resume,
+  entry = "direct",
+}: {
+  resume: boolean;
+  entry?: "direct" | "top_button";
+}) {
+  const session = useFourShogiPractice({ resume, entry });
   const { user } = useAccount();
   const profile = user && !user.isGuest ? user : null;
   const match = session?.match;
@@ -299,16 +305,14 @@ function PracticeRound({
             )}
           </p>
           <div className="grid gap-2">
-            <div className="flex items-center justify-between gap-2">
-              {levelSelector}
-              <AppButton
-                size="compact"
-                appearance="primary"
-                onPress={() => session.start(nextLevel, "rematch")}
-              >
-                もう一局
-              </AppButton>
-            </div>
+            {levelSelector}
+            <AppButton
+              size="compact"
+              appearance="primary"
+              onPress={() => session.start(nextLevel, "rematch")}
+            >
+              もう一局
+            </AppButton>
             <AppButtonLink to={lobbyPath} size="compact">
               オンラインで遊ぶ
             </AppButtonLink>

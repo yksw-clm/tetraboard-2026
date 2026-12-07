@@ -29,6 +29,6 @@ test("テストの判定の問い合わせは、段階のイベントをすべ�
   );
   const tests = sql.find((query) => query.includes("blob2 = '1'"));
   expect(tests).toContain(
-    "blob1 NOT IN ('page_viewed', 'entry_opened', 'entry_submitted', 'room_created', 'room_joined', 'entry_failed', 'guest_created', 'room_closed_unstarted')",
+    "blob1 NOT IN ('page_viewed', 'entry_opened', 'entry_submitted', 'room_created', 'room_joined', 'entry_failed', 'guest_created', 'room_closed_unstarted', 'local_cpu_match_started', 'local_cpu_match_ended')",
   );
 });
