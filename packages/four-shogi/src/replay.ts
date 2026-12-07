@@ -1,4 +1,4 @@
-import { applyAction, eliminateSide, setDrawProposal } from "./index";
+import { applyAction, eliminateSide, setDrawProposal } from "./game";
 import type { ExternalEliminationReason, FourShogiAction, FourShogiState, Side } from "./types";
 
 export type FourShogiReplayEvent =

@@ -19,6 +19,7 @@ export function FourShogiPlayerCard({
   connected,
   now,
   position,
+  showPlayerProfile = true,
 }: {
   player: FourShogiRoom["players"][number] | null;
   room: FourShogiRoom;
@@ -26,9 +27,10 @@ export function FourShogiPlayerCard({
   side: Side;
   self: boolean;
   host: boolean;
-  connected: boolean;
-  now: number;
+  connected?: boolean;
+  now?: number;
   position: "top" | "bottom" | "left" | "right";
+  showPlayerProfile?: boolean;
 }) {
   const playing = room.status === "playing";
   // 再戦の席順と前局の方向は異なるため、閲覧局面の順位を参加者IDで対応付けます。
@@ -41,9 +43,9 @@ export function FourShogiPlayerCard({
     <PlayerCardView
       shogi
       profileTarget={
-        player
+        player && showPlayerProfile
           ? { source: "room", roomId: room.id, instanceId: room.instanceId, playerId: player.id }
-          : undefined
+          : null
       }
       profileMode={room.settings.mode}
       player={player}
@@ -52,7 +54,9 @@ export function FourShogiPlayerCard({
       connected={connected}
       position={position}
       current={playing && side === room.game.turn}
-      clock={player ? shogiPlayerClock(room, playing ? side : null, now) : null}
+      clock={
+        player && now !== undefined ? shogiPlayerClock(room, playing ? side : null, now) : null
+      }
       rank={rank}
       score={
         playing ? (

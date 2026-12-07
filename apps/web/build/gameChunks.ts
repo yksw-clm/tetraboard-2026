@@ -7,6 +7,8 @@ const gomokuBoardModules = [
   "/shared/gomokuPalettes.ts",
 ];
 
+const fourShogiCpuModule = /\/packages\/four-shogi\/src\/cpu[^/]*\.ts$/;
+
 export const gomokuBoardChunkGroup = {
   name: "GomokuBoard",
   test: (id: string) => gomokuBoardModules.some((suffix) => id.endsWith(suffix)),
@@ -42,13 +44,31 @@ export function gameChunks(): Plugin {
             .filter(([, info]) => hasImplementation(info.code))
             .map(([id]) => id);
         });
+      const practiceFallback = chunks.find(
+        (chunk) =>
+          chunk.isDynamicEntry &&
+          Object.keys(chunk.modules).some((id) => id.endsWith("/practice/cpuActionRequest.ts")),
+      );
+      const fallbackDependencies = practiceFallback && dependencies(practiceFallback.fileName);
+      const pageDependencies = new Set<string>();
+      if (practiceFallback) {
+        for (const chunk of chunks) {
+          if (chunk !== practiceFallback && (chunk.isEntry || chunk.isDynamicEntry))
+            dependencies(chunk.fileName, pageDependencies);
+        }
+      }
       for (const chunk of chunks) {
         for (const [id, info] of Object.entries(chunk.modules)) {
           if (
             /\/packages\/(four-reversi|four-shogi|reversi|shogi|gomoku|four-gomoku)\/src\/cpu[^/]*\.ts$/.test(
               id,
             ) &&
-            hasImplementation(info.code)
+            hasImplementation(info.code) &&
+            !(
+              fourShogiCpuModule.test(id) &&
+              fallbackDependencies?.has(chunk.fileName) &&
+              !pageDependencies.has(chunk.fileName)
+            )
           ) {
             this.error(`CPU implementation emitted in ${chunk.fileName}: ${id}`);
           }
@@ -189,7 +209,7 @@ export function gameChunks(): Plugin {
       await mkdir("node_modules/.tmp", { recursive: true });
       await writeFile("node_modules/.tmp/game-chunks.json", JSON.stringify(report, null, 2));
       console.info(
-        "Game chunk boundaries: lazy live/replay entries, no cross-game engines, no CPU implementation",
+        "Game chunk boundaries: lazy live/replay entries, no cross-game engines, CPU restricted to the lazy practice fallback",
       );
     },
   };
