@@ -119,11 +119,16 @@ test.each([false, true])("waitUntilの回収は退会処理の完了を待つ（
     if (!sql.includes("FROM deleted_accounts WHERE completed_at_ms IS NULL")) return statement;
     return new Proxy(statement, {
       get(target, key) {
-        if (key === "all")
-          return async () => {
-            entered.resolve();
-            await release.promise;
-            return target.all();
+        if (key === "bind")
+          return (...values: unknown[]) => {
+            const bound = target.bind(...values);
+            return {
+              async all() {
+                entered.resolve();
+                await release.promise;
+                return bound.all();
+              },
+            };
           };
         const value = Reflect.get(target, key, target);
         return typeof value === "function" ? value.bind(target) : value;

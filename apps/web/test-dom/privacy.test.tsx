@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { act, render, rerender, wrap, flush, requests, press, clock, renderHook } from "./harness";
 import { SocialSignInButtons } from "../src/features/account/SocialSignInButtons";
 import { RoomEntryDialog } from "../src/features/lobby/RoomEntryDialog";
@@ -117,7 +117,11 @@ test("プライバシーポリシーと利用規約に掲示板の説明と現�
     const boardBody = board?.closest("section")?.querySelector("p")?.textContent;
     expect(boardBody).toContain("検索エンジン");
     expect(boardBody).toContain("期限を設けず");
-    expect(view.textContent).toContain(`改定日・文書版：${legalVersion}`);
+    expect(view.textContent).toContain(
+      `改定日・文書版：${kind === "privacy" ? "2026-12-02" : "2026-11-26"}`,
+    );
+    if (kind === "privacy")
+      expect(headings.some((heading) => heading.textContent === "最終ログイン日時")).toBe(true);
     if (kind === "terms") {
       expect(boardBody).toContain(
         "通報は、名前設定済みのゲストと、ログイン・プロフィール設定を完了した登録者ができます。",
@@ -282,4 +286,93 @@ test("招待・観戦からのゲスト参加も説明を示し、同意チェ�
   act(() => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   expect(submitted).toBe(1);
   rerender(view, null);
+});
+
+test("追加側の再認可が必要な退会では、専用の開始からOAuthへ進み、復帰後に確認できる", async () => {
+  const go = spyOn(window.location, "assign").mockImplementation(() => {});
+  try {
+    const view = render(wrap(profile, "/account/deletion")(<DeletionPage />));
+    const confirmation = () =>
+      requests.filter((request) => request.url.endsWith("/confirmation")).at(-1)!;
+    confirmation().respond({ verified: true, seated: false, additionalProvider: "discord" });
+    await flush();
+
+    expect(view.querySelector('input[type="checkbox"]')).toBeNull();
+    press(view, "追加したDiscordで再認可");
+    const request = requests.find((item) => item.url.endsWith("/reauth-provider"))!;
+    expect(request.init.method).toBe("POST");
+    const url = "https://discord.com/api/oauth2/authorize?state=deletion.fixture";
+    request.respond({ url });
+    await flush();
+    expect(go).toHaveBeenCalledWith(url);
+    expect(requests.some((item) => item.url.endsWith("/confirm"))).toBe(false);
+
+    rerender(view, null);
+    const returned = render(wrap(profile, "/account/deletion")(<DeletionPage />));
+    confirmation().respond({ verified: true, seated: false });
+    await flush();
+    const checkbox = returned.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    toggle(checkbox);
+    press(returned, "アカウントを削除");
+    const submitted = requests.find((item) => item.url.endsWith("/confirm"))!;
+    expect(JSON.parse(String(submitted.init.body))).toEqual({ confirm: true });
+  } finally {
+    go.mockRestore();
+  }
+});
+
+test("追加側の認可を取り消して戻ったら、再認可と削除手続きの中止を選べる", async () => {
+  const view = render(
+    wrap(profile, "/account/deletion?providerReauth=cancelled")(<DeletionPage />),
+  );
+  requests
+    .find((item) => item.url.endsWith("/confirmation"))!
+    .respond({
+      verified: true,
+      seated: false,
+      additionalProvider: "google",
+    });
+  await flush();
+
+  expect(view.querySelector('[role="alert"]')?.textContent).toContain("認可を中止しました");
+  expect(view.textContent).toContain("追加したGoogleで再認可");
+  expect(view.querySelector('input[type="checkbox"]')).toBeNull();
+  press(view, "削除手続きをやめる");
+  const cancel = requests.find((item) => item.url.endsWith("/cancel"))!;
+  expect(cancel.init.method).toBe("POST");
+  cancel.respond(null, 204);
+  await flush();
+  expect(requests.some((item) => item.url.endsWith("/confirm"))).toBe(false);
+});
+
+test("削除確認を押した時に追加側の資格が失効したら、画面を再確認して再認可へ進める", async () => {
+  const view = render(wrap(profile, "/account/deletion")(<DeletionPage />));
+  requests.find((r) => r.url.endsWith("/confirmation"))!.respond({ verified: true, seated: false });
+  await flush();
+  toggle(view.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
+  press(view, "アカウントを削除");
+  requests
+    .find((r) => r.url.endsWith("/confirm"))!
+    .respond(
+      {
+        code: "additional_reauth_required",
+        provider: "google",
+        message: "追加したログイン方法で再認可してください。",
+      },
+      409,
+    );
+  await flush();
+  requests
+    .filter((r) => r.url.endsWith("/confirmation"))
+    .at(-1)!
+    .respond({
+      verified: true,
+      seated: false,
+      additionalProvider: "google",
+    });
+  await flush();
+
+  expect(view.querySelector('input[type="checkbox"]')).toBeNull();
+  expect(view.textContent).toContain("追加したGoogleで再認可");
+  expect(view.textContent).not.toContain("削除を受け付けました");
 });

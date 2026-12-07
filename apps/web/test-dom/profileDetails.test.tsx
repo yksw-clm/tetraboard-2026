@@ -126,12 +126,9 @@ test.each([
         } else {
           expect(favorites).toBeNull();
         }
-        if (!isGuest) {
-          const deletion = main.querySelector('a[href="/account/deletion"]')!;
-          expect(edit.compareDocumentPosition(deletion) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
-            Node.DOCUMENT_POSITION_FOLLOWING,
-          );
-        }
+        const settings = main.querySelector('a[href="/account/settings"]');
+        expect(settings).toBe(isGuest ? null : card.nextElementSibling);
+        expect(main.querySelector('a[href="/account/deletion"]')).toBeNull();
       };
       expectMobilePlacement();
       press(main, "プロフィールを編集");

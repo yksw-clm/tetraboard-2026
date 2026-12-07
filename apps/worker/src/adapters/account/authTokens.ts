@@ -1,4 +1,4 @@
-import { symmetricDecrypt } from "better-auth/crypto";
+import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import type { AuthEnv } from "./auth";
 export function authSecret(env: AuthEnv) {
   const secret =
@@ -11,4 +11,8 @@ export function authSecret(env: AuthEnv) {
 }
 export async function unsealToken(env: AuthEnv, token: string) {
   return symmetricDecrypt({ key: authSecret(env), data: token });
+}
+
+export function sealToken(env: AuthEnv, token: string) {
+  return symmetricEncrypt({ key: authSecret(env), data: token });
 }

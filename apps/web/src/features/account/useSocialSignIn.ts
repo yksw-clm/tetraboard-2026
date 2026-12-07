@@ -48,8 +48,9 @@ export function useSocialSignIn(
     provider: SocialProvider,
     destination?: RegistrationDestination | "admin",
     registration?: RegistrationCredential,
+    canContinue?: () => boolean,
   ): Promise<boolean> {
-    if (submitting.current) return false;
+    if (submitting.current || canContinue?.() === false) return false;
     submitting.current = true;
     setBusy(true);
     setPendingProvider(provider);
@@ -90,6 +91,12 @@ export function useSocialSignIn(
         }),
       })) as { url?: string } | null;
       if (request.signal.aborted) return false;
+      if (canContinue?.() === false) {
+        submitting.current = false;
+        setBusy(false);
+        setPendingProvider(null);
+        return false;
+      }
       if (
         !result?.url ||
         new URL(result.url).origin !==

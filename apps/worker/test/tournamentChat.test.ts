@@ -11,7 +11,7 @@ import { guestChatMergeStatements } from "../src/adapters/community/guestMergeWr
 
 import { useTournamentChatFixtures } from "./tournamentChatFixtures";
 
-const { db, request, user, tournament, enroll, path, post, read, moderate } =
+const { db, request, user, adminUser, tournament, enroll, path, post, read, moderate } =
   useTournamentChatFixtures();
 
 test("公開大会だけを閲覧でき、本人の有効なエントリーと名前設定・Originを投稿時に検査する", async () => {
@@ -101,7 +101,7 @@ test("大会ごとの履歴・再送・通報を分離する", async () => {
     other = await tournament(2),
     u = await user(),
     v = await user(),
-    w = await user();
+    w = await adminUser();
   await enroll(t, u);
   await enroll(other, v);
   await enroll(other, u);
@@ -216,7 +216,7 @@ test("大会単位の停止・全体停止・利用者停止と削除を管理AP
   const t = await tournament(),
     other = await tournament(2),
     u = await user(),
-    admin = await user();
+    admin = await adminUser();
   await enroll(t, u);
   await enroll(other, u);
   expect((await request("/admin/lobby-chat", { headers: u.headers }, admin.id)).status).toBe(403);
@@ -366,7 +366,7 @@ test("通報は全大会で直近1時間に5件までで、重複は件数を消
 test("全体通報一覧は大会横断の証拠と旧ロビーの証拠を期限内だけ管理者に返す", async () => {
   const t = await tournament(),
     other = await tournament(2);
-  const admin = await user(),
+  const admin = await adminUser(),
     author = await user();
   await enroll(t, author);
   await enroll(other, admin);

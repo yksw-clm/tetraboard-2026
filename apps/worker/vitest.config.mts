@@ -21,6 +21,29 @@ class WorkerSequencer extends BaseSequencer {
   }
 }
 
+async function testMigrations() {
+  const migrations = await readD1Migrations(
+    fileURLToPath(new URL("./migrations", import.meta.url)),
+  );
+  // 大半のfixtureは公開後のDBを使います。閉じた初期値は実migrationのDB試験で検証します。
+  return migrations.map((migration) =>
+    migration.name === "0069_oauth_write_boundary.sql"
+      ? {
+          ...migration,
+          queries: [
+            ...migration.queries.map((query) =>
+              query.replace(
+                "(NEW.oauth_write_started_at_ms > opened_at_ms",
+                "(opened_at_ms=0 OR NEW.oauth_write_started_at_ms > opened_at_ms",
+              ),
+            ),
+            "UPDATE oauth_write_boundary SET phase='open', opened_at_ms=0,database_id='00000000-0000-4000-8000-000000000001' WHERE id=1",
+          ],
+        }
+      : migration,
+  );
+}
+
 export function workerTestConfig(extraBindings: Record<string, string> = {}) {
   return defineConfig({
     plugins: [
@@ -39,6 +62,10 @@ export function workerTestConfig(extraBindings: Record<string, string> = {}) {
           r2Buckets: ["OBJECT_STORAGE"],
           d1Databases: {
             APP_DB: "app-tests",
+            ADMIN_USERS_TEST_DB: "admin-users-tests",
+            OAUTH_CUTOVER_TEST_DB: "oauth-cutover-tests",
+            OAUTH_SEAL_SOURCE_DB: "oauth-seal-source-tests",
+            OAUTH_SEAL_TARGET_DB: "oauth-seal-target-tests",
             ANALYTICS_REGISTRATION_TEST_DB: "analytics-registration-tests",
             LOBBY_TEST_DB: "lobby-tests",
             MATCH_COMPATIBILITY_TEST_DB: "match-compatibility-tests",
@@ -62,6 +89,7 @@ export function workerTestConfig(extraBindings: Record<string, string> = {}) {
           },
           bindings: {
             APP_ORIGIN: "http://localhost:5173",
+            OAUTH_WRITE_DB_ID: "00000000-0000-4000-8000-000000000001",
             MODERATOR_TOKEN: "test-moderator-token",
             FEEDBACK_HASH_SECRET: "feedback-test-only-secret-at-least-32-characters",
             BETTER_AUTH_SECRET: "tetraboard-local-only-secret-at-least-32-characters",
@@ -70,7 +98,8 @@ export function workerTestConfig(extraBindings: Record<string, string> = {}) {
             DISCORD_CLIENT_ID: "test-discord",
             DISCORD_CLIENT_SECRET: "test-discord-secret",
             ...extraBindings,
-            TEST_MIGRATIONS: await readD1Migrations(
+            TEST_MIGRATIONS: await testMigrations(),
+            OAUTH_CUTOVER_MIGRATIONS: await readD1Migrations(
               fileURLToPath(new URL("./migrations", import.meta.url)),
             ),
           },

@@ -63,8 +63,9 @@ async function expectPage(
   expect(head.body).toBeNull();
 }
 
-test("掲示板は全6ゲームと末尾スラッシュを受け付け、対象外のゲームは404になる", async () => {
+test("全ゲームとゲーム別の掲示板は末尾スラッシュ付きでも配信され、対象外のゲームは404になる", async () => {
   const assets = assetFixture();
+  for (const path of ["/posts", "/posts/"]) await expectPage(assets, path, 200);
   for (const game of gameIds) await expectPage(assets, `/games/${game}/posts`, 200);
   await expectPage(assets, "/games/four-shogi/posts/", 200);
   await expectPage(assets, "/games/unknown/posts", 404, "ページが見つかりません");

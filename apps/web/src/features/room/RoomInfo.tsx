@@ -2,12 +2,12 @@ import { managedRoomPath, isMatchmakingRoom } from "../matchmaking/managedRoom";
 import { gameThemes } from "../../shared/ui/appTheme";
 import { gameCatalog } from "@tetraboard/protocol/games";
 import type { ReactNode, RefObject } from "react";
-import type { Room } from "@tetraboard/protocol";
+import { roomMatchKind, type Room, type RoomPresence } from "@tetraboard/protocol";
 import { AppCard } from "../../shared/ui/AppCard";
-import { AppButton } from "../../shared/ui/AppButton";
+import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { Chip } from "@heroui/react";
-import { AppButtonLink } from "../../shared/ui/AppButton";
 import { AppIcon } from "../../shared/ui/AppIcon";
+import { roomCardHostLabel, roomCardMatchTitle } from "../../shared/roomCardNames";
 import { formatClock } from "./roomCommonPresentation";
 import type { SharedRoomSession } from "./useRoomTransport";
 import { BrowserSettingsButton } from "../../shared/ui/BrowserSettings";
@@ -19,8 +19,19 @@ const joinNoticeLabels = {
   unavailable: "このブラウザでは通知を使えません",
 };
 
+function liveRoomHeading(room: Room, hostPlayerId: RoomPresence["hostPlayerId"]): string {
+  const name = room.roomName ?? roomCardMatchTitle(roomMatchKind(room));
+  if (name !== undefined) return name;
+
+  const host = room.players.find(
+    (player) => player.id === hostPlayerId && player.kind === "human" && !player.retired,
+  );
+  return `${roomCardHostLabel(host?.name)}の部屋`;
+}
+
 export function RoomInfo({
   session,
+  desktop,
   onLeave,
   onShare,
   shareButtonRef,
@@ -33,6 +44,7 @@ export function RoomInfo({
   settingsDisabled,
 }: {
   session: SharedRoomSession;
+  desktop: boolean;
   onRoomSettings: () => void;
   roomSettingsButtonRef?: RefObject<HTMLButtonElement | null>;
   settingsOpen?: boolean;
@@ -44,12 +56,15 @@ export function RoomInfo({
   onFeedback: () => void;
   feedbackButtonRef: RefObject<HTMLButtonElement | null>;
 }) {
-  const { room, membership, joinNotice } = session;
+  const { room, presence, membership, joinNotice } = session;
   const managedPath = managedRoomPath(room);
+  const showRoomSettings =
+    managedPath === null && room.status === "waiting" && membership?.role === "host";
   return (
     <RoomInfoCard
       roomId={room.id}
-      roomName={room.roomName}
+      heading={desktop ? liveRoomHeading(room, presence.hostPlayerId) : undefined}
+      roomName={desktop ? undefined : room.roomName}
       settings={room.settings}
       settingsAction={
         <BrowserSettingsButton
@@ -61,51 +76,59 @@ export function RoomInfo({
         />
       }
     >
-      <AppButton
-        appearance="secondary"
-        size="compact"
-        className="w-full"
-        onPress={onFeedback}
-        ref={feedbackButtonRef}
-      >
-        不具合・ご意見
-      </AppButton>
-      <AppButton
-        size="compact"
-        className="w-full"
-        onPress={onShare}
-        ref={shareButtonRef}
-        appearance="secondary"
-      >
-        <AppIcon name="copy" />
-        ルームを共有
-      </AppButton>
-      {joinNotice && (
+      <div className={desktop ? "grid grid-cols-2 gap-2" : "flex flex-col gap-2"}>
         <AppButton
           appearance="secondary"
           size="compact"
-          className="w-full whitespace-normal"
-          isDisabled={joinNotice.permission !== "default"}
-          onPress={joinNotice.requestPermission}
+          className="w-full"
+          onPress={onFeedback}
+          ref={feedbackButtonRef}
         >
-          {joinNoticeLabels[joinNotice.permission]}
+          不具合・ご意見
         </AppButton>
-      )}
+        <AppButton
+          size="compact"
+          className="w-full"
+          onPress={onShare}
+          ref={shareButtonRef}
+          appearance="secondary"
+        >
+          <AppIcon name="copy" />
+          ルームを共有
+        </AppButton>
+        {joinNotice && (
+          <AppButton
+            appearance="secondary"
+            size="compact"
+            className={
+              showRoomSettings
+                ? "w-full whitespace-normal"
+                : "col-span-full w-full whitespace-normal"
+            }
+            isDisabled={joinNotice.permission !== "default"}
+            onPress={joinNotice.requestPermission}
+          >
+            {joinNoticeLabels[joinNotice.permission]}
+          </AppButton>
+        )}
+        {showRoomSettings && (
+          <AppButton
+            appearance="secondary"
+            size="compact"
+            className={
+              joinNotice ? "w-full bg-surface-muted" : "col-span-full w-full bg-surface-muted"
+            }
+            ref={roomSettingsButtonRef}
+            onPress={onRoomSettings}
+            isDisabled={settingsDisabled || !session.canManageSettings}
+            aria-haspopup="dialog"
+          >
+            <AppIcon name="settings" />
+            ルーム設定
+          </AppButton>
+        )}
+      </div>
       {membership === null && <p className="text-muted text-xs">観戦中です</p>}
-      {managedPath === null && room.status === "waiting" && membership?.role === "host" && (
-        <AppButton
-          appearance="secondary"
-          size="compact"
-          className="w-full bg-surface-muted"
-          ref={roomSettingsButtonRef}
-          onPress={onRoomSettings}
-          isDisabled={settingsDisabled || !session.canManageSettings}
-          aria-haspopup="dialog"
-        >
-          <AppIcon name="settings" />
-          ルーム設定
-        </AppButton>
-      )}
       {membership ? (
         <AppButton
           size="compact"
@@ -137,12 +160,14 @@ export function RoomInfo({
 
 export function RoomInfoCard({
   roomId,
+  heading = "ルーム情報",
   roomName,
   settings,
   children,
   settingsAction,
 }: {
   roomId: string;
+  heading?: string;
   roomName?: string;
   settings: Room["settings"];
   children: ReactNode;
@@ -154,8 +179,8 @@ export function RoomInfoCard({
       className="[&_h1]:text-base [&_h1]:font-[750] [@media(max-width:1279px)]:max-w-[720px] [@media(max-width:1279px)]:mx-auto"
     >
       <div className="flex justify-between items-center gap-3">
-        <h1>ルーム情報</h1>
-        <div className="flex items-center gap-2">
+        <h1 className="min-w-0 whitespace-pre-wrap wrap-anywhere">{heading}</h1>
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           <Chip
             className="bg-surface-muted text-ink-secondary text-xs font-bold tracking-[0.04em]"
             size="sm"

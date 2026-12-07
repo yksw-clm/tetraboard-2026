@@ -9,7 +9,7 @@ import { withVisitHtml } from "./usageEvents/visit";
 import { serveTournamentHtml, serveTournamentSitemap } from "./tournamentPages";
 import { serveBoardHtml, serveBoardSitemap } from "./boardPages";
 
-const boardTimelinePath = /^\/games\/([^/]+)\/posts\/?$/;
+const boardTimelinePath = /^\/(?:games\/([^/]+)\/)?posts\/?$/;
 const boardDetailPath = /^\/posts\/([^/]+)\/?$/;
 
 const publicPagePaths = [
@@ -36,6 +36,7 @@ function isSpaPath(path: string) {
       "/login",
       "/account",
       "/account/setup",
+      "/account/settings",
       "/account/deletion",
       "/feedback",
       "/updates",
@@ -130,7 +131,7 @@ export async function servePublicAssets(
   const rejection = rejectAssetRequest(request, boardRequest);
   if (rejection) return rejection;
   if (boardTimeline)
-    return isGameId(boardTimeline[1])
+    return !boardTimeline[1] || isGameId(boardTimeline[1])
       ? html(await serveBoardHtml(request, assets, env))
       : serveNotFoundAsset(request, url, assets);
   if (boardDetail) return html(await serveBoardDetailAsset(request, url, assets, env));

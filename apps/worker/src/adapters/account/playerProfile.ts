@@ -4,12 +4,7 @@ import type {
   PlayerProfileAppearanceQuery,
   ProfileSource,
 } from "@tetraboard/context-account";
-import {
-  cpuPlayerAppearance,
-  getEarnedBadges,
-  profileInputSchema,
-  type ProfileRating,
-} from "@tetraboard/protocol";
+import { cpuPlayerAppearance, getEarnedBadges, type ProfileRating } from "@tetraboard/protocol";
 import { readMatchProfileRating, readProfileRating } from "../rating/profileRatings";
 import { readStoredMatch } from "../record/matchDataContracts";
 import { readAccountStats } from "../record/stats";
@@ -17,12 +12,12 @@ import { resolveMatchParticipants } from "../record/matchProfiles";
 import { readPublicReversiRating } from "../rating/reversiRating";
 import { readPublicShogiRating } from "../rating/shogiRating";
 import { D1AccountProfiles } from "./profiles";
-import { profilePolicy } from "./profilePolicy";
+import { profilePolicy, validPublicProfileInput } from "./profilePolicy";
 export function playerProfilePorts(env: Env): PlayerProfilePorts {
   return {
     profiles: new D1AccountProfiles(env.APP_DB),
     policy: profilePolicy,
-    validProfile: (profile) => profileInputSchema.safeParse(profile).success,
+    validProfile: validPublicProfileInput,
     source: (target) => readSource(env, target),
     stats: (accountId, game) => readAccountStats(env.APP_DB, accountId, game),
     rating: async (accountId, game) =>

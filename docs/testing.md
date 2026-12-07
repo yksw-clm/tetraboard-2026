@@ -2,7 +2,7 @@
 
 開発環境のSEOは `apps/web/test/developmentSeo.test.ts` で、開発設定を渡した別プロセスの初期HTML・サイトマップ・robots.txt・happy-dom上の画面内遷移を確認します。Workerの `apiRouting.test.ts` では開発用HTTP応答のnoindexと本番への誤転送がないことを検証します。本番SEOとWebSocket・認証Cookieの回帰は既存テストで維持します。公開後の確認は `scripts/checkDeployment.ts <URL> development` または `production` を指定します。dry-run成功だけでは実DB・R2・Secrets・OAuth設定の準備完了を意味しません。
 
-公開後のロビーHTML検証は `scripts/deploymentLobbyHtml.ts` を共用し、`publicLobbies.test.ts` で本番の全6ゲーム、`developmentSeo.test.ts` で開発環境の実生成HTMLを確認します。ホーム・遊び方・当該ゲームのリンクはメインナビ内にあることを検査し、ナビや各リンクの欠落を本文のリンクで代用しないこと、既存のtitle・canonical URL・robots・description・対象ゲーム・紹介本文の欠落も検出することをBunで確認します。HTTPの状態・ヘッダー、転送、再試行は既存の公開確認スクリプトが担当します。
+公開後のロビーHTML検証は `scripts/deploymentLobbyHtml.ts` を共用し、`publicLobbies.test.ts` で本番の全6ゲーム、`developmentSeo.test.ts` で開発環境の実生成HTMLを確認します。ホーム・掲示板・当該ゲームのリンクはメインナビ内にあることを検査し、ナビや各リンクの欠落を本文のリンクで代用しないこと、既存のtitle・canonical URL・robots・description・対象ゲーム・紹介本文の欠落も検出することをBunで確認します。HTTPの状態・ヘッダー、転送、再試行は既存の公開確認スクリプトが担当します。
 
 `scripts/checkDeployment.ts` 自体もWebの `tsconfig.build.json` で型検査し、サイトマップの本番分岐を含む未定義参照を通常のcheck・buildで検出します。公開先に対するHTTP確認は既存の公開確認スクリプトを実行します。
 
@@ -428,6 +428,16 @@ Webの `roomNames.test.tsx` は大会・レート・通常の名称、番号な�
 Webの `profileDetails.test.tsx` は選択上限と解除、通常テキストの表示、未設定項目の省略、保存・失敗・再試行・取消・マイページへの反映をDOMで確認します。`accountRecovery.test.tsx` は認証再確認中の追加項目の下書き保持、`avatarPresets.test.tsx` はゲストにも設定項目を表示し、ID・ひとことの入力が読み取り専用であることを確認します。お気に入りの各ゲーム色・20／24pxの盤面画像・選択枠とチェック・2列から1列への切替は一時的な画面撮影で確認し、自動テストやworkflowは追加しません。スマホでの配置、吹き出しの先端とアイコンの位置、30文字・絵文字・長い英数字の実寸での折り返しは手動確認とし、未実施の場合はPRに明記します。
 
 `apps/web/test/playerStatsSummary.test.ts` は勝敗分、優勝率、順位の加重平均と丸め、0局、撃破数、旧Workerの不足項目を確認します。`playerProfiles.test.tsx` と `badges.test.tsx` はコンパクトな文章の表示、ゲーム・モード別項目、追加指定、400時の自動再取得抑止、同条件の手動再試行を確認します。戦績表のラベル・数値、先頭行の左右配置と空セルは `presentation.test.tsx`・`formationStats.test.tsx`・`reversi.test.tsx`・`standardShogi.test.tsx` で確認します。Workerの `playerProfiles.test.ts` は追加指定時の全戦績と従来応答の維持、内部IDの非公開、不正指定の拒否を確認します。実寸法での折り返し・罫線・ラベルと数値の間隔は手動確認の対象です。
+
+## 登録者のログイン方法を追加するAPIの確認
+
+Worker の `loginProviderIdentity.test.ts` は、画面の再確認より先に別本人の有効な Cookie が使われたときの GET・POST の拒否、公開IDの欠落と旧要求、複数回の開始から戻るときの操作の印を確認します。Web の `accountSettings.test.tsx` は、focus を経ない認証の再確認と開始の再送抑止、古い Worker の応答、期限切れ・別タブ・旧形式の復帰、照合済みの一覧を取得するまで開始記録を保持することを確認します。
+
+Worker の `loginProviders.test.ts` は外部 OAuth の HTTP 応答を差し替え、Google→Discord・Discord→Google の本人確認から、ログアウト後に双方で同じ本人のプロフィール、戦績、棋譜、レート・バッジを取得するところまで確かめます。`loginProviderRaces.test.ts` は通常登録・追加同士の競合、ログアウト、保存失敗・応答喪失を扱います。`loginProviderDeletion.test.ts` は連携の前後に退会を受け付けた場合、追加側の失効・欠落による保留と再認可、両社の解除と再試行、旧形式の退会ジョブを確認します。`loginProviderPause.test.ts` は追加連携の停止中にも、連携済みの資格による通常ログイン・共有 callback での退会再認可・退会ジョブを使えることを確認します。`deletionRevocationTiming.test.ts` は期限直前と外部照会中の期限消費を、`deletionRevocationClaims.test.ts` は受付直後と定期処理の競合、実行者の停止・遅れて戻る解除応答を検証します。`oauthRevocationBoundary.test.ts` は、同一の本人・プロバイダーについて解除前の認可を持ち越せないこと、解除後に始めた新しい認可、同時刻・期限・外部での失効、旧／新台帳を検証します。配信の事前検査は `scripts/ci/test/deletionDeployment.test.ts` で、対象環境のスキーマと稼働版を切り替えて確かめます。DB の `test-bun/loginProviderMigration.test.ts` は、更新前のスキーマに Google 登録者・セッション・処理中の退会を作成し、migration 後も認証情報を引き継げることと、重複があるときに適用を止めることを確認します。
+
+初回配信・復元時の公開条件は `oauthCutover.test.ts` で、本番と同じmigrationを適用した別のローカルD1へ、準備中の既存ログイン・新規登録、開放後に戻る通常／追加のcallbackを送って検証します。`oauthSourceSeal.test.ts` ではローカルD1を2台使い、結果が不明な間の固定拒否、固定前に届いた解除結果の継承と、最後の照合後の元DBへの書き込み拒否を検証します。切替の証跡、旧解除の排出、復元元・先の対応と有効な解除確定値の照合は、配信スクリプトを対象にローカルSQLiteで確認します。実環境での配信伝播と外部解除の反映は[初回の配信と有効化](runbooks/deploy.md#初回の配信と有効化)の手順で確認します。
+
+`loginProviderAdmin.test.ts` は同じ管理許可IDの Google・Discord・旧セッションで管理HTML、アセット、APIを取得して権限を確認します。Web の `loginPage.test.tsx` では、登録セッションが有効でも管理用のGoogle再ログインを選べることを確認します。開発環境での実認証・取消・解除とプロバイダー側の登録は[配信時の手順](runbooks/deploy.md#ログイン方法の追加連携)に従います。
 
 ## プライバシー・規約・退会の確認
 

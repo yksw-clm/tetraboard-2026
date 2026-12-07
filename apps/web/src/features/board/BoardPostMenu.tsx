@@ -77,6 +77,7 @@ export function BoardPostMenu({
         <BoardDeleteDialog
           {...actions}
           id={post.id}
+          post={post}
           game={post.gameId}
           onClose={() => setConfirm(false)}
         />

@@ -1,10 +1,11 @@
 import { env } from "cloudflare:workers";
-import type { BoardModeration } from "@tetraboard/protocol/board";
+import { boardAuthorUsernameHeader, type BoardModeration } from "@tetraboard/protocol/board";
 import { tournamentChatSchema } from "@tetraboard/protocol/general-lobby";
 import { afterEach, expect, test } from "vitest";
 import { requestDeletion } from "../src/flows/accountPurge/requestDeletion";
-import { accountFixture, origin } from "./accountFixtures";
+import { accountFixture, adminAccountFixture, origin } from "./accountFixtures";
 import {
+  allPostsPath,
   boardAdminPage,
   boardAdminRequest,
   boardPath,
@@ -13,6 +14,7 @@ import {
   detail,
   postNumber,
   postPath,
+  readTimeline,
   repliesPath,
   reportPost,
   resetBoard,
@@ -44,7 +46,7 @@ async function change(admin: Account, input: BoardModeration) {
 }
 
 test("管理APIで管理者認証・Origin・入力を照合し、公開APIには通報を含めない", async () => {
-  const admin = await accountFixture();
+  const admin = await adminAccountFixture();
   const user = await accountFixture();
   const post = boardPostFixture({ accountId: admin.id });
   await post.statement.run();
@@ -82,13 +84,17 @@ test("管理APIで管理者認証・Origin・入力を照合し、公開APIに�
   expect(JSON.stringify(list)).not.toContain(user.id);
   await change(admin, { action: "resolve", reportId: report.id });
   expect((await boardAdminPage(admin)).reports[0]?.status).toBe("resolved");
-  const publicViews = JSON.stringify([await timeline(), await detail(post.id)]);
+  const publicViews = JSON.stringify([
+    await timeline(),
+    await readTimeline(allPostsPath),
+    await detail(post.id),
+  ]);
   for (const evidence of [report.id, user.id, "reports", "reporter", "personalInfo"])
     expect(publicViews).not.toContain(evidence);
 });
 
 test("運営削除を次の取得に反映し、返信のある枠と再送情報を維持する", async () => {
-  const admin = await accountFixture();
+  const admin = await adminAccountFixture();
   const author = await accountFixture();
   const sole = boardPostFixture({ accountId: author.id });
   const root = boardPostFixture({ accountId: author.id });
@@ -105,16 +111,20 @@ test("運営削除を次の取得に反映し、返信のある枠と再送情�
   await change(admin, { action: "delete", postNumber: await postNumber(sole.id) });
   await change(admin, { action: "delete", postId: root.id });
   expect((await boardRequest(postPath(sole.id))).status).toBe(404);
-  expect((await timeline()).posts).toEqual([
-    {
-      id: root.id,
-      publicNumber: await postNumber(root.id),
-      postedAtMs: root.postedAtMs,
-      gameId: "reversi",
-      replyCount: 1,
-      status: "deleted",
-    },
-  ]);
+  const placeholder = {
+    id: root.id,
+    publicNumber: await postNumber(root.id),
+    postedAtMs: root.postedAtMs,
+    gameId: "reversi",
+    replyCount: 1,
+    status: "deleted",
+  };
+  expect((await timeline()).posts).toEqual([placeholder]);
+  const allGames = await readTimeline(allPostsPath + "?includeAttachments=1", {
+    ...author.headers,
+    [boardAuthorUsernameHeader]: "1",
+  });
+  expect(allGames.posts).toEqual([placeholder]);
   expect((await detail(root.id)).replies).toMatchObject([{ id: reply.id }]);
   const replies = await boardRequest(repliesPath(root.id));
   expect(await replies.json()).toMatchObject({ replies: [{ id: reply.id }] });
@@ -146,12 +156,13 @@ test("運営削除を次の取得に反映し、返信のある枠と再送情�
   expect((await boardRequest(postPath(root.id))).status).toBe(404);
   expect((await boardRequest(repliesPath(root.id))).status).toBe(404);
   expect((await timeline()).posts).toEqual([]);
+  expect((await readTimeline(allPostsPath)).posts).toEqual([]);
 });
 
 test("運営削除を期限内の通報に記録し、投稿者が退会しても証拠に残す", async () => {
   fixTestTime();
   const now = Date.now();
-  const admin = await accountFixture();
+  const admin = await adminAccountFixture();
   const author = await accountFixture();
   const other = await accountFixture();
   const post = boardPostFixture({ accountId: author.id });
@@ -212,7 +223,7 @@ test.each(["author", "withdrawn", "moderator"] as const)(
   "既に削除済みの投稿（%s）には今回の運営操作の時刻を記録しない",
   async (reason) => {
     fixTestTime();
-    const admin = await accountFixture();
+    const admin = await adminAccountFixture();
     const author = await accountFixture();
     const post = boardPostFixture({ accountId: author.id });
     await post.statement.run();
@@ -247,7 +258,7 @@ test.each(["author", "withdrawn", "moderator"] as const)(
 );
 
 test("掲示板の投稿停止・解除と全体の受付設定は投稿と返信に反映し、大会チャットと独立する", async () => {
-  const admin = await accountFixture();
+  const admin = await adminAccountFixture();
   const author = await accountFixture();
   const parent = boardPostFixture({ accountId: admin.id });
   const authored = boardPostFixture({ accountId: author.id, parentId: parent.id });
@@ -276,6 +287,12 @@ test("掲示板の投稿停止・解除と全体の受付設定は投稿と返�
     acceptingPosts: true,
     postingStopped: true,
   });
+  expect(await readTimeline(allPostsPath, author.headers)).toMatchObject({
+    acceptingPosts: true,
+    postingStopped: true,
+    posts: [{ id: parent.id }],
+  });
+  expect((await readTimeline(allPostsPath, admin.headers)).postingStopped).toBe(false);
   expect(await detail(parent.id, author.cookie)).toMatchObject({
     acceptingPosts: true,
     postingStopped: true,
@@ -314,6 +331,11 @@ test("掲示板の投稿停止・解除と全体の受付設定は投稿と返�
   expect((await timeline("", author.cookie)).postingStopped).toBe(false);
   await change(admin, { action: "accepting", accepting: false });
   expect((await timeline()).acceptingPosts).toBe(false);
+  expect(await readTimeline(allPostsPath, author.headers)).toMatchObject({
+    acceptingPosts: false,
+    postingStopped: false,
+    posts: [{ id: parent.id }],
+  });
   expect((await detail(parent.id)).acceptingPosts).toBe(false);
   await rejectBoardWrites();
   await change(admin, { action: "accepting", accepting: true });

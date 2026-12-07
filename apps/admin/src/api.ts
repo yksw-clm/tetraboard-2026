@@ -1,16 +1,21 @@
+import { adminGoogleReauthCode } from "@tetraboard/protocol";
+
 export const adminAccessDeniedEvent = "tetraboard:admin-access-denied";
-function failure(status: number, message: string) {
-  const error = new AdminApiError(status, message);
+function failure(status: number, message: string, code: unknown) {
+  const error = new AdminApiError(
+    status,
+    message,
+    status === 403 && code === adminGoogleReauthCode,
+  );
   if ((status === 401 || status === 403) && typeof window !== "undefined")
-    window.dispatchEvent(
-      new CustomEvent(adminAccessDeniedEvent, { detail: { status, message: error.message } }),
-    );
+    window.dispatchEvent(new CustomEvent<AdminApiError>(adminAccessDeniedEvent, { detail: error }));
   return error;
 }
 export class AdminApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    public googleReauthRequired = false,
   ) {
     super(message);
   }
@@ -18,8 +23,13 @@ export class AdminApiError extends Error {
 export async function adminRequest(path: string, signal?: AbortSignal) {
   const response = await fetch(path, { credentials: "same-origin", cache: "no-store", signal });
   const body = await response.json().catch(() => null);
+  signal?.throwIfAborted();
   if (!response.ok)
-    throw failure(response.status, body?.message ?? "取得できません。再試行してください。");
+    throw failure(
+      response.status,
+      body?.message ?? "取得できません。再試行してください。",
+      body?.code,
+    );
   return body;
 }
 export async function adminMutation(
@@ -37,6 +47,10 @@ export async function adminMutation(
   if (response.status === 204) return null;
   const body = await response.json().catch(() => null);
   if (!response.ok)
-    throw failure(response.status, body?.message ?? "処理できませんでした。再試行してください。");
+    throw failure(
+      response.status,
+      body?.message ?? "処理できませんでした。再試行してください。",
+      body?.code,
+    );
   return body;
 }

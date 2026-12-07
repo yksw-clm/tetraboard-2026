@@ -10,6 +10,7 @@ import { PlayerProfileTrigger } from "../players/PlayerProfileTrigger";
 import { PlayerAvatar } from "../room/PlayerAvatar";
 import { LobbyBoardPreview } from "./LobbyBoardPreview";
 import { MatchKindBadge } from "../../shared/ui/MatchKindBadge";
+import { roomCardHostLabel, roomCardMatchTitle } from "../../shared/roomCardNames";
 
 function duration(ms: number) {
   const seconds = Math.floor(ms / 1000);
@@ -24,17 +25,8 @@ export function LobbyRoomCard({
   gameLink?: boolean;
   children: ReactNode;
 }) {
-  const host = room.hostName ?? "ホストなし";
-  const title =
-    room.matchKind === "tournament"
-      ? room.matchSequence === undefined
-        ? "大会戦"
-        : `大会${room.matchSequence}局目`
-      : room.matchKind === "rated"
-        ? room.matchSequence === undefined
-          ? "レート戦"
-          : `レート戦 #${room.matchSequence}`
-        : null;
+  const host = roomCardHostLabel(room.hostName);
+  const title = roomCardMatchTitle(room.matchKind, room.matchSequence);
   const hostPlayerId =
     room.matchKind === "normal" && room.profileTarget?.source === "room"
       ? room.profileTarget.playerId

@@ -9,7 +9,7 @@ import { markNotificationRead } from "@tetraboard/context-community";
 import { afterEach, expect, test } from "vitest";
 import { notificationRequestStore } from "../src/adapters/community/notifications";
 import { requestDeletion } from "../src/flows/accountPurge/requestDeletion";
-import { accountFixture } from "./accountFixtures";
+import { accountFixture, adminAccountFixture } from "./accountFixtures";
 import {
   boardAdminRequest,
   boardPostFixture,
@@ -193,7 +193,7 @@ test.each([
       ).toBe(204);
       break;
     case "運営による返信削除": {
-      const admin = await accountFixture();
+      const admin = await adminAccountFixture();
       const response = await boardAdminRequest(admin.id, {
         method: "POST",
         headers: admin.headers,

@@ -6,7 +6,7 @@ import { withAccountSessionCookies } from "../src/adapters/account/auth";
 import { D1BoardReports } from "../src/adapters/community/boardReports";
 import { requestDeletion } from "../src/flows/accountPurge/requestDeletion";
 import { createGuestAccount } from "../src/routes/guestSession";
-import { accountFixture, origin } from "./accountFixtures";
+import { accountFixture, adminAccountFixture, markGoogleSession, origin } from "./accountFixtures";
 import {
   boardAdminPage,
   boardAdminRequest,
@@ -163,7 +163,7 @@ test("ゲスト統合は同じ投稿への証拠をすべて残し、上限と�
   const clock = fixTestTime();
   const now = Date.now();
   const reporter = await guest();
-  const author = await accountFixture();
+  const author = await adminAccountFixture();
   const reported = Array.from({ length: 4 }, () => boardPostFixture({ accountId: author.id }));
   const duplicate = reported[0]!;
   const extra = boardPostFixture({ accountId: author.id });
@@ -176,6 +176,7 @@ test("ゲスト統合は同じ投稿への証拠をすべて残し、上限と�
   for (const { id } of reported) expect((await reportPost(id, reporter.headers)).status).toBe(201);
 
   const { target, headers } = await link(reporter);
+  await markGoogleSession(target.token);
   clock.mockReturnValue(now + 1);
   expect((await reportPost(duplicate.id, target.headers, { reason: "spam" })).status).toBe(201);
   const toResolve = (await boardAdminPage(target)).reports.find(
@@ -226,7 +227,7 @@ test("本人削除後も管理者の証拠を7日保持し、期限切れの行�
   const cutoff = now - 7 * 86400000;
   const clock = fixTestTime(now);
   const author = await accountFixture();
-  const admin = await accountFixture();
+  const admin = await adminAccountFixture();
   const second = await accountFixture();
   const removed = boardPostFixture({ accountId: author.id });
   const live = boardPostFixture({ accountId: author.id });
@@ -271,7 +272,7 @@ test("本人削除後も管理者の証拠を7日保持し、期限切れの行�
 });
 
 test("同じ対象への並行通報は1行だけ保存する", async () => {
-  const author = await accountFixture();
+  const author = await adminAccountFixture();
   const reporter = await accountFixture();
   const post = boardPostFixture({ accountId: author.id });
   await post.statement.run();
@@ -285,7 +286,7 @@ test("同じ対象への並行通報は1行だけ保存する", async () => {
 
 test("退会の受付で証拠の名前を隠し、完了で識別子を除き本文を保持する", async () => {
   const departing = await accountFixture();
-  const admin = await accountFixture();
+  const admin = await adminAccountFixture();
   const removed = boardPostFixture({ accountId: departing.id });
   const preserved = boardPostFixture({ accountId: admin.id });
   await db.batch([removed.statement, preserved.statement]);

@@ -5,6 +5,7 @@ import {
   boardRepliesSchema,
 } from "@tetraboard/protocol/board";
 import type { GameId } from "@tetraboard/protocol/games";
+import { allBoardPath } from "../../shared/siteNavigation";
 
 export const boardLoadError = "投稿を取得できませんでした。";
 export const boardMissing =
@@ -58,9 +59,9 @@ export function boardEntriesRequest(
   return boardRequest(`${path}?${search}`, { ...init, headers }, fallback);
 }
 
-export async function readTimeline(game: GameId, signal: AbortSignal, before?: string) {
+export async function readTimeline(game: GameId | null, signal: AbortSignal, before?: string) {
   const response = await boardEntriesRequest(
-    boardTimelinePath(game),
+    game ? boardTimelinePath(game) : allBoardPath,
     { signal },
     boardLoadError,
     before ? { before } : undefined,

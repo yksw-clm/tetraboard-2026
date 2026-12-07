@@ -1,0 +1,1 @@
+ALTER TABLE `account` ADD `last_login_at_ms` integer;

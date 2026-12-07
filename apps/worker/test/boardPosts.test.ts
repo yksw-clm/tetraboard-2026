@@ -7,6 +7,7 @@ import { afterEach, expect, test } from "vitest";
 import { digest } from "../src/crypto";
 import { accountFixture, origin } from "./accountFixtures";
 import {
+  allPostsPath,
   boardPath,
   boardPostFixture,
   boardRequest,
@@ -14,6 +15,7 @@ import {
   likePath,
   openBoard,
   postPath,
+  readTimeline,
   repliesPath,
   resetBoard,
   sendBoardPost,
@@ -61,6 +63,12 @@ test("投稿・返信・いいねの両操作は登録済みで初回設定を�
       expect(response.status).toBe(status);
       expect(response.headers.get("Cache-Control")).toBe("no-store");
     }
+    expect(await readTimeline(allPostsPath, headers)).toMatchObject({
+      acceptingPosts: true,
+      postingStopped: false,
+      availableAtMs: 0,
+      posts: [{ id: parent.id, own: false, liked: false }],
+    });
   }
   expect((await timeline()).posts).toHaveLength(1);
 });
@@ -179,6 +187,51 @@ test("投稿と返信で間隔を共有し、30秒ちょうどで返信を受付
   expect(
     (await sendBoardPost(repliesPath(crypto.randomUUID()), "返信", another.headers)).status,
   ).toBe(404);
+});
+
+test("全ゲームの一覧はゲーム別投稿と同じ次回投稿可能時刻を閲覧者ごとに返す", async () => {
+  const clock = fixTestTime();
+  const now = Date.now();
+  await openBoard();
+  const user = await accountFixture();
+  const shogiPath = "/games/shogi/posts";
+  const first = await sendBoardPost(boardPath, "リバーシの投稿", user.headers);
+  expect(first.status).toBe(200);
+  const reversi = boardPostResultSchema.parse(await first.json());
+  expect(reversi.availableAtMs).toBe(now + 30_000);
+  expect((await sendBoardPost(shogiPath, "将棋の投稿", user.headers)).status).toBe(429);
+
+  clock.mockReturnValue(now + 30_000);
+  const second = await sendBoardPost(shogiPath, "将棋の投稿", user.headers);
+  expect(second.status).toBe(200);
+  const shogi = boardPostResultSchema.parse(await second.json());
+  expect(shogi.availableAtMs).toBe(now + 60_000);
+  for (const path of [allPostsPath, boardPath, shogiPath]) {
+    expect(await readTimeline(path, user.headers)).toMatchObject({
+      acceptingPosts: true,
+      postingStopped: false,
+      availableAtMs: shogi.availableAtMs,
+      serverTimeMs: now + 30_000,
+    });
+  }
+  expect(await readTimeline(allPostsPath, user.headers)).toMatchObject({
+    posts: [
+      { id: shogi.post?.id, own: true },
+      { id: reversi.post?.id, own: true },
+    ],
+  });
+  expect((await readTimeline(boardPath)).posts.map(({ id }) => id)).toEqual([reversi.post!.id]);
+  expect((await readTimeline(shogiPath)).posts.map(({ id }) => id)).toEqual([shogi.post!.id]);
+  expect((await detail(shogi.post!.publicNumber)).post).toMatchObject({
+    id: shogi.post!.id,
+    gameId: "shogi",
+    text: "将棋の投稿",
+  });
+  expect(await readTimeline(allPostsPath)).toMatchObject({
+    availableAtMs: 0,
+    postingStopped: false,
+  });
+  expect((await sendBoardPost(allPostsPath, "横断一覧への投稿", user.headers)).status).toBe(404);
 });
 
 test("並行する別の投稿は1件だけ受け付け、同じ要求の再送は重複を保存しない", async () => {

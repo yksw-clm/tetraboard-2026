@@ -69,6 +69,7 @@ function mount(room: FourReversiRoom, member: RoomMembership | null = membership
     const buttonRef = useRef<HTMLButtonElement>(null);
     return (
       <RoomInfo
+        desktop
         session={session}
         onLeave={() => {}}
         onShare={() => {}}

@@ -48,10 +48,11 @@ test("ヘッダーと下タブは共通の移動先・現在地・直近ゲー�
     await flush();
     expect(nav().querySelector('a[aria-current="page"]')!.textContent).toBe("四人将棋");
     expect(localStorage.getItem(lastLobbyGameKey)).toBe("four-shogi");
-    act(() => mobile().querySelector<HTMLAnchorElement>('a[href="/how-to-play"]')!.click());
+    act(() => mobile().querySelector<HTMLAnchorElement>('a[href="/posts"]')!.click());
     await flush();
-    expect(router.state.location.pathname).toBe("/how-to-play");
-    expect(nav().querySelector('a[aria-current="page"]')!.textContent).toBe("遊び方");
+    expect(router.state.location.pathname).toBe("/posts");
+    expect(nav().querySelector('a[aria-current="page"]')!.textContent).toBe("掲示板");
+    expect(mobile().querySelector('a[aria-current="page"]')!.textContent).toBe("掲示板");
     expect(nav().querySelector('a[href="/games/four-shogi"]')).not.toBeNull();
     act(() => void router.navigate("/games/gomoku"));
     await flush();
@@ -112,8 +113,8 @@ test.each([
       act(() => lastLobbyGame.sync("gomoku"));
       expect(view.querySelectorAll(`nav a[href="${lobbyPath}"]`)).toHaveLength(2);
       act(() => lastLobbyGame.sync());
-      await act(async () => router.navigate("/how-to-play"));
-      expect(view.querySelector('nav a[aria-current="page"]')?.textContent).toBe("遊び方");
+      await act(async () => router.navigate("/posts"));
+      expect(view.querySelector('nav a[aria-current="page"]')?.textContent).toBe("掲示板");
       expect(view.querySelectorAll(`nav a[href="${lobbyPath}"]`)).toHaveLength(2);
       expect(localStorage.getItem(lastLobbyGameKey)).toBe("four-shogi");
     } finally {
@@ -250,15 +251,17 @@ test("対局・観戦・公開棋譜・本人棋譜では固定下タブを表�
   }
 });
 
-test("遊び方ページは末尾スラッシュ付きでもナビの現在地を表示する", () => {
+test("遊び方ページは末尾スラッシュ付きで読め、共通ナビから掲示板へ進める", () => {
   const view = render(wrap(null, "/how-to-play/")(<HowToPlayPage />));
   expect(view.querySelector('main[aria-label="遊び方"] h1')!.textContent).toBe(
     "TetraBoardの使い方",
   );
   expect(view.querySelector('[aria-label="下部ナビゲーション"]')).not.toBeNull();
-  expect(
-    view.querySelector('[aria-label="メインナビゲーション"] a[aria-current="page"]')!.textContent,
-  ).toBe("遊び方");
+  for (const label of ["メインナビゲーション", "下部ナビゲーション"]) {
+    const nav = view.querySelector(`[aria-label="${label}"]`)!;
+    expect(nav.querySelector('a[href="/posts"]')?.textContent).toBe("掲示板");
+    expect(nav.querySelector('a[href="/how-to-play"], a[aria-current="page"]')).toBeNull();
+  }
 });
 
 test("末尾スラッシュ付きの遊び方もプロフィール未設定のまま閲覧できる", async () => {

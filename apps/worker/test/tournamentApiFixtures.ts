@@ -9,7 +9,7 @@ import {
 } from "@tetraboard/protocol";
 import worker from "../src/worker";
 import type { AdminEnv } from "../src/admin/auth";
-import { accountFixture, origin } from "./accountFixtures";
+import { adminAccountFixture, origin } from "./accountFixtures";
 
 const context = { waitUntil: () => {} } as unknown as ExecutionContext;
 
@@ -27,7 +27,7 @@ export const input = (overrides: Partial<TournamentInput> = {}): TournamentInput
 });
 
 export async function admin() {
-  const user = await accountFixture();
+  const user = await adminAccountFixture();
   return { user, bindings: { ...env, ADMIN_ACCOUNT_IDS: JSON.stringify([user.id]) } };
 }
 

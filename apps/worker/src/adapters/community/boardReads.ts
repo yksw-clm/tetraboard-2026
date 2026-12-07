@@ -43,16 +43,26 @@ function postingStateStatement(db: D1Database, viewer: string | null) {
 export class D1BoardReader {
   constructor(private readonly db: D1Database) {}
 
-  async timeline(gameId: GameId, viewer: string | null, limit: number, before?: BoardCursor) {
+  async timeline(
+    gameId: GameId | null,
+    viewer: string | null,
+    limit: number,
+    before?: BoardCursor,
+  ) {
     const { db } = this;
     const [posts, state] = await db.batch([
       db
         .prepare(`SELECT ${boardPostColumns} ${boardPostFrom}
- WHERE p.parent_id IS NULL AND p.game_id=?2
+ WHERE p.parent_id IS NULL ${gameId === null ? "" : "AND p.game_id=?2"}
  AND ((p.deleted_at_ms IS NULL AND d.id IS NULL) OR EXISTS(SELECT 1 ${boardLiveRepliesSql}))
  ${before ? "AND (p.posted_at_ms,p.id)<(?,?)" : ""}
  ORDER BY p.posted_at_ms DESC,p.id DESC LIMIT ?`)
-        .bind(viewer, gameId, ...(before ? [before.postedAtMs, before.id] : []), limit + 1),
+        .bind(
+          viewer,
+          ...(gameId === null ? [] : [gameId]),
+          ...(before ? [before.postedAtMs, before.id] : []),
+          limit + 1,
+        ),
       postingStateStatement(db, viewer),
     ]);
     const visible = (posts!.results as BoardRow[]).flatMap((row) => {

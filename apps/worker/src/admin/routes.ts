@@ -1,14 +1,16 @@
 import { Hono } from "hono";
 import { type StoredProfile } from "../adapters/account/auth";
 import { adminIdentity, type AdminEnv } from "./auth";
-import { kpiQuerySchema, kpiReportSchema } from "@tetraboard/protocol";
+import { adminUsersContract, kpiQuerySchema, kpiReportSchema } from "@tetraboard/protocol";
 import { readKpi } from "../kpi/report";
+import { readAdminUsers } from "./users";
+const usersPath = adminUsersContract.path.slice("/api".length);
 export const adminRoutes = new Hono<{ Bindings: AdminEnv; Variables: { admin: StoredProfile } }>();
-for (const path of ["/admin/session", "/admin/kpi"]) {
+for (const path of ["/admin/session", "/admin/kpi", usersPath]) {
   adminRoutes.use(path, async (c, next) => {
     c.header("Cache-Control", "no-store");
     const result = await adminIdentity(c.req.raw, c.env);
-    if (result.status !== 200) return c.json({ message: result.message }, result.status);
+    if (result.status !== 200) return c.json(result.error, result.status);
     c.set("admin", result.user);
     await next();
   });
@@ -25,4 +27,10 @@ adminRoutes.get("/admin/kpi", async (c) => {
   const query = kpiQuerySchema.safeParse(c.req.query());
   if (!query.success) return c.json({ message: "期間の指定が正しくありません（最大92日）。" }, 400);
   return c.json(kpiReportSchema.parse(await readKpi(c.env, query.data)));
+});
+adminRoutes.get(usersPath, async (c) => {
+  const query = adminUsersContract.query.safeParse(c.req.query());
+  if (!query.success || Object.values(c.req.queries()).some((values) => values.length > 1))
+    return c.json({ message: "ユーザー一覧の取得条件が正しくありません。" }, 400);
+  return c.json(adminUsersContract.response.parse(await readAdminUsers(c.env.APP_DB, query.data)));
 });

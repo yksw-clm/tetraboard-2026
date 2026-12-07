@@ -99,5 +99,5 @@ export const generalLobbyMetadata = {
   title: "TetraBoard | 四人将棋・四人リバーシをブラウザで無料対戦",
   description:
     "四人将棋・四人リバーシ・四人五目並べなど6つのボードゲームをブラウザで無料対戦。登録不要でCPUや友達とすぐ遊べます。公開ルームの観戦や毎週の大会も楽しめます。",
-  lastModified: "2026-11-21",
+  lastModified: "2026-12-02",
 };

@@ -166,6 +166,7 @@ jobs:
       group: ${{ github.ref_name == 'main' && 'production-deploy' || 'development-deploy' }}
       cancel-in-progress: false
     env:
+      DELETION_ORDER_WORKER_TAG: tb264-oauth-revocation-order-v2
       DEPLOY_ENV: ${{ github.ref_name == 'main' && 'production' || 'development' }}
       DEPLOY_URL: ${{ github.ref_name == 'main' && 'https://tetraboard.net' || 'https://tetraboard-dev.chaossi-lab.workers.dev' }}
     steps:
@@ -192,6 +193,15 @@ jobs:
           else
             echo 'Newer branch commit exists; skipping this deployment.' >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Check pending OAuth revocations before deployment
+        if: steps.current.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Set repository secret CLOUDFLARE_API_TOKEN}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Set repository secret CLOUDFLARE_ACCOUNT_ID}"
+          bun scripts/ci/deletionDeployment.ts "$DEPLOY_ENV"
       - name: Deploy and verify production AI before the application
         if: steps.current.outputs.deploy == 'true' && env.DEPLOY_ENV == 'production' && needs.checks.outputs.ai == 'true'
         env:
@@ -219,16 +229,18 @@ jobs:
             echo 'Branch changed before migrations; skipping application deployment.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          bun scripts/ci/deletionDeployment.ts "$DEPLOY_ENV"
           bun run --cwd apps/worker "db:migrate:$DEPLOY_ENV"
           latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq '.object.sha')
           if [ "$latest" != "$GITHUB_SHA" ]; then
             echo 'Branch changed during migrations; skipping Worker deployment.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          bun scripts/ci/deletionDeployment.ts "$DEPLOY_ENV"
           if [ "$DEPLOY_ENV" = production ]; then
-            bun run --cwd apps/worker deploy
+            bun run --cwd apps/worker deploy --tag "$DELETION_ORDER_WORKER_TAG"
           else
-            bun run --cwd apps/worker deploy:development
+            bun run --cwd apps/worker deploy:development --tag "$DELETION_ORDER_WORKER_TAG"
           fi
           echo 'deployed=true' >> "$GITHUB_OUTPUT"
       - name: Verify deployment

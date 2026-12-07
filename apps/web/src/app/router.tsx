@@ -9,6 +9,7 @@ import { roomLoader } from "../features/room/roomLoader";
 import { AppPageLoading } from "../shared/ui/AppPageState";
 import { AppRouteErrorPage } from "../shared/ui/AppErrorPage";
 import { gameThemes } from "../shared/ui/appTheme";
+import { allBoardPath } from "../shared/siteNavigation";
 import {
   fourShogiRulesPath,
   gameIds,
@@ -145,6 +146,13 @@ export const router = createBrowserRouter([
         ),
       },
       {
+        path: allBoardPath,
+        lazy: async () => ({
+          Component: (await loadBoardPages()).BoardTimelinePage,
+        }),
+        hydrateFallbackElement: <AppPageLoading message="掲示板を読み込んでいます…" />,
+      },
+      {
         path: "/posts/:id",
         lazy: async () => ({
           Component: (await loadBoardPages()).BoardDetailPage,
@@ -207,6 +215,13 @@ export const router = createBrowserRouter([
           Component: (await import("../features/account/AccountPages")).ProfilePage,
         }),
         hydrateFallbackElement: <AppPageLoading message="プロフィールを読み込んでいます…" />,
+      },
+      {
+        path: "/account/settings",
+        lazy: async () => ({
+          Component: (await import("../features/account/AccountSettingsPage")).AccountSettingsPage,
+        }),
+        hydrateFallbackElement: <AppPageLoading message="アカウント設定を読み込んでいます…" />,
       },
       {
         path: "/account/deletion",

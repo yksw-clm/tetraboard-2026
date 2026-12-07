@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./board": "./src/board.ts",
+    "./board-draft": "./src/boardDraft.ts",
     "./board-pages": "./src/boardPages.ts",
     "./board-presentation": "./src/boardPresentation.ts",
     "./general-lobby": "./src/generalLobby.ts",

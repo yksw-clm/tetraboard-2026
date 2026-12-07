@@ -327,6 +327,7 @@ export function RoomViewShell({
 
   const info = (
     <RoomInfo
+      desktop={desktop}
       onRoomSettings={() => setDialog("room-settings")}
       roomSettingsButtonRef={roomSettingsButtonRef}
       settingsOpen={!session.reloadRequired && dialog === "settings"}

@@ -23,6 +23,9 @@ export type PlayerProfileAppearanceQuery = Extract<
   { source: "room" | "match" }
 >;
 type AccountCard = Extract<PlayerProfile, { kind: "account" }>;
+type PublicProfileInput = Pick<CurrentProfile, "name" | "username">;
+type PublicProfileCandidate = PublicProfileInput &
+  Pick<CurrentProfile, "isAnonymous"> & { profileCompleted: number | null };
 export type ProfileFailure = { status: 400 | 404 | 410; message: string };
 export type ProfileSource =
   | ProfileFailure
@@ -35,7 +38,7 @@ export type ProfileSource =
 export interface PlayerProfilePorts {
   profiles: AccountProfiles;
   policy: ProfilePolicy;
-  validProfile(profile: CurrentProfile): boolean;
+  validProfile(profile: PublicProfileInput): boolean;
   source(target: PlayerProfileAppearanceQuery): Promise<ProfileSource>;
   stats(accountId: string, game: GameId): Promise<AccountStats>;
   rating(accountId: string, game: GameId): Promise<ProfileRating | undefined>;
@@ -100,9 +103,16 @@ async function resolvePublicAccount(r: PublicProfileReader, sourceId: string | n
   if (!sourceId) return null;
   const accountId = (await r.profiles.mergedAccountId(sourceId)) ?? sourceId;
   const profile = (await readCurrentProfiles(r.profiles, r.policy, [accountId])).get(accountId);
-  if (!profile?.profileCompleted || (!profile.isAnonymous && !r.validProfile(profile))) return null;
+  if (!profile || !canShowPublicPlayerProfile(profile, r.validProfile)) return null;
   if (!profile.publicProfileId) throw new Error("Public profile ID is missing");
   return { accountId, profile, profileId: profile.publicProfileId };
+}
+
+export function canShowPublicPlayerProfile(
+  profile: PublicProfileCandidate,
+  validProfile: PlayerProfilePorts["validProfile"],
+): boolean {
+  return Boolean(profile.profileCompleted && (profile.isAnonymous || validProfile(profile)));
 }
 
 async function readAccountCard(

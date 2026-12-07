@@ -7,6 +7,7 @@ import { useId, useState } from "react";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppDialog } from "../../shared/ui/AppDialog";
 import type { AppTheme } from "../../shared/ui/appTheme";
+import { useAccount } from "../account/useAccount";
 import { boardRequest, mutationError } from "./boardApi";
 import type { BoardWrite } from "./useBoardData";
 
@@ -27,6 +28,7 @@ export default function BoardReportDialog({
   onClose: () => void;
   onReported: (message: string) => void;
 }) {
+  const { loading, error: accountError } = useAccount();
   const radioGroup = useId();
   const [reason, setReason] = useState<BoardReportReason | null>(null);
   const [sending, setSending] = useState(false);
@@ -79,7 +81,11 @@ export default function BoardReportDialog({
           <AppButton appearance="secondary" isDisabled={sending} onPress={onClose}>
             キャンセル
           </AppButton>
-          <AppButton isPending={sending} isDisabled={busy || !reason} onPress={report}>
+          <AppButton
+            isPending={sending}
+            isDisabled={busy || loading || !!accountError || !reason}
+            onPress={report}
+          >
             通報する
           </AppButton>
         </div>

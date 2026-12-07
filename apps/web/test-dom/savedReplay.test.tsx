@@ -203,6 +203,7 @@ test("本人の棋譜には遊ぶ帯を出さず、ルーム情報からマイ�
   act(() => roomTab.click());
   await flush();
   expect(roomTab.getAttribute("aria-selected")).toBe("true");
+  expect(view.querySelector('[role="tabpanel"] h1')?.textContent).toBe("ルーム情報");
   expect(view.querySelector('[role="tabpanel"] a[href="/account"]')?.textContent).toBe(
     "マイページへ戻る",
   );
@@ -217,7 +218,14 @@ test("PCの保存棋譜は結果・回転を盤面下の状況カードに置き
   );
   try {
     const match = fourReversiMatchDetailSchema.parse(reversiArchives[0].detail);
-    const view = render(wrap()(<FourReversiMatchReplayView match={match} />));
+    const view = render(
+      wrap()(<FourReversiMatchReplayView match={{ ...match, selfPlayerId: undefined }} />),
+    );
+    const info = view.querySelector('section[aria-label="ルーム"]')!;
+    expect(info.querySelector("h1")?.textContent).toBe("ルーム情報");
+    expect(info.textContent).toContain(`#${match.roomId}`);
+    expect(info.querySelector('button[aria-label="表示・サウンド設定"]')).not.toBeNull();
+    expect(info.querySelector('a[href="/games/four-reversi"]')?.textContent).toBe("ロビーへ戻る");
     const status = view.querySelector('[data-with-status="true"] [aria-label="対局状況"]')!;
     expect(status.querySelector('[aria-label="棋譜"]')).toBeNull();
     expect(
