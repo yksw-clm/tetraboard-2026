@@ -161,12 +161,15 @@ test("既知SPA画面はnoindexで配信し、未知画面と欠落資産は本�
     "/updates/",
     "/updates/feedback",
     "/updates/feedback/",
+    "/games/four-shogi/practice",
+    "/games/four-shogi/practice/",
   ]) {
     const response = await assets.fetch(path);
     expect(response.status).toBe(200);
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex, follow");
     const body = await response.text();
     expect(body).toContain('content="noindex,follow"');
+    if (path.includes("/practice")) expect(body).not.toContain('rel="canonical"');
     expect(body).toContain(`${visitMetaTag}</head>`);
     const head = await assets.fetch(path, { method: "HEAD" });
     expect(head.status).toBe(200);
@@ -183,6 +186,8 @@ test("既知SPA画面はnoindexで配信し、未知画面と欠落資産は本�
     "/games/unknown",
     "/games/four-shogi/rules/unknown",
     "/games/shogi/rules",
+    "/games/reversi/practice",
+    "/games/shogi/practice",
     "/assets/missing.js",
     "/four-shogi/formations/missing.jpg",
     "/four-shogi/unknown",

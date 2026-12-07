@@ -5,10 +5,8 @@ import {
   type Position,
 } from "@tetraboard/four-shogi/game";
 import {
-  applyCpuAction,
-  applyHumanAction,
+  applyPracticeEvent,
   initializePracticeMatch,
-  resign,
   type PracticeMatch,
 } from "./fourShogiPracticeGame";
 
@@ -44,12 +42,29 @@ export function savePracticeMatch(
   }
 }
 
-export function loadPracticeMatch(storage?: Pick<Storage, "getItem">): PracticeMatch | null {
+export async function readPracticeMatch({
+  storage,
+  signal,
+}: { storage?: Pick<Storage, "getItem">; signal?: AbortSignal } = {}): Promise<{
+  match: PracticeMatch | null;
+  failed: boolean;
+}> {
   try {
     const raw = (storage ?? sessionStorage).getItem(storageKey);
-    return raw === null ? null : restore(JSON.parse(raw));
+    if (raw === null) return { match: null, failed: false };
+    const saved = readSnapshot(JSON.parse(raw));
+    const match = saved && (await restore(saved, signal));
+    return { match, failed: match === null };
   } catch {
-    return null;
+    return { match: null, failed: true };
+  }
+}
+
+export function clearPracticeMatch(): void {
+  try {
+    sessionStorage.removeItem(storageKey);
+  } catch {
+    // 保存領域を使えない場合も退室できます。
   }
 }
 
@@ -86,7 +101,7 @@ function readAction(value: unknown): FourShogiAction | null {
   return pieceKind ? { type: "dropPiece", pieceKind, to } : null;
 }
 
-function restore(value: unknown): PracticeMatch | null {
+function readSnapshot(value: unknown) {
   if (!isRecord(value) || value.version !== version || !isRecord(value.players)) return null;
   const { id, level, startedAtMs, entry, endReported, moves, resigned } = value;
   const { south, west, north, east } = value.players;
@@ -109,21 +124,43 @@ function restore(value: unknown): PracticeMatch | null {
   )
     return null;
 
-  let match = initializePracticeMatch(
+  const match = initializePracticeMatch(
     { id, humanSide, level, startedAtMs, entry, endReported },
     { south, west, north, east },
   );
+  return { match, moves: moves as unknown[], resigned };
+}
+
+async function restore(
+  { match, moves, resigned }: NonNullable<ReturnType<typeof readSnapshot>>,
+  signal: AbortSignal | undefined,
+): Promise<PracticeMatch | null> {
+  // 毎手すべての反復履歴をコピーせず、今回の着手が加えた分だけを取り込みます。
+  const repetitions: Record<string, number> = { ...match.state.repetitions };
+  const lookup = (key: string) => repetitions[key] ?? 0;
+  const events: PracticeMatch["events"][number][] = [];
+  let sliceStarted = performance.now();
+  function advance(event: PracticeMatch["events"][number]) {
+    const current = { ...match, state: { ...match.state, repetitions: {} }, events: [] };
+    const next = applyPracticeEvent(current, event, lookup);
+    if (next === current) return false;
+    Object.assign(repetitions, next.state.repetitions);
+    events.push(event);
+    match = next;
+    return true;
+  }
   for (const move of moves) {
     const action = readAction(move);
     if (!action) return null;
-    const next =
-      match.state.turn === humanSide
-        ? applyHumanAction(match, action)
-        : applyCpuAction(match, action);
-    if (next === match) return null;
-    match = next;
+    const { turn } = match.state;
+    if (turn === null || !advance({ type: "action", side: turn, action })) return null;
+    if (performance.now() - sliceStarted >= 12) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      signal?.throwIfAborted();
+      sliceStarted = performance.now();
+    }
   }
-  if (!resigned) return match;
-  const finished = resign(match);
-  return finished === match ? null : finished;
+  if (resigned && !advance({ type: "eliminate", side: match.humanSide, reason: "resigned" }))
+    return null;
+  return { ...match, state: { ...match.state, repetitions }, events };
 }

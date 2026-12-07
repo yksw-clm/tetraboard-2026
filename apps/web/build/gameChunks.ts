@@ -49,13 +49,12 @@ export function gameChunks(): Plugin {
           chunk.isDynamicEntry &&
           Object.keys(chunk.modules).some((id) => id.endsWith("/practice/cpuActionRequest.ts")),
       );
-      const fallbackDependencies = practiceFallback && dependencies(practiceFallback.fileName);
+      if (!practiceFallback) this.error("Missing lazy four-shogi practice CPU fallback");
+      const fallbackDependencies = dependencies(practiceFallback.fileName);
       const pageDependencies = new Set<string>();
-      if (practiceFallback) {
-        for (const chunk of chunks) {
-          if (chunk !== practiceFallback && (chunk.isEntry || chunk.isDynamicEntry))
-            dependencies(chunk.fileName, pageDependencies);
-        }
+      for (const chunk of chunks) {
+        if (chunk !== practiceFallback && (chunk.isEntry || chunk.isDynamicEntry))
+          dependencies(chunk.fileName, pageDependencies);
       }
       for (const chunk of chunks) {
         for (const [id, info] of Object.entries(chunk.modules)) {
@@ -66,7 +65,7 @@ export function gameChunks(): Plugin {
             hasImplementation(info.code) &&
             !(
               fourShogiCpuModule.test(id) &&
-              fallbackDependencies?.has(chunk.fileName) &&
+              fallbackDependencies.has(chunk.fileName) &&
               !pageDependencies.has(chunk.fileName)
             )
           ) {

@@ -11,6 +11,7 @@ const budgets = {
   GomokuLobbyPage: 335,
   FourGomokuLobbyPage: 335,
   RoomPage: 240,
+  FourShogiPracticePage: 240,
   MatchReplayPage: 240,
   SupporterPage: 240,
 };

@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
 import {
   getActionAvailability,
+  getActiveSides,
   getCheckState,
   getLegalActions,
   type Side,
 } from "@tetraboard/four-shogi";
+import { chooseCpuAction, chooseCpuActionWithDiagnostics } from "@tetraboard/four-shogi/cpu";
 import { fourShogiRoomSchema } from "@tetraboard/protocol";
+import { seededRandom } from "../../../packages/four-shogi/bench/measurement";
 import { fixture, move } from "../../../packages/four-shogi/bench/positionFixture";
 import {
   applyCpuAction,
@@ -16,7 +19,7 @@ import {
   selfRank,
   toRoomView,
 } from "../src/features/practice/fourShogiPracticeGame";
-import { loadPracticeMatch, savePracticeMatch } from "../src/features/practice/practiceStorage";
+import { readPracticeMatch, savePracticeMatch } from "../src/features/practice/practiceStorage";
 
 function start(sample = 0.99) {
   let id = 0;
@@ -121,7 +124,7 @@ test("対局中と終局後の表示はルームのスキーマに適合する",
   expect(finished.lastRound?.eventCount).toBe(1);
 });
 
-test("着手履歴と千日手の回数を含む対局を保存・復元する", () => {
+test("着手履歴と千日手の回数を含む対局を保存・復元する", async () => {
   const match = { ...start(), level: 2 as const, entry: "rematch" as const };
   let storageValue: string | null = null;
   const storage = {
@@ -135,13 +138,13 @@ test("着手履歴と千日手の回数を含む対局を保存・復元する",
     next = applyCpuAction(next, getLegalActions(next.state)[0]);
   }
   expect(savePracticeMatch(next, storage)).toBe(true);
-  expect(loadPracticeMatch(storage)).toEqual(next);
+  expect(await readPracticeMatch({ storage })).toEqual({ match: next, failed: false });
   const finished = { ...resign(next), endReported: true };
   expect(savePracticeMatch(finished, storage)).toBe(true);
-  expect(loadPracticeMatch(storage)).toEqual(finished);
+  expect(await readPracticeMatch({ storage })).toEqual({ match: finished, failed: false });
 });
 
-test("旧版・壊れたデータ・不正な着手・保存領域の例外を扱う", () => {
+test("旧版・壊れたデータ・不正な着手・保存領域の例外を扱う", async () => {
   let written = "";
   const match = start();
   savePracticeMatch(match, {
@@ -151,17 +154,77 @@ test("旧版・壊れたデータ・不正な着手・保存領域の例外を�
   });
   const snapshot = JSON.parse(written);
   for (const raw of [
-    null,
     "{",
     "{}",
     JSON.stringify({ ...snapshot, version: 0 }),
     JSON.stringify({ ...snapshot, moves: [move("A1", "A2")] }),
     JSON.stringify({ ...snapshot, moves: [{ type: "movePiece", to: null }] }),
   ])
-    expect(loadPracticeMatch({ getItem: () => raw })).toBeNull();
+    expect(await readPracticeMatch({ storage: { getItem: () => raw } })).toEqual({
+      match: null,
+      failed: true,
+    });
+  expect(await readPracticeMatch({ storage: { getItem: () => null } })).toEqual({
+    match: null,
+    failed: false,
+  });
   function denied(): never {
     throw new Error("Storage unavailable");
   }
   expect(savePracticeMatch(match, { setItem: denied })).toBe(false);
-  expect(loadPracticeMatch({ getItem: denied })).toBeNull();
+  expect(await readPracticeMatch({ storage: { getItem: denied } })).toEqual({
+    match: null,
+    failed: true,
+  });
 });
+
+test.each([
+  { level: 1 as const, seed: 1, expectedMoves: 276 },
+  { level: 1 as const, seed: 5, expectedMoves: 105 },
+  { level: 2 as const, seed: 7, expectedMoves: 13 },
+])(
+  "Lv$level の seed $seed は全手が合法で人間の脱落時に終局する",
+  async ({ level, seed, expectedMoves }) => {
+    const random = seededRandom(seed);
+    let match = createPracticeMatch({
+      level,
+      random,
+      newId: () => crypto.randomUUID(),
+      startedAtMs: 0,
+    });
+    while (match.state.status === "playing" && moveCount(match) < expectedMoves) {
+      const humanTurn = match.state.turn === match.humanSide;
+      // 通し対局では、各手の進行を確かめるために探索量を固定します。
+      const action =
+        !humanTurn && level === 2
+          ? chooseCpuActionWithDiagnostics(match.state, { maxWork: 128 }).action
+          : chooseCpuAction(match.state, 1, random);
+      if (!action) throw new Error("着手がありません。");
+      expect(getLegalActions(match.state)).toContainEqual(action);
+      const next = humanTurn ? applyHumanAction(match, action) : applyCpuAction(match, action);
+      expect(moveCount(next)).toBe(moveCount(match) + 1);
+      if (next.state.eliminations.some(({ side }) => side === match.humanSide))
+        expect(next.state.status).toBe("finished");
+      match = next;
+    }
+    expect(moveCount(match)).toBe(expectedMoves);
+    const { result } = match.state;
+    expect(result?.reason).toBe("no_humans");
+    const humanElimination = match.state.eliminations.find(({ side }) => side === match.humanSide);
+    expect(selfRank(match)).toBe(humanElimination!.rank!);
+    expect(
+      result?.mode === "singles" &&
+        result.standings.filter(({ rank }) => rank === 1).map(({ side }) => side),
+    ).toEqual(getActiveSides(match.state));
+    let raw = "";
+    savePracticeMatch(match, {
+      setItem: (_, value) => {
+        raw = value;
+      },
+    });
+    expect(await readPracticeMatch({ storage: { getItem: () => raw } })).toEqual({
+      match,
+      failed: false,
+    });
+  },
+);

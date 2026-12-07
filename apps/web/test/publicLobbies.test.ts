@@ -366,6 +366,7 @@ test("サイトマップは総合と6ゲームのロビー、四人将棋のル�
     expect(xml).toContain(`<url><loc>${url}</loc><lastmod>${lastModified}</lastmod></url>`);
   }
   expect(xml).toContain("https://tetraboard.net/games/four-shogi</loc>");
+  expect(xml).not.toContain("/games/four-shogi/practice");
   expect(xml).toContain("https://tetraboard.net/games/four-reversi</loc>");
   expect(xml).not.toContain("https://tetraboard.net/posts</loc>");
   expect(robotsText).toBe(

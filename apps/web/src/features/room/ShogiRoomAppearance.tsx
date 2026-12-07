@@ -6,9 +6,11 @@ import { BoardAppearancePlaceholder } from "./BoardAppearancePlaceholder";
 
 export function ShogiRoomAppearance({
   standard,
+  showPlaceholder = true,
   children,
 }: {
   standard?: boolean;
+  showPlaceholder?: boolean;
   children: ReactNode;
 }) {
   const appearance = useContext(BoardAppearanceDisplayContext);
@@ -18,7 +20,9 @@ export function ShogiRoomAppearance({
       selected={selected}
       standard={standard}
       prepared={appearance?.shogiSprites}
-      boardPlaceholder={appearance?.pending ? <BoardAppearancePlaceholder /> : undefined}
+      boardPlaceholder={
+        showPlaceholder && appearance?.pending ? <BoardAppearancePlaceholder /> : undefined
+      }
     >
       {children}
     </ShogiAppearanceProvider>

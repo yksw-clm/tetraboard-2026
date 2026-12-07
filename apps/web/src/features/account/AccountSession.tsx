@@ -1,4 +1,4 @@
-import { fourShogiRulesPath } from "@tetraboard/protocol/games";
+import { fourShogiPracticePath, fourShogiRulesPath } from "@tetraboard/protocol/games";
 import { findPublicLegalPage } from "@tetraboard/protocol/legal-pages";
 import { NotificationProvider } from "../notifications/NotificationProvider";
 import { GuestMergeConfirmation } from "./GuestAccountControls";
@@ -581,7 +581,9 @@ export function AccountLayout() {
         <LastLobbyGameTracker />
         <GuestMergeConfirmation />
         <NotificationProvider>
-          <BadgeNotificationProvider>
+          <BadgeNotificationProvider
+            enabled={location.pathname.replace(/\/$/, "") !== fourShogiPracticePath}
+          >
             <div
               className={
                 isGameViewPath(location.pathname)

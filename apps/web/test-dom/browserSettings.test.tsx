@@ -18,13 +18,16 @@ afterEach(() => {
 function switches() {
   return [...document.querySelectorAll<HTMLInputElement>('[role="switch"]')];
 }
-function open(view: HTMLElement) {
-  act(() => view.querySelector<HTMLButtonElement>('[aria-label="表示・サウンド設定"]')!.click());
+async function open(view: HTMLElement) {
+  await act(async () => {
+    view.querySelector<HTMLButtonElement>('[aria-label="表示・サウンド設定"]')!.click();
+    await import("../src/shared/ui/BrowserSettingsDialogContent");
+  });
 }
 
 test("共通ヘッダーのゲスト向け入口から保存し、閉じても維持してフォーカスを戻す", async () => {
   const view = render(wrap()(<AppHeader homeTo="/games/shogi" homeLabel="ロビー" theme="shogi" />));
-  open(view);
+  await open(view);
   expect(switches()).toHaveLength(3);
   await act(async () => {
     await import("../src/shared/ui/BoardAppearanceSetting");
@@ -44,7 +47,7 @@ test("共通ヘッダーのゲスト向け入口から保存し、閉じても�
   clock.advance(500);
   await flush();
   expect(document.activeElement).toBe(view.querySelector('[aria-label="表示・サウンド設定"]'));
-  open(view);
+  await open(view);
   expect(switches()[0]!.checked).toBe(false);
 });
 
@@ -58,7 +61,7 @@ test("共通設定とパネル用設定を共有し、別タブのOFFで再生�
         <StampVisibilitySetting compact />
       </>,
     );
-    open(view);
+    await open(view);
     const raw = '{"soundEnabled":false,"stampsVisible":false,"boardAnimationsEnabled":false}';
     localStorage.setItem(browserSettingsKey, raw);
     act(() =>
@@ -91,7 +94,7 @@ test("共通設定とパネル用設定を共有し、別タブのOFFで再生�
 
 test("保存不能でも切替・閉鎖・復帰で値を保持し、次の保存成功で補足を消す", async () => {
   const view = render(<BrowserSettingsButton />);
-  open(view);
+  await open(view);
   const original = localStorage.setItem;
   Object.defineProperty(localStorage, "setItem", {
     configurable: true,
@@ -118,7 +121,7 @@ test("保存不能でも切替・閉鎖・復帰で値を保持し、次の保�
 
 test("着手アニメーションを設定からOFFにして保存し、開き直しても維持する", async () => {
   const view = render(<BrowserSettingsButton />);
-  open(view);
+  await open(view);
   const animation = switches().find(
     (input) => input.getAttribute("aria-label") === "着手アニメーション",
   )!;
@@ -134,7 +137,7 @@ test("着手アニメーションを設定からOFFにして保存し、開き�
   act(() => document.querySelector<HTMLButtonElement>('[aria-label="閉じる"]')!.click());
   clock.advance(500);
   await flush();
-  open(view);
+  await open(view);
   expect(
     switches().find((input) => input.getAttribute("aria-label") === "着手アニメーション")!.checked,
   ).toBe(false);

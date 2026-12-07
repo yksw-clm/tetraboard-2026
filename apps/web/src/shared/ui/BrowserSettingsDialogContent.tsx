@@ -18,23 +18,24 @@ const BoardAppearanceSetting = lazy<ComponentType<BoardAppearanceSettingProps>>(
 export type BrowserSettingsDialogContentProps = {
   appearanceScope: BoardAppearanceSettingProps["scope"] | "none";
   appearanceVisit?: BoardAppearanceSettingProps["appearanceVisit"];
+  showStampSetting?: boolean;
 };
-
-function renderStorageScope(appearanceVisible: boolean) {
-  return (
-    <p className="mt-4 text-xs leading-relaxed text-muted">
-      {appearanceVisible
-        ? "効果音・スタンプ表示・着手アニメーションは、このブラウザで共通の設定です。盤の外観は、このブラウザにアカウントごとに保存します。"
-        : "このブラウザで共通の設定です。"}
-    </p>
-  );
-}
 
 export default function BrowserSettingsDialogContent({
   appearanceScope,
   appearanceVisit,
+  showStampSetting = true,
 }: BrowserSettingsDialogContentProps) {
   const { soundEnabled, boardAnimationsEnabled } = useBrowserSettings();
+  function renderStorageScope(appearanceVisible: boolean) {
+    return (
+      <p className="mt-4 text-xs leading-relaxed text-muted">
+        {appearanceVisible
+          ? `効果音・${showStampSetting ? "スタンプ表示・" : ""}着手アニメーションは、このブラウザで共通の設定です。盤の外観は、このブラウザにアカウントごとに保存します。`
+          : "このブラウザで共通の設定です。"}
+      </p>
+    );
+  }
   return (
     <>
       <div className="divide-y divide-line">
@@ -46,7 +47,7 @@ export default function BrowserSettingsDialogContent({
             if (soundEnabled) roomSounds.activate();
           }}
         />
-        <StampVisibilitySetting />
+        {showStampSetting && <StampVisibilitySetting />}
         <BrowserSettingSwitch
           label="着手アニメーション"
           selected={boardAnimationsEnabled}

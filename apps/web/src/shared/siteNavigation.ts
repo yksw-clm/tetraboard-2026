@@ -1,4 +1,5 @@
 import { parseBoardPostNumber } from "@tetraboard/protocol/board-draft";
+import { fourShogiPracticePath } from "@tetraboard/protocol/games";
 
 export const allBoardPath = "/posts";
 export const boardPagePathPattern =
@@ -13,5 +14,8 @@ export function matchedBoardPostNumber(pathname: string, param: string | undefin
 }
 
 export function isGameViewPath(path: string): boolean {
-  return /^\/(?:rooms|matches)\/[^/]+\/?$|^\/account\/matches\/[^/]+\/?$/.test(path);
+  return (
+    path.replace(/\/$/, "") === fourShogiPracticePath ||
+    /^\/(?:rooms|matches)\/[^/]+\/?$|^\/account\/matches\/[^/]+\/?$/.test(path)
+  );
 }

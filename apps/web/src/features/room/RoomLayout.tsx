@@ -141,3 +141,28 @@ export function RoomLayout({
     </>
   );
 }
+
+export function RoomBoardOnlyLayout({
+  board,
+  status,
+  replay,
+}: {
+  board: ReactNode;
+  status: ReactNode;
+  replay: ReactNode;
+}) {
+  useReportBoardAppearance(Boolean(board));
+  useBoardAppearanceVisibility("board", true);
+  return (
+    <div className="flex flex-1 min-h-0 w-full max-w-5xl flex-col gap-2 self-center p-2 [@media(max-width:767px)]:p-1">
+      <section
+        className="relative flex-1 min-h-0 min-w-0 overflow-auto [container-type:size]"
+        aria-label="盤面とプレイヤー"
+      >
+        {board}
+      </section>
+      {status}
+      {replay}
+    </div>
+  );
+}

@@ -1,11 +1,44 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { preloadRecovery } from "../preloadRecovery";
 import { AppButton } from "./AppButton";
 import { AppDialog } from "./AppDialog";
 import { AppIcon } from "./AppIcon";
-import BrowserSettingsDialogContent, {
-  type BrowserSettingsDialogContentProps,
-} from "./BrowserSettingsDialogContent";
+import type { BrowserSettingsDialogContentProps } from "./BrowserSettingsDialogContent";
 import type { AppTheme } from "./appTheme";
+import { importBrowserSettingsDialogContent } from "./importBrowserSettingsDialogContent";
+
+type SettingsContent = Awaited<ReturnType<typeof importBrowserSettingsDialogContent>>["default"];
+
+function BrowserSettingsContent(props: BrowserSettingsDialogContentProps) {
+  const [Content, setContent] = useState<SettingsContent | "failed">();
+  useEffect(() => {
+    let active = true;
+    void importBrowserSettingsDialogContent().then(
+      ({ default: content }) => {
+        if (active) setContent(() => content);
+      },
+      () => {
+        if (active) setContent("failed");
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (Content === "failed")
+    return (
+      <div className="grid justify-items-start gap-3">
+        <p className="m-0" role="alert">
+          設定を読み込めませんでした。アプリが更新された可能性があります。
+        </p>
+        <AppButton size="compact" appearance="secondary" onPress={() => preloadRecovery.reload()}>
+          再読み込み
+        </AppButton>
+      </div>
+    );
+  return Content ? <Content {...props} /> : <p role="status">設定を読み込んでいます…</p>;
+}
 
 export function BrowserSettingsButton({
   theme = "default",
@@ -15,6 +48,7 @@ export function BrowserSettingsButton({
   disabled = false,
   appearanceScope = "header",
   appearanceVisit,
+  showStampSetting,
 }: {
   theme?: AppTheme;
   compact?: boolean;
@@ -23,6 +57,7 @@ export function BrowserSettingsButton({
   disabled?: boolean;
   appearanceScope?: BrowserSettingsDialogContentProps["appearanceScope"];
   appearanceVisit?: BrowserSettingsDialogContentProps["appearanceVisit"];
+  showStampSetting?: boolean;
 }) {
   const [localOpen, setLocalOpen] = useState(false);
   const open = isOpen ?? localOpen;
@@ -55,9 +90,10 @@ export function BrowserSettingsButton({
           size="compact"
           onClose={() => setOpen(false)}
         >
-          <BrowserSettingsDialogContent
+          <BrowserSettingsContent
             appearanceScope={appearanceScope}
             appearanceVisit={appearanceVisit}
+            showStampSetting={showStampSetting}
           />
         </AppDialog>
       )}

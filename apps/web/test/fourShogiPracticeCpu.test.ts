@@ -5,7 +5,7 @@ import {
   type CpuActionRequest,
   type CpuActionResponse,
 } from "../src/features/practice/cpuActionRequest";
-import { createCpuClient } from "../src/features/practice/cpuClient";
+import { CpuChunkLoadError, createCpuClient } from "../src/features/practice/cpuClient";
 
 const request: CpuActionRequest = {
   matchId: "practice",
@@ -140,6 +140,21 @@ test("作成できたWorkerが読み込み時に失敗した場合も同じ手�
     worker.onerror?.();
     expect(await result).toEqual(handleCpuActionRequest(request).action);
     expect(worker.terminated).toBe(true);
+    client.dispose();
+  });
+});
+
+test("Workerと代替チャンクの両方を取得できないと、読み込みエラーを返す", async () => {
+  await withWorker(FakeWorker, async () => {
+    const cause = new TypeError("Missing CPU chunk");
+    const client = createCpuClient(() => Promise.reject(cause));
+    const result = client.chooseCpuAction(request);
+    const [worker] = FakeWorker.instances;
+    worker.onerror?.();
+    const failure = await result.catch((error: unknown) => error);
+    expect(worker.terminated).toBe(true);
+    expect(failure).toBeInstanceOf(CpuChunkLoadError);
+    expect((failure as CpuChunkLoadError).cause).toBe(cause);
     client.dispose();
   });
 });
