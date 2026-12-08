@@ -54,7 +54,7 @@ export function GameIntroduction({ game }: { game: GameId }) {
         <>
           <h2 className="mt-5 text-xl font-bold">遊び始め方</h2>
           <p className="mt-3">
-            「CPUと遊ぶ」でシングルスかダブルスとCPUレベルを選び、「対局を始める」を押すと練習対局が始まります。ユーザー登録は不要です。練習対局は記録されません。
+            {`「CPUと遊ぶ」で${hasModes ? "シングルスかダブルスと" : ""}CPUレベルを選び、「対局を始める」を押すと練習対局が始まります。ユーザー登録は不要です。練習対局は記録されません。`}
           </p>
           <p className="mt-3">
             友人と遊ぶときは「公開ルームを作る」から招待URLを共有してください。公開ルーム一覧からも参加できます。人間とCPUで
