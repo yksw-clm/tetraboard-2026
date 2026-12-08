@@ -100,7 +100,11 @@ export function useSocialSignIn(
         }),
       })) as { url?: string } | null;
       if (request.signal.aborted) return false;
-      if (canContinue?.() === false || account?.waitForSession?.(account.generation)) {
+      const rechecking = account?.waitForSession?.(account.generation);
+      if (
+        canContinue?.() === false ||
+        (rechecking && (!(await rechecking) || request.signal.aborted || canContinue?.() === false))
+      ) {
         submitting.current = false;
         setBusy(false);
         setPendingProvider(null);

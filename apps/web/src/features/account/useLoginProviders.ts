@@ -204,7 +204,9 @@ export function useLoginProviders(
       }
       if (!response.ok) throw new Error();
       const body: unknown = await response.json();
-      if (!current() || waitForSession?.(generation)) return;
+      const rechecking = waitForSession?.(generation);
+      if (rechecking && !(await rechecking)) return;
+      if (!current()) return;
       if (!body || typeof body !== "object" || !("status" in body)) throw new Error();
       if (body.status === "already_linked") {
         setNotice({ result: "already_linked", provider });

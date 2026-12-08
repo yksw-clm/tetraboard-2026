@@ -256,20 +256,20 @@ export function useMatchmaking(game: RatedMatchmakingGame) {
       ++active.current.sequence;
       setVisible((previous) => ({ ...previous, epoch, pending: true, error: null }));
       try {
-        if (action === "join" && !canStoreRoomMembership())
-          throw Error("参加資格を保存できません。ブラウザの保存領域を確認してください。");
-        if (action === "join" || action === "takeover") await controller.acquire(scope, true);
         const checking = waitForSession?.(generation);
         if (checking && !(await checking)) {
-          if (action === "join" || action === "takeover") controller.release(scope);
           if (valid()) setVisible((previous) => ({ ...previous, pending: false }));
           return;
         }
         if (!valid()) return;
         if (action === "join") {
+          if (!canStoreRoomMembership())
+            throw Error("参加資格を保存できません。ブラウザの保存領域を確認してください。");
           saveMatchmakingQueue(actor, { operationId, controllerId, version: 1 }, game);
           active.current.joinOperationId = operationId;
         }
+        if (action === "join" || action === "takeover") await controller.acquire(scope, true);
+        if (!valid()) return;
         const request = matchmakingOperation(
           game,
           action,
