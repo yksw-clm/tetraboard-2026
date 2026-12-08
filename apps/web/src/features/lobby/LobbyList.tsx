@@ -252,7 +252,11 @@ export function LobbyList({
                       ? `${modeFilter === "singles" ? "シングルス" : "ダブルス"}の公開ルームはありません`
                       : "公開ルームはまだありません"}
               </h3>
-              <p className="text-xs text-muted">CPUと遊ぶか、ルームを作って友達を招待できます。</p>
+              <p className="text-xs text-muted">
+                {general
+                  ? "ルームを作って友達を招待するか、ゲーム一覧から各ゲームのロビーへ進めます。"
+                  : "CPUと遊ぶか、ルームを作って友達を招待できます。"}
+              </p>
             </AppCard>
           )}
         </div>

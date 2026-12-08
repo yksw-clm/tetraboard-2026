@@ -488,3 +488,30 @@ test("公開ルームは実アバター・CPU・空席と総数を示し、3件�
     Object.defineProperty(window, "Image", descriptor);
   }
 });
+
+test("公開ルームの空表示は、総合ロビーでは CPU に触れず、ゲームのロビーでは CPU と遊ぶ案内を出す", async () => {
+  const { LobbyList } = await import("../src/features/lobby/LobbyList");
+  const emptyText = (game?: "four-reversi") => {
+    const view = render(
+      wrap()(
+        <LobbyList
+          game={game}
+          rooms={[]}
+          error={null}
+          loading={false}
+          isInitialLoading={false}
+          onRefresh={() => {}}
+          onJoin={() => {}}
+          onWatch={() => {}}
+        />,
+      ),
+    );
+    return view.textContent ?? "";
+  };
+  const general = emptyText();
+  expect(general).toContain(
+    "ルームを作って友達を招待するか、ゲーム一覧から各ゲームのロビーへ進めます。",
+  );
+  expect(general).not.toContain("CPU");
+  expect(emptyText("four-reversi")).toContain("CPUと遊ぶか、ルームを作って友達を招待できます。");
+});
