@@ -11,6 +11,7 @@ import { FourShogiLobbyPage } from "../src/features/lobby/FourShogiLobbyPage";
 import { GeneralLobbyPage } from "../src/features/lobby/GeneralLobbyPage";
 import { GomokuLobbyPage } from "../src/features/lobby/GomokuLobbyPage";
 import { importLobbyPostPreview } from "../src/features/lobby/importLobbyPostPreview";
+import { preloadRatedGameLobbyDialogs } from "../src/features/lobby/lobbyDialogs";
 import { ReversiLobbyPage } from "../src/features/lobby/ReversiLobbyPage";
 import { ShogiLobbyPage } from "../src/features/lobby/ShogiLobbyPage";
 import { profile } from "../test/fixtures/account";
@@ -54,7 +55,12 @@ const timeline = (acceptingPosts: boolean) => ({
 });
 
 beforeAll(async () => {
-  await Promise.all([importLobbyPostPreview(), import("../src/features/lobby/BoardLaunchDialog")]);
+  // 遅延読み込みのダイアログを読み終えておき、ほかのテストファイルの実行順に依存させません。
+  await Promise.all([
+    importLobbyPostPreview(),
+    import("../src/features/lobby/BoardLaunchDialog"),
+    preloadRatedGameLobbyDialogs(),
+  ]);
 });
 let foreground: ReturnType<typeof spyOn<typeof document, "hasFocus">>;
 const initialVisibility = Object.getOwnPropertyDescriptor(document, "visibilityState");

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { StrictMode, type ComponentType } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { createInitialState } from "@tetraboard/reversi";
@@ -27,6 +27,7 @@ import { FourShogiLobbyPage } from "../src/features/lobby/FourShogiLobbyPage";
 import { GomokuLobbyPage } from "../src/features/lobby/GomokuLobbyPage";
 import { ReversiLobbyPage } from "../src/features/lobby/ReversiLobbyPage";
 import { ShogiLobbyPage } from "../src/features/lobby/ShogiLobbyPage";
+import { preloadRatedGameLobbyDialogs } from "../src/features/lobby/lobbyDialogs";
 import { RoomPage } from "../src/features/room/RoomPage";
 import { roomLoader } from "../src/features/room/roomLoader";
 import { createFriendRoomIntent } from "../src/shared/friendRoomIntent";
@@ -305,6 +306,8 @@ test("手動表示・次局・利用不能・世代変更・結果消失は保�
   expect(fresh.current.visible).toBe(false);
 });
 
+// 遅延読み込みのダイアログを読み終えておき、ほかのテストファイルの実行順に依存させません。
+beforeAll(() => preloadRatedGameLobbyDialogs());
 let restoreSocket: () => void;
 beforeEach(() => {
   restoreSocket = installSocket();

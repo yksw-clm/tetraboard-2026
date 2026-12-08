@@ -1,4 +1,4 @@
-import { beforeEach, expect, spyOn, test } from "bun:test";
+import { beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { createInitialState } from "@tetraboard/reversi";
 import {
@@ -28,6 +28,7 @@ import "../src/shared/BoardAppearanceVerification";
 import * as appearanceVerification from "../src/shared/useBoardAppearanceSettings";
 import * as reversiAppearance from "../src/shared/reversiAppearance";
 import { browserSettingsKey } from "../src/shared/browserSettings";
+import { importBrowserSettingsDialogContent } from "../src/shared/ui/importBrowserSettingsDialogContent";
 import { saveRoomMembershipToken } from "../src/shared/roomMembership";
 import { profile } from "../test/fixtures/account";
 import { replayMatch } from "../test/fixtures/matchReplayFixtures";
@@ -44,6 +45,8 @@ import { installSocket, Socket } from "./socket";
 
 let user: AccountProfile;
 let key: string;
+// 設定ダイアログの中身を読み終えておき、ほかのテストファイルの実行順に依存させません。
+beforeAll(() => importBrowserSettingsDialogContent());
 beforeEach(() => {
   user = { ...profile, profileId: crypto.randomUUID() };
   key = appearanceSettingsKey(user.profileId!);
