@@ -6,6 +6,7 @@ import {
   getLegalActions,
   type Side,
 } from "@tetraboard/four-shogi";
+import { chooseCpuActionWithDiagnostics } from "@tetraboard/four-shogi/cpu";
 import { fourShogiRoomSchema } from "@tetraboard/protocol";
 import { seededRandom } from "../../../packages/four-shogi/bench/measurement";
 import { fixture, move } from "../../../packages/four-shogi/bench/positionFixture";
@@ -104,7 +105,11 @@ test.each([
 ])("$reason で人間が脱落した着手で終局する", ({ side, state, reason, action }) => {
   const initial = start();
   const result = applyCpuAction(
-    { ...initial, humanSide: side, state: { ...state, players: initial.state.players } },
+    {
+      ...initial,
+      humanSide: side,
+      state: { ...state, players: initial.state.players },
+    },
     action,
   );
   expect(result.state.result?.reason).toBe("no_humans");
@@ -143,10 +148,16 @@ test("着手履歴と千日手の回数を含む対局を保存・復元する",
     next = applyCpuAction(next, getLegalActions(next.state)[0]);
   }
   expect(savePracticeMatch(next, storage)).toBe(true);
-  expect(await readPracticeMatch({ storage })).toEqual({ match: next, failed: false });
+  expect(await readPracticeMatch({ storage })).toEqual({
+    match: next,
+    failed: false,
+  });
   const finished = { ...resign(next), endReported: true };
   expect(savePracticeMatch(finished, storage)).toBe(true);
-  expect(await readPracticeMatch({ storage })).toEqual({ match: finished, failed: false });
+  expect(await readPracticeMatch({ storage })).toEqual({
+    match: finished,
+    failed: false,
+  });
 });
 
 test("旧版・壊れたデータ・不正な着手・保存領域の例外を扱う", async () => {
@@ -199,16 +210,20 @@ test.each([
     });
     while (match.state.status === "playing" && moveCount(match) < expectedMoves) {
       const humanTurn = match.state.turn === match.humanSide;
-      const { action } = handleCpuActionRequest(
-        {
-          game: match.game,
-          matchId: match.id,
-          moveCount: moveCount(match),
-          state: match.state,
-          level: humanTurn ? 1 : level,
-        },
-        random,
-      );
+      // 通し対局では、各手の進行を確かめるために Lv2 の探索量を固定します。
+      const action =
+        !humanTurn && level === 2
+          ? chooseCpuActionWithDiagnostics(match.state, { maxWork: 128 }).action
+          : handleCpuActionRequest(
+              {
+                game: match.game,
+                matchId: match.id,
+                moveCount: moveCount(match),
+                state: match.state,
+                level: 1,
+              },
+              random,
+            ).action;
       if (!action) throw new Error("着手がありません。");
       expect(getLegalActions(match.state)).toContainEqual(action);
       const next = humanTurn ? applyHumanAction(match, action) : applyCpuAction(match, action);
