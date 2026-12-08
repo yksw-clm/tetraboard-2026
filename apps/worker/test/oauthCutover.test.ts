@@ -15,7 +15,6 @@ import {
   linkPost,
   listProviders,
   mockProviderHTTP,
-  readNextLink,
 } from "./loginProviderFixtures";
 
 const testEnv = env as typeof env & {
@@ -115,8 +114,7 @@ test("復元の前から飛行中の通常・追加callbackは復元後のDBで�
   const linked = createOAuthProfile("discord");
   const existing = await beginNormal("google", undefined, bindings);
   const normal = await beginNormal("google", undefined, bindings);
-  const source = await beginLink("discord", ownerCookie, bindings);
-  const target = readNextLink(await oauth.callback(source, google, { bindings }), source);
+  const flow = await beginLink("discord", ownerCookie, bindings);
   const copied = {
     ...bindings,
     OAUTH_WRITE_DB_ID: "7b32f756-ba1c-4247-a544-e91cfe64b9d3" as const,
@@ -134,13 +132,9 @@ test("復元の前から飛行中の通常・追加callbackは復元後のDBで�
   await openForTest(copied.OAUTH_WRITE_DB_ID);
   expect(issuedSession(await oauth.callback(existing, google, { bindings: copied }))).toBe("");
   expect(issuedSession(await oauth.callback(normal, normalProfile, { bindings: copied }))).toBe("");
-  expectLinkResult(await oauth.callback(target, linked, { bindings: copied }), "restart");
+  expectLinkResult(await oauth.callback(flow, linked, { bindings: copied }), "restart");
   const fresh = await beginLink("discord", ownerCookie, copied);
-  const freshTarget = readNextLink(
-    await oauth.callback(fresh, google, { bindings: copied }),
-    fresh,
-  );
-  expectLinkResult(await oauth.callback(freshTarget, linked, { bindings: copied }), "linked");
+  expectLinkResult(await oauth.callback(fresh, linked, { bindings: copied }), "linked");
   expect(
     await db
       .prepare("SELECT userId,oauth_write_started_at_ms FROM account WHERE accountId=?")

@@ -18,13 +18,14 @@ import {
   verifyLoginCredential,
 } from "../adapters/account/loginProviderOAuth";
 import { providerDeletionHash } from "../adapters/account/providerDeletionHold";
+import { adminAccountIds, type AdminEnv } from "../admin/auth";
 import { digest } from "../crypto";
 import {
   handleDeletionProviderCallback,
   isDeletionProviderState,
 } from "./deletionProviderAuthorization";
 
-type RouteEnv = { Bindings: AuthEnv };
+type RouteEnv = { Bindings: AdminEnv };
 type RouteContext = Context<RouteEnv>;
 export const loginProviderRoutes = new Hono<RouteEnv>();
 const path = "/account/login-providers";
@@ -136,7 +137,14 @@ loginProviderRoutes.post(`${path}/link`, async (c) => {
   const now = Date.now();
   if (!(await store.allowStart(identity.userId, now, loginProviderLinkLifetimeMs)))
     return c.json({ message: "時間をおいてもう一度お試しください。" }, 503);
-  const { url, write } = await createOAuthStage(c.env, source.providerId);
+  const stage =
+    provider === "google" && adminAccountIds(c.env)?.includes(identity.userId)
+      ? "source"
+      : "target";
+  const { url, write } = await createOAuthStage(
+    c.env,
+    stage === "source" ? source.providerId : provider,
+  );
   const binding = oauthLinkSecret();
   const id = crypto.randomUUID();
   const started = await store.start(
@@ -147,6 +155,7 @@ loginProviderRoutes.post(`${path}/link`, async (c) => {
       ...write,
       id,
       bindingHash: await digest(binding),
+      stage,
     },
     Date.now(),
   );

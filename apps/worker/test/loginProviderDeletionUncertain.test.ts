@@ -15,7 +15,6 @@ import {
   expectLinkResult,
   issuedSession,
   listProviders,
-  readNextLink,
   registeredFixture,
   rowCount,
 } from "./loginProviderFixtures";
@@ -73,8 +72,7 @@ test.each([
       expect(await credentialOwner(profile)).not.toBe(user.id);
     } else {
       const link = await beginLink(source, other.cookie);
-      const target = readNextLink(await oauth.callback(link, other.profile), link);
-      expectLinkResult(await oauth.callback(target, user.profile), "linked");
+      expectLinkResult(await oauth.callback(link, user.profile), "linked");
       expect(await credentialOwner(user.profile)).toBe(other.id);
     }
 
@@ -83,8 +81,7 @@ test.each([
     expect(await Promise.all([rowCount("user"), rowCount("session")])).toEqual(counts);
     const linkOwner = await registeredFixture(source);
     const link = await beginLink(added.provider, linkOwner.cookie);
-    const target = readNextLink(await oauth.callback(link, linkOwner.profile), link);
-    expectLinkResult(await oauth.callback(target, added), "unavailable");
+    expectLinkResult(await oauth.callback(link, added), "unavailable");
     expect(await credentialOwner(added)).toBeNull();
 
     await env.APP_DB.prepare("DELETE FROM privacy_avatar_uploads WHERE account_id=?")
