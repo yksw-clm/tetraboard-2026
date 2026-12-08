@@ -198,6 +198,56 @@ test("公開本文のバッジをお気に入りの後ろに置き、更新と�
   expect(view.querySelector('img[src="/assets/badges/supporter-heart.webp"]')).toBeNull();
 });
 
+test("公開バッジは復帰の照会とその失敗の間も残り、非公開の応答や履歴からの復元で外れる", async () => {
+  const { view } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  badgeRequests()[0]!.respond({ months: 4 });
+  await flush();
+  const returnToPage = () => {
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    act(() => window.dispatchEvent(new Event("focus")));
+  };
+  const badge = "連続4ヶ月";
+  returnToPage();
+  expect(badgeRequests()).toHaveLength(2);
+  expect(view.textContent).toContain(badge);
+  badgeRequests()[1]!.respond({}, 503);
+  await flush();
+  expect(view.textContent).toContain(badge);
+
+  returnToPage();
+  badgeRequests()[2]!.respond({ months: null });
+  await flush();
+  expect(view.textContent).not.toContain(badge);
+
+  returnToPage();
+  badgeRequests()[3]!.respond({ months: 4 });
+  await flush();
+  expect(view.textContent).toContain(badge);
+  act(() => window.dispatchEvent(new Event("pagehide")));
+  expect(view.textContent).not.toContain(badge);
+  act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+  expect(view.textContent).not.toContain(badge);
+});
+
+test("休止中に直近の確認から60秒過ぎた公開バッジは、応答を待たず復帰時に外す", async () => {
+  const { view } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  badgeRequests()[0]!.respond({ months: 4 });
+  await flush();
+  expect(view.textContent).toContain("連続4ヶ月");
+
+  focusAfterSessionInterval();
+  expect(badgeRequests()).toHaveLength(2);
+  expect(view.textContent).not.toContain("連続4ヶ月");
+});
+
 test.each([undefined, "gold"])(
   "公開プロフィールは応答に金色の枠がある場合だけ表示する (%s)",
   async (avatarFrame) => {

@@ -54,6 +54,7 @@ export function useSupporterAvatarFrame() {
     let renewal: ReturnType<typeof setTimeout> | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let saving = false;
+    let returning = false;
     const current = (signal?: AbortSignal) =>
       isCurrentAccountRequest(requestGeneration, signal) && isConfirmedSession?.(user) === true;
 
@@ -91,6 +92,7 @@ export function useSupporterAvatarFrame() {
     }
     function finish(request: AbortController, startedAt: number) {
       if (!current(request.signal) || controller !== request) return;
+      controller = undefined;
       clearTimeout(timeout);
       if (saving) announceSave(false);
       saving = false;
@@ -99,15 +101,27 @@ export function useSupporterAvatarFrame() {
     function read() {
       stop();
       if (!isVisible() || !current()) return;
+      returning = false;
       const startedAt = Date.now();
-      const request = begin(() => setSnapshot({ scope, value: null }));
+      const failed = () => {
+        const now = Date.now();
+        const keepConfirmed = returning;
+        setSnapshot((previous) =>
+          keepConfirmed && previous?.scope === scope && (previous.expiresAt ?? 0) > now
+            ? previous
+            : { scope, value: null },
+        );
+      };
+      const request = begin(failed);
       void (async () => {
         try {
           const value = await readSupporterAvatarFrame(request.signal);
-          if (current(request.signal) && verified(value.viewerRef))
+          if (!current(request.signal)) return;
+          if (!value) setSnapshot({ scope, value: null });
+          else if (verified(value.viewerRef))
             setSnapshot({ scope, value, expiresAt: startedAt + avatarFrameMaxAgeMs });
         } catch {
-          if (current(request.signal)) setSnapshot({ scope, value: null });
+          if (current(request.signal)) failed();
         } finally {
           finish(request, startedAt);
         }
@@ -116,6 +130,23 @@ export function useSupporterAvatarFrame() {
     function retry() {
       setSnapshot(undefined);
       read();
+    }
+    function onReturn() {
+      // 隠れたときは通信だけを止めます。保存中だった場合は保存の表示を残さないよう取り直します。
+      if (!isVisible()) return saving ? retry() : stop();
+      if (saving) return;
+      const now = Date.now();
+      setSnapshot((previous) =>
+        previous?.expiresAt && previous.expiresAt <= now
+          ? { ...previous, expiresAt: undefined }
+          : previous,
+      );
+      if (!controller) read();
+      returning = true;
+    }
+    function pause() {
+      stop();
+      setSnapshot(undefined);
     }
     function restore(event: PageTransitionEvent) {
       if (event.persisted) retry();
@@ -152,18 +183,22 @@ export function useSupporterAvatarFrame() {
         }
       },
     };
+    window.addEventListener("pagehide", pause);
     window.addEventListener("pageshow", restore);
     window.addEventListener("online", retry);
     window.addEventListener("offline", retry);
-    document.addEventListener("visibilitychange", retry);
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
     read();
     return () => {
       stop();
       actions.current = null;
+      window.removeEventListener("pagehide", pause);
       window.removeEventListener("pageshow", restore);
       window.removeEventListener("online", retry);
       window.removeEventListener("offline", retry);
-      document.removeEventListener("visibilitychange", retry);
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
     };
   }, [
     identity,

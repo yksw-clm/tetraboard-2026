@@ -105,6 +105,44 @@ test("同じ優勝者の枠は描画せずに確認期限を延ばし、期限�
   expect(frame()).toBeNull();
 });
 
+test("復帰時に優勝者の枠を保ったまま一度照会し、失敗で残し、枠なしの応答で外す", async () => {
+  const winner = { name: "優勝者", avatarUrl: null };
+  const results = (framed: boolean) =>
+    page([tournament(2, "finished", [{ ...winner, avatarFrame: framed ? "gold" : undefined }])]);
+  const view = render(wrap()(<TournamentList game="all" />));
+  const frame = () => view.querySelector('[data-avatar-frame="gold"]');
+  clock.advance(0);
+  latest().respond(results(true));
+  await flush();
+
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(requests).toHaveLength(2);
+  expect(frame()).not.toBeNull();
+  expect(new Headers(latest().init.headers).get("X-Tetraboard-Avatar-Frames")).toBe("1");
+  latest().respond({}, 503);
+  await flush();
+  expect(frame()).not.toBeNull();
+  expect(view.querySelector('[role="alert"]')).toBeNull();
+
+  act(() => window.dispatchEvent(new Event("focus")));
+  latest().respond(results(false));
+  await flush();
+  expect(frame()).toBeNull();
+  expect(view.textContent).toContain(winner.name);
+
+  act(() => window.dispatchEvent(new Event("focus")));
+  latest().respond(results(true));
+  await flush();
+  expect(frame()).not.toBeNull();
+  act(() => window.dispatchEvent(new Event("pagehide")));
+  expect(frame()).toBeNull();
+  expect(requests).toHaveLength(4);
+  act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+  expect(requests).toHaveLength(5);
+  expect(frame()).toBeNull();
+});
+
 test("全公開状態の大会を表示し、確定した優勝者全員の名前・アイコンと表彰なしを区別する", async () => {
   const images: HTMLImageElement[] = [];
   const NativeImage = window.Image;

@@ -34,11 +34,14 @@ export async function readSupporterMembership(signal: AbortSignal): Promise<Supp
   return (await response.json()) as SupporterMembership;
 }
 
-export async function readSupporterAvatarFrame(signal: AbortSignal): Promise<SupporterAvatarFrame> {
+export async function readSupporterAvatarFrame(
+  signal: AbortSignal,
+): Promise<SupporterAvatarFrame | null> {
   const response = await fetch("/api/account/supporter/avatar-frame", {
     cache: "no-store",
     signal,
   });
+  if (response.status === 401) return null;
   if (!response.ok) throw new Error("Supporter avatar frame unavailable");
   return (await response.json()) as SupporterAvatarFrame;
 }

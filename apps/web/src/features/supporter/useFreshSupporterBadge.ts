@@ -6,7 +6,17 @@ const requestTimeoutMs = 10_000;
 const visible = () => document.visibilityState !== "hidden" && navigator.onLine !== false;
 
 type BadgeRead<T> = { value: T; badgeLifetimeMs?: number };
-type Snapshot<T> = { value: T; scope: string; expires: number; badgeExpires: number };
+type Snapshot<T> = {
+  value: T;
+  scope: string;
+  expires: number;
+  badgeExpires: number;
+  wallOffset: number;
+};
+
+function snapshotTime(snapshot: Snapshot<unknown>) {
+  return Math.max(performance.now(), Date.now() + snapshot.wallOffset);
+}
 
 export function useFreshSupporterBadge<T>(
   scope: string | null,
@@ -24,6 +34,7 @@ export function useFreshSupporterBadge<T>(
     let expiry: ReturnType<typeof setTimeout>;
     let badgeExpiry: ReturnType<typeof setTimeout>;
     let timeout: ReturnType<typeof setTimeout>;
+    let returning = false;
 
     function stop() {
       controller?.abort();
@@ -47,9 +58,23 @@ export function useFreshSupporterBadge<T>(
     function restore(event: PageTransitionEvent) {
       if (event.persisted) reset();
     }
+    function onReturn() {
+      if (!visible()) return stop();
+      setSnapshot((previous) => {
+        if (!previous) return previous;
+        const now = snapshotTime(previous);
+        if (previous.expires <= now) return undefined;
+        return previous.badgeExpires && previous.badgeExpires <= now
+          ? { ...previous, badgeExpires: 0 }
+          : previous;
+      });
+      if (!controller) void check();
+      returning = true;
+    }
     async function check() {
       stop();
       if (!visible()) return clear();
+      returning = false;
       const began = Date.now();
       const monotonicStart = performance.now();
       const age = () => Math.max(Date.now() - began, performance.now() - monotonicStart);
@@ -58,7 +83,8 @@ export function useFreshSupporterBadge<T>(
       const current = () => controller === request && !request.signal.aborted && visible();
       timeout = setTimeout(() => {
         if (!current()) return;
-        pause();
+        stop();
+        if (!returning) clear();
         renewal = setTimeout(check, Math.max(0, refreshMs - age()));
       }, requestTimeoutMs);
       try {
@@ -75,6 +101,7 @@ export function useFreshSupporterBadge<T>(
           scope: key,
           expires: received + remaining,
           badgeExpires: received + badgeRemaining,
+          wallOffset: received - Date.now(),
         };
         expiry = setTimeout(clear, remaining);
         if (badgeRemaining > 0 && badgeRemaining < remaining) {
@@ -86,9 +113,10 @@ export function useFreshSupporterBadge<T>(
         }
         setSnapshot(next);
       } catch {
-        if (current()) clear();
+        if (current() && !returning) clear();
       } finally {
         if (current()) {
+          controller = undefined;
           clearTimeout(timeout);
           renewal = setTimeout(check, Math.max(0, refreshMs - age()));
         }
@@ -96,28 +124,29 @@ export function useFreshSupporterBadge<T>(
     }
 
     action.current = reset;
-    document.addEventListener("visibilitychange", reset);
+    document.addEventListener("visibilitychange", onReturn);
     window.addEventListener("pagehide", pause);
     window.addEventListener("pageshow", restore);
-    window.addEventListener("focus", reset);
+    window.addEventListener("focus", onReturn);
     window.addEventListener("online", reset);
     window.addEventListener("offline", reset);
     reset();
     return () => {
       pause();
       action.current = null;
-      document.removeEventListener("visibilitychange", reset);
+      document.removeEventListener("visibilitychange", onReturn);
       window.removeEventListener("pagehide", pause);
       window.removeEventListener("pageshow", restore);
-      window.removeEventListener("focus", reset);
+      window.removeEventListener("focus", onReturn);
       window.removeEventListener("online", reset);
       window.removeEventListener("offline", reset);
     };
   }, [read, scope]);
 
-  // eslint-disable-next-line react/purity -- 非表示中にタイマーが遅れても期限切れの値を使わない。
-  const now = performance.now();
+  const now = snapshot ? snapshotTime(snapshot) : 0;
   const fresh =
-    snapshot?.scope === scope && visible() && snapshot.expires > now ? snapshot : undefined;
+    snapshot?.scope === scope && navigator.onLine !== false && snapshot.expires > now
+      ? snapshot
+      : undefined;
   return { value: fresh?.value, badgeFresh: Boolean(fresh && fresh.badgeExpires > now), refresh };
 }
