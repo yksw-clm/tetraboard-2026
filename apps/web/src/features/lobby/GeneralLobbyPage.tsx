@@ -14,7 +14,8 @@ import { AppDialog } from "../../shared/ui/AppDialog";
 import { GeneralLobbyRooms } from "./GeneralLobbyRooms";
 import { useGeneralLobbyRooms } from "./useGeneralLobbyRooms";
 import { useRoomEntry } from "./useRoomEntry";
-import { RoomEntryDialog } from "./lobbyDialogs";
+import { RoomEntryDialog, preloadRoomEntryDialog } from "./lobbyDialogs";
+import { useIdlePreload } from "../../shared/ui/preloadableComponent";
 import { RecentMatches } from "../matches/RecentMatches";
 import { TournamentList } from "../tournaments/TournamentList";
 import { ActiveTournamentNotice } from "../tournaments/ActiveTournamentNotice";
@@ -39,6 +40,7 @@ export function GeneralLobbyPage() {
   const [selected, setSelected] = useState<LobbyRoomCard | null>(null);
   const entry = useRoomEntry(selected?.game);
   const [selectingGame, setSelectingGame] = useState(false);
+  useIdlePreload(preloadRoomEntryDialog);
   const mobile = useSyncExternalStore(subscribeToMobile, isMobile, isServerMobile);
   const ratings = useLobbyGameRatings();
   const ratingsFailed =

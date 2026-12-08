@@ -35,10 +35,13 @@ import {
   PracticeLevelDialog,
   RatedMatchmakingDialog,
   RoomEntryDialog,
+  preloadGameLobbyDialogs,
   preloadPracticeLevelDialog,
+  preloadRatedGameLobbyDialogs,
   preloadRatedMatchmakingDialog,
   preloadRoomEntryDialog,
 } from "./lobbyDialogs";
+import { useIdlePreload } from "../../shared/ui/preloadableComponent";
 
 type Props = {
   showRatedMatchmaking?: boolean;
@@ -137,6 +140,7 @@ export function LobbyView(props: Props) {
   };
   const ratedGame = isRatedMatchmakingGame(props.game) ? props.game : null;
   const ratedMatch = ratedGame !== null && props.showRatedMatchmaking !== false;
+  useIdlePreload(ratedMatch ? preloadRatedGameLobbyDialogs : preloadGameLobbyDialogs);
   const creatingFromResult = props.entryFromResult && props.isSubmitting === "create";
 
   function openMatchmaking(): void {

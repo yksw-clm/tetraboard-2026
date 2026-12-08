@@ -12,3 +12,20 @@ export const [PracticeLevelDialog, preloadPracticeLevelDialog] = preloadableComp
 export const [RatedMatchmakingDialog, preloadRatedMatchmakingDialog] = preloadableComponent(
   async () => (await import("../matchmaking/RatedMatchmakingDialog")).RatedMatchmakingDialog,
 );
+
+/**
+ * ゲームのロビーのダイアログを、初回表示の後に先読みします。
+ * 読み込み待ちが出ると React が代替表示を 300ms 以上保つため、触れる前に読み終えます。
+ */
+export function preloadGameLobbyDialogs() {
+  return Promise.all([
+    preloadRoomEntryDialog(),
+    preloadPracticeLevelDialog(),
+    preloadHowToPlayDialog(),
+  ]);
+}
+
+/** レート戦のあるゲームのロビーでは、マッチングも先読みします。 */
+export function preloadRatedGameLobbyDialogs() {
+  return Promise.all([preloadGameLobbyDialogs(), preloadRatedMatchmakingDialog()]);
+}
