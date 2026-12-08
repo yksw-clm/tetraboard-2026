@@ -48,3 +48,22 @@ test("未知のゲームや練習対局の子パスは practice に分類しな�
   expect(usagePageType("/games/unknown/practice")).toBe("lobby");
   expect(usagePageType("/games/shogi/practice/extra")).toBe("lobby");
 });
+
+test.each(games)("%s の完了イベントは参加人数を超える順位を拒否する", (game, cpus) => {
+  const end = {
+    name: "local_cpu_match_ended",
+    game,
+    localMatchId: "11111111-2222-4333-8444-555555555555",
+    cpuLevel: 1,
+    result: "completed",
+    reason: "finished",
+    moveCount: 10,
+    durationMs: 1_000,
+  } as const;
+  const players = cpus + 1;
+  expect(funnelEventInputSchema.parse({ ...end, rank: players })).toEqual({
+    ...end,
+    rank: players,
+  });
+  expect(funnelEventInputSchema.safeParse({ ...end, rank: players + 1 }).success).toBe(false);
+});

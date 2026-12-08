@@ -68,12 +68,14 @@ export const funnelEventInputSchema = z.discriminatedUnion("name", [
       path: ["mode"],
     }),
   z.discriminatedUnion("result", [
-    z.strictObject({
-      ...localCpuMatchEndFields,
-      result: z.literal("completed"),
-      reason: z.enum(localCpuCompletionReasons),
-      rank: z.int().min(1).max(4),
-    }),
+    z
+      .strictObject({
+        ...localCpuMatchEndFields,
+        result: z.literal("completed"),
+        reason: z.enum(localCpuCompletionReasons),
+        rank: z.int().min(1).max(4),
+      })
+      .refine(({ game, rank }) => rank <= gameCapacity(game), { path: ["rank"] }),
     z.strictObject({
       ...localCpuMatchEndFields,
       result: z.literal("abandoned"),
