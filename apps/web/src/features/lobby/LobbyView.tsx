@@ -17,7 +17,7 @@ import { AccountMenu } from "../account/AccountMenu";
 import { AppHeader } from "../../shared/ui/AppHeader";
 import { appPageWidthClasses } from "../../shared/ui/pageLayout";
 import { isRatedMatchmakingGame } from "@tetraboard/protocol";
-import { gameCatalog, type GameId } from "@tetraboard/protocol/games";
+import { gameCatalog, practicePath, type GameId } from "@tetraboard/protocol/games";
 import { appThemeClasses, gameThemes } from "../../shared/ui/appTheme";
 import { HowToPlayDialog } from "./HowToPlayDialog";
 import { AppIcon } from "../../shared/ui/AppIcon";
@@ -31,6 +31,7 @@ import { LobbyAnnouncement } from "./LobbyAnnouncement";
 import { GameIntroduction } from "../../seo/GameIntroduction";
 import { PracticeLevelDialog } from "./PracticeLevelDialog";
 import type { LobbyPracticeEntry } from "../practice/practicePreferences";
+import { preloadPracticeView } from "../practice/practiceViews";
 
 type Props = {
   showRatedMatchmaking?: boolean;
@@ -191,6 +192,7 @@ export function LobbyView(props: Props) {
                     className="w-full min-w-0 min-h-12 gap-2 px-3 whitespace-normal"
                     aria-haspopup="dialog"
                     onPress={() => {
+                      preloadPracticeView(props.game);
                       props.onClearMessage();
                       setDialog({ type: "practice" });
                     }}
@@ -302,7 +304,7 @@ export function LobbyView(props: Props) {
           onClose={() => setDialog(null)}
           onStart={(options) => {
             const state: LobbyPracticeEntry = { ...options, entry: "lobby" };
-            void navigate(`${gameCatalog[props.game].lobbyPath}/practice`, { state });
+            void navigate(practicePath(props.game), { state });
           }}
         />
       )}

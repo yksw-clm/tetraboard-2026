@@ -216,12 +216,12 @@ test("再読み込みで局とレベルを復元し、CPU の待ち時間を数�
   }
 });
 
-test("トップからの初回はLv1で、終局の計測は再読み込みしても重複しない", async () => {
+test("ロビー指定の対局は終局の計測が再読み込みで重複しない", async () => {
   const random = spyOn(Math, "random").mockReturnValue(0.99);
   const cpu = fakeCpu();
   try {
     const first = renderHook(
-      () => useFourShogiPractice({ resume: false, entry: "top_button" }, cpu.create),
+      () => useFourShogiPractice({ resume: false, entry: "lobby", level: 2 }, cpu.create),
       undefined,
     );
     const localMatchId = first.current!.match.id;
@@ -238,8 +238,8 @@ test("トップからの初回はLv1で、終局の計測は再読み込みし�
         name: "local_cpu_match_started",
         game: "four-shogi",
         localMatchId,
-        cpuLevel: 1,
-        entry: "top_button",
+        cpuLevel: 2,
+        entry: "lobby",
         mode: "singles",
         cpus: 3,
       },
@@ -247,7 +247,7 @@ test("トップからの初回はLv1で、終局の計測は再読み込みし�
         name: "local_cpu_match_ended",
         game: "four-shogi",
         localMatchId,
-        cpuLevel: 1,
+        cpuLevel: 2,
         result: "completed",
         reason: "resigned",
         rank: 4,

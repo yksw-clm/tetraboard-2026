@@ -133,7 +133,8 @@ test("四人将棋・四人リバーシの開始手順とFAQは初期HTMLと通�
     expect(view.textContent).toContain("自動では始まりません");
     expect(view.textContent).toContain("シングルス");
     expect(view.textContent).toContain("ダブルス");
-    expect(view.textContent).toContain("ユーザー登録は不要");
+    expect(view.textContent).toContain("ユーザー登録なしで練習できます");
+    expect(view.textContent).toContain("練習対局は記録されません。");
     expect(view.querySelectorAll("h3")).toHaveLength(3);
     expect(view.querySelector('[role="dialog"]')).toBeNull();
     expect(view.querySelector("details")).toBeNull();
@@ -168,8 +169,7 @@ test.each([
   expect(steps[1]!.children).toHaveLength(4);
   expect(steps[0]!.textContent).toContain("CPU1人との練習対局が始まります。");
   expect(steps[1]!.textContent).toContain("人間とCPUで2席を埋めます。");
-  expect(view.textContent).toContain("人間が2人集まらなくても");
-  expect(view.textContent).not.toContain("人間が4人集まらなくても");
+  expect(view.textContent).toContain("練習対局は記録されません。");
   expect(view.textContent).not.toContain("CPU3人");
   expect(view.textContent).not.toContain("4席");
   expect([...view.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual([
