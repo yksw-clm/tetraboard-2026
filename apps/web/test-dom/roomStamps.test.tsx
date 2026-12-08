@@ -1,6 +1,6 @@
 import FourGomokuRoomDetail from "../src/features/room/FourGomokuRoomDetail";
 import { fourGomokuWaitingRoom } from "../test/fixtures/fourGomokuFixtures";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { RoomStampPicker } from "../src/features/room/RoomStampPicker";
 import { RoomStampContext } from "../src/features/room/roomStampContext";
 import { PlayerCard } from "../src/features/room/PlayerCard";
@@ -42,7 +42,10 @@ import {
 import { act, clock, flush, render, renderHook, rerender, requests, wrap } from "./harness";
 import { installSocket, Socket } from "./socket";
 import { browserSettings } from "../src/shared/browserSettings";
+import { importBrowserSettingsDialogContent } from "../src/shared/ui/importBrowserSettingsDialogContent";
 
+// 遅延読み込みのダイアログを読み終えておき、ほかのテストファイルの実行順に依存させません。
+beforeAll(() => importBrowserSettingsDialogContent());
 let restoreSocket: () => void;
 beforeEach(() => {
   restoreSocket = installSocket();
