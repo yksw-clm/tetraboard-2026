@@ -52,7 +52,6 @@ function lobby(game: GameId, user: AccountProfile | null, loading = false) {
                   name=""
                   roomCode=""
                   mode="singles"
-                  cpuLevel={1}
                   timeControl={{ mainTimeMs: 60_000, byoyomiMs: 0 }}
                   isSubmitting={null}
                   message={null}
@@ -60,7 +59,6 @@ function lobby(game: GameId, user: AccountProfile | null, loading = false) {
                   onNameChange={() => {}}
                   onRoomCodeChange={() => {}}
                   onModeChange={() => {}}
-                  onCpuLevelChange={() => {}}
                   onTimeControlChange={() => {}}
                   onClearMessage={() => {}}
                 />

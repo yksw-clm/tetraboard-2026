@@ -15,7 +15,6 @@ import {
   type AccountProfile,
   type RoomError,
   type RoomMode,
-  type CpuLevel,
   type AvatarPresetId,
 } from "@tetraboard/protocol";
 import { useRef, useState } from "react";
@@ -35,7 +34,10 @@ import { readGuestName, saveGuestName } from "../../shared/guestName";
 import { createRoomShareIntent, consumeRoomShareIntent } from "../room/roomShareIntent";
 import { useRoomEntryVisit } from "../../shared/useRoomEntryVisit";
 import { sendFunnelEvent } from "../../shared/funnelEvents";
-import type { EntryFailureReason, RoomEntryIntent } from "@tetraboard/protocol/funnel-events";
+import type {
+  EntryFailureReason,
+  RoomEntryIntent as FunnelRoomEntryIntent,
+} from "@tetraboard/protocol/funnel-events";
 
 function entryFailureReason(error: unknown): EntryFailureReason {
   if (error instanceof RoomEntryError) return error.reason;
@@ -44,7 +46,7 @@ function entryFailureReason(error: unknown): EntryFailureReason {
   return "unknown";
 }
 
-export type { RoomEntryIntent };
+export type RoomEntryIntent = Exclude<FunnelRoomEntryIntent, "quick">;
 
 function defaultRoomName(user: AccountProfile | null, nickname: string): string {
   const hostName = (getRoomEntryProfile(user)?.name ?? nickname).trim();
@@ -96,7 +98,6 @@ export function useRoomEntry(game: GameId = defaultGameId) {
   );
   const [mode, setMode] = useState<RoomMode>(restored?.entry?.mode ?? "singles");
   const [forbiddenRules, setForbiddenRules] = useState(restored?.entry?.forbiddenRules ?? true);
-  const [cpuLevel, setCpuLevel] = useState<CpuLevel>(restored?.entry?.cpuLevel ?? 1);
   const [threePlayerAttackProhibited, setThreePlayerAttackProhibited] = useState(
     restored?.entry?.threePlayerAttackProhibited ?? true,
   );
@@ -211,9 +212,8 @@ export function useRoomEntry(game: GameId = defaultGameId) {
       const request = contract.request.safeParse(
         createRoomRequests[game]({
           name: user ? undefined : name,
-          quickPlay: intent === "quick",
+          quickPlay: false,
           ...(roomName ? { roomName } : {}),
-          ...(intent === "quick" ? { cpuLevel } : {}),
           mode: friendRoomSettings?.mode ?? mode,
           timeControl: friendRoomSettings?.timeControl ?? timeControl,
           threePlayerAttackProhibited:
@@ -289,8 +289,7 @@ export function useRoomEntry(game: GameId = defaultGameId) {
         saveGuestName(entryName);
         roomSounds.playJoin(result.room.instanceId, result.membership.playerId);
         saveRoomEntryHandoff(result, initial, receivedAt);
-        const state =
-          intent === "create" ? createRoomShareIntent(result.room, result.membership) : undefined;
+        const state = createRoomShareIntent(result.room, result.membership);
         try {
           await navigate(getRoomContract.pathFor(result.room.id), { state });
         } catch (error) {
@@ -341,8 +340,6 @@ export function useRoomEntry(game: GameId = defaultGameId) {
     setRoomCode,
     mode,
     setMode,
-    cpuLevel,
-    setCpuLevel,
     timeControl,
     setTimeControl,
     threePlayerAttackProhibited,

@@ -216,7 +216,7 @@ test("四人ゲームの初期HTMLは固有本文・正規URL・描画資産と�
     expect(html).toContain('name="description"');
     expect(html).toContain('content="index,follow"');
     expect(html).toContain(detail);
-    expect(html).toContain("CPU3人との待機室");
+    expect(html).toContain("練習対局が始まります");
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain(`href="${gameCatalog[game].lobbyPath}"`);
     expect(html).toContain('href="/posts"');
@@ -392,9 +392,8 @@ test("総合ロビーの初期HTMLは全ゲームへの入口と正規URLを持�
   expect(html).toContain('data-public-lobby="all"');
   expect(html).toContain('href="https://tetraboard.net/"');
   expect(html).toContain("<h1>総合ロビー</h1>");
-  expect(html).toMatch(
-    /href="\/games\/four-shogi\/practice\?from=top"[^>]*>今すぐCPUと1局<\/a>.*四人将棋・登録不要・記録に残りません.*<h1>総合ロビー<\/h1>/s,
-  );
+  expect(html).not.toContain("今すぐCPUと1局");
+  expect(html).not.toContain('href="/games/four-shogi/practice');
   expect(html).toMatch(
     /<nav[^>]*aria-label="メインナビゲーション"[\s\S]*?href="\/posts"[\s\S]*?掲示板<\/a>/,
   );

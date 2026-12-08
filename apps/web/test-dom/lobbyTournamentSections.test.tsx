@@ -18,7 +18,6 @@ function lobbyProps(game: GameId): ComponentProps<typeof LobbyView> {
     name: "",
     roomCode: "",
     mode: "singles",
-    cpuLevel: 1,
     timeControl: { mainTimeMs: 60000, byoyomiMs: 0 },
     isSubmitting: null,
     message: null,
@@ -26,7 +25,6 @@ function lobbyProps(game: GameId): ComponentProps<typeof LobbyView> {
     onNameChange() {},
     onRoomCodeChange() {},
     onModeChange() {},
-    onCpuLevelChange() {},
     onTimeControlChange() {},
     onClearMessage() {},
   };

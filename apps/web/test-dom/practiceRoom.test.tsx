@@ -8,6 +8,7 @@ import {
 } from "@tetraboard/protocol/games";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { AccountLayout } from "../src/features/account/AccountSession";
+import { FourReversiLobbyPage } from "../src/features/lobby/FourReversiLobbyPage";
 import { Component as PracticePage } from "../src/features/practice/PracticePage";
 import { practiceViews } from "../src/features/practice/practiceViews";
 import { practiceStorageKey } from "../src/features/practice/practiceStorage";
@@ -63,6 +64,7 @@ async function mount(path: string, resume?: GameId) {
             path: practiceRoutePath,
             element: RestoredView ? <RestoredView resume /> : <PracticePage />,
           },
+          { path: gameCatalog["four-reversi"].lobbyPath, element: <FourReversiLobbyPage /> },
           { path: "/games/:gameId", element: <p>ゲームロビー</p> },
         ],
       },
@@ -103,6 +105,64 @@ function events() {
     .filter(({ url }) => url === "/api/funnel-events")
     .map(({ init }) => JSON.parse(String(init.body)));
 }
+
+test("ロビーから選択した条件で新しい対局を計測し、再戦した条件を次のロビーで使う", async () => {
+  const game = "four-reversi";
+  const random = spyOn(Math, "random").mockReturnValue(0.99);
+  const existing = await mount(practicePath(game));
+  const previousId = savedMatch(game).id;
+  existing.close();
+
+  const setup = await mount(gameCatalog[game].lobbyPath);
+  try {
+    const { view, router } = setup;
+    press(view, "CPUと遊ぶ");
+    act(() => {
+      dialog().querySelector<HTMLInputElement>('input[name="mode"][value="doubles"]')!.click();
+      dialog().querySelector<HTMLInputElement>('input[name="cpu-level"][value="2"]')!.click();
+    });
+    press(dialog(), "対局を始める");
+    await flush();
+    expect(router.state.location.pathname).toBe(practicePath(game));
+    expect(router.state.location.search).toBe("");
+    const started = savedMatch(game);
+    expect(started).toMatchObject({ entry: "lobby", level: 2, mode: "doubles" });
+    expect(started.id).not.toBe(previousId);
+    expect(events().at(-1)).toEqual({
+      name: "local_cpu_match_started",
+      game,
+      localMatchId: started.id,
+      cpuLevel: 2,
+      entry: "lobby",
+      mode: "doubles",
+      cpus: 3,
+    });
+    expect(
+      requests.some(({ url, init }) => url.startsWith("/api/rooms") && init.method === "POST"),
+    ).toBe(false);
+    expect(requests.some(({ url }) => url.startsWith("/api/account/guest"))).toBe(false);
+
+    press(view, "投了");
+    press(dialog(), "投了する");
+    await flush();
+    press(dialog(), "Lv1");
+    press(dialog(), "シングルス");
+    press(dialog(), "もう一局");
+    expect(savedMatch(game)).toMatchObject({ entry: "rematch", level: 1, mode: "singles" });
+    press(view, "退室");
+    press(dialog(), "退室する");
+    press(view, "CPUと遊ぶ");
+    expect(dialog().querySelector<HTMLInputElement>('input[name="mode"]:checked')?.value).toBe(
+      "singles",
+    );
+    expect(dialog().querySelector<HTMLInputElement>('input[name="cpu-level"]:checked')?.value).toBe(
+      "1",
+    );
+  } finally {
+    setup.close();
+    random.mockRestore();
+  }
+});
 
 test.each([...gameIds])(
   "%s の直 URL から開始・投了し、結果を再読み込みしても通信は本人確認と計測だけ",

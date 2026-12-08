@@ -35,11 +35,13 @@ test("未認証でも8章の共通ガイドを読め、目次が各章の見出�
     "「ゲーム一覧」見出しの横にある「遊び方ガイド」",
   );
   expect(main.textContent).toContain("人数や設定項目はゲームによって異なります");
-  expect(main.querySelector("#cpu")!.textContent).toContain("下へスクロールして");
+  expect(main.querySelector("#cpu")!.textContent).toContain("「対局を始める」");
   expect(main.querySelector("#friends")!.textContent).toContain("すべてのルームは公開され");
   expect(main.querySelector("#friends")!.textContent).toContain("ホストが「対局開始」を押します");
   expect(main.querySelector("#play")!.textContent).toContain("退室も「ルーム」タブから");
-  expect(main.querySelector("#records")!.textContent).toContain("ゲストで遊んだ対局も保存されます");
+  expect(main.querySelector("#records")!.textContent).toContain(
+    "ゲストで遊んだオンライン対局も保存されます",
+  );
   expect(main.querySelector("#tournaments")!.textContent).toContain("開催前のエントリーは参加予約");
   expect(main.querySelector("#tournaments")!.textContent).toContain(
     "全員がルームに接続すると自動で対局が始まります",

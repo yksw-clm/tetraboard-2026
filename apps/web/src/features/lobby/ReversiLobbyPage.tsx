@@ -25,8 +25,6 @@ export function ReversiLobbyPage() {
         roomNameDraft={entry.roomNameDraft}
         roomCode={entry.roomCode}
         mode={entry.mode}
-        cpuLevel={entry.cpuLevel}
-        onCpuLevelChange={entry.setCpuLevel}
         timeControl={entry.timeControl}
         isSubmitting={entry.isSubmitting}
         message={entry.message}

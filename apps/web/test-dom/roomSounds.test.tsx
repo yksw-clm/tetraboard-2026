@@ -228,14 +228,14 @@ test("切断・GETによる復帰・非表示中の進行は無音、復帰後�
     h.unmount();
   }
 });
-test("両ゲームのすぐ遊ぶ成功はjoinだけ、作成失敗・既存席の再利用は無音", async () => {
+test("両ゲームのルーム作成成功はjoinだけ、作成失敗・既存席の再利用は無音", async () => {
   for (const game of ["four-reversi", "four-shogi"] as const) {
     const h = renderHook(useRoomEntry, game, wrap());
     act(() => {
       h.current.setName("参加者");
     });
     act(() => {
-      void h.current.submitRoom("quick");
+      void h.current.submitRoom("create");
     });
     const room = game === "four-reversi" ? waitingRoom() : waitingShogiRoom();
     await completeGuestAccount("参加者", requests.length - 1);

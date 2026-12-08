@@ -58,7 +58,7 @@ test("全6ゲーム・ゲストと登録者の参加ダイアログで公開説�
     "gomoku",
     "four-gomoku",
   ] as const) {
-    for (const intent of ["quick", "create", "join"] as const)
+    for (const intent of ["create", "join"] as const)
       for (const user of [null, profile]) {
         let submitted = 0;
         const view = render(
@@ -69,14 +69,12 @@ test("全6ゲーム・ゲストと登録者の参加ダイアログで公開説�
               name="ゲスト名"
               roomCode=""
               mode="singles"
-              cpuLevel={1}
               timeControl={{ mainTimeMs: 300000, byoyomiMs: 30000 }}
               busy={false}
               message={null}
               onNameChange={() => {}}
               onRoomCodeChange={() => {}}
               onModeChange={() => {}}
-              onCpuLevelChange={() => {}}
               onTimeControlChange={() => {}}
               onSubmit={() => submitted++}
               onClose={() => {}}

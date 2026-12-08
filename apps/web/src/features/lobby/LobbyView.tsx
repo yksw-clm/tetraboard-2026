@@ -11,18 +11,13 @@ import { useMobileLobbyTournaments } from "../tournaments/useMobileLobbyTourname
 import { LobbyPostPreview } from "./LobbyPostPreview";
 import { AppButton } from "../../shared/ui/AppButton";
 
-import {
-  type RoomTimeControl,
-  type RoomMode,
-  type CpuLevel,
-  type AvatarPresetId,
-} from "@tetraboard/protocol";
+import { type RoomTimeControl, type RoomMode, type AvatarPresetId } from "@tetraboard/protocol";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AccountMenu } from "../account/AccountMenu";
 import { AppHeader } from "../../shared/ui/AppHeader";
 import { appPageWidthClasses } from "../../shared/ui/pageLayout";
 import { isRatedMatchmakingGame } from "@tetraboard/protocol";
-import { gameCatalog, type GameId } from "@tetraboard/protocol/games";
+import { gameCatalog, practicePath, type GameId } from "@tetraboard/protocol/games";
 import { appThemeClasses, gameThemes } from "../../shared/ui/appTheme";
 import { HowToPlayDialog } from "./HowToPlayDialog";
 import { AppIcon } from "../../shared/ui/AppIcon";
@@ -34,6 +29,9 @@ import { FeedbackEntry } from "../feedback/FeedbackEntry";
 import { useLocation, useNavigate } from "react-router";
 import { LobbyAnnouncement } from "./LobbyAnnouncement";
 import { GameIntroduction } from "../../seo/GameIntroduction";
+import { PracticeLevelDialog } from "./PracticeLevelDialog";
+import type { LobbyPracticeEntry } from "../practice/practicePreferences";
+import { preloadPracticeView } from "../practice/practiceViews";
 
 type Props = {
   showRatedMatchmaking?: boolean;
@@ -43,8 +41,6 @@ type Props = {
   roomNameDraft?: RoomNameDraft;
   roomCode: string;
   mode: RoomMode;
-  cpuLevel: CpuLevel;
-  onCpuLevelChange: (level: CpuLevel) => void;
   timeControl: RoomTimeControl;
   threePlayerAttackProhibited?: boolean;
   forbiddenRules?: boolean;
@@ -79,6 +75,7 @@ type ActiveDialog =
       instanceId?: string;
     }
   | { type: "rules" }
+  | { type: "practice" }
   | null;
 
 export function LobbyView(props: Props) {
@@ -193,7 +190,12 @@ export function LobbyView(props: Props) {
                 >
                   <AppButton
                     className="w-full min-w-0 min-h-12 gap-2 px-3 whitespace-normal"
-                    onPress={() => openEntry("quick")}
+                    aria-haspopup="dialog"
+                    onPress={() => {
+                      preloadPracticeView(props.game);
+                      props.onClearMessage();
+                      setDialog({ type: "practice" });
+                    }}
                   >
                     <AppIcon name="robot" />
                     CPUと遊ぶ
@@ -275,8 +277,6 @@ export function LobbyView(props: Props) {
           roomNameDraft={props.roomNameDraft}
           roomCode={props.roomCode}
           mode={props.mode}
-          cpuLevel={props.cpuLevel}
-          onCpuLevelChange={props.onCpuLevelChange}
           timeControl={props.timeControl}
           onTimeControlChange={props.onTimeControlChange}
           busy={props.isSubmitting !== null}
@@ -295,6 +295,17 @@ export function LobbyView(props: Props) {
             )
           }
           onClose={closeDialog}
+        />
+      )}
+      {dialog?.type === "practice" && (
+        <PracticeLevelDialog
+          key={props.game}
+          game={props.game}
+          onClose={() => setDialog(null)}
+          onStart={(options) => {
+            const state: LobbyPracticeEntry = { ...options, entry: "lobby" };
+            void navigate(practicePath(props.game), { state });
+          }}
         />
       )}
       {dialog?.type === "rules" && <HowToPlayDialog game={props.game} onClose={closeDialog} />}

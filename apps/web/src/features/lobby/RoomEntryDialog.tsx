@@ -5,17 +5,14 @@ import { GomokuForbiddenControl } from "./GomokuForbiddenControl";
 import { gameCatalog } from "@tetraboard/protocol/games";
 import { defaultGameId, type GameId } from "@tetraboard/protocol/games";
 import { TimeControlSetting } from "../room/TimeControlSetting";
-import { AppRadio } from "../../shared/ui/AppRadio";
 import { RoomIdentityFields } from "../account/RoomIdentityFields";
 import { getRoomEntryProfile } from "../account/roomEntryProfile";
-import { CpuMatchNotice } from "../account/CpuMatchNotice";
 import { useAccount } from "../account/useAccount";
-import { Label, RadioGroup } from "@heroui/react";
 import { AppButton } from "../../shared/ui/AppButton";
 import { roomNameInputSchema } from "@tetraboard/protocol";
 import { RoomNameField } from "../room/RoomNameField";
 import { AppTextField } from "../../shared/ui/AppTextField";
-import { type RoomTimeControl, type RoomMode, type CpuLevel } from "@tetraboard/protocol";
+import { type RoomTimeControl, type RoomMode } from "@tetraboard/protocol";
 import { AppDialog } from "../../shared/ui/AppDialog";
 import { AppIcon } from "../../shared/ui/AppIcon";
 import { type RoomEntryIntent } from "./useRoomEntry";
@@ -37,8 +34,6 @@ export function RoomEntryDialog({
   roomNameDraft,
   roomCode,
   mode,
-  cpuLevel,
-  onCpuLevelChange,
   timeControl,
   onTimeControlChange,
   forbiddenRules,
@@ -62,8 +57,6 @@ export function RoomEntryDialog({
   roomNameDraft?: RoomNameDraft;
   roomCode: string;
   mode: RoomMode;
-  cpuLevel: CpuLevel;
-  onCpuLevelChange: (level: CpuLevel) => void;
   timeControl: RoomTimeControl;
   onTimeControlChange: (value: RoomTimeControl) => void;
   threePlayerAttackProhibited?: boolean;
@@ -94,13 +87,11 @@ export function RoomEntryDialog({
   );
   const blocked = unavailable || busy || account.loading || Boolean(account.error);
   const title =
-    intent === "quick"
-      ? "CPUと遊ぶ"
-      : intent === "create"
-        ? "ルームを作る"
-        : selectedRoomId
-          ? `ルーム ${selectedRoomId} に参加`
-          : "ルーム番号で参加";
+    intent === "create"
+      ? "ルームを作る"
+      : selectedRoomId
+        ? `ルーム ${selectedRoomId} に参加`
+        : "ルーム番号で参加";
 
   const compactIntro = intent !== "join";
   const visibilityNotice = <p className="text-sm text-muted">対局の棋譜・結果は公開されます。</p>;
@@ -108,15 +99,11 @@ export function RoomEntryDialog({
     <p className="text-muted text-[13px] leading-[1.8]">
       {unavailable
         ? "四人将棋のオンライン対局は準備中です。入力項目は確認できますが、まだルームの作成・参加はできません。"
-        : intent === "quick"
-          ? !gameCatalog[game].hasModes
-            ? "CPUと対戦します。"
-            : "CPU3人と対戦します。"
-          : intent === "create"
-            ? "ルームを作って、招待URLを友達に共有しましょう。公開ルーム一覧からも参加できます。"
-            : account.user
-              ? "アカウントのプロフィールで参加します。"
-              : "対局で使うニックネームを入力してください。"}
+        : intent === "create"
+          ? "ルームを作って、招待URLを友達に共有しましょう。公開ルーム一覧からも参加できます。"
+          : account.user
+            ? "アカウントのプロフィールで参加します。"
+            : "対局で使うニックネームを入力してください。"}
     </p>
   );
 
@@ -131,7 +118,6 @@ export function RoomEntryDialog({
       {compactIntro ? (
         <div className="flex flex-col gap-1">
           {description}
-          {intent === "quick" && account.user && <CpuMatchNotice />}
           {visibilityNotice}
         </div>
       ) : (
@@ -186,34 +172,6 @@ export function RoomEntryDialog({
                 error={parsedRoomName.error?.issues[0]?.message}
               />
             )}
-            {intent === "quick" && (
-              <RadioGroup
-                className="min-w-0 m-0 p-0 border-0 flex-col! gap-[10px]! [&>.label]:text-[13px] [&>.label]:font-[650] [&>.label]:mb-0 [&>.label]:p-0"
-                name="cpu-level"
-                value={String(cpuLevel)}
-                onChange={(value) => {
-                  if (value === "1" || value === "2") onCpuLevelChange(value === "1" ? 1 : 2);
-                }}
-                isDisabled={busy}
-                orientation="horizontal"
-              >
-                <Label>CPUレベル</Label>
-                <div className="grid grid-cols-2 gap-[10px] [@media(max-width:400px)]:grid-cols-1 [&_.radio]:min-w-0">
-                  {([1, 2] as const).map((level) => (
-                    <AppRadio key={level} value={String(level)}>
-                      <AppRadio.Content className="flex items-center gap-[9px] py-[13px] px-3 border border-solid border-line rounded-[11px] cursor-pointer font-normal w-full data-[selected=true]:border-entry-selection-line data-[selected=true]:bg-entry-selection-surface">
-                        <AppRadio.Control>
-                          <AppRadio.Indicator />
-                        </AppRadio.Control>
-                        <span className="text-[13px] font-[650]">
-                          Lv{level}（{level === 1 ? "よわい" : "ふつう"}）
-                        </span>
-                      </AppRadio.Content>
-                    </AppRadio>
-                  ))}
-                </div>
-              </RadioGroup>
-            )}
             {gameCatalog[game].hasModes && (
               <RoomModeSetting mode={mode} onChange={onModeChange} disabled={busy} />
             )}
@@ -247,13 +205,7 @@ export function RoomEntryDialog({
           isDisabled={blocked || !parsedRoomName.success}
           isPending={busy}
         >
-          {unavailable
-            ? "準備中"
-            : intent === "join"
-              ? "参加する"
-              : intent === "quick"
-                ? "CPUとの待機室へ"
-                : "ルームを作る"}
+          {unavailable ? "準備中" : intent === "join" ? "参加する" : "ルームを作る"}
           {!unavailable && <AppIcon name="arrow" />}
         </AppButton>
         <PrivacyLinks newTab />

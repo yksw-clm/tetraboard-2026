@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { getLegalActions, type FourShogiAction } from "@tetraboard/four-shogi/game";
-import { fourShogiPracticePath, gameCatalog, practiceRoutePath } from "@tetraboard/protocol/games";
+import { fourShogiPracticePath, gameCatalog } from "@tetraboard/protocol/games";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { AccountLayout } from "../src/features/account/AccountSession";
-import { LocalCpuMatchLink } from "../src/features/lobby/LocalCpuMatchLink";
-import { Component as PracticePage } from "../src/features/practice/PracticePage";
 import FourShogiPracticeView from "../src/features/practice/FourShogiPracticeView";
 import type { FourShogiCpuActionRequest } from "../src/features/practice/fourShogiCpuClient";
 import { CpuChunkLoadError } from "../src/features/practice/cpuClient";
@@ -218,12 +216,12 @@ test("再読み込みで局とレベルを復元し、CPU の待ち時間を数�
   }
 });
 
-test("トップからの初回はLv1で、終局の計測は再読み込みしても重複しない", async () => {
+test("ロビー指定の対局は終局の計測が再読み込みで重複しない", async () => {
   const random = spyOn(Math, "random").mockReturnValue(0.99);
   const cpu = fakeCpu();
   try {
     const first = renderHook(
-      () => useFourShogiPractice({ resume: false, entry: "top_button" }, cpu.create),
+      () => useFourShogiPractice({ resume: false, entry: "lobby", level: 2 }, cpu.create),
       undefined,
     );
     const localMatchId = first.current!.match.id;
@@ -240,8 +238,8 @@ test("トップからの初回はLv1で、終局の計測は再読み込みし�
         name: "local_cpu_match_started",
         game: "four-shogi",
         localMatchId,
-        cpuLevel: 1,
-        entry: "top_button",
+        cpuLevel: 2,
+        entry: "lobby",
         mode: "singles",
         cpus: 3,
       },
@@ -249,51 +247,13 @@ test("トップからの初回はLv1で、終局の計測は再読み込みし�
         name: "local_cpu_match_ended",
         game: "four-shogi",
         localMatchId,
-        cpuLevel: 1,
+        cpuLevel: 2,
         result: "completed",
         reason: "resigned",
         rank: 4,
         moveCount: 0,
         durationMs: 1234,
       },
-    ]);
-  } finally {
-    random.mockRestore();
-  }
-});
-
-test("トップの練習対局リンクから開始すると入口を記録してクエリを置き換える", async () => {
-  const random = spyOn(Math, "random").mockReturnValue(0.99);
-  try {
-    const router = createMemoryRouter([
-      {
-        element: (
-          <ActiveTournamentProvider>
-            <AccountLayout />
-          </ActiveTournamentProvider>
-        ),
-        children: [
-          { path: "/", element: <LocalCpuMatchLink /> },
-          { path: practiceRoutePath, Component: PracticePage },
-        ],
-      },
-    ]);
-    const view = render(<RouterProvider router={router} />);
-    const link = view.querySelector("a")!;
-    expect(link.getAttribute("href")).toBe(`${fourShogiPracticePath}?from=top`);
-    await act(async () => {
-      link.click();
-      await import("../src/shared/BoardAppearanceProvider");
-    });
-    expect(router.state.location.pathname).toBe(fourShogiPracticePath);
-    expect(router.state.location.search).toBe("");
-    expect(String(router.state.historyAction)).toBe("REPLACE");
-    expect(await sent()).toEqual([
-      expect.objectContaining({
-        name: "local_cpu_match_started",
-        cpuLevel: 1,
-        entry: "top_button",
-      }),
     ]);
   } finally {
     random.mockRestore();

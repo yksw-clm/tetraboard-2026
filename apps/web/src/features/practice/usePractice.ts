@@ -13,6 +13,7 @@ import { roomSounds, useSoundEffects } from "../../shared/soundEffects";
 import type { CpuActionRequest } from "./cpuActionRequest";
 import { CpuChunkLoadError } from "./cpuClient";
 import { practiceStartedEvent } from "./practiceAnalytics";
+import { savePracticeOptions } from "./practicePreferences";
 import type { PracticeViewProps } from "./practiceViews";
 
 type CpuLevel = 1 | 2;
@@ -120,7 +121,7 @@ function reportMatchEnd<Match extends MatchPosition>(
 }
 
 export function usePractice<Match extends MatchPosition, Action>(
-  { resume, entry = "direct" }: PracticeViewProps,
+  { resume, entry = "direct", level = 1, mode = "singles" }: PracticeViewProps,
   progression: Progression<Match, Action>,
   { readPracticeMatch, savePracticeMatch, clearPracticeMatch }: Storage<Match>,
   makeCpuClient: () => CpuClient<NoInfer<Match>, Action>,
@@ -135,7 +136,7 @@ export function usePractice<Match extends MatchPosition, Action>(
     selfRank,
   } = progression;
   const [match, setMatch] = useState(() =>
-    resume ? null : startMatch(createPracticeMatch, 1, "singles", entry),
+    resume ? null : startMatch(createPracticeMatch, level, mode, entry),
   );
   const report = useRef<{ matchId: string; ended: boolean } | null>(null);
   const [restoreFailed, setRestoreFailed] = useState(false);
@@ -159,10 +160,10 @@ export function usePractice<Match extends MatchPosition, Action>(
         };
       }
       setRestoreFailed(failed);
-      setMatch(match ?? startMatch(createPracticeMatch, 1, "singles", entry));
+      setMatch(match ?? startMatch(createPracticeMatch, level, mode, entry));
     });
     return () => controller.abort();
-  }, [createPracticeMatch, entry, readPracticeMatch, resume]);
+  }, [createPracticeMatch, entry, level, mode, readPracticeMatch, resume]);
 
   useLayoutEffect(() => {
     if (!match || leaving) return;
@@ -271,6 +272,7 @@ export function usePractice<Match extends MatchPosition, Action>(
     },
     start(level: CpuLevel, mode: RoomMode, entry: "rematch" | "restart") {
       reportMatchEnd(match, report.current, progression, "restart");
+      savePracticeOptions(match.game, { level, mode });
       setRestoreFailed(false);
       setCpuFailure(null);
       setMatch(startMatch(createPracticeMatch, level, mode, entry));

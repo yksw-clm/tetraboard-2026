@@ -39,7 +39,7 @@ const entry = {
 
 function mountEntry(
   user: AccountProfile | null,
-  intent: "create" | "quick" | "join",
+  intent: "create" | "join",
   loader = roomLoader,
   { roomElement, withRoomName }: { roomElement?: ReactElement; withRoomName?: boolean } = {},
 ) {
@@ -120,7 +120,7 @@ test("初回ゲストは Cookie の読み戻しを含む HTTP 4 回でルーム�
 
 test.each([
   { label: "設定済みゲスト", user: guestProfile(), intent: "create" },
-  { label: "登録者", user: profile, intent: "quick" },
+  { label: "登録者", user: profile, intent: "create" },
 ] as const)(
   "$label の $intent はセッション確認と作成の HTTP 2 回で進む",
   async ({ user, intent }) => {
@@ -133,7 +133,7 @@ test.each([
       ["POST", "/api/rooms?snapshot=1"],
     ]);
     expect(JSON.parse(String(requests[1]!.init.body))).toMatchObject({
-      quickPlay: intent === "quick",
+      quickPlay: false,
     });
     expect(JSON.parse(String(requests[1]!.init.body))).not.toHaveProperty("name");
     requests[1]!.respond(entry, 201);
@@ -392,9 +392,9 @@ function AccountLobby({ join = false, instanceId }: { join?: boolean; instanceId
       <button
         type="button"
         disabled={entry.isSubmitting !== null}
-        onClick={() => void entry.submitRoom(join ? "join" : "quick", room.id, instanceId)}
+        onClick={() => void entry.submitRoom(join ? "join" : "create", room.id, instanceId)}
       >
-        {join ? "参加する" : "CPUと遊ぶ"}
+        {join ? "参加する" : "ルームを作る"}
       </button>
       <button
         type="button"
@@ -429,13 +429,13 @@ function EntryRoom() {
 }
 
 async function mountAccountEntry({
-  entryPoint = "quick",
+  entryPoint = "create",
   otherLoader,
   user = entryUser,
   headers = sessionHeaders,
   instanceId,
 }: {
-  entryPoint?: "friend" | "quick" | "lobby-join" | "invitation";
+  entryPoint?: "friend" | "create" | "lobby-join" | "invitation";
   otherLoader?: () => Promise<null>;
   user?: AccountProfile;
   headers?: Record<string, string>;
@@ -470,13 +470,13 @@ async function mountAccountEntry({
   const view = render(<RouterProvider router={router} />);
   accountSessions()[0]!.respond({ user }, 200, headers);
   await flush();
-  if (entryPoint !== "friend") press(view, entryPoint === "quick" ? "CPUと遊ぶ" : "参加する");
+  if (entryPoint !== "friend") press(view, entryPoint === "create" ? "ルームを作る" : "参加する");
   expect(accountSessions()).toHaveLength(2);
   return { router, view };
 }
 
 const roomEntryFailureRequests = [
-  { entryPoint: "quick", request: "作成POST" },
+  { entryPoint: "create", request: "作成POST" },
   { entryPoint: "lobby-join", request: "ロビー取得GET" },
   { entryPoint: "lobby-join", request: "ロビー参加POST" },
   { entryPoint: "invitation", request: "招待取得GET" },
@@ -499,15 +499,15 @@ test.each(
     });
     const initialPath = router.state.location.pathname;
     const invitation = entryPoint === "invitation";
-    const quick = entryPoint === "quick";
+    const create = entryPoint === "create";
     const getRoom = () =>
       requests.findLast(({ url }) => url === `/api${roomPath}?stamps=1&eliminatedHands=1`)!;
     const posts = () =>
       requests.filter(
         ({ url }) =>
-          url === (quick ? "/api/rooms?snapshot=1" : `/api${roomPath}/players?snapshot=1`),
+          url === (create ? "/api/rooms?snapshot=1" : `/api${roomPath}/players?snapshot=1`),
       );
-    const message = quick
+    const message = create
       ? "ルームを作成できませんでした。通信を確認して、もう一度お試しください。"
       : "ルームに参加できませんでした。通信を確認して、もう一度お試しください。";
     accountSessions()[1]!.respond({ user: entryUser }, 200, sessionHeaders);
@@ -537,14 +537,14 @@ test.each(
     expect(router.state.location.pathname).toBe(initialPath);
     expect(posts()).toHaveLength(roomReadFails ? 0 : 1);
 
-    press(view, quick ? "CPUと遊ぶ" : "参加する");
+    press(view, create ? "ルームを作る" : "参加する");
     accountSessions()[3]!.respond({ user: entryUser }, 200, sessionHeaders);
     await flush();
     if (invitation || roomReadFails) {
       getRoom().respond(snapshot);
       await flush();
     }
-    const member = quick
+    const member = create
       ? currentMembership
       : { ...currentMembership, playerId: room.players[1]!.id, role: "player" as const };
     posts()
@@ -604,7 +604,7 @@ test.each(["別セッションの確定待ち", "別セッションへの切替�
 );
 
 test.each([
-  { label: "CPU待機室", entryPoint: "quick", existing: null, expected: null },
+  { label: "ルーム作成", entryPoint: "create", existing: null, expected: null },
   { label: "友達と遊ぶ", entryPoint: "friend", existing: null, expected: token },
   {
     label: "友達と遊ぶ・保存済みの別トークン",
@@ -712,7 +712,7 @@ const focusAccounts = [
   { label: "ゲスト", user: guestEntryUser, headers: guestSessionHeaders },
 ] as const;
 const focusEntryCases = focusAccounts.flatMap((account) =>
-  (["quick", "lobby-join", "invitation"] as const).flatMap((entryPoint) =>
+  (["create", "lobby-join", "invitation"] as const).flatMap((entryPoint) =>
     (["GET", "POST"] as const).flatMap((phase) =>
       [true, false].map((entryFirst) => ({ ...account, entryPoint, phase, entryFirst })),
     ),
@@ -724,7 +724,7 @@ test.each(focusEntryCases)(
   async ({ user, headers, entryPoint, phase, entryFirst }) => {
     const { router, view } = await mountAccountEntry({ entryPoint, user, headers });
     const preflight = accountSessions()[1]!;
-    const join = entryPoint !== "quick";
+    const join = entryPoint !== "create";
     const posts = () =>
       requests.filter(
         ({ url }) =>

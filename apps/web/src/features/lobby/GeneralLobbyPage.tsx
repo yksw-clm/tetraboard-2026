@@ -10,7 +10,6 @@ import { useAccount } from "../account/useAccount";
 import { LobbyFooter } from "./LobbyFooter";
 import { LobbyGameListHeading } from "./LobbyGameListHeading";
 import { LobbyGameGrid } from "./LobbyGameGrid";
-import { LocalCpuMatchLink } from "./LocalCpuMatchLink";
 import { AppDialog } from "../../shared/ui/AppDialog";
 import { GeneralLobbyRooms } from "./GeneralLobbyRooms";
 import { useGeneralLobbyRooms } from "./useGeneralLobbyRooms";
@@ -77,7 +76,6 @@ export function GeneralLobbyPage() {
         <main
           className={`${appPageWidthClasses} mx-auto flex flex-col gap-[22px] px-6 py-6 [@media(max-width:767px)]:px-4`}
         >
-          <LocalCpuMatchLink />
           <div className="flex items-center gap-4">
             <span
               aria-hidden="true"
@@ -162,7 +160,6 @@ export function GeneralLobbyPage() {
           onNameChange={entry.setName}
           onRoomCodeChange={entry.setRoomCode}
           onModeChange={entry.setMode}
-          onCpuLevelChange={entry.setCpuLevel}
           onTimeControlChange={entry.setTimeControl}
           onClose={() => setSelected(null)}
           onSubmit={(avatarPresetId) =>
