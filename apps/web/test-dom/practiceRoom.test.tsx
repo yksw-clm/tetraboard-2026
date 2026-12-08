@@ -116,7 +116,10 @@ test("ロビーから選択した条件で新しい対局を計測し、再戦�
   const setup = await mount(gameCatalog[game].lobbyPath);
   try {
     const { view, router } = setup;
-    press(view, "CPUと遊ぶ");
+    await act(async () => {
+      press(view, "CPUと遊ぶ");
+      await import("../src/features/lobby/PracticeLevelDialog");
+    });
     act(() => {
       dialog().querySelector<HTMLInputElement>('input[name="mode"][value="doubles"]')!.click();
       dialog().querySelector<HTMLInputElement>('input[name="cpu-level"][value="2"]')!.click();

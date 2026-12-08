@@ -20,6 +20,13 @@ function open(view: HTMLElement, title: string) {
   act(() => button.click());
 }
 
+async function openRoomCreation(view: HTMLElement) {
+  await act(async () => {
+    open(view, "公開ルームを作る");
+    await import("../src/features/lobby/RoomEntryDialog");
+  });
+}
+
 function roomNameField(dialog: HTMLElement) {
   return [...dialog.querySelectorAll("input")].find(
     (input) => input.labels?.[0]?.textContent === "ルーム名",
@@ -148,8 +155,7 @@ test("通常作成では初期値と入力した名前を検証し、エラー�
   }
   const user = { ...profile, name: "tetra.jp" };
   const view = render(wrap(user)(<Probe />));
-  open(view, "公開ルームを作る");
-  await flush();
+  await openRoomCreation(view);
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
   const field = roomNameField(dialog);
   expect(field.value).toBe("tetra.jpの部屋");
@@ -205,7 +211,7 @@ test("作成ダイアログを閉じてもルーム名の下書きは残り、�
     </AccountContext>,
   );
   const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
-  open(view, "公開ルームを作る");
+  await openRoomCreation(view);
   enter(roomNameField(dialog()), "  入力途中の名前  ");
   act(() => dialog().querySelector<HTMLButtonElement>('[aria-label="閉じる"]')!.click());
   open(view, "公開ルームを作る");
@@ -253,8 +259,7 @@ test("アカウント確認後にゲストのプロフィール名を使い、�
   );
   const view = render(page(true));
   const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
-  open(view, "公開ルームを作る");
-  await flush();
+  await openRoomCreation(view);
   expect(roomNameField(dialog()).value).toBe("");
   rerender(view, page(false));
   expect(dialog().querySelector("#nickname")).toBeNull();
@@ -279,8 +284,7 @@ async function openCreationWithAccount(user: AccountProfile | null) {
   const view = render(<RouterProvider router={router} />);
   requests.find(({ url }) => url === "/api/account/session")!.respond({ user });
   await flush();
-  open(view, "公開ルームを作る");
-  await flush();
+  await openRoomCreation(view);
   return document.querySelector<HTMLElement>('[role="dialog"]')!;
 }
 
