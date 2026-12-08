@@ -166,9 +166,9 @@ test.each([
     path: "/games/four-shogi",
     html: renderPublicLobby(template, "four-shogi", lobbyBoardSources),
     game: "four-shogi",
-    title: "四人将棋（4人将棋）を無料でオンライン対戦｜登録不要・毎週大会 | TetraBoard",
+    title: "四人将棋（4人将棋）をブラウザで無料対戦｜登録不要 | TetraBoard",
     description:
-      "四人将棋（4人将棋）をブラウザで無料対戦。登録・インストール不要で、CPU戦も友達との対局もすぐ遊べます。シングルス・ダブルスに対応。毎週土曜の夜に大会を開いていて、対局の棋譜も見られます。",
+      "9×9の盤を4人で囲む将棋、四人将棋（4人将棋）。ルールを図で確かめて、そのままブラウザで遊べます。無料・登録不要で、CPU戦も友達との対局もすぐ始められ、シングルス・ダブルスに対応。毎週土曜の夜には大会を開いています。",
   },
   {
     path: "/games/gomoku",
@@ -358,7 +358,7 @@ test("サイトマップは総合と6ゲームのロビー、四人将棋のル�
     ["https://tetraboard.net/how-to-play", "2026-12-02"],
     ...gameIds.map((game) => [
       `https://tetraboard.net${gameCatalog[game].lobbyPath}`,
-      game === "four-shogi" ? "2026-11-24" : lobbyMetadata[game].lastModified,
+      game === "four-shogi" ? "2026-12-07" : lobbyMetadata[game].lastModified,
     ]),
   ]) {
     expect(lastModified!).toMatch(/^\d{4}-\d{2}-\d{2}$/);
