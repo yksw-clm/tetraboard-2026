@@ -18,6 +18,7 @@ function visibility(value: DocumentVisibilityState) {
 }
 
 afterEach(() => {
+  act(() => window.dispatchEvent(new Event("pagehide")));
   if (visibilityProperty) Object.defineProperty(document, "visibilityState", visibilityProperty);
   else Reflect.deleteProperty(document, "visibilityState");
 });
@@ -152,11 +153,58 @@ test("StrictModeと再接続、世代切替、明示更新、アンマウント�
     const refreshed = hook.current.src!;
     expect(refreshed).toStartWith("blob:");
     hook.unmount();
+    expect(revoke.mock.calls).toEqual([[original], [reconnected], [swapped]]);
+    clock.advance(60_000);
     expect(revoke.mock.calls).toEqual([[original], [reconnected], [swapped], [refreshed]]);
   } finally {
     revoke.mockRestore();
   }
 });
+
+test("同じタブで60秒以内は再描画直後から画像を使い、期限と公開終了で破棄する", async () => {
+  const revoke = spyOn(URL, "revokeObjectURL");
+  try {
+    const firstVisit = mount();
+    await deliverImage();
+    const src = firstVisit.current.src!;
+    firstVisit.unmount();
+    clock.advance(59_999);
+
+    const secondVisit = mount();
+    expect(secondVisit.current.src).toBe(src);
+    expect(metadata()).toHaveLength(2);
+    expect(files()).toHaveLength(1);
+    clock.advance(1);
+    expect(secondVisit.current.src).toBeUndefined();
+    expect(revoke).toHaveBeenCalledWith(src);
+    secondVisit.unmount();
+
+    const thirdVisit = mount();
+    expect(thirdVisit.current.src).toBeUndefined();
+    await deliverImage();
+    const refreshed = thirdVisit.current.src!;
+    thirdVisit.unmount();
+    const fourthVisit = mount();
+    expect(fourthVisit.current.src).toBe(refreshed);
+    metadata().at(-1)!.respond({ imageUrl: null });
+    await flush();
+    expect(fourthVisit.current.src).toBeUndefined();
+    expect(revoke).toHaveBeenCalledWith(refreshed);
+  } finally {
+    revoke.mockRestore();
+  }
+});
+
+test.each(["offline", "pagehide"])(
+  "画面を離れた間の %s で再訪用の画像を破棄する",
+  async (event) => {
+    const visit = mount();
+    await deliverImage();
+    visit.unmount();
+    act(() => window.dispatchEvent(new Event(event)));
+    expect(mount().current.src).toBeUndefined();
+  },
+);
 
 test("画像応答の本文を読み込み中に非表示化した場合は遅着でURLを作らない", async () => {
   const originalFetch = fetch;

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { createMemoryRouter, NavigationType, RouterProvider } from "react-router";
 import { type GameId, gameCatalog, gameIds } from "@tetraboard/protocol/games";
 import { type MatchSummary } from "@tetraboard/protocol";
@@ -150,6 +150,8 @@ function open(initialEntry = pagePath, sameUrlLink = false) {
 
 const backButton = (view: HTMLElement) =>
   [...view.querySelectorAll("main button")].find((button) => button.textContent === "戻る");
+
+afterEach(() => act(() => window.dispatchEvent(new Event("pagehide"))));
 
 test("公開本文のバッジをお気に入りの後ろに置き、更新と失効、別プロフィールの遅着を扱う", async () => {
   const { view, router } = open(usernamePath);
@@ -1228,6 +1230,64 @@ test("公開ヘッダーを再照合し、同じ版の再転送を避けて60秒
   expect(header()).toBeNull();
   expect(files()).toHaveLength(1);
   expect(view.querySelector("h1")?.textContent).toBe("公開プレイヤー");
+});
+
+test("公開ヘッダーの印はタブ内に持ち、再訪時はプロフィールと公開可否を並行して確かめる", async () => {
+  const path = "/users/@header_player";
+  const owner = { ...player("four-reversi"), username: "header_player" };
+  const { view, router } = open(path);
+  const metadataUrl = `/api${pagePath}/header`;
+  const imageUrl = `${metadataUrl}/30000000-0000-4000-8000-000000000003`;
+  const metadata = () => requests.filter(({ url }) => url === metadataUrl);
+  const files = () => requests.filter(({ url }) => url === imageUrl);
+  const header = () => view.querySelector<HTMLImageElement>('[alt="プロフィールのヘッダー画像"]');
+  const frame = () =>
+    [...view.querySelectorAll('main [aria-hidden="true"]')].find((el) =>
+      el.classList.contains("aspect-[4/1]"),
+    );
+  session().respond({ user: null });
+  await flush();
+  expect(frame()).toBeUndefined();
+  expect(metadata()).toHaveLength(0);
+  profiles()[0]!.respond(owner);
+  await flush();
+  metadata()[0]!.respond({ imageUrl });
+  await flush();
+  files()[0]!.respond("image", 200, { "Content-Type": "image/webp" });
+  await flush();
+  const src = header()?.src;
+  expect(src).toStartWith("blob:");
+  act(() => header()?.dispatchEvent(new Event("load")));
+  expect(localStorage.getItem(`tetraboard:profile-header:${playerId}`)).toBeNull();
+
+  await act(async () => {
+    await router.navigate("/lobby");
+  });
+  await act(async () => {
+    await router.navigate(path);
+  });
+  expect(frame()).toBeDefined();
+  expect(header()).toBeNull();
+  expect(profiles()).toHaveLength(2);
+  expect(metadata()).toHaveLength(2);
+  profiles()[1]!.respond(owner);
+  await flush();
+  expect(header()?.src).toBe(src);
+  expect(frame()).toBeUndefined();
+  expect(files()).toHaveLength(1);
+  metadata()[1]!.respond({ imageUrl: null });
+  await flush();
+  expect(header()).toBeNull();
+  expect(frame()).toBeUndefined();
+
+  await act(async () => {
+    await router.navigate("/lobby");
+  });
+  await act(async () => {
+    await router.navigate(path);
+  });
+  expect(frame()).toBeUndefined();
+  expect(metadata()).toHaveLength(2);
 });
 
 test("公開プロフィールが切り替わると前の画像の遅着を破棄する", async () => {
