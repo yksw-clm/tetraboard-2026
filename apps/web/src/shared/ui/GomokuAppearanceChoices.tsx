@@ -1,8 +1,10 @@
-import { Label, RadioGroup } from "@heroui/react";
 import { useId } from "react";
 import { gomokuAppearanceIds, isGomokuAppearanceId } from "../gomokuAppearance";
 import { gomokuPalettes, type GomokuAppearance } from "../gomokuPalettes";
-import { AppRadio } from "./AppRadio";
+import {
+  BoardAppearanceRadioGroup,
+  type BoardAppearanceSelectionProps,
+} from "./BoardAppearanceRadioGroup";
 import { GomokuBoardSvg, GomokuStone, gomokuGridStart } from "./GomokuBoardSvg";
 
 const previewStones = [
@@ -18,7 +20,7 @@ function GomokuAppearancePreview({ palette }: { palette: GomokuAppearance }) {
     <GomokuBoardSvg
       palette={palette}
       idPrefix={idPrefix}
-      className="size-12 rounded-md"
+      className="size-full"
       viewBox="5.6 5.6 5 5"
     >
       {previewStones.map(({ color, x, y }) => (
@@ -35,43 +37,20 @@ function GomokuAppearancePreview({ palette }: { palette: GomokuAppearance }) {
   );
 }
 
-export function GomokuAppearanceChoices({
+export default function GomokuAppearanceChoices({
   selected,
   onSelect,
-}: {
-  selected: string;
-  onSelect: (value: string) => void;
-}) {
+}: BoardAppearanceSelectionProps) {
   return (
-    <RadioGroup
-      orientation="horizontal"
-      className="flex-col gap-2 border-t border-line pt-3"
-      value={isGomokuAppearanceId(selected) ? selected : "classic"}
-      onChange={(value) => {
+    <BoardAppearanceRadioGroup
+      heading="五目並べの盤と石"
+      ids={gomokuAppearanceIds}
+      label={(id) => gomokuPalettes[id].label}
+      preview={(id) => <GomokuAppearancePreview palette={gomokuPalettes[id]} />}
+      selected={isGomokuAppearanceId(selected) ? selected : "classic"}
+      onSelect={(value) => {
         if (isGomokuAppearanceId(value)) onSelect(value);
       }}
-    >
-      <Label className="text-sm text-ink font-[650]">五目並べの盤と石</Label>
-      <div className="grid grid-cols-3 gap-2">
-        {gomokuAppearanceIds.map((id) => {
-          const palette = gomokuPalettes[id];
-          return (
-            <AppRadio key={id} value={id} aria-label={palette.label} className="min-w-0">
-              <AppRadio.Content className="w-full flex-col gap-1 rounded-control py-1 text-xs">
-                <GomokuAppearancePreview palette={palette} />
-                <span className="flex items-center gap-1">
-                  <AppRadio.Control>
-                    <AppRadio.Indicator />
-                  </AppRadio.Control>
-                  {palette.label}
-                </span>
-              </AppRadio.Content>
-            </AppRadio>
-          );
-        })}
-      </div>
-    </RadioGroup>
+    />
   );
 }
-
-export default GomokuAppearanceChoices;

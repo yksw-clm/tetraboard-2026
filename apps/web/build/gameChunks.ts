@@ -170,15 +170,23 @@ export function gameChunks(): Plugin {
       ) {
         this.error("GomokuBoard must contain its SVG and palettes without a separate stylesheet");
       }
-      const gomokuChoices = chunks.find((chunk) =>
-        Object.keys(chunk.modules).some((id) => id.endsWith("/GomokuAppearanceChoices.tsx")),
+      const appearanceChoices = chunks.find((chunk) =>
+        chunk.facadeModuleId?.endsWith("/BoardAppearanceChoiceGroups.tsx"),
       );
       if (
-        gomokuChoices &&
-        (!gomokuChoices.isDynamicEntry ||
-          chunks.some((chunk) => chunk.imports.includes(gomokuChoices.fileName)))
+        !appearanceChoices?.isDynamicEntry ||
+        chunks.some((chunk) => chunk.imports.includes(appearanceChoices.fileName)) ||
+        ![
+          "BoardAppearanceRadioGroup",
+          "GomokuAppearanceChoices",
+          "ReversiAppearanceChoices",
+          "ShogiAppearanceChoices",
+          "ShogiAppearancePreviews",
+        ].every((component) =>
+          Object.keys(appearanceChoices.modules).some((id) => id.endsWith(`/${component}.tsx`)),
+        )
       ) {
-        this.error("The Gomoku appearance choices must be a lazy entry");
+        this.error("Board appearance choices and previews must share one lazy entry");
       }
       // ロビー自体も遅延読み込みされるため、各ページの静的依存まで調べます。
       const lobbyModules = chunks

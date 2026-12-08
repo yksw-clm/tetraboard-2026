@@ -76,7 +76,7 @@ test.each(["gomoku", "four-gomoku"] as const)(
         firstPaidAt: null,
         viewerRef,
       });
-      await import("../src/shared/ui/GomokuAppearanceChoices");
+      await import("../src/shared/ui/BoardAppearanceChoiceGroups");
     });
     await flush();
     expect(face()).toBe("#c7ded1");

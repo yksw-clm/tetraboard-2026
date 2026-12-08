@@ -316,54 +316,32 @@ test.each(["ゲスト", "未ログイン", "本人未確認"])(
 );
 
 test.each(["404", "遅着"])(
-  "五目の選択欄が保留の共通ヘッダーで将棋・リバーシを保存でき、%s 後も設定とフォーカスを保つ",
+  "共通ヘッダーの選択欄は一括で読み込み、%s 後も設定とフォーカスを保つ",
   async (outcome) => {
     const pending =
-      Promise.withResolvers<typeof import("../src/shared/ui/GomokuAppearanceChoices")>();
-    const loadGomoku = mock(() => pending.promise);
-    const original = boardAppearanceChoices.gomoku;
-    boardAppearanceChoices.gomoku = lazyBoardAppearanceChoices(loadGomoku);
+      Promise.withResolvers<typeof import("../src/shared/ui/BoardAppearanceChoiceGroups")>();
+    const loadChoices = mock(() => pending.promise);
+    const original = boardAppearanceChoices.Content;
+    boardAppearanceChoices.Content = lazyBoardAppearanceChoices(loadChoices);
     try {
       const key = appearanceSettingsKey(user.profileId!);
       const view = render(account(<AppHeader homeTo="/" homeLabel="ロビー" />));
       expect(reads()).toHaveLength(0);
-      expect(loadGomoku).not.toHaveBeenCalled();
+      expect(loadChoices).not.toHaveBeenCalled();
       open(view);
       await act(async () => {
         await import("../src/shared/ui/BoardAppearanceSetting");
       });
       expect(radios()).toHaveLength(0);
       expectStorageScope(false);
-      expect(loadGomoku).not.toHaveBeenCalled();
+      expect(loadChoices).not.toHaveBeenCalled();
       expect(reads()).toHaveLength(1);
 
-      await act(async () => {
-        reads()[0]!.respond(membership());
-        await Promise.all([
-          import("../src/shared/ui/ShogiAppearanceChoices"),
-          import("../src/shared/ui/ReversiAppearanceChoices"),
-        ]);
-      });
+      reads()[0]!.respond(membership());
       await settle();
-      expect(loadGomoku).toHaveBeenCalledTimes(1);
-      const ready = radios();
-      expect(ready.map((radio) => radio.getAttribute("aria-label"))).toEqual([
-        "標準",
-        "二文字",
-        "ダーク",
-        "標準",
-        "ウォールナット",
-        "スレート",
-      ]);
-      expectStorageScope(true);
-      expect(ready[1].checked).toBe(true);
-      for (const radio of [ready[1], ready[3]]) {
-        act(() => {
-          radio.focus();
-          radio.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-        });
-      }
-      expect(localStorage.getItem(key)).toBe('{"shogi":"dark","reversi":"walnut"}');
+      expect(loadChoices).toHaveBeenCalledTimes(1);
+      expect(radios()).toHaveLength(0);
+      expectStorageScope(false);
       const switches = [
         ...document.querySelectorAll<HTMLInputElement>('[role="dialog"] [role="switch"]'),
       ];
@@ -373,29 +351,73 @@ test.each(["404", "遅着"])(
         act(() => control.click());
         expect(control.checked).toBe(false);
       }
-      act(() => ready[4].focus());
+      act(() => switches[2].focus());
 
       await act(async () => {
         if (outcome === "404") pending.reject(new Error("404"));
-        else pending.resolve(await import("../src/shared/ui/GomokuAppearanceChoices"));
+        else pending.resolve(await import("../src/shared/ui/BoardAppearanceChoiceGroups"));
       });
-      expect(radios()).toHaveLength(outcome === "404" ? 6 : 9);
-      expect(radios()[4]).toBe(ready[4]);
-      expect(document.activeElement).toBe(ready[4]);
-      expect(ready[2].checked).toBe(true);
-      expect(ready[4].checked).toBe(true);
-      expectStorageScope(true);
+      await settle();
+      const ready = radios();
+      expect(ready).toHaveLength(outcome === "404" ? 0 : 9);
+      expect(document.activeElement).toBe(switches[2]);
+      expectStorageScope(outcome !== "404");
       expect(switches.every((control) => !control.checked)).toBe(true);
       expect(reads()).toHaveLength(1);
-      expect(localStorage.getItem(key)).toBe('{"shogi":"dark","reversi":"walnut"}');
-      expect(load.mock.calls.map(([id]) => id)).toEqual(["futamoji", "dark"]);
+
+      if (outcome === "遅着") {
+        const groups = document.querySelectorAll('[role="dialog"] [role="radiogroup"]');
+        expect(groups).toHaveLength(3);
+        const cases = [
+          { heading: "将棋の盤と駒", labels: ["標準", "二文字", "ダーク"] },
+          { heading: "リバーシの盤と石", labels: ["標準", "ウォールナット", "スレート"] },
+          { heading: "五目並べの盤と石", labels: ["標準", "青磁", "夜藍"] },
+        ];
+        for (const [index, group] of [...groups].entries()) {
+          const [heading, grid] = group.children;
+          expect(group.getAttribute("aria-labelledby")).toBe(heading.id);
+          expect(heading.textContent).toBe(cases[index].heading);
+          expect(grid.children).toHaveLength(3);
+          for (const [option, radio] of [...grid.children].entries()) {
+            const name = cases[index].labels[option];
+            expect(radio.querySelector("input")?.getAttribute("aria-label")).toBe(name);
+            const content = radio.querySelector('[data-slot="radio-content"]')!;
+            const preview = content.querySelector(":scope > [aria-hidden=true]")!;
+            const caption = preview.nextElementSibling!;
+            const [control, label] = caption.children;
+            expect(preview.children).toHaveLength(1);
+            expect(control.getAttribute("data-slot")).toBe("radio-control");
+            expect(label.textContent).toBe(name);
+          }
+        }
+
+        for (const radio of [ready[1], ready[3], ready[6]]) {
+          expect(radio.checked).toBe(true);
+          act(() => {
+            radio.focus();
+            radio.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+          });
+        }
+        expect(ready.filter((radio) => radio.checked).map((radio) => radio.value)).toEqual([
+          "dark",
+          "walnut",
+          "celadon",
+        ]);
+        expect(localStorage.getItem(key)).toBe(
+          '{"shogi":"dark","reversi":"walnut","gomoku":"celadon"}',
+        );
+        await settle();
+        expect(load.mock.calls.map(([id]) => id)).toEqual(["futamoji", "dark"]);
+      } else {
+        expect(localStorage.getItem(key)).toBe('{"shogi":"futamoji"}');
+      }
 
       act(() => document.querySelector<HTMLButtonElement>('[aria-label="閉じる"]')!.click());
       clock.advance(500);
       await flush();
       expect(document.activeElement).toBe(view.querySelector('[aria-label="表示・サウンド設定"]'));
     } finally {
-      boardAppearanceChoices.gomoku = original;
+      boardAppearanceChoices.Content = original;
     }
   },
 );
@@ -404,10 +426,10 @@ test.each(["ルーム", "保存棋譜"])(
   "%s の選択欄が保留の間は共通の保存案内を表示する",
   async (page) => {
     const pending =
-      Promise.withResolvers<typeof import("../src/shared/ui/ShogiAppearanceChoices")>();
+      Promise.withResolvers<typeof import("../src/shared/ui/BoardAppearanceChoiceGroups")>();
     const loadChoices = mock(() => pending.promise);
-    const original = boardAppearanceChoices.shogi;
-    boardAppearanceChoices.shogi = lazyBoardAppearanceChoices(loadChoices);
+    const original = boardAppearanceChoices.Content;
+    boardAppearanceChoices.Content = lazyBoardAppearanceChoices(loadChoices);
     try {
       const match = standardSavedRound().match;
       const replay = page === "保存棋譜";
@@ -445,7 +467,7 @@ test.each(["ルーム", "保存棋譜"])(
       expect(document.querySelectorAll('[role="dialog"] [role="switch"]')).toHaveLength(3);
       expect(reads()).toHaveLength(1);
     } finally {
-      boardAppearanceChoices.shogi = original;
+      boardAppearanceChoices.Content = original;
     }
   },
 );

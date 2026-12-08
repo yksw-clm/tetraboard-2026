@@ -693,7 +693,7 @@ test("五目並べの公開棋譜では会員資格を確認し、五目並べ�
 
   qualify();
   await act(async () => {
-    await import("../src/shared/ui/GomokuAppearanceChoices");
+    await import("../src/shared/ui/BoardAppearanceChoiceGroups");
   });
   await flush();
   const dialog = document.querySelector('[role="dialog"]')!;
