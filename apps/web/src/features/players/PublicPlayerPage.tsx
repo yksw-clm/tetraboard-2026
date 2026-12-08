@@ -1,4 +1,5 @@
 import { ProfileHeaderImage } from "../profileHeader/ProfileHeaderImage";
+import { rememberedPublicHeader } from "../profileHeader/profileHeaderCache";
 import { useProfileHeader, useProfileHeaderSession } from "../profileHeader/useProfileHeader";
 import { SupporterBadge } from "../supporter/SupporterBadge";
 import { usePublicSupporterBadge } from "../supporter/supporterBadges";
@@ -211,10 +212,20 @@ function PublicPlayerContent({
   const waitingForViewer =
     headerSession.historyPending ||
     (user && !user.isGuest && (loading || error) && !headerSession.checking);
-  const { src: headerImage } = useProfileHeader(
-    leaving || waitingForViewer ? null : playerProfileId,
+  const rememberedHeaderId =
+    profile.result.status === "loading" ? rememberedPublicHeader(location.pathname) : undefined;
+  const canUseRememberedHeader =
+    rememberedHeaderId &&
+    rememberedHeaderId !== user?.profileId &&
+    (!expectedProfileId || expectedProfileId === rememberedHeaderId);
+  // 再訪時は公開プロフィールの照会と並行し、同じプロフィールと分かってから画像を出します。
+  const header = useProfileHeader(
+    leaving || waitingForViewer
+      ? null
+      : (playerProfileId ?? (canUseRememberedHeader ? rememberedHeaderId : null)),
     `${identityGeneration ?? ""}:${headerSession.session?.viewerRef ?? sessionViewerRef ?? ""}:${headerSession.revision}`,
     headerSession.session ? headerSession.checking : undefined,
+    location.pathname,
   );
   const badgeMonths = usePublicSupporterBadge(
     leaving ? null : playerProfileId,
@@ -265,7 +276,12 @@ function PublicPlayerContent({
     <>
       {!checkingOwnProfile && backButton}
       <AppCard>
-        <ProfileHeaderImage src={headerImage} />
+        <ProfileHeaderImage
+          src={playerProfileId ? header.src : undefined}
+          reserve={header.reserve || Boolean(!playerProfileId && header.src)}
+          onLoad={header.onLoad}
+          onError={header.onError}
+        />
         <PlayerIdentity
           profile={player}
           winsProfileId={player?.profileId ?? confirmedWinsProfileId}

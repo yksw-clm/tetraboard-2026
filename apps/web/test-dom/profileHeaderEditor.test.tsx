@@ -3,7 +3,7 @@ import {
   profileHeaderMetadataUrl,
   profileHeaderOperationIssuedAt,
 } from "@tetraboard/protocol/profile-header";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, mock, test } from "bun:test";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { ProfilePage } from "../src/features/account/AccountPages";
 import { AccountLayout } from "../src/features/account/AccountSession";
@@ -47,6 +47,13 @@ const headerPreview = () =>
   dialog()?.querySelector<HTMLImageElement>('img[alt="ヘッダー画像のプレビュー"]');
 const headerImage = () =>
   document.querySelector<HTMLImageElement>('[alt="プロフィールのヘッダー画像"]');
+const headerFrame = () => {
+  const firstChild = document.querySelector(
+    '[data-testid="account-profile-card"]',
+  )?.firstElementChild;
+  return firstChild?.classList.contains("aspect-[4/1]") ? firstChild : null;
+};
+const headerMark = `tetraboard:profile-header:${first.profileId}`;
 const settings = () =>
   [...(dialog()?.querySelectorAll("legend") ?? [])].find((legend) =>
     legend.textContent?.includes("ヘッダー画像"),
@@ -124,8 +131,100 @@ async function loadSavedHeader() {
 
 const originalOnline = Object.getOwnPropertyDescriptor(navigator, "onLine");
 afterEach(() => {
+  act(() => window.dispatchEvent(new Event("pagehide")));
   if (originalOnline) Object.defineProperty(navigator, "onLine", originalOnline);
   else Reflect.deleteProperty(navigator, "onLine");
+});
+
+test("本人の印で最初から4:1の枠を取り、画像に置き換えて同じタブの再訪で使う", async () => {
+  localStorage.setItem(headerMark, "1");
+  const view = render(page());
+  expect(headerImage()).toBeNull();
+  const placeholder = headerFrame();
+  expect(placeholder?.getAttribute("aria-hidden")).toBe("true");
+  metadata()[0]!.respond({ imageUrl });
+  await flush();
+  expect(headerFrame()).toBe(placeholder);
+  images()[0]!.respond("saved", 200, { "Content-Type": "image/webp" });
+  await flush();
+  const loaded = headerImage()!;
+  expect(headerFrame()).toBe(loaded);
+  expect([loaded.width, loaded.height]).toEqual([1200, 300]);
+  localStorage.removeItem(headerMark);
+  act(() => loaded.dispatchEvent(new Event("load")));
+  expect(localStorage.getItem(headerMark)).toBe("1");
+
+  rerender(view, <p>別の画面</p>);
+  rerender(view, page());
+  expect(headerImage()?.src).toBe(loaded.src);
+  expect(metadata()).toHaveLength(2);
+  expect(images()).toHaveLength(1);
+});
+
+test.each(["画像なし", "通信失敗", "画像の読み込み失敗", "15秒"])(
+  "%sで本人の枠を外し、画像なしの確認で印も消す",
+  async (result) => {
+    localStorage.setItem(headerMark, "1");
+    render(page());
+    expect(headerFrame()).not.toBeNull();
+    if (result === "画像なし") metadata()[0]!.respond({ imageUrl: null });
+    if (result === "通信失敗") metadata()[0]!.reject();
+    if (result === "画像の読み込み失敗") {
+      await loadSavedHeader();
+      act(() => headerImage()?.dispatchEvent(new Event("error")));
+    }
+    if (result === "15秒") {
+      clock.advance(14_999);
+      expect(headerFrame()).not.toBeNull();
+      clock.advance(1);
+      expect(metadata()[0]!.init.signal?.aborted).toBe(true);
+    }
+    await flush();
+    expect(headerFrame()).toBeNull();
+    expect(localStorage.getItem(headerMark)).toBe(result === "画像なし" ? null : "1");
+  },
+);
+
+test("ゲストでは保存された印を読まず、別の本人のマイページにも枠を出さない", () => {
+  localStorage.setItem(headerMark, "1");
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage")!;
+  const getItem = mock(localStorage.getItem.bind(localStorage));
+  Object.defineProperty(globalThis, "localStorage", { value: { getItem } });
+  try {
+    const view = render(page({ ...first, isGuest: true }, null));
+    expect(headerFrame()).toBeNull();
+    expect(getItem).not.toHaveBeenCalledWith(headerMark);
+    rerender(view, page(other, otherRef));
+    expect(headerFrame()).toBeNull();
+    expect(getItem).not.toHaveBeenCalledWith(headerMark);
+  } finally {
+    Object.defineProperty(globalThis, "localStorage", original);
+  }
+});
+
+test("localStorage を使えなくても画像を表示して再訪で使う", async () => {
+  const deny = () => {
+    throw new DOMException("Storage blocked", "SecurityError");
+  };
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage")!;
+  const getItem = mock(deny);
+  const setItem = mock(deny);
+  Object.defineProperty(globalThis, "localStorage", { value: { getItem, setItem } });
+  try {
+    const view = render(page());
+    expect(headerFrame()).toBeNull();
+    await loadSavedHeader();
+    const src = headerImage()?.src;
+    expect(src).toStartWith("blob:");
+    act(() => headerImage()?.dispatchEvent(new Event("load")));
+    expect(getItem).toHaveBeenCalledWith(headerMark);
+    expect(setItem).toHaveBeenCalledWith(headerMark, "1");
+    rerender(view, <p>別の画面</p>);
+    rerender(view, page());
+    expect(headerImage()?.src).toBe(src);
+  } finally {
+    Object.defineProperty(globalThis, "localStorage", original);
+  }
 });
 
 function setOnline(value: boolean) {

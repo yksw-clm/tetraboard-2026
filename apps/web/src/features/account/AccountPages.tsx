@@ -311,7 +311,14 @@ function AccountProfilePage({
               editButton={editButton}
               mobile={mobile}
               frame={avatarFrame?.frame}
-              headerImage={header.src}
+              headerImage={
+                <ProfileHeaderImage
+                  src={header.src}
+                  reserve={header.reserve}
+                  onLoad={header.onLoad}
+                  onError={header.onError}
+                />
+              }
               badgeMonths={badge.months}
             />
           </>
@@ -450,13 +457,13 @@ function AccountProfileCard({
   editButton: ReactNode;
   mobile: boolean;
   frame?: "gold";
-  headerImage?: string;
+  headerImage: ReactNode;
   badgeMonths?: number | null;
 }) {
   const { refresh } = useAccount();
   return (
     <AppCard data-testid="account-profile-card">
-      <ProfileHeaderImage src={headerImage} />
+      {headerImage}
       <div className="grid grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-x-4 [@media(max-width:650px)]:grid-cols-[64px_minmax(0,1fr)]">
         <AppAvatar
           frame={frame}

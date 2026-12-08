@@ -6,14 +6,21 @@ import {
 import { useCallback, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useAccount, type SessionFocusRecheck, type SupporterSession } from "../account/useAccount";
+import {
+  elapsed,
+  forgetDisplayedHeader,
+  hasDisplayedHeader,
+  keepCachedHeader,
+  markDisplayedHeader,
+  profileHeaderMaxAgeMs,
+  readCachedHeader,
+  takeCachedHeader,
+  type HeaderImage,
+} from "./profileHeaderCache";
 
-const maxAgeMs = 60_000;
 const refreshMs = 45_000;
 const requestTimeoutMs = 15_000;
 
-type StartedAt = { wall: number; monotonic: number };
-const elapsed = (start: StartedAt) =>
-  Math.max(Date.now() - start.wall, performance.now() - start.monotonic);
 const visible = () => document.visibilityState !== "hidden" && navigator.onLine !== false;
 
 export function useProfileHeaderSession() {
@@ -93,34 +100,71 @@ export function useProfileHeaderSession() {
 }
 
 type Page = { hidden: boolean; online: boolean };
-type HeaderImage = {
-  profileId: string;
+type HeaderResult = {
+  profileId: string | null;
   scope: string;
   page: Page;
-  versionUrl: string;
-  src: string;
-  start: StartedAt;
+  publicPath?: string;
+  image?: HeaderImage;
+  reserve: boolean;
 };
 
-export function useProfileHeader(profileId: string | null, scope: string, checking?: boolean) {
-  const [image, setImage] = useState<HeaderImage>();
+export function useProfileHeader(
+  profileId: string | null,
+  scope: string,
+  checking?: boolean,
+  publicPath?: string,
+) {
   const [page, setPage] = useState<Page>(() => ({
     hidden: false,
     online: navigator.onLine !== false,
   }));
   const available = !page.hidden && page.online;
-  const lifecycle = useRef<{ refresh: () => void; synchronize: () => void }>(null);
+  const initialResult = (): HeaderResult => ({
+    profileId,
+    scope,
+    page,
+    publicPath,
+    image: profileId && available ? readCachedHeader(profileId, scope) : undefined,
+    reserve: Boolean(profileId && available && hasDisplayedHeader(profileId, publicPath)),
+  });
+  const [result, setResult] = useState(initialResult);
+  if (
+    result.profileId !== profileId ||
+    result.scope !== scope ||
+    result.page !== page ||
+    result.publicPath !== publicPath
+  )
+    setResult(initialResult());
+
+  const lifecycle = useRef<{
+    refresh: () => void;
+    synchronize: () => void;
+    invalidate: () => void;
+    onLoad: (src: string) => void;
+    onError: (src: string) => void;
+  }>(null);
   const refresh = useCallback(() => lifecycle.current?.refresh(), []);
+  const onLoad = useCallback((src: string) => lifecycle.current?.onLoad(src), []);
+  const onError = useCallback((src: string) => lifecycle.current?.onError(src), []);
   const focusPending = useEffectEvent(() => checking === true);
   const watchesFocus = useEffectEvent(() => checking === undefined);
 
   useLayoutEffect(() => {
-    const pagehide = () => flushSync(() => setPage((current) => ({ ...current, hidden: true })));
+    const pagehide = () =>
+      flushSync(() => {
+        lifecycle.current?.invalidate();
+        setPage((current) => ({ ...current, hidden: true }));
+      });
     const pageshow = (event: PageTransitionEvent) => {
       if (event.persisted) setPage((current) => ({ ...current, hidden: false }));
     };
     const online = () => setPage((current) => ({ ...current, online: true }));
-    const offline = () => flushSync(() => setPage((current) => ({ ...current, online: false })));
+    const offline = () =>
+      flushSync(() => {
+        lifecycle.current?.invalidate();
+        setPage((current) => ({ ...current, online: false }));
+      });
     window.addEventListener("pagehide", pagehide);
     window.addEventListener("pageshow", pageshow);
     window.addEventListener("online", online);
@@ -135,20 +179,33 @@ export function useProfileHeader(profileId: string | null, scope: string, checki
 
   useLayoutEffect(() => {
     if (!profileId || !available) return;
+    const id = profileId;
     const metadataUrl = profileHeaderMetadataUrl(profileId);
-    let loaded: HeaderImage | undefined;
+    let loaded = takeCachedHeader(id, scope);
     let request: AbortController | undefined;
     let renewal: ReturnType<typeof setTimeout>;
     let timeout: ReturnType<typeof setTimeout>;
     let expiry: ReturnType<typeof setTimeout>;
 
-    function clearImage() {
+    function publish(image: HeaderImage | undefined, reserve = false) {
+      setResult((current) =>
+        current.profileId === id &&
+        current.scope === scope &&
+        current.page === page &&
+        current.publicPath === publicPath
+          ? { ...current, image, reserve }
+          : current,
+      );
+    }
+    function clearImage(reserve = false) {
       clearTimeout(expiry);
-      if (!loaded) return;
-      const previous = loaded;
+      if (loaded) URL.revokeObjectURL(loaded.src);
       loaded = undefined;
-      URL.revokeObjectURL(previous.src);
-      setImage((current) => (current === previous ? undefined : current));
+      publish(undefined, reserve);
+    }
+    function scheduleExpiry() {
+      clearTimeout(expiry);
+      if (loaded) expiry = setTimeout(clearImage, profileHeaderMaxAgeMs - elapsed(loaded.start));
     }
     function stop() {
       request?.abort();
@@ -161,11 +218,11 @@ export function useProfileHeader(profileId: string | null, scope: string, checki
       else if (!request) void check();
     }
     function refresh() {
-      clearImage();
+      clearImage(Boolean(loaded) || hasDisplayedHeader(id, publicPath));
       void check();
     }
     function onResume() {
-      if (loaded && elapsed(loaded.start) >= maxAgeMs) flushSync(clearImage);
+      if (loaded && elapsed(loaded.start) >= profileHeaderMaxAgeMs) flushSync(clearImage);
       if (!request) {
         clearTimeout(renewal);
         // visibilitychange と focus が続く復帰では、本人確認の開始を待ちます。
@@ -181,8 +238,8 @@ export function useProfileHeader(profileId: string | null, scope: string, checki
     }
     async function check() {
       stop();
-      if (!visible() || focusPending() || !profileId) return;
-      if (loaded && elapsed(loaded.start) >= maxAgeMs) clearImage();
+      if (!visible() || focusPending()) return;
+      if (loaded && elapsed(loaded.start) >= profileHeaderMaxAgeMs) clearImage();
       const start = { wall: Date.now(), monotonic: performance.now() };
       const active = new AbortController();
       request = active;
@@ -208,27 +265,28 @@ export function useProfileHeader(profileId: string | null, scope: string, checki
         if (!response.ok) throw new Error("Profile header unavailable");
         const { imageUrl } = publicProfileHeaderSchema.parse(await response.json());
         if (!withinRequestTime()) return;
-        if (!imageUrl || !imageUrl.startsWith(`${metadataUrl}/`)) {
+        if (imageUrl === null) {
+          forgetDisplayedHeader(id, publicPath);
           clearImage();
           return;
         }
-        if (loaded && elapsed(loaded.start) >= maxAgeMs) clearImage();
+        if (!imageUrl.startsWith(`${metadataUrl}/`)) throw new Error("Invalid profile header URL");
+        if (loaded && elapsed(loaded.start) >= profileHeaderMaxAgeMs) clearImage();
         let src = loaded?.versionUrl === imageUrl ? loaded.src : undefined;
         if (!src) {
-          clearImage();
+          if (loaded) clearImage(true);
           const file = await fetch(imageUrl, init);
           if (!withinRequestTime()) return;
           if (!file.ok) throw new Error("Profile header image unavailable");
           const blob = await file.blob();
           if (!withinRequestTime()) return;
           if (blob.type !== "image/webp" || blob.size === 0 || blob.size > profileHeaderImageLimit)
-            return;
+            throw new Error("Invalid profile header image");
           src = URL.createObjectURL(blob);
         }
-        clearTimeout(expiry);
-        expiry = setTimeout(clearImage, maxAgeMs - elapsed(start));
-        loaded = { profileId, scope, page, versionUrl: imageUrl, src, start };
-        setImage(loaded);
+        loaded = { versionUrl: imageUrl, src, start };
+        scheduleExpiry();
+        publish(loaded);
       } catch {
         if (current()) clearImage();
       } finally {
@@ -239,30 +297,45 @@ export function useProfileHeader(profileId: string | null, scope: string, checki
         }
       }
     }
-    lifecycle.current = { refresh, synchronize };
+    lifecycle.current = {
+      refresh,
+      synchronize,
+      invalidate: () => clearImage(),
+      onLoad: (src) => {
+        if (loaded?.src === src) markDisplayedHeader(id, publicPath);
+      },
+      onError: (src) => {
+        if (loaded?.src === src) clearImage();
+      },
+    };
+    if (loaded) {
+      scheduleExpiry();
+      publish(loaded);
+    }
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", onFocus);
     return () => {
       stop();
-      clearImage();
+      clearTimeout(expiry);
+      if (loaded) keepCachedHeader(id, scope, loaded);
       lifecycle.current = null;
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", onFocus);
     };
-  }, [profileId, scope, page, available]);
+  }, [profileId, scope, page, available, publicPath]);
 
   useLayoutEffect(() => {
     lifecycle.current?.synchronize();
-  }, [profileId, scope, page, checking]);
+  }, [profileId, scope, page, checking, publicPath]);
 
   return {
     src:
-      image?.profileId === profileId &&
-      image.scope === scope &&
-      image.page === page &&
-      elapsed(image.start) < maxAgeMs
-        ? image.src
+      result.image && elapsed(result.image.start) < profileHeaderMaxAgeMs
+        ? result.image.src
         : undefined,
+    reserve: result.reserve,
+    onLoad,
+    onError,
     available,
     refresh,
   };
