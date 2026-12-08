@@ -23,12 +23,21 @@ test("ログインは両ゲームのバッジ例とメリットを表示し、Di
   const context = JSON.parse(String(entry.init.body));
   expect(context).toEqual({ id: expect.any(String), entry: "login-page", game: null });
   entry.respond(null, 204);
-  press(view, "Discordで続ける");
-  const oauth = requests.find((request) => request.url === "/api/auth/sign-in/social")!;
-  expect(JSON.parse(String(oauth.init.body))).toEqual({ provider: "discord", analytics: context });
   const buttons = [...view.querySelectorAll("button")].filter((button) =>
     button.textContent?.includes("で続ける"),
   );
+  expect(buttons.map((button) => button.textContent)).toEqual([
+    "Googleで続ける",
+    "Discordで続ける",
+  ]);
+  expect(buttons.map((button) => button.querySelector("img")?.getAttribute("src"))).toEqual([
+    "/assets/auth/google.png",
+    "/assets/auth/discord.svg",
+  ]);
+  expect(buttons.every((button) => !button.disabled)).toBe(true);
+  press(view, "Discordで続ける");
+  const oauth = requests.find((request) => request.url === "/api/auth/sign-in/social")!;
+  expect(JSON.parse(String(oauth.init.body))).toEqual({ provider: "discord", analytics: context });
   expect(buttons.every((button) => button.disabled)).toBe(true);
   oauth.respond({ message: "Discordログインは準備中です。" }, 503);
   await flush();
