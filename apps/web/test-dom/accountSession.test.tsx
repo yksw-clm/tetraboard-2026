@@ -209,6 +209,52 @@ test("別タブの本人が異なるときだけ再確認し、非表示なら�
   }
 });
 
+test("履歴キャッシュにある間は別タブの知らせを受けず、復元後に受け直す", async () => {
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const user = { ...profile, profileId: "10000000-0000-4000-8000-000000000001" };
+  const other = { ...user, profileId: "10000000-0000-4000-8000-000000000002" };
+  render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="*" element={<p>画面</p>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user });
+  await flush();
+  act(() => window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })));
+  receiveSessionNotice(other.profileId);
+  expect(sessions()).toHaveLength(1);
+  act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+  expect(sessions()).toHaveLength(2);
+  sessions()[1]!.respond({ user });
+  await flush();
+  receiveSessionNotice(other.profileId);
+  expect(sessions()).toHaveLength(3);
+});
+
+test("確認中に届いた知らせが確認の結果と同じ本人なら、もう一度は確かめない", async () => {
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="*" element={<p>画面</p>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  const user = { ...profile, profileId: "10000000-0000-4000-8000-000000000001" };
+  receiveSessionNotice(user.profileId);
+  sessions()[0]!.respond({ user });
+  await flush();
+  expect(sessions()).toHaveLength(1);
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(sessions()).toHaveLength(1);
+});
+
 test("BroadcastChannel を使えなくても60秒後の復帰でログアウトを確認する", async () => {
   Reflect.deleteProperty(globalThis, "BroadcastChannel");
   const sessions = () => requests.filter(({ url }) => url === "/api/account/session");

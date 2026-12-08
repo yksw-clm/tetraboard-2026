@@ -53,10 +53,6 @@ function accountIdentity(user: AccountProfile | null) {
   return user?.profileId ?? user?.username ?? null;
 }
 
-function sessionProfileId(user: AccountProfile | null) {
-  return user === null ? null : user.profileId;
-}
-
 type RoomEntrySession = Readonly<{
   profileId: string;
   username: AccountProfile["username"];
@@ -64,7 +60,7 @@ type RoomEntrySession = Readonly<{
   guest: boolean;
 }>;
 type FocusRechecks = { account: SessionFocusRecheck; board: BoardFocusRecheck };
-type SessionNotice = { profileId: string | null };
+type SessionNotice = { identity: string | null };
 type SessionCheckReason = "focus" | "history" | "profile-reconnect";
 
 function matchesRoomEntrySession(
@@ -157,8 +153,7 @@ export function AccountLayout() {
     location.pathname.replace(/\/$/, "") === "/account" &&
     (params.has("supporter") || location.state?.supporterCheckoutReturn === true);
   const publishSession = useCallback((user: AccountProfile | null) => {
-    const profileId = sessionProfileId(user);
-    if (profileId !== undefined) sessionChannel.current?.postMessage(profileId);
+    sessionChannel.current?.postMessage(accountIdentity(user));
   }, []);
   const recordSessionCheck = useCallback(
     (user: AccountProfile | null) => {
@@ -366,7 +361,9 @@ export function AccountLayout() {
           if (current !== version.current)
             return { status: "stale", generation: accountRequestGeneration() };
           const generation = confirm(user, true, session, false, focusRechecks, background);
-          if (pendingSessionNotice.current === notice) pendingSessionNotice.current = undefined;
+          const received = pendingSessionNotice.current;
+          if (received === notice || received?.identity === accountIdentity(user))
+            pendingSessionNotice.current = undefined;
           recordSessionCheck(user);
           return { status: user ? "authenticated" : "signed-out", generation };
         } catch {
@@ -455,8 +452,7 @@ export function AccountLayout() {
   );
   const update = useCallback(
     (user: AccountProfile | null, source?: "profile-save") => {
-      const profileId = sessionProfileId(user);
-      if (profileId !== sessionProfileId(userRef.current)) {
+      if (accountIdentity(user) !== accountIdentity(userRef.current)) {
         lastSessionConfirmedAt.current = undefined;
         publishSession(user);
       }
@@ -547,15 +543,6 @@ export function AccountLayout() {
     [verify],
   );
   useEffect(() => {
-    let channel: BroadcastChannel | undefined;
-    if (typeof BroadcastChannel !== "undefined") {
-      try {
-        channel = new BroadcastChannel("tetraboard:account-session");
-        sessionChannel.current = channel;
-      } catch {
-        // タブ間通信を使えない場合は、復帰時の間隔だけで確認します。
-      }
-    }
     // 外部のセッション取得結果を画面へ同期します。
     // eslint-disable-next-line react/set-state-in-effect
     void refresh();
@@ -616,14 +603,29 @@ export function AccountLayout() {
     const onSessionNotice = ({ data }: MessageEvent<unknown>) => {
       if (data !== null && (typeof data !== "string" || !data)) return;
       const notice = pendingSessionNotice.current;
-      if (data === (notice ? notice.profileId : sessionProfileId(userRef.current))) return;
-      pendingSessionNotice.current = { profileId: data };
+      if (data === (notice ? notice.identity : accountIdentity(userRef.current))) return;
+      pendingSessionNotice.current = { identity: data };
       const pending = active.current;
       if (pending && pending.reason !== "focus") void pending.promise.then(onVisibility);
       else onVisibility();
     };
+    const closeChannel = () => {
+      sessionChannel.current?.close();
+      sessionChannel.current = undefined;
+    };
+    const openChannel = () => {
+      closeChannel();
+      try {
+        sessionChannel.current = new BroadcastChannel("tetraboard:account-session");
+        sessionChannel.current.onmessage = onSessionNotice;
+      } catch {
+        // タブ間通信を使えない場合は、復帰時の間隔だけで確認します。
+      }
+    };
     const onPageHide = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
+      // 開いたままの通信路は、ブラウザーによっては履歴キャッシュを妨げます。
+      closeChannel();
       const locationKey = currentLocationKey();
       // 履歴キャッシュに入る前に盤の描画を同期的に置き換えます。
       flushSync(() =>
@@ -635,6 +637,7 @@ export function AccountLayout() {
     };
     const onPageShow = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
+      openChannel();
       const locationKey = currentLocationKey();
       // 復元前の認証世代の応答は、本人の再確認を待たずに無効にします。
       flushSync(() => {
@@ -649,7 +652,7 @@ export function AccountLayout() {
     const onPrivacy = () => {
       if (userRef.current) void refresh("privacy");
     };
-    channel?.addEventListener("message", onSessionNotice);
+    openChannel();
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener(accountPrivacyEvent, onPrivacy);
     window.addEventListener("focus", onFocus);
@@ -660,8 +663,7 @@ export function AccountLayout() {
     const requests = version;
     const session = confirmed;
     return () => {
-      channel?.close();
-      sessionChannel.current = undefined;
+      closeChannel();
       pendingSessionNotice.current = undefined;
       document.removeEventListener("visibilitychange", onVisibility);
       requests.current++;
