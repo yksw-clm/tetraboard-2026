@@ -11,9 +11,8 @@ import { sendFunnelEvent } from "../../shared/funnelEvents";
 import { roomSounds, useSoundEffects } from "../../shared/soundEffects";
 import { CpuChunkLoadError } from "./cpuClient";
 import { createFourShogiCpuClient } from "./fourShogiCpuClient";
-import type { PracticeMatch } from "./fourShogiPracticeGame";
+import { fourShogiPractice, type PracticeMatch } from "./fourShogiPracticeGame";
 import { readPracticeMatch, savePracticeMatch } from "./fourShogiPracticeStorage";
-import { practiceGames } from "./practiceGames";
 
 const {
   applyHumanAction,
@@ -24,7 +23,7 @@ const {
   moveCount,
   resign,
   selfRank,
-} = practiceGames["four-shogi"];
+} = fourShogiPractice;
 const cpuDelayMs = 1000;
 
 function startMatch(level: CpuLevel, entry: LocalCpuMatchEntry) {
