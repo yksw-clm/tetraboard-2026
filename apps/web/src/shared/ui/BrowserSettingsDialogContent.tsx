@@ -1,13 +1,13 @@
 import { browserSettings } from "../browserSettings";
 import { useBrowserSettings } from "../useBrowserSettings";
 import { roomSounds } from "../soundEffects";
+import type { BoardAppearanceFamily } from "../boardAppearance";
 import BoardAppearanceSetting, { type BoardAppearanceSettingProps } from "./BoardAppearanceSetting";
 import {
   BrowserSettingSwitch,
   SettingsStorageNotice,
   StampVisibilitySetting,
 } from "./BrowserSettingsControls";
-
 import { preloadBoardAppearanceChoices } from "./boardAppearanceChoices";
 
 export type BrowserSettingsDialogContentProps = {
@@ -64,4 +64,21 @@ export default function BrowserSettingsDialogContent({
   );
 }
 
-BrowserSettingsDialogContent.preloadBoardAppearanceChoices = preloadBoardAppearanceChoices;
+export type BoardAppearancePreload = {
+  family: BoardAppearanceFamily;
+  profileId: string | null;
+} | null;
+
+/** 設定ボタンの先読みで、資格の手がかりか確認済みの資格があるときだけ選択欄を読み込みます。 */
+export function preloadBoardAppearance(
+  scope: BrowserSettingsDialogContentProps["appearanceScope"],
+  supporterHint: boolean,
+  board: BoardAppearancePreload | undefined,
+) {
+  if (
+    scope === "header"
+      ? supporterHint
+      : scope === "board" && board && (supporterHint || board.profileId)
+  )
+    preloadBoardAppearanceChoices(board?.family);
+}

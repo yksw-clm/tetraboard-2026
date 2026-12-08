@@ -1,11 +1,13 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useIsSupporter } from "../../features/account/useSupporterAvatarFrame";
 import { preloadRecovery } from "../preloadRecovery";
-import { BoardAppearanceSettingsContext } from "../boardAppearanceSettingsContext";
 import { AppButton } from "./AppButton";
 import { AppDialog } from "./AppDialog";
 import { AppIcon } from "./AppIcon";
-import type { BrowserSettingsDialogContentProps } from "./BrowserSettingsDialogContent";
+import type {
+  BoardAppearancePreload,
+  BrowserSettingsDialogContentProps,
+} from "./BrowserSettingsDialogContent";
 import type { AppTheme } from "./appTheme";
 import {
   getBrowserSettingsDialogContent,
@@ -57,6 +59,7 @@ export function BrowserSettingsButton({
   appearanceScope = "header",
   appearanceVisit,
   showStampSetting,
+  boardAppearance,
 }: {
   theme?: AppTheme;
   compact?: boolean;
@@ -66,26 +69,20 @@ export function BrowserSettingsButton({
   appearanceScope?: BrowserSettingsDialogContentProps["appearanceScope"];
   appearanceVisit?: BrowserSettingsDialogContentProps["appearanceVisit"];
   showStampSetting?: boolean;
+  /** ルームの盤の外観の設定。設定ボタンの先読みで、系統と資格の確認結果を見ます。 */
+  boardAppearance?: BoardAppearancePreload;
 }) {
   const [localOpen, setLocalOpen] = useState(false);
   const open = isOpen ?? localOpen;
   const anchor = useRef<HTMLButtonElement>(null);
   const supporterHint = useIsSupporter();
-  const boardSettings = useContext(BoardAppearanceSettingsContext);
   function preload() {
-    if (disabled) return;
-    void importBrowserSettingsDialogContent().then(
-      ({ default: content }) => {
-        if (appearanceScope === "header" && supporterHint) content.preloadBoardAppearanceChoices();
-        if (
-          appearanceScope === "board" &&
-          boardSettings &&
-          (supporterHint || boardSettings.profileId)
-        )
-          content.preloadBoardAppearanceChoices(boardSettings.family);
-      },
-      () => {},
-    );
+    if (!disabled)
+      void importBrowserSettingsDialogContent().then(
+        (content) =>
+          content.preloadBoardAppearance(appearanceScope, supporterHint, boardAppearance),
+        () => {},
+      );
   }
   function setOpen(value: boolean) {
     if (onOpenChange) onOpenChange(value);
