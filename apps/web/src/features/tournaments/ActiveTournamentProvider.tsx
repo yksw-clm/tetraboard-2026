@@ -1,23 +1,47 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import type { TournamentLobbySections } from "@tetraboard/protocol";
 import { isGameViewPath } from "../../shared/siteNavigation";
-import { readLobbyTournaments } from "./tournamentLobbyApi";
+import { readLobbyTournaments, sameTournamentSections } from "./tournamentLobbyApi";
 import { ActiveTournamentsContext } from "./useActiveTournaments";
 
 export function ActiveTournamentProvider({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const enabled = !isGameViewPath(pathname);
-  const [snapshot, setSnapshot] = useState<{
+  const [sections, setSections] = useState<TournamentLobbySections>();
+  const [serverNowMs, setServerNowMs] = useState(0);
+  const clock = useRef<{
     data: TournamentLobbySections;
     receivedAt: number;
   } | null>(null);
-  const [now, setNow] = useState(() => performance.now());
 
   useEffect(() => {
     if (!enabled) return;
     let disposed = false;
     let request: AbortController | null = null;
+    let deadline: number | undefined;
+    function scheduleClock(publish: boolean) {
+      window.clearTimeout(deadline);
+      const sample = clock.current;
+      if (!sample) return;
+      const now = sample.data.serverTimeMs + Math.max(0, performance.now() - sample.receivedAt);
+      if (publish) setServerNowMs(now);
+      if (document.visibilityState !== "visible") return;
+      let next = Infinity;
+      for (const { startsAtMs, endsAtMs, status } of [
+        ...sample.data.upcoming,
+        ...sample.data.current,
+      ]) {
+        if (status === "settling" || status === "finished") continue;
+        const boundary = startsAtMs > now ? startsAtMs : endsAtMs;
+        if (boundary > now) next = Math.min(next, boundary);
+      }
+      if (Number.isFinite(next))
+        deadline = window.setTimeout(
+          () => scheduleClock(true),
+          Math.min(Math.ceil(next - now), 2147483647),
+        );
+    }
     async function load() {
       if (disposed || request || document.visibilityState !== "visible") return;
       const controller = new AbortController();
@@ -27,8 +51,21 @@ export function ActiveTournamentProvider({ children }: { children: ReactNode }) 
         const data = await readLobbyTournaments("all", controller.signal);
         if (!disposed && !controller.signal.aborted) {
           const receivedAt = performance.now();
-          setSnapshot({ data, receivedAt });
-          setNow(receivedAt);
+          const previous = clock.current;
+          const changed = !previous || !sameTournamentSections(previous.data, data);
+          if (!changed && previous.data.serverTimeMs === data.serverTimeMs) return;
+          clock.current = { data, receivedAt };
+          if (changed) setSections(data);
+          const estimated = previous
+            ? previous.data.serverTimeMs + Math.max(0, receivedAt - previous.receivedAt)
+            : 0;
+          const crossedBoundary = [...data.current, ...data.upcoming].some(
+            ({ startsAtMs, endsAtMs, status }) =>
+              (status === "upcoming" || status === "active") &&
+              (startsAtMs <= estimated !== startsAtMs <= data.serverTimeMs ||
+                endsAtMs <= estimated !== endsAtMs <= data.serverTimeMs),
+          );
+          scheduleClock(changed || crossedBoundary);
         }
       } catch {
         // 取得済み情報は期限まで保持し、初回失敗時は案内を出しません。
@@ -39,10 +76,10 @@ export function ActiveTournamentProvider({ children }: { children: ReactNode }) 
     const initial = window.setTimeout(() => void load(), 0);
     const refresh = window.setInterval(() => void load(), 5000);
     const tick = window.setInterval(() => {
-      if (document.visibilityState === "visible") setNow(performance.now());
+      if (document.visibilityState === "visible") scheduleClock(true);
     }, 1000);
     const visibility = () => {
-      setNow(performance.now());
+      scheduleClock(true);
       if (document.visibilityState === "visible") void load();
       else {
         request?.abort();
@@ -56,36 +93,14 @@ export function ActiveTournamentProvider({ children }: { children: ReactNode }) 
       window.clearTimeout(initial);
       window.clearInterval(refresh);
       window.clearInterval(tick);
+      window.clearTimeout(deadline);
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [enabled]);
 
-  const serverNowMs = snapshot
-    ? snapshot.data.serverTimeMs + Math.max(0, now - snapshot.receivedAt)
-    : 0;
-  useEffect(() => {
-    if (!enabled || !snapshot) return;
-    let nextDeadline = Infinity;
-    for (const { startsAtMs, endsAtMs, status } of [
-      ...snapshot.data.upcoming,
-      ...snapshot.data.current,
-    ]) {
-      if (status === "settling" || status === "finished") continue;
-      const deadline = startsAtMs > serverNowMs ? startsAtMs : endsAtMs;
-      if (deadline > serverNowMs) nextDeadline = Math.min(nextDeadline, deadline);
-    }
-    if (!Number.isFinite(nextDeadline)) return;
-    const estimatedServerNow = snapshot.data.serverTimeMs + performance.now() - snapshot.receivedAt;
-    const deadline = window.setTimeout(
-      () => setNow(performance.now()),
-      Math.min(Math.max(0, Math.ceil(nextDeadline - estimatedServerNow)), 2147483647),
-    );
-    return () => window.clearTimeout(deadline);
-  }, [enabled, snapshot, serverNowMs]);
-
   const tournaments =
-    enabled && snapshot
-      ? snapshot.data.current.filter(
+    enabled && sections
+      ? sections.current.filter(
           (tournament) =>
             tournament.status === "active" &&
             tournament.startsAtMs <= serverNowMs &&
@@ -94,7 +109,7 @@ export function ActiveTournamentProvider({ children }: { children: ReactNode }) 
       : [];
   return (
     <ActiveTournamentsContext
-      value={{ tournaments, sections: enabled ? snapshot?.data : undefined, serverNowMs }}
+      value={{ tournaments, sections: enabled ? sections : undefined, serverNowMs }}
     >
       {children}
     </ActiveTournamentsContext>

@@ -622,6 +622,8 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 `GeneralLobbyRooms` は取得済みデータと空表示を自動更新中も保ち、`pendingSource === "refresh"` のときだけ一覧に共通スピナーを重ねます。ゲーム選択後は履歴stateの `roomEntryIntent: "create"` を渡し、共通の `LobbyView` が既存ダイアログを初期表示します。stateの作成意図だけを履歴置換で消費し、他のstateを残して再訪時の自動再表示を防ぎます。
 
+公開ルーム一覧と大会の案内・一覧・詳細・順位は、既存の取得間隔で読み直し、表示に使う値が同じなら描画を更新しません。大会案内の時計は取得結果と独立に進め、優勝者の枠は同じ値の再確認でも表示を保ったまま期限を更新します。[画面に戻ったときの読み直しの仕様](specs/refresh-on-return.md)に従います。
+
 総合ロビーのレート表示は `useLobbyGameRatings.ts` が本人を照合して取得し、`LobbyGameGrid` が本人レートまたは認定進捗と、ゲームごとの受付状態を別々に描画します。取得ストアは `AccountLayout` で本人と確認済みセッションごとに保持するため、ロビーへ戻ると取得済みの値を先に表示できます。作成ダイアログはレート情報を渡さず使います。`GET /api/lobby/game-ratings` は対応ゲームの全件について受付状態を返し、登録者には既存の `ratedMatchmakingPolicy.readSummary` から得た本人の数値・進捗をまとめます。待機列の操作は行いません。1ゲームの読み取り失敗はそのゲームのエラーとして返します。応答は `no-store` とし、公開プロフィールID・ユーザー名を使って取得中の本人切替を照合します。認定中の内部値・ランク・内部アカウントIDを返しません。
 
 通信契約は `@tetraboard/protocol/general-lobby` です。新UIは総合・ゲーム別とも `/lobby/rooms?view=cards` を使い、`game`・`capacity` 条件で20件ずつ最後まで取得します。APIの任意の `mode`・`joinable` 条件と条件適用後の `totalCount` は維持し、Webはモード・参加可能条件を取得済み全件へ適用します。各roomの席順の `participants` は既存appearanceに、人間だけ公開用の `profileTarget` を追加します。通常は部屋番号・世代・席の公開参照、退会者はnullで、CPUの形は変更しません。内部アカウントID・参加資格情報は公開しません。ホスト用公開プロフィール参照も維持します。公開ルームカードの `roomName` は、`includeRoomName=1` で要求した場合だけ返します。

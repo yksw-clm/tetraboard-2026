@@ -6,6 +6,8 @@ import type { TournamentParticipation } from "@tetraboard/protocol";
 import { useAccount } from "../account/useAccount";
 import { registrationReturnFromState, saveRegistrationReturn } from "../account/registrationReturn";
 import { saveRoomMembershipToken } from "../../shared/roomMembership";
+import { keepFetchedValue, sameFetchedValue } from "../../shared/fetchStore";
+import { useStableState } from "../../shared/useStableState";
 import {
   clearTournamentQueue,
   createTournamentQueue,
@@ -44,7 +46,7 @@ export function useTournament(id: number) {
     legacyIdentity.current = account.user?.username ?? undefined;
   }, [account.user?.username]);
   const key = `${id}:${identity ?? "guest"}`;
-  const [state, setState] = useState<{
+  const [state, setState] = useStableState<{
     key: string;
     data: Detail | null;
     participation: TournamentParticipation;
@@ -59,13 +61,12 @@ export function useTournament(id: number) {
     participationReady: false,
     error: null,
   });
-  const [heartbeatWarning, setHeartbeatWarning] = useState<{
+  const [heartbeatWarning, setHeartbeatWarning] = useStableState<{
     key: string;
     operationId: string;
     value: string;
   } | null>(null);
-  const [expiredQueueKey, setExpiredQueueKey] = useState<string | null>(null);
-  if (expiredQueueKey !== null && expiredQueueKey !== key) setExpiredQueueKey(null);
+  const [expiredQueueKey, setExpiredQueueKey] = useStableState<string | null>(null);
   const [entryDialog, setEntryDialog] = useState<{ key: string; open: boolean }>({
     key,
     open: false,
@@ -122,18 +123,20 @@ export function useTournament(id: number) {
             requestClaimGeneration === claimGeneration.current
           ) {
             if (data.tournament.status !== "active") setExpiredQueueKey(null);
-            setState((previous) => ({
-              ...(previous.key === key
-                ? previous
+            setState((previous) =>
+              previous.key === key
+                ? sameFetchedValue(previous.data, data)
+                  ? previous
+                  : { ...previous, data }
                 : {
                     key,
+                    data,
                     participation: idle,
                     canEnterRoom: false,
                     participationReady: false,
                     error: null,
-                  }),
-              data,
-            }));
+                  },
+            );
           }
           return data;
         }),
@@ -191,21 +194,46 @@ export function useTournament(id: number) {
         documentController.version(key, participation.operationId) ===
           participation.controllerVersion,
       );
-      setState({ key, data, participation, canEnterRoom, participationReady: true, error: null });
+      setState((previous) =>
+        previous.key === key &&
+        previous.canEnterRoom === canEnterRoom &&
+        previous.participationReady &&
+        previous.error === null &&
+        sameFetchedValue(previous.participation, participation)
+          ? previous
+          : {
+              key,
+              data: previous.key === key ? previous.data : data,
+              participation,
+              canEnterRoom,
+              participationReady: true,
+              error: null,
+            },
+      );
     } catch (error) {
       if (!controller.signal.aborted && current.current.key === key && !current.current.disposed)
-        setState((previous) => ({
-          ...(previous.key === key
-            ? previous
-            : { data: null, participation: idle, canEnterRoom: false, participationReady: false }),
-          key,
-          participationReady: false,
-          error: error instanceof Error ? error.message : "大会を取得できませんでした。",
-        }));
+        setState((previous) =>
+          keepFetchedValue(previous, {
+            ...(previous.key === key
+              ? previous
+              : { key, data: null, participation: idle, canEnterRoom: false }),
+            participationReady: false,
+            error: error instanceof Error ? error.message : "大会を取得できませんでした。",
+          }),
+        );
     } finally {
       if (requests.current === controller) requests.current = null;
     }
-  }, [id, identity, key, documentController, ownsWaiting]);
+  }, [
+    id,
+    identity,
+    key,
+    documentController,
+    ownsWaiting,
+    setState,
+    setHeartbeatWarning,
+    setExpiredQueueKey,
+  ]);
   const enterRoom = useCallback(async () => {
     const participation = current.current.participation;
     if (
@@ -323,6 +351,7 @@ export function useTournament(id: number) {
     refresh,
   ]);
   useEffect(() => {
+    setExpiredQueueKey((previous) => (previous === key ? previous : null));
     current.current = {
       key,
       controllerId: documentController.getIdentity(),
@@ -353,7 +382,7 @@ export function useTournament(id: number) {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", visibleRefresh);
     };
-  }, [key, refresh, documentController, identity, ownsWaiting]);
+  }, [key, refresh, documentController, identity, ownsWaiting, setExpiredQueueKey]);
   useEffect(() => {
     const interval = window.setInterval(() => {
       const participation = current.current.participation;
@@ -400,7 +429,7 @@ export function useTournament(id: number) {
       }
     }, 10_000);
     return () => window.clearInterval(interval);
-  }, [id, key, controllerId, documentController, refresh]);
+  }, [id, key, controllerId, documentController, refresh, setHeartbeatWarning]);
   useEffect(() => {
     if (current.current.controllerId !== controllerId) {
       current.current.controllerId = controllerId;
