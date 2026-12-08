@@ -10,9 +10,9 @@ import { membershipRequestTimeoutMs } from "../features/supporter/supporterMembe
 import type { BoardAppearanceFamily } from "./boardAppearance";
 import { boardAppearanceFamily } from "./boardAppearanceFamily";
 import { useSavedBoardAppearance } from "./boardAppearanceSettings";
+import { BoardAppearanceSettingsContext } from "./boardAppearanceSettingsContext";
 import {
   BoardAppearanceDisplayContext,
-  BoardAppearanceSettingsContext,
   boardAppearanceVerification,
   loadBoardAppearanceVerification,
   type BoardAppearanceDisplay,
@@ -251,6 +251,7 @@ function AccountBoardAppearance({
     <BoardAppearanceSettingsContext.Provider
       value={{
         family,
+        checking: eligible && verification !== "failed" && (settings?.checking ?? !currentSnapshot),
         profileId: settings?.profileId ?? null,
         select: settings?.select ?? ignoreSelection,
         setBoardVisible,

@@ -1,6 +1,6 @@
-import { use } from "react";
 import { Stone } from "../../features/room/Stone";
-import { loadReversiAppearanceStyles, reversiAppearanceLabels } from "../reversiAppearance";
+import { reversiAppearanceLabels } from "../reversiAppearance";
+import { boardAppearanceHeadings } from "./boardAppearanceLayout";
 import {
   BoardAppearanceRadioGroup,
   type BoardAppearanceSelectionProps,
@@ -11,11 +11,10 @@ const reversiAppearanceIds = Object.keys(
 ) as (keyof typeof reversiAppearanceLabels)[];
 
 export default function ReversiAppearanceChoices(props: BoardAppearanceSelectionProps) {
-  if (!use(loadReversiAppearanceStyles())) return null;
   return (
     <BoardAppearanceRadioGroup
       {...props}
-      heading="リバーシの盤と石"
+      heading={boardAppearanceHeadings.reversi}
       ids={reversiAppearanceIds}
       label={(id) => reversiAppearanceLabels[id]}
       preview={(id) => (

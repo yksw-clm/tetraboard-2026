@@ -1,14 +1,29 @@
-import { Suspense, useContext, useEffect, type ReactNode, type RefObject } from "react";
+import {
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useLocation } from "react-router";
 import { gameCatalog } from "@tetraboard/protocol/games";
 import { AccountContext } from "../../features/account/useAccount";
+import { useIsSupporter } from "../../features/account/useSupporterAvatarFrame";
+import { membershipRequestTimeoutMs } from "../../features/supporter/supporterMembershipRecheck";
 import { useVerifiedBoardAppearance } from "../useVerifiedBoardAppearance";
+import { BoardAppearanceSettingsContext } from "../boardAppearanceSettingsContext";
 import {
-  BoardAppearanceSettingsContext,
   loadBoardAppearanceVerification,
   useBoardAppearanceVisibility,
 } from "../useBoardAppearanceSettings";
-import { boardAppearanceChoices } from "./boardAppearanceChoices";
+import { BoardAppearanceLoadingGroup } from "./BoardAppearanceChoiceLayout";
+import { boardAppearanceFamilies, boardAppearanceGroupsClass } from "./boardAppearanceLayout";
+import {
+  boardAppearanceChoices,
+  preloadBoardAppearanceChoices,
+  reversiPreviewStyles,
+} from "./boardAppearanceChoices";
 import type { BoardAppearanceChoiceGroupsProps } from "./BoardAppearanceChoiceGroups";
 
 export type BoardAppearanceSettingProps = {
@@ -17,16 +32,81 @@ export type BoardAppearanceSettingProps = {
   children: (visible: boolean) => ReactNode;
 };
 
-function VisibleChoices({ family, settings, children }: BoardAppearanceChoiceGroupsProps) {
-  const available = settings.profileId !== null;
-  useBoardAppearanceVisibility("settings", available);
-  if (!available) return children(false);
+function LoadingGroups({ family }: Pick<BoardAppearanceChoiceGroupsProps, "family">) {
   return (
-    <Suspense fallback={children(false)}>
-      <boardAppearanceChoices.Content family={family} settings={settings}>
-        {children}
-      </boardAppearanceChoices.Content>
-    </Suspense>
+    <div
+      className={boardAppearanceGroupsClass}
+      role="status"
+      aria-label="盤の外観を読み込んでいます"
+    >
+      {(family ? [family] : boardAppearanceFamilies).map((id) => (
+        <BoardAppearanceLoadingGroup key={id} family={id} />
+      ))}
+    </div>
+  );
+}
+
+function PendingMembership({
+  family,
+  children,
+}: Pick<BoardAppearanceChoiceGroupsProps, "family"> &
+  Pick<BoardAppearanceSettingProps, "children">) {
+  const [timedOut, setTimedOut] = useState(false);
+  useEffect(() => {
+    const timeout = setTimeout(() => setTimedOut(true), membershipRequestTimeoutMs);
+    return () => clearTimeout(timeout);
+  }, []);
+  return (
+    <>
+      {!timedOut && <LoadingGroups family={family} />}
+      {children(!timedOut)}
+    </>
+  );
+}
+
+function VisibleChoices({
+  family,
+  settings,
+  checking,
+  children,
+}: Pick<BoardAppearanceChoiceGroupsProps, "family" | "settings"> &
+  Pick<BoardAppearanceSettingProps, "children"> & { checking: boolean }) {
+  const available = settings.profileId !== null;
+  const hint = useIsSupporter();
+  const load = available || (checking && hint);
+  const { subscribe, getSnapshot } = boardAppearanceChoices.groups;
+  const choices = useSyncExternalStore(subscribe, getSnapshot);
+  const reversiStyles = useSyncExternalStore(
+    reversiPreviewStyles.subscribe,
+    reversiPreviewStyles.getSnapshot,
+  );
+  useEffect(() => {
+    if (load) preloadBoardAppearanceChoices(family);
+  }, [family, load]);
+  useBoardAppearanceVisibility("settings", available);
+  if (!available) {
+    return hint && checking ? (
+      <PendingMembership family={family}>{children}</PendingMembership>
+    ) : (
+      children(false)
+    );
+  }
+  const Groups = choices?.default;
+  const reserve = hint && choices === undefined;
+  return (
+    <>
+      {Groups && (
+        <Groups family={family} settings={settings} reversiStyles={reversiStyles} reserve={hint} />
+      )}
+      {reserve && <LoadingGroups family={family} />}
+      {children(
+        reserve ||
+          (Boolean(Groups) &&
+            (family !== "reversi" ||
+              Boolean(reversiStyles) ||
+              (hint && reversiStyles === undefined))),
+      )}
+    </>
   );
 }
 
@@ -47,7 +127,10 @@ function HeaderAppearanceSetting({
     if (assetScope) void loadBoardAppearanceVerification(assetScope).catch(() => {});
   }, [assetScope]);
   return (
-    <VisibleChoices settings={{ ...settings, appearanceVisit, standardShogi }}>
+    <VisibleChoices
+      settings={{ ...settings, appearanceVisit, standardShogi }}
+      checking={settings.pending}
+    >
       {children}
     </VisibleChoices>
   );
@@ -62,7 +145,7 @@ export default function BoardAppearanceSetting({
   const account = useContext(AccountContext);
   if (scope === "board") {
     return settings ? (
-      <VisibleChoices family={settings.family} settings={settings}>
+      <VisibleChoices family={settings.family} settings={settings} checking={settings.checking}>
         {children}
       </VisibleChoices>
     ) : (
