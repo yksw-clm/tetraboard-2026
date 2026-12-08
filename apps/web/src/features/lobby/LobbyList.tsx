@@ -10,6 +10,7 @@ import { AppPendingIndicator } from "../../shared/ui/AppPendingIndicator";
 import { LobbyRoomCard } from "./LobbyRoomCard";
 import type { CapacityFilter, ModeFilter } from "./useGeneralLobbyRooms";
 import { AppSkeletonCard } from "../../shared/ui/AppSkeleton";
+import { preloadRatedMatchmakingDialog, preloadRoomEntryDialog } from "./lobbyDialogs";
 
 type Props = {
   game?: GameId;
@@ -94,7 +95,14 @@ export function LobbyList({
         </div>
         <div className="ml-auto flex items-center gap-2">
           {onCreate && (
-            <AppButton onPress={onCreate}>
+            <AppButton
+              onHoverStart={preloadRoomEntryDialog}
+              onFocus={preloadRoomEntryDialog}
+              onPress={() => {
+                void preloadRoomEntryDialog();
+                onCreate();
+              }}
+            >
               <AppIcon name="plus" />
               ルームを作る
             </AppButton>
@@ -210,6 +218,8 @@ export function LobbyList({
                         size="compact"
                         className="min-h-11 px-3 text-xs"
                         to={matchmakingPath(room.game)}
+                        onPointerEnter={preloadRatedMatchmakingDialog}
+                        onFocus={preloadRatedMatchmakingDialog}
                       >
                         マッチングへ
                       </AppButtonLink>
@@ -227,6 +237,8 @@ export function LobbyList({
                         className="min-h-11 px-3 text-xs"
                         isDisabled={room.status !== "waiting" || room.openSeats === 0}
                         aria-label={`ルーム ${room.id} に参加`}
+                        onHoverStart={preloadRoomEntryDialog}
+                        onFocus={preloadRoomEntryDialog}
                         onPress={() => onJoin(room.id, room.cpuCount === 0, room.instanceId)}
                       >
                         <AppIcon name="join" className="size-4" />

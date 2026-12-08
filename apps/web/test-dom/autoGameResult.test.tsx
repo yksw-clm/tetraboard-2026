@@ -792,8 +792,11 @@ for (const round of rounds()) {
         ...(game === "gomoku" ? { forbiddenRules: false } : {}),
       });
 
-      const { created, newToken } = respondWithCreatedRoom(finished);
-      await flush();
+      const { created, newToken } = await act(async () => {
+        const result = respondWithCreatedRoom(finished);
+        await import("../src/shared/BoardAppearanceProvider");
+        return result;
+      });
       expect(router.state.location.pathname).toBe(`/rooms/${created.id}`);
       expect(readRoomMembershipToken(created.id)).toBe(newToken);
       const share = document.querySelector<HTMLElement>('[role="dialog"]')!;

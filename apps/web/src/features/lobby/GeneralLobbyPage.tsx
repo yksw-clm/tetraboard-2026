@@ -1,6 +1,6 @@
 import { matchmakingPath } from "../matchmaking/paths";
 
-import { useState, useSyncExternalStore } from "react";
+import { Suspense, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router";
 import type { LobbyRoomCard } from "@tetraboard/protocol/general-lobby";
 import { AppHeader } from "../../shared/ui/AppHeader";
@@ -14,7 +14,8 @@ import { AppDialog } from "../../shared/ui/AppDialog";
 import { GeneralLobbyRooms } from "./GeneralLobbyRooms";
 import { useGeneralLobbyRooms } from "./useGeneralLobbyRooms";
 import { useRoomEntry } from "./useRoomEntry";
-import { RoomEntryDialog } from "./RoomEntryDialog";
+import { RoomEntryDialog, preloadRoomEntryDialog } from "./lobbyDialogs";
+import { useIdlePreload } from "../../shared/ui/preloadableComponent";
 import { RecentMatches } from "../matches/RecentMatches";
 import { TournamentList } from "../tournaments/TournamentList";
 import { ActiveTournamentNotice } from "../tournaments/ActiveTournamentNotice";
@@ -39,6 +40,7 @@ export function GeneralLobbyPage() {
   const [selected, setSelected] = useState<LobbyRoomCard | null>(null);
   const entry = useRoomEntry(selected?.game);
   const [selectingGame, setSelectingGame] = useState(false);
+  useIdlePreload(preloadRoomEntryDialog);
   const mobile = useSyncExternalStore(subscribeToMobile, isMobile, isServerMobile);
   const ratings = useLobbyGameRatings();
   const ratingsFailed =
@@ -149,23 +151,31 @@ export function GeneralLobbyPage() {
         </AppDialog>
       )}
       {selected && (
-        <RoomEntryDialog
-          game={selected.game}
-          theme={gameThemes[selected.game]}
-          intent="join"
-          selectedRoomId={selected.id}
-          {...entry}
-          busy={entry.isSubmitting !== null}
-          unavailable={account.loading || Boolean(account.error)}
-          onNameChange={entry.setName}
-          onRoomCodeChange={entry.setRoomCode}
-          onModeChange={entry.setMode}
-          onTimeControlChange={entry.setTimeControl}
-          onClose={() => setSelected(null)}
-          onSubmit={(avatarPresetId) =>
-            void entry.submitRoom("join", selected.id, selected.instanceId, avatarPresetId)
+        <Suspense
+          fallback={
+            <span role="status" className="sr-only">
+              画面を読み込んでいます…
+            </span>
           }
-        />
+        >
+          <RoomEntryDialog
+            game={selected.game}
+            theme={gameThemes[selected.game]}
+            intent="join"
+            selectedRoomId={selected.id}
+            {...entry}
+            busy={entry.isSubmitting !== null}
+            unavailable={account.loading || Boolean(account.error)}
+            onNameChange={entry.setName}
+            onRoomCodeChange={entry.setRoomCode}
+            onModeChange={entry.setMode}
+            onTimeControlChange={entry.setTimeControl}
+            onClose={() => setSelected(null)}
+            onSubmit={(avatarPresetId) =>
+              void entry.submitRoom("join", selected.id, selected.instanceId, avatarPresetId)
+            }
+          />
+        </Suspense>
       )}
     </div>
   );
