@@ -1,4 +1,4 @@
-import type { FourReversiState } from "@tetraboard/four-reversi";
+import { teamForColor, type FourReversiState } from "@tetraboard/four-reversi";
 import { fourReversiDefinition, type FourReversiTypes } from "@tetraboard/four-reversi/definition";
 import { roomTimeControl, type FourReversiRoom } from "@tetraboard/protocol";
 import {
@@ -6,7 +6,7 @@ import {
   type FourColorPlayers,
   type PracticeIdentity,
 } from "./fourColorPracticeRoom";
-import { createLocalMatch, type LocalMatch } from "./localMatch";
+import { createLocalMatch, doublesRank, type LocalMatch } from "./localMatch";
 
 type PracticeTypes = FourReversiTypes & {
   settings: FourReversiTypes["settings"] & FourColorPlayers;
@@ -19,14 +19,16 @@ const progression = createLocalMatch<PracticeTypes, "four-reversi", FourColorPla
   { catalog, rules },
   {
     defaultLevel: 1,
-    createSettings: (players) => ({ ...catalog.defaultSettings, players }),
+    createSettings: (players, mode) => ({ ...catalog.defaultSettings, players, mode }),
     initialDetails: ({ players }) => ({ players }),
     afterTransition: (match, state) => ({ state, details: { players: match.players } }),
   },
 );
 
 function selfRank({ state, humanSide }: FourReversiPracticeMatch): number | null {
-  if (state.mode !== "singles") return null;
+  if (state.result?.mode === "doubles")
+    return doublesRank(state.result.winner, teamForColor(humanSide));
+  if (state.mode === "doubles") return null;
   if (state.result?.mode === "singles") {
     return state.result.standings.find(({ color }) => color === humanSide)?.rank ?? null;
   }

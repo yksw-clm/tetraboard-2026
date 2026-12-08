@@ -2,6 +2,7 @@ export {
   colors,
   createInitialState,
   getActiveColors,
+  teamForColor,
   countStones,
   applyAction,
   getLegalMoves,

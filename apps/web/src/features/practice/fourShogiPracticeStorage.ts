@@ -1,12 +1,12 @@
-import {
-  handPieceKinds,
-  sides,
-  type FourShogiAction,
-  type Position,
-} from "@tetraboard/four-shogi/game";
-import { fourShogiCatalog } from "@tetraboard/four-shogi/catalog";
+import { handPieceKinds, sides, type FourShogiAction } from "@tetraboard/four-shogi/game";
 import { fourShogiPractice, type PracticeMatch } from "./fourShogiPracticeGame";
-import { createPracticeStorage, isLocalId, isRecord, readMatchMetadata } from "./practiceStorage";
+import {
+  createPracticeStorage,
+  isLocalId,
+  isRecord,
+  readBoardPosition,
+  readMatchMetadata,
+} from "./practiceStorage";
 
 const game = "four-shogi";
 const { applyCpuAction, applyHumanAction, initializePracticeMatch, resign } = fourShogiPractice;
@@ -27,22 +27,12 @@ function snapshot(match: PracticeMatch) {
   };
 }
 
-function isCoordinate(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 8;
-}
-
-function readPosition(value: unknown): Position | null {
-  return isRecord(value) && isCoordinate(value.x) && isCoordinate(value.y)
-    ? { x: value.x, y: value.y }
-    : null;
-}
-
 function readAction(value: unknown): FourShogiAction | null {
   if (!isRecord(value)) return null;
-  const to = readPosition(value.to);
+  const to = readBoardPosition(value.to, 9);
   if (!to) return null;
   if (value.type === "movePiece") {
-    const from = readPosition(value.from);
+    const from = readBoardPosition(value.from, 9);
     return from && typeof value.promote === "boolean"
       ? { type: "movePiece", from, to, promote: value.promote }
       : null;
@@ -71,10 +61,7 @@ async function restore(
   const { south, west, north, east } = players;
   if (!isLocalId(south) || !isLocalId(west) || !isLocalId(north) || !isLocalId(east)) return null;
 
-  let match = initializePracticeMatch(
-    { ...metadata, humanSide },
-    { ...fourShogiCatalog.defaultSettings, players: { south, west, north, east } },
-  );
+  let match = initializePracticeMatch({ ...metadata, humanSide }, { south, west, north, east });
 
   // 毎手すべての反復履歴をコピーせず、今回の着手が加えた分だけを取り込みます。
   const repetitions: Record<string, number> = { ...match.state.repetitions };

@@ -4,14 +4,10 @@ import { createFourShogiReplayFrame } from "../room/fourShogiReplayV1";
 const { applyCpuAction, applyHumanAction, initializePracticeMatch, resign } = fourShogiPractice;
 
 export async function buildPracticeReplay(match: PracticeMatch, signal: AbortSignal) {
-  const { id, humanSide, level, startedAtMs, entry, endReported, state } = match;
+  const { id, humanSide, level, mode, startedAtMs, entry, endReported, state } = match;
   let position = initializePracticeMatch(
-    { id, humanSide, level, startedAtMs, entry, endReported },
-    {
-      mode: state.mode,
-      threePlayerAttackProhibited: state.threePlayerAttackProhibited,
-      players: state.players,
-    },
+    { id, humanSide, level, mode, startedAtMs, entry, endReported },
+    state.players,
   );
   const frames = [createFourShogiReplayFrame(position.state)];
   let sliceStarted = performance.now();
