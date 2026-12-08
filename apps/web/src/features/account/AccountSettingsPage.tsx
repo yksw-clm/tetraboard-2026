@@ -111,7 +111,7 @@ function RegisteredAccountSettings({
               <>
                 {list.providers.length < loginProviders.length && (
                   <p className="text-sm text-muted">
-                    今のログイン方法で本人確認した後、追加するサービスで認証します。連携すると、どちらの方法でも同じアカウントにログインできます。
+                    連携すると、どの方法でも同じアカウントにログインできます。
                   </p>
                 )}
                 <ul

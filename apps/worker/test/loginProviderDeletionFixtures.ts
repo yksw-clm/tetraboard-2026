@@ -13,7 +13,6 @@ import {
   expectLinkResult,
   issuedSession,
   mockProviderHTTP,
-  readNextLink,
   registeredFixture,
   type OAuthFlow,
   type OAuthProfile,
@@ -123,9 +122,8 @@ export async function dualDeletionSetup(source: LoginProvider) {
   const oauth = await mockProviderHTTP();
   const user = await registeredFixture(source);
   const added = createOAuthProfile(source === "google" ? "discord" : "google");
-  const begin = await beginLink(added.provider, user.cookie);
-  const next = readNextLink(await oauth.callback(begin, user.profile), begin);
-  expectLinkResult(await oauth.callback(next, added), "linked");
+  const flow = await beginLink(added.provider, user.cookie);
+  expectLinkResult(await oauth.callback(flow, added), "linked");
   const cookie = await authenticateDeletion(oauth, user.profile, user.cookie);
   return { oauth, user, added, cookie };
 }

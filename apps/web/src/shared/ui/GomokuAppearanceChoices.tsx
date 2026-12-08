@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { gomokuAppearanceIds, isGomokuAppearanceId } from "../gomokuAppearance";
 import { gomokuPalettes, type GomokuAppearance } from "../gomokuPalettes";
+import { boardAppearanceHeadings } from "./boardAppearanceLayout";
 import {
   BoardAppearanceRadioGroup,
   type BoardAppearanceSelectionProps,
@@ -43,7 +44,7 @@ export default function GomokuAppearanceChoices({
 }: BoardAppearanceSelectionProps) {
   return (
     <BoardAppearanceRadioGroup
-      heading="五目並べの盤と石"
+      heading={boardAppearanceHeadings.gomoku}
       ids={gomokuAppearanceIds}
       label={(id) => gomokuPalettes[id].label}
       preview={(id) => <GomokuAppearancePreview palette={gomokuPalettes[id]} />}

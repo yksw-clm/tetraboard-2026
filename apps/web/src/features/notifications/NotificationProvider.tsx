@@ -14,6 +14,7 @@ import { createFetchStore, pollFetch, watchFetchOnReturn } from "../../shared/fe
 import { useAccount } from "../account/useAccount";
 import { NotificationContext } from "./NotificationContext";
 import { NotificationCache } from "./notificationCache";
+import { preloadNotificationDialog } from "./notificationDialogLoader";
 import {
   anonymousReadsKey,
   isAnonymousRead,
@@ -107,10 +108,11 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   );
   const requestList = useCallback(
     async (path: string) => {
-      // API と表示用コードを並行取得し、ベルを開く前に返信タイトルまで用意します。
+      // 一覧を取得できた時点で、ベルからすぐ表示できるようにします。
       const [value, responses] = await Promise.all([
         request(path),
         import("./notificationResponses"),
+        preloadNotificationDialog(),
       ]);
       return responses.parseNotificationList(value);
     },

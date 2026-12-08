@@ -111,6 +111,10 @@ test("表示・サウンド設定の取得失敗をダイアログ内で案内�
     settingsContentImport,
     "importBrowserSettingsDialogContent",
   ).mockReturnValue(load.promise);
+  const cachedSettings = spyOn(
+    settingsContentImport,
+    "getBrowserSettingsDialogContent",
+  ).mockReturnValue(undefined);
   const reload = spyOn(preloadRecovery, "reload").mockImplementation(() => {});
   try {
     const room = playingRoom();
@@ -143,6 +147,7 @@ test("表示・サウンド設定の取得失敗をダイアログ内で案内�
     act(() => square.click());
     expect(socket.sent.at(-1)).toMatchObject({ type: "room.game.action", roundId: room.roundId });
   } finally {
+    cachedSettings.mockRestore();
     importSettings.mockRestore();
     reload.mockRestore();
   }

@@ -1,4 +1,5 @@
 import { shogiAppearanceIds, shogiAppearances } from "@tetraboard/shogi-ui/presentation";
+import { boardAppearanceHeadings } from "./boardAppearanceLayout";
 import {
   BoardAppearanceRadioGroup,
   type BoardAppearanceSelectionProps,
@@ -9,7 +10,7 @@ export default function ShogiAppearanceChoices(props: BoardAppearanceSelectionPr
   return (
     <BoardAppearanceRadioGroup
       {...props}
-      heading="将棋の盤と駒"
+      heading={boardAppearanceHeadings.shogi}
       ids={shogiAppearanceIds}
       label={(id) => shogiAppearances[id].label}
       preview={(id) => <ShogiAppearancePreview id={id} />}

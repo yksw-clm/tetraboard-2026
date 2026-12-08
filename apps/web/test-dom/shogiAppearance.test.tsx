@@ -12,6 +12,7 @@ import * as shogiImages from "@tetraboard/shogi-ui/images";
 import gomokuArchive from "../../../test-fixtures/matches/gomoku-on-five.json";
 import { AccountLayout } from "../src/features/account/AccountSession";
 import { AccountContext, useAccount } from "../src/features/account/useAccount";
+import { SupporterFrameContext } from "../src/features/account/useSupporterAvatarFrame";
 import { useRoomEntry } from "../src/features/lobby/useRoomEntry";
 import {
   accountRequestGeneration,
@@ -28,8 +29,12 @@ import { createShogiReplayFrame } from "../src/features/room/standardShogiReplay
 import { useActiveSupporterMembership } from "../src/features/supporter/useActiveSupporterMembership";
 import { AppHeader } from "../src/shared/ui/AppHeader";
 import {
+  getBrowserSettingsDialogContent,
+  importBrowserSettingsDialogContent,
+} from "../src/shared/ui/importBrowserSettingsDialogContent";
+import {
   boardAppearanceChoices,
-  lazyBoardAppearanceChoices,
+  createAppearanceLoader,
 } from "../src/shared/ui/boardAppearanceChoices";
 import { appearanceSettingsKey } from "../src/shared/boardAppearanceSettings";
 import "../src/shared/BoardAppearanceVerification";
@@ -111,6 +116,26 @@ function account(
         {child}
       </AccountContext.Provider>
     </MemoryRouter>
+  );
+}
+
+function supporterHint(child: ReactNode) {
+  return (
+    <SupporterFrameContext.Provider
+      value={{
+        frame: undefined,
+        isSupporter: true,
+        available: true,
+        enabled: false,
+        saving: false,
+        loadFailed: false,
+        saveStatus: undefined,
+        retry: () => {},
+        save: async () => {},
+      }}
+    >
+      {child}
+    </SupporterFrameContext.Provider>
   );
 }
 
@@ -240,6 +265,7 @@ function expectBoardLoading(view: HTMLElement) {
 test.each(["確認中", "401", "503", "通信失敗", "非会員", "旧形式", "本人不一致", "期限切れ"])(
   "初回照会結果（%s）の待機が終わると標準を表示し、追加画像を読み込まない",
   async (scenario) => {
+    await importBrowserSettingsDialogContent();
     const view = render(account(room()));
     open(view);
     await flush();
@@ -321,11 +347,18 @@ test.each(["404", "遅着"])(
     const pending =
       Promise.withResolvers<typeof import("../src/shared/ui/BoardAppearanceChoiceGroups")>();
     const loadChoices = mock(() => pending.promise);
-    const original = boardAppearanceChoices.Content;
-    boardAppearanceChoices.Content = lazyBoardAppearanceChoices(loadChoices);
+    const original = boardAppearanceChoices.groups;
+    boardAppearanceChoices.groups = createAppearanceLoader(loadChoices);
     try {
       const key = appearanceSettingsKey(user.profileId!);
       const view = render(account(<AppHeader homeTo="/" homeLabel="ロビー" />));
+      const trigger = view.querySelector<HTMLButtonElement>('[aria-label="表示・サウンド設定"]')!;
+      await act(async () => {
+        trigger.dispatchEvent(
+          new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }),
+        );
+      });
+      await flush();
       expect(reads()).toHaveLength(0);
       expect(loadChoices).not.toHaveBeenCalled();
       open(view);
@@ -417,38 +450,109 @@ test.each(["404", "遅着"])(
       await flush();
       expect(document.activeElement).toBe(view.querySelector('[aria-label="表示・サウンド設定"]'));
     } finally {
-      boardAppearanceChoices.Content = original;
+      boardAppearanceChoices.groups = original;
+    }
+  },
+);
+
+test.each([
+  ["pointerenter", "有効"],
+  ["focus", "非会員"],
+  ["pointerdown", "打ち切り"],
+] as const)(
+  "Premium の入口の %s で先読みし、照会結果（%s）まで選択欄の場所を確保する",
+  async (intent, outcome) => {
+    const groups = await import("../src/shared/ui/BoardAppearanceChoiceGroups");
+    const loadChoices = mock(async () => groups);
+    const original = boardAppearanceChoices.groups;
+    boardAppearanceChoices.groups = createAppearanceLoader(loadChoices);
+    try {
+      const view = render(account(supporterHint(<AppHeader homeTo="/" homeLabel="ロビー" />)));
+      const trigger = view.querySelector<HTMLButtonElement>('[aria-label="表示・サウンド設定"]')!;
+      expect(loadChoices).not.toHaveBeenCalled();
+      await act(async () => {
+        if (intent === "focus") trigger.focus();
+        else
+          trigger.dispatchEvent(
+            new PointerEvent(intent === "pointerenter" ? "pointerover" : intent, {
+              bubbles: true,
+              pointerType: "mouse",
+            }),
+          );
+      });
+      await flush();
+      expect(getBrowserSettingsDialogContent()).toBeDefined();
+      expect(loadChoices).toHaveBeenCalledTimes(1);
+      expect(reads()).toHaveLength(0);
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+      open(view);
+      const dialog = document.querySelector('[role="dialog"]')!;
+      const placeholder = dialog.querySelector('[aria-label="盤の外観を読み込んでいます"]')!;
+      expect(
+        [...placeholder.children].map((group) => group.firstElementChild?.textContent),
+      ).toEqual(["将棋の盤と駒", "リバーシの盤と石", "五目並べの盤と石"]);
+      expect(dialog.querySelectorAll('[role="switch"]')).toHaveLength(3);
+      expectStorageScope(true);
+      expect(dialog.querySelector("img")).toBeNull();
+      expect(radios()).toHaveLength(0);
+      const request = reads()[0]!;
+      if (outcome === "打ち切り") {
+        clock.advance(requestTimeout - 1);
+        expect(placeholder.isConnected).toBe(true);
+        clock.advance(1);
+        expect(request.init.signal?.aborted).toBe(true);
+        request.respond(membership());
+      } else {
+        request.respond(membership(undefined, outcome === "有効"));
+      }
+      await settle();
+      expect(placeholder.isConnected).toBe(false);
+      expect(radios()).toHaveLength(outcome === "有効" ? 9 : 0);
+      expectStorageScope(outcome === "有効");
+      expect(loadChoices).toHaveBeenCalledTimes(1);
+    } finally {
+      boardAppearanceChoices.groups = original;
     }
   },
 );
 
 test.each(["ルーム", "保存棋譜"])(
-  "%s の選択欄が保留の間は共通の保存案内を表示する",
+  "%s では資格の照会中と選択欄の取得中に対応する系統の場所を確保する",
   async (page) => {
     const pending =
       Promise.withResolvers<typeof import("../src/shared/ui/BoardAppearanceChoiceGroups")>();
     const loadChoices = mock(() => pending.promise);
-    const original = boardAppearanceChoices.Content;
-    boardAppearanceChoices.Content = lazyBoardAppearanceChoices(loadChoices);
+    const original = boardAppearanceChoices.groups;
+    boardAppearanceChoices.groups = createAppearanceLoader(loadChoices);
     try {
       const match = standardSavedRound().match;
       const replay = page === "保存棋譜";
       const view = render(
         replay
           ? account(
-              <BoardAppearanceProvider game="shogi" page={match.id}>
-                <ShogiMatchReplayView
-                  match={match}
-                  frames={[createShogiReplayFrame(standardInitialState())]}
-                />
-              </BoardAppearanceProvider>,
+              supporterHint(
+                <BoardAppearanceProvider game="shogi" page={match.id}>
+                  <ShogiMatchReplayView
+                    match={match}
+                    frames={[createShogiReplayFrame(standardInitialState())]}
+                  />
+                </BoardAppearanceProvider>,
+              ),
               user,
               "initial-session",
               true,
               `/account/matches/${match.id}`,
             )
-          : account(room()),
+          : account(supporterHint(room())),
       );
+      await act(async () => {
+        view
+          .querySelector<HTMLButtonElement>('[aria-label="表示・サウンド設定"]')!
+          .dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+      });
+      await flush();
+      expect(loadChoices).toHaveBeenCalledTimes(1);
       open(view);
       await act(async () => {
         await Promise.all([
@@ -456,18 +560,27 @@ test.each(["ルーム", "保存棋譜"])(
           import("../src/shared/ui/BoardAppearanceSetting"),
         ]);
       });
-      expectStorageScope(false);
-      expect(loadChoices).not.toHaveBeenCalled();
+      const placeholder = () => document.querySelector('[aria-label="盤の外観を読み込んでいます"]');
+      expect(placeholder()?.children).toHaveLength(1);
+      expect(placeholder()?.firstElementChild?.firstElementChild?.textContent).toBe("将棋の盤と駒");
+      expectStorageScope(true);
       reads()[0]!.respond(membership());
       await settle();
       expectBoard(view, "futamoji");
       expect(loadChoices).toHaveBeenCalledTimes(1);
       expect(radios()).toHaveLength(0);
-      expectStorageScope(false);
+      expect(placeholder()?.children).toHaveLength(1);
+      expectStorageScope(true);
       expect(document.querySelectorAll('[role="dialog"] [role="switch"]')).toHaveLength(3);
       expect(reads()).toHaveLength(1);
+      await act(async () =>
+        pending.resolve(await import("../src/shared/ui/BoardAppearanceChoiceGroups")),
+      );
+      expect(placeholder()).toBeNull();
+      expect(radios()).toHaveLength(3);
+      expectStorageScope(true);
     } finally {
-      boardAppearanceChoices.Content = original;
+      boardAppearanceChoices.groups = original;
     }
   },
 );

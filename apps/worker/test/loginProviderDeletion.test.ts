@@ -16,7 +16,6 @@ import {
   listProviders,
   mockProviderHTTP,
   oauthReturn,
-  readNextLink,
   registeredFixture,
 } from "./loginProviderFixtures";
 
@@ -41,9 +40,8 @@ test.each(["google", "discord"] as const)(
     const oauth = await mockProviderHTTP();
     const user = await registeredFixture(source);
     const added = createOAuthProfile(target);
-    const initial = await beginLink(target, user.cookie);
-    const next = readNextLink(await oauth.callback(initial, user.profile), initial);
-    expectLinkResult(await oauth.callback(next, added), "linked");
+    const flow = await beginLink(target, user.cookie);
+    expectLinkResult(await oauth.callback(flow, added), "linked");
 
     const addedSession = issuedSession(await oauth.callback(await beginNormal(target), added));
     expect(addedSession).not.toBe("");
@@ -91,11 +89,10 @@ test("退会受付が先行すると、同時に交換中の追加資格は D1 �
   const user = await registeredFixture("discord");
   const confirmed = await authenticateDeletion(oauth, user.profile, user.cookie);
   const candidate = createOAuthProfile("google");
-  const first = await beginLink("google", confirmed);
-  const next = readNextLink(await oauth.callback(first, user.profile), first);
+  const flow = await beginLink("google", confirmed);
   const entered = Promise.withResolvers<void>();
   const proceed = Promise.withResolvers<void>();
-  const pendingLink = oauth.callback(next, candidate, {
+  const pendingLink = oauth.callback(flow, candidate, {
     wait: async () => {
       entered.resolve();
       await proceed.promise;
@@ -169,7 +166,6 @@ test("受付の事前確認後に別のプロバイダーが追加されたらD1
   const confirmed = await authenticateDeletion(oauth, user.profile, user.cookie);
   const added = createOAuthProfile("discord");
   const flow = await beginLink("discord", confirmed);
-  const next = readNextLink(await oauth.callback(flow, user.profile), flow);
   const commit = gateBatch(env.APP_DB, "INSERT INTO deleted_accounts");
   const pendingDeletion = submitDeletion(confirmed, commit.database);
   try {
@@ -179,7 +175,7 @@ test("受付の事前確認後に別のプロバイダーが追加されたらD1
         throw new Error("退会受付が D1 batch に到達しませんでした");
       }),
     ]);
-    expectLinkResult(await oauth.callback(next, added), "linked");
+    expectLinkResult(await oauth.callback(flow, added), "linked");
   } finally {
     commit.release();
   }

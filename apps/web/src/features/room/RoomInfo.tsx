@@ -1,7 +1,7 @@
 import { managedRoomPath, isMatchmakingRoom } from "../matchmaking/managedRoom";
 import { gameThemes } from "../../shared/ui/appTheme";
 import { gameCatalog } from "@tetraboard/protocol/games";
-import type { ReactNode, RefObject } from "react";
+import { useContext, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { roomMatchKind, type Room, type RoomPresence } from "@tetraboard/protocol";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
@@ -12,6 +12,16 @@ import { formatClock } from "./roomCommonPresentation";
 import type { SharedRoomSession } from "./useRoomTransport";
 import { BrowserSettingsButton } from "../../shared/ui/BrowserSettings";
 import { boardAppearanceFamily } from "../../shared/boardAppearanceFamily";
+import { BoardAppearanceSettingsContext } from "../../shared/boardAppearanceSettingsContext";
+
+function RoomSettingsButton(props: ComponentProps<typeof BrowserSettingsButton>) {
+  return (
+    <BrowserSettingsButton
+      {...props}
+      boardAppearance={useContext(BoardAppearanceSettingsContext)}
+    />
+  );
+}
 
 const joinNoticeLabels = {
   default: "参加を通知する",
@@ -68,7 +78,7 @@ export function RoomInfo({
       roomName={desktop ? undefined : room.roomName}
       settings={room.settings}
       settingsAction={
-        <BrowserSettingsButton
+        <RoomSettingsButton
           compact
           theme={gameThemes[room.settings.game]}
           appearanceScope={boardAppearanceFamily(room.settings.game) ? "board" : "none"}
@@ -194,7 +204,7 @@ export function RoomInfoCard({
             </Chip>
           )}
           {settingsAction ?? (
-            <BrowserSettingsButton
+            <RoomSettingsButton
               compact
               theme={gameThemes[settings.game]}
               appearanceScope={boardAppearanceFamily(settings.game) ? "board" : "none"}

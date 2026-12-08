@@ -22,7 +22,8 @@ import { type OAuthStageWrite, type sealLoginCredential } from "./loginProviderO
 type LinkIdentity = { userId: string; sessionId: string };
 type SourceCredential = { id: string; providerId: LoginProvider; accountId: string };
 type TargetConflict = { owner: string | null; hasProvider: number; held: number };
-type Stage = "source" | "target" | "proving" | "finishing";
+type StartStage = "source" | "target";
+type Stage = StartStage | "proving" | "finishing";
 export type LinkFlow = {
   id: string;
   user_id: string;
@@ -98,14 +99,14 @@ export class D1LoginProviderLinks {
     { userId, sessionId }: LinkIdentity,
     source: SourceCredential,
     target: LoginProvider,
-    flow: { id: string; bindingHash: string } & OAuthStageWrite,
+    flow: { id: string; bindingHash: string; stage: StartStage } & OAuthStageWrite,
     now: number,
   ) {
     const row = await this.db
       .prepare(`INSERT INTO login_provider_links(
         id,user_id,session_id,source_id,source_provider,source_subject,target_provider,
         stage,started_at_ms,expires_at_ms,binding_hash,state_hash,code_verifier,nonce)
-      SELECT ?4,?1,?2,a.id,a.providerId,a.accountId,?8,'source',${oauthDatabaseNow},${oauthDatabaseNow}+${providerAuthorizationLifetimeMs},?9,?10,?11,?12
+      SELECT ?4,?1,?2,a.id,a.providerId,a.accountId,?8,?13,${oauthDatabaseNow},${oauthDatabaseNow}+${providerAuthorizationLifetimeMs},?9,?10,?11,?12
       FROM account a WHERE a.id=?5 AND a.userId=?1 AND a.providerId=?6 AND a.accountId=?7
         AND a.addedLoginProvider=0 AND ${readySession} AND ${newOAuthWritesOpen(this.databaseId)}
         AND NOT EXISTS(SELECT 1 FROM account WHERE userId=?1 AND providerId=?8)
@@ -123,6 +124,7 @@ export class D1LoginProviderLinks {
         flow.stateHash,
         flow.codeVerifier,
         flow.nonce,
+        flow.stage,
       )
       .first();
     return Boolean(row);

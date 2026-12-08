@@ -244,7 +244,10 @@ test.each([...gameIds])(
       expect(view.querySelector('section[aria-labelledby="lobby-post-preview-title"]')).toBeNull();
       expect(view.querySelector('section[aria-labelledby="recent-matches-title"]')).not.toBeNull();
       if (game === "four-gomoku") {
-        press(view, "遊び方");
+        await act(async () => {
+          press(view, "遊び方");
+          await import("../src/features/lobby/HowToPlayDialog");
+        });
         expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
           "四人五目並べの遊び方",
         );

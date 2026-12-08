@@ -2,6 +2,13 @@ import type { LoginProvider } from "@tetraboard/context-account";
 import { legalVersion } from "@tetraboard/protocol/privacy";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vitest";
+import {
+  createOAuthStage,
+  loginProviderLinkLifetimeMs,
+  oauthLinkSecret,
+} from "../src/adapters/account/loginProviderOAuth";
+import { oauthDatabaseNow } from "../src/adapters/account/providerAuthorizationClock";
+import { digest } from "../src/crypto";
 import worker from "../src/worker";
 import type { AdminEnv } from "../src/admin/auth";
 import { accountFixture } from "./accountFixtures";
@@ -138,6 +145,41 @@ export async function beginLink(provider: LoginProvider, session: string, bindin
     session,
     binding: cookiePair(response, ".provider-link."),
     attemptId: data.attemptId,
+  };
+}
+
+export async function beginLegacyLink(
+  user: Awaited<ReturnType<typeof registeredFixture>>,
+  target: LoginProvider,
+) {
+  const { url, write } = await createOAuthStage(env, user.profile.provider);
+  const attemptId = crypto.randomUUID();
+  const secret = oauthLinkSecret();
+  const prefix = new URL(env.APP_ORIGIN).protocol === "https:" ? "__Host-" : "";
+  const result = await env.APP_DB.prepare(`INSERT INTO login_provider_links(
+    id,user_id,session_id,source_id,source_provider,source_subject,target_provider,stage,
+    started_at_ms,expires_at_ms,binding_hash,state_hash,code_verifier,nonce)
+    SELECT ?1,a.userId,s.id,a.id,a.providerId,a.accountId,?2,'source',
+      ${oauthDatabaseNow},${oauthDatabaseNow}+${loginProviderLinkLifetimeMs},?3,?4,?5,?6
+    FROM account a JOIN session s ON s.userId=a.userId
+    WHERE a.userId=?7 AND a.addedLoginProvider=0 AND s.token=?8`)
+    .bind(
+      attemptId,
+      target,
+      await digest(secret),
+      write.stateHash,
+      write.codeVerifier,
+      write.nonce,
+      user.id,
+      user.token,
+    )
+    .run();
+  expect(result.meta.changes).toBe(1);
+  return {
+    url,
+    session: user.cookie,
+    binding: `${prefix}tetraboard-2026.provider-link.${attemptId}=${secret}`,
+    attemptId,
   };
 }
 

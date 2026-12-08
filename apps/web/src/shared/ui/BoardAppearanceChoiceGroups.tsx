@@ -1,8 +1,10 @@
-import { useEffect, type ReactNode, type RefObject } from "react";
+import { useEffect, type RefObject } from "react";
 import type { BoardAppearanceFamily } from "../boardAppearance";
 import { prepareSavedAppearance } from "../boardAppearanceAssets";
 import { boardAppearanceSettings, useSavedBoardAppearance } from "../boardAppearanceSettings";
 import type { VerifiedBoardAppearance } from "../useBoardAppearanceSettings";
+import { BoardAppearanceLoadingGroup } from "./BoardAppearanceChoiceLayout";
+import { boardAppearanceFamilies, boardAppearanceGroupsClass } from "./boardAppearanceLayout";
 import GomokuAppearanceChoices from "./GomokuAppearanceChoices";
 import ReversiAppearanceChoices from "./ReversiAppearanceChoices";
 import ShogiAppearanceChoices from "./ShogiAppearanceChoices";
@@ -17,7 +19,8 @@ type Settings = Pick<VerifiedBoardAppearance, "profileId" | "select"> & {
 export type BoardAppearanceChoiceGroupsProps = {
   family?: BoardAppearanceFamily;
   settings: Settings;
-  children: (visible: boolean) => ReactNode;
+  reversiStyles: boolean | null | undefined;
+  reserve: boolean;
 };
 
 const choices = {
@@ -25,7 +28,6 @@ const choices = {
   reversi: ReversiAppearanceChoices,
   gomoku: GomokuAppearanceChoices,
 };
-const families = Object.keys(choices) as BoardAppearanceFamily[];
 
 function FamilyChoices({
   family,
@@ -58,16 +60,19 @@ function FamilyChoices({
 export default function BoardAppearanceChoiceGroups({
   family,
   settings,
-  children,
+  reversiStyles,
+  reserve,
 }: BoardAppearanceChoiceGroupsProps) {
   return (
-    <>
-      <div className="mt-3 grid gap-3 empty:hidden">
-        {(family ? [family] : families).map((id) => (
-          <FamilyChoices key={id} family={id} settings={settings} />
-        ))}
-      </div>
-      {children(true)}
-    </>
+    <div className={boardAppearanceGroupsClass}>
+      {(family ? [family] : boardAppearanceFamilies).map((id) => {
+        if (id === "reversi" && !reversiStyles) {
+          return reserve && reversiStyles === undefined ? (
+            <BoardAppearanceLoadingGroup key={id} family={id} />
+          ) : null;
+        }
+        return <FamilyChoices key={id} family={id} settings={settings} />;
+      })}
+    </div>
   );
 }

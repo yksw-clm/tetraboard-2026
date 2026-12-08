@@ -1,11 +1,9 @@
 import { createContext, useContext, useEffect, useLayoutEffect } from "react";
 import type { ShogiSprites } from "@tetraboard/shogi-ui/images";
-import type { BoardAppearanceFamily } from "./boardAppearance";
-
-type BoardAppearanceSettings = {
-  profileId: string | null;
-  select: (family: BoardAppearanceFamily, value: string) => void;
-};
+import {
+  BoardAppearanceSettingsContext,
+  type BoardAppearanceSettings,
+} from "./boardAppearanceSettingsContext";
 
 export type BoardAppearanceDisplay = {
   selected: string;
@@ -29,15 +27,6 @@ export async function loadBoardAppearanceVerification(scope: object) {
   verificationModules.set(scope, loaded);
   return loaded;
 }
-
-export const BoardAppearanceSettingsContext = createContext<
-  | (BoardAppearanceSettings & {
-      family: BoardAppearanceFamily;
-      setBoardVisible: (visible: boolean) => void;
-      setSettingsVisible: (visible: boolean) => void;
-    })
-  | null
->(null);
 
 export const BoardAppearanceDisplayContext = createContext<
   (BoardAppearanceDisplay & { pending: boolean; reportApplied?: () => void }) | null

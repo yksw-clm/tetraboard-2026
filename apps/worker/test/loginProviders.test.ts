@@ -9,6 +9,7 @@ import { accountFixture, origin } from "./accountFixtures";
 import {
   authPost,
   authRequest,
+  beginLegacyLink,
   beginLink,
   beginNormal,
   createOAuthProfile,
@@ -125,15 +126,12 @@ test.each(["google", "discord"] as const)(
 
     const flow = await beginLink(target, original.cookie);
     expect(flow.url.href).toMatch(
-      source === "google"
+      target === "google"
         ? /^https:\/\/accounts\.google\.com\/o\/oauth2\/v2\/auth\?/
         : /^https:\/\/discord\.com\/api\/oauth2\/authorize\?/,
     );
     expect(flow.url.searchParams.get("code_challenge_method")).toBe("S256");
-    const next = readNextLink(await oauth.callback(flow, original.profile), flow);
-    expect(next.url.searchParams.get("state")).not.toEqual(flow.url.searchParams.get("state"));
-    expect(next.url.searchParams.get("code_challenge_method")).toBe("S256");
-    expectLinkResult(await oauth.callback(next, added), "linked", next);
+    expectLinkResult(await oauth.callback(flow, added), "linked", flow);
     expect(await lastLogin()).toBe(initialLogin);
     expect(
       await Promise.all([
@@ -150,7 +148,7 @@ test.each(["google", "discord"] as const)(
     expect(await (await linkPost({ provider: target }, original.cookie)).json()).toEqual({
       status: "already_linked",
     });
-    expectLinkResult(await oauth.callback(next, added), "restart");
+    expectLinkResult(await oauth.callback(flow, added), "restart", null);
     const credentials = await env.APP_DB.prepare(
       "SELECT userId,accountId,accessToken,refreshToken,idToken,addedLoginProvider FROM account WHERE userId=? ORDER BY addedLoginProvider",
     )
@@ -303,8 +301,7 @@ test("外部ID競合は追加先の認証完了時だけ通知し、同一メー
     .bind(owner.id, other.id)
     .all();
   const flow = await beginLink("discord", other.cookie);
-  const next = readNextLink(await oauth.callback(flow, other.profile), flow);
-  expectLinkResult(await oauth.callback(next, owner.profile), "in_use", next);
+  expectLinkResult(await oauth.callback(flow, owner.profile), "in_use", flow);
   expect(await credentialOwner(owner.profile)).toBe(owner.id);
   expect(await (await listProviders(other.cookie)).json()).toMatchObject({ providers: ["google"] });
 
@@ -324,73 +321,67 @@ test("外部ID競合は追加先の認証完了時だけ通知し、同一メー
   expect(oauth.revoked).toEqual([]);
 });
 
-test("取消・別人・欠落メール・無効nonce・失効や別Cookieでは連携もログイン変更も起きない", async () => {
+test("取消・別人・欠落メール・期限切れ・ログアウト・照合 Cookie 不一致では連携しない", async () => {
   const oauth = await mockProviderHTTP();
   const original = await registeredFixture("google");
   const other = await accountFixture();
   const candidate = createOAuthProfile("discord");
   const flow = await beginLink("discord", original.cookie);
-  expectLinkResult(await oauth.callback({ ...flow, binding: "" }, original.profile), "restart");
-  expectLinkResult(
-    await oauth.callback({ ...flow, session: other.cookie }, original.profile),
-    "restart",
-  );
+  const expired = await beginLink("discord", original.cookie);
+  expectLinkResult(await oauth.callback({ ...flow, binding: "" }, candidate), "restart");
+  const wrongBinding = expired.binding.replace(expired.attemptId, flow.attemptId);
+  expectLinkResult(await oauth.callback({ ...flow, binding: wrongBinding }, candidate), "restart");
+  expectLinkResult(await oauth.callback({ ...flow, session: other.cookie }, candidate), "restart");
   const wrongPath = new URL(flow.url);
-  wrongPath.searchParams.set("redirect_uri", `${origin}${providerPath}/callback/discord`);
+  wrongPath.searchParams.set("redirect_uri", `${origin}${providerPath}/callback/google`);
   expectLinkResult(
     await oauthReturn({ ...flow, url: wrongPath }, { code: "private-code" }),
     "restart",
   );
-  expectLinkResult(
-    await oauth.callback(flow, { ...original.profile, claims: { nonce: "wrong" } }),
-    "unavailable",
-  );
-
-  const wrongPerson = await beginLink("discord", original.cookie);
-  expectLinkResult(await oauth.callback(wrongPerson, createOAuthProfile("google")), "restart");
-  const expired = await beginLink("discord", original.cookie);
-  await env.APP_DB.prepare("UPDATE login_provider_links SET expires_at_ms=0 WHERE user_id=?")
-    .bind(original.id)
+  expectLinkResult(await oauth.callback(flow, { ...candidate, email: null }), "unavailable", flow);
+  await env.APP_DB.prepare("UPDATE login_provider_links SET expires_at_ms=0 WHERE id=?")
+    .bind(expired.attemptId)
     .run();
-  expectLinkResult(await oauth.callback(expired, original.profile), "restart");
-
-  const fourth = await beginLink("discord", original.cookie);
-  const target = readNextLink(await oauth.callback(fourth, original.profile), fourth);
+  expectLinkResult(await oauth.callback(expired, candidate), "restart");
+  const cancelled = await beginLink("discord", original.cookie);
   expectLinkResult(
-    await oauth.callback({ ...target, binding: fourth.binding }, candidate),
-    "restart",
-  );
-  expectLinkResult(await oauth.callback(target, { ...candidate, email: null }), "unavailable");
-  const fifth = await beginLink("discord", original.cookie);
-  const target2 = readNextLink(await oauth.callback(fifth, original.profile), fifth);
-  expectLinkResult(
-    await oauthReturn(target2, {
+    await oauthReturn(cancelled, {
       error: "access_denied",
       error_description: "private-provider-error",
     }),
     "cancelled",
+    cancelled,
   );
   expect(await credentialOwner(candidate)).toBeNull();
   expect(await (await listProviders(original.cookie)).json()).toMatchObject({
     providers: ["google"],
   });
   expect(await (await listProviders(other.cookie)).json()).toMatchObject({ providers: [] });
-  expect((await linkPost({ provider: "discord" }, original.cookie)).status).toBe(503);
+  const signedOut = await beginLink("discord", original.cookie);
+  expect((await authPost("/api/auth/sign-out", {}, original.cookie)).status).toBe(200);
+  expectLinkResult(await oauth.callback(signedOut, candidate), "restart", null);
+  expect(await credentialOwner(candidate)).toBeNull();
 });
 
-test("署名された Google ID トークンでも issuer・audience・有効期限が不正なら追加できない", async () => {
+test("同じ本人の追加開始は10分で5回までに制限する", async () => {
+  const user = await registeredFixture("google");
+  for (let attempt = 0; attempt < 5; attempt++) await beginLink("discord", user.cookie);
+  expect((await linkPost({ provider: "discord" }, user.cookie)).status).toBe(503);
+});
+
+test("署名された Google ID トークンでも nonce・issuer・audience・有効期限が不正なら追加できない", async () => {
   const oauth = await mockProviderHTTP();
   const user = await registeredFixture("discord");
   const candidate = createOAuthProfile("google");
   for (const claims of [
+    { nonce: "wrong" },
     { iss: "https://invalid.test" },
     { aud: "another-client" },
     { exp: Math.floor(Date.now() / 1000) - 60 },
     { exp: undefined },
   ]) {
-    const begin = await beginLink("google", user.cookie);
-    const next = readNextLink(await oauth.callback(begin, user.profile), begin);
-    expectLinkResult(await oauth.callback(next, { ...candidate, claims }), "unavailable");
+    const flow = await beginLink("google", user.cookie);
+    expectLinkResult(await oauth.callback(flow, { ...candidate, claims }), "unavailable");
   }
   expect(await credentialOwner(candidate)).toBeNull();
   expect(await (await listProviders(user.cookie)).json()).toMatchObject({ providers: ["discord"] });
@@ -400,8 +391,7 @@ test("同じ本人に発行した別セッションに認可結果を渡して�
   const oauth = await mockProviderHTTP();
   const user = await registeredFixture("discord");
   const candidate = createOAuthProfile("google");
-  const begin = await beginLink("google", user.cookie);
-  const target = readNextLink(await oauth.callback(begin, user.profile), begin);
+  const target = await beginLink("google", user.cookie);
   const secondSession = issuedSession(
     await oauth.callback(await beginNormal("discord"), user.profile),
   );
@@ -412,5 +402,28 @@ test("同じ本人に発行した別セッションに認可結果を渡して�
   );
   expect(await credentialOwner(candidate)).toBeNull();
   expectLinkResult(await oauth.callback(target, candidate), "linked");
+  expect(await credentialOwner(candidate)).toBe(user.id);
+});
+
+test("配信前に始まった source 段階から、追加先の連携を完了できる", async () => {
+  const oauth = await mockProviderHTTP();
+  const user = await registeredFixture("google");
+  const candidate = createOAuthProfile("discord");
+  const wrongPerson = await beginLegacyLink(user, "discord");
+  expectLinkResult(
+    await oauth.callback(wrongPerson, createOAuthProfile("google")),
+    "restart",
+    wrongPerson,
+  );
+  const source = await beginLegacyLink(user, "discord");
+  const target = readNextLink(await oauth.callback(source, user.profile), source);
+  expect(target.url.searchParams.get("state")).not.toBe(source.url.searchParams.get("state"));
+  expect(target.url.searchParams.get("code_challenge_method")).toBe("S256");
+  expectLinkResult(await oauth.callback(source, user.profile), "restart", null);
+  expectLinkResult(
+    await oauth.callback({ ...target, binding: source.binding }, candidate),
+    "restart",
+  );
+  expectLinkResult(await oauth.callback(target, candidate), "linked", target);
   expect(await credentialOwner(candidate)).toBe(user.id);
 });

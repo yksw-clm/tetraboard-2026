@@ -2,6 +2,7 @@ import { gameCatalog, type GameId } from "@tetraboard/protocol/games";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppIcon } from "../../shared/ui/AppIcon";
 import { LobbyBoardPreview } from "./LobbyBoardPreview";
+import { preloadHowToPlayDialog } from "./lobbyDialogs";
 
 const descriptions = {
   "four-gomoku": "4色でつなぐ五連。ひとりでも、チームでも。",
@@ -29,6 +30,8 @@ export function LobbyGameTitle({ game, onRules }: { game: GameId; onRules: () =>
           className="-ml-[9px] px-[9px] text-[13px] [@media(max-width:767px)]:ml-0 [@media(max-width:767px)]:min-h-11 [@media(max-width:767px)]:justify-self-start [@media(max-width:767px)]:px-1.5"
           appearance="quiet"
           type="button"
+          onHoverStart={preloadHowToPlayDialog}
+          onFocus={preloadHowToPlayDialog}
           onPress={onRules}
         >
           <AppIcon name="book" />
