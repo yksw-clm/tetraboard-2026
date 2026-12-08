@@ -1,5 +1,10 @@
+import { fourReversiCatalog as catalog } from "@tetraboard/four-reversi/catalog";
 import { teamForColor, type FourReversiState } from "@tetraboard/four-reversi";
-import { fourReversiDefinition, type FourReversiTypes } from "@tetraboard/four-reversi/definition";
+import {
+  fourReversiRules,
+  fourReversiReplay,
+  type FourReversiTypes,
+} from "@tetraboard/four-reversi/rules";
 import { roomTimeControl, type FourReversiRoom } from "@tetraboard/protocol";
 import {
   fourColorPracticeRoom,
@@ -7,13 +12,14 @@ import {
   type PracticeIdentity,
 } from "./fourColorPracticeRoom";
 import { createLocalMatch, doublesRank, type LocalMatch } from "./localMatch";
+import { createStonePracticeStorage } from "./stonePracticeStorage";
 
 type PracticeTypes = FourReversiTypes & {
   settings: FourReversiTypes["settings"] & FourColorPlayers;
 };
 
 export type FourReversiPracticeMatch = LocalMatch<PracticeTypes, "four-reversi", FourColorPlayers>;
-const { catalog, rules, replay } = fourReversiDefinition;
+const rules = fourReversiRules;
 
 const progression = createLocalMatch<PracticeTypes, "four-reversi", FourColorPlayers>(
   { catalog, rules },
@@ -63,7 +69,7 @@ function toRoomView(match: FourReversiPracticeMatch, identity?: PracticeIdentity
   const initial = rules.createInitialState(settings);
   if (initial.status !== "playing")
     throw new Error("Expected a playing Four Reversi initial state");
-  const steps = replay(initial, events).map((state, index) => {
+  const steps = fourReversiReplay(initial, events).map((state, index) => {
     const { passedColors, ...action } = events[index];
     return { action, game: toPublicGame(state), passedColors: [...passedColors] };
   });
@@ -86,3 +92,9 @@ export const fourReversiPractice = {
   endReason,
   toRoomView,
 };
+
+export const fourReversiPracticeStorage = createStonePracticeStorage(
+  "four-reversi",
+  catalog.seats,
+  fourReversiPractice,
+);

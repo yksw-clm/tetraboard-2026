@@ -1,5 +1,10 @@
+import { fourGomokuCatalog as catalog } from "@tetraboard/four-gomoku/catalog";
 import { teamForColor, type FourGomokuState } from "@tetraboard/four-gomoku";
-import { fourGomokuDefinition, type FourGomokuTypes } from "@tetraboard/four-gomoku/definition";
+import {
+  fourGomokuRules,
+  fourGomokuReplay,
+  type FourGomokuTypes,
+} from "@tetraboard/four-gomoku/rules";
 import { roomTimeControl, type FourGomokuRoom } from "@tetraboard/protocol";
 import {
   fourColorPracticeRoom,
@@ -7,13 +12,14 @@ import {
   type PracticeIdentity,
 } from "./fourColorPracticeRoom";
 import { createLocalMatch, doublesRank, type LocalMatch } from "./localMatch";
+import { createStonePracticeStorage } from "./stonePracticeStorage";
 
 type PracticeTypes = FourGomokuTypes & {
   settings: FourGomokuTypes["settings"] & FourColorPlayers;
 };
 
 export type FourGomokuPracticeMatch = LocalMatch<PracticeTypes, "four-gomoku", FourColorPlayers>;
-const { catalog, rules, replay } = fourGomokuDefinition;
+const rules = fourGomokuRules;
 
 const progression = createLocalMatch<PracticeTypes, "four-gomoku", FourColorPlayers>(
   { catalog, rules },
@@ -68,7 +74,7 @@ function toRoomView(match: FourGomokuPracticeMatch, identity?: PracticeIdentity)
 
   const initial = rules.createInitialState(settings);
   if (initial.status !== "playing") throw new Error("Expected a playing Four Gomoku initial state");
-  const steps = replay(initial, events).map((state, index) => ({
+  const steps = fourGomokuReplay(initial, events).map((state, index) => ({
     action: events[index],
     game: toPublicGame(state),
   }));
@@ -92,3 +98,9 @@ export const fourGomokuPractice = {
   endReason,
   toRoomView,
 };
+
+export const fourGomokuPracticeStorage = createStonePracticeStorage(
+  "four-gomoku",
+  catalog.seats,
+  fourGomokuPractice,
+);

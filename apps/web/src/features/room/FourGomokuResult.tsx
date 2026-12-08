@@ -4,7 +4,13 @@ import { formatClock } from "./roomCommonPresentation";
 import { standingReasons } from "./fourGomokuPresentation";
 import { ResultAvatar } from "./ResultAvatar";
 import { Stone } from "./Stone";
-export function FourGomokuResult({ lastRound }: { lastRound: FourGomokuLastRound }) {
+export function FourGomokuResult({
+  lastRound,
+  showTimeControl = true,
+}: {
+  lastRound: FourGomokuLastRound;
+  showTimeControl?: boolean;
+}) {
   const { game, players, settings } = lastRound;
   const result = game.result;
   const lastAction = lastRound.replay.steps.at(-1)?.action;
@@ -19,9 +25,13 @@ export function FourGomokuResult({ lastRound }: { lastRound: FourGomokuLastRound
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-muted">
-        {settings.mode === "singles" ? "シングルス" : "ダブルス"}・持ち時間：
-        {formatClock(settings.timeControl.mainTimeMs)}・秒読み：
-        {formatClock(settings.timeControl.byoyomiMs)}
+        {settings.mode === "singles" ? "シングルス" : "ダブルス"}
+        {showTimeControl && (
+          <>
+            ・持ち時間：{formatClock(settings.timeControl.mainTimeMs)}・秒読み：
+            {formatClock(settings.timeControl.byoyomiMs)}
+          </>
+        )}
       </p>
       {result.mode === "doubles" && (
         <p className="text-sm text-muted">

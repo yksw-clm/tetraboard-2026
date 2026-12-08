@@ -10,10 +10,8 @@ import {
 import { chooseCpuMoveWithDiagnostics } from "../../../packages/four-reversi/src/cpu";
 import { seededRandom } from "../../../packages/four-shogi/bench/measurement";
 import { fixture, move } from "../../../packages/four-shogi/bench/positionFixture";
-import {
-  fourGomokuPracticeStorage,
-  fourReversiPracticeStorage,
-} from "../src/features/practice/fourColorPracticeStorage";
+import { fourGomokuPracticeStorage } from "../src/features/practice/fourGomokuPracticeGame";
+import { fourReversiPracticeStorage } from "../src/features/practice/fourReversiPracticeGame";
 import {
   handleCpuActionRequest as gomokuCpu,
   handleCpuRequest as gomokuRequest,

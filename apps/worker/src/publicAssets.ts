@@ -3,11 +3,11 @@ import { publicPlayerPagePathPattern } from "@tetraboard/protocol";
 import { parseBoardPostNumber } from "@tetraboard/protocol/board";
 import { boardPostPath } from "@tetraboard/protocol/board-presentation";
 import {
-  fourShogiPracticePath,
   fourShogiRulesPath,
   gameCatalog,
   gameIds,
   isGameId,
+  practiceGameForPath,
 } from "@tetraboard/protocol/games";
 import { findPublicLegalPage } from "@tetraboard/protocol/legal-pages";
 import { serveRoomShareHtml } from "./roomShareHtml";
@@ -52,8 +52,8 @@ function isSpaPath(path: string) {
       "/tournaments",
       "/games/four-reversi/matchmaking",
       "/games/shogi/matchmaking",
-      fourShogiPracticePath,
     ].includes(path.replace(/\/$/, "")) ||
+    practiceGameForPath(path) !== undefined ||
     /^\/(?:rooms|matches|updates)\/[^/]+\/?$/.test(path) ||
     publicPlayerPagePathPattern.test(path) ||
     tournamentDetailPath.test(path) ||

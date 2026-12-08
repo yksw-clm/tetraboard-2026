@@ -44,7 +44,8 @@ export function createCpuRequestClient<
         throw new CpuChunkLoadError("Could not load the practice CPU", { cause });
       });
       if (pending !== current) return;
-      takePending()?.resolve(handleRequest(current.request));
+      const response = handleRequest(current.request);
+      takePending()?.resolve(response);
     } catch (error) {
       if (pending === current) takePending()?.reject(error);
     }

@@ -167,13 +167,15 @@ export function RoomInfoCard({
   settings,
   children,
   settingsAction,
+  localCpuLevel,
 }: {
-  roomId: string;
+  roomId?: string;
   heading?: string;
   roomName?: string;
   settings: Room["settings"];
   children: ReactNode;
   settingsAction?: ReactNode;
+  localCpuLevel?: 1 | 2;
 }) {
   return (
     <AppCard
@@ -183,12 +185,14 @@ export function RoomInfoCard({
       <div className="flex justify-between items-center gap-3">
         <h1 className="min-w-0 whitespace-pre-wrap wrap-anywhere">{heading}</h1>
         <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-          <Chip
-            className="bg-surface-muted text-ink-secondary text-xs font-bold tracking-[0.04em]"
-            size="sm"
-          >
-            #{roomId}
-          </Chip>
+          {roomId !== undefined && (
+            <Chip
+              className="bg-surface-muted text-ink-secondary text-xs font-bold tracking-[0.04em]"
+              size="sm"
+            >
+              #{roomId}
+            </Chip>
+          )}
           {settingsAction ?? (
             <BrowserSettingsButton
               compact
@@ -218,28 +222,40 @@ export function RoomInfoCard({
             </div>
           </div>
         )}
-        <div>
-          <AppIcon name="clock" />
+        {localCpuLevel === undefined ? (
+          <>
+            <div>
+              <AppIcon name="clock" />
+              <div>
+                <dt>持ち時間</dt>
+                <dd>
+                  {settings.timeControl.mainTimeMs === 0
+                    ? "なし"
+                    : formatClock(settings.timeControl.mainTimeMs)}
+                </dd>
+              </div>
+            </div>
+            <div>
+              <AppIcon name="clock" />
+              <div>
+                <dt>秒読み</dt>
+                <dd>
+                  {settings.timeControl.byoyomiMs === 0
+                    ? "なし"
+                    : formatClock(settings.timeControl.byoyomiMs)}
+                </dd>
+              </div>
+            </div>
+          </>
+        ) : (
           <div>
-            <dt>持ち時間</dt>
-            <dd>
-              {settings.timeControl.mainTimeMs === 0
-                ? "なし"
-                : formatClock(settings.timeControl.mainTimeMs)}
-            </dd>
+            <AppIcon name="robot" />
+            <div>
+              <dt>CPUレベル</dt>
+              <dd>CPU Lv{localCpuLevel}</dd>
+            </div>
           </div>
-        </div>
-        <div>
-          <AppIcon name="clock" />
-          <div>
-            <dt>秒読み</dt>
-            <dd>
-              {settings.timeControl.byoyomiMs === 0
-                ? "なし"
-                : formatClock(settings.timeControl.byoyomiMs)}
-            </dd>
-          </div>
-        </div>
+        )}
       </dl>
       {settings.game === "gomoku" && (
         <p className="text-xs text-muted">禁手ルール：{settings.forbiddenRules ? "ON" : "OFF"}</p>

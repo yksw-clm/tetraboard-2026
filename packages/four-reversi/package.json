@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./definition": "./src/definition.ts",
+    "./rules": "./src/rules.ts",
     "./catalog": "./src/catalog.ts"
   },
   "scripts": {

@@ -1,6 +1,7 @@
+import { reversiCatalog as catalog } from "@tetraboard/reversi/catalog";
 import { roomTimeControl, type ReversiRoom } from "@tetraboard/protocol";
 import type { ReversiState } from "@tetraboard/reversi";
-import { reversiDefinition, type ReversiTypes } from "@tetraboard/reversi/definition";
+import { reversiRules, reversiReplay, type ReversiTypes } from "@tetraboard/reversi/rules";
 import { createLocalMatch, type LocalMatch } from "./localMatch";
 import {
   practiceClock,
@@ -10,12 +11,13 @@ import {
   twoPlayerSelfRank,
   type PracticeIdentity,
 } from "./twoPlayerPracticeRoom";
+import { createStonePracticeStorage } from "./stonePracticeStorage";
 
 type Details = { players: Record<ReversiTypes["seat"], string> };
 type PracticeTypes = Omit<ReversiTypes, "settings"> & { settings: Details };
 export type ReversiPracticeMatch = LocalMatch<PracticeTypes, "reversi", Details>;
 
-const { catalog, rules, replay } = reversiDefinition;
+const rules = reversiRules;
 const progression = createLocalMatch<PracticeTypes, "reversi", Details>(
   {
     catalog,
@@ -67,7 +69,7 @@ function toRoomView(match: ReversiPracticeMatch, identity?: PracticeIdentity): R
   }
   const initial = toPublicGame(rules.createInitialState(catalog.defaultSettings));
   if (initial.status !== "playing") throw new Error("練習対局を開始できませんでした。");
-  const states = replay(initial, events);
+  const states = reversiReplay(initial, events);
   return {
     ...base,
     status: "waiting",
@@ -101,3 +103,9 @@ export const reversiPractice = {
     events.at(-1)?.type === "eliminate" ? ("resigned" as const) : ("finished" as const),
   toRoomView,
 };
+
+export const reversiPracticeStorage = createStonePracticeStorage(
+  "reversi",
+  catalog.seats,
+  reversiPractice,
+);

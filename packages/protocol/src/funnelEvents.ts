@@ -1,4 +1,4 @@
-import { gameCatalog, gameIds, type GameId } from "./games";
+import { practiceGameForPath, type GameId } from "./games";
 import type { RoomMode } from "./rooms";
 
 // 訪問の開始、ページの表示、ブラウザのエラーで共通に使う画面の種類です。
@@ -16,9 +16,7 @@ export const usagePageTypes = [
 export type UsagePageType = (typeof usagePageTypes)[number];
 
 export function usagePageType(path: string): UsagePageType {
-  const normalizedPath = path.replace(/\/$/, "");
-  if (gameIds.some((game) => normalizedPath === `${gameCatalog[game].lobbyPath}/practice`))
-    return "practice";
+  if (practiceGameForPath(path)) return "practice";
   return path === "/"
     ? "general-lobby"
     : path.startsWith("/games/")
