@@ -1,4 +1,5 @@
-import { fourShogiPracticePath, type GameId } from "./games";
+import { gameCatalog, gameIds, type GameId } from "./games";
+import type { RoomMode } from "./rooms";
 
 // 訪問の開始、ページの表示、ブラウザのエラーで共通に使う画面の種類です。
 export const usagePageTypes = [
@@ -15,7 +16,9 @@ export const usagePageTypes = [
 export type UsagePageType = (typeof usagePageTypes)[number];
 
 export function usagePageType(path: string): UsagePageType {
-  if (path.replace(/\/$/, "") === fourShogiPracticePath) return "practice";
+  const normalizedPath = path.replace(/\/$/, "");
+  if (gameIds.some((game) => normalizedPath === `${gameCatalog[game].lobbyPath}/practice`))
+    return "practice";
   return path === "/"
     ? "general-lobby"
     : path.startsWith("/games/")
@@ -64,7 +67,13 @@ export const entryFailureReasons = [
 ] as const;
 export type EntryFailureReason = (typeof entryFailureReasons)[number];
 
-export const localCpuMatchEntries = ["direct", "top_button", "restart", "rematch"] as const;
+export const localCpuMatchEntries = [
+  "direct",
+  "lobby",
+  "top_button",
+  "restart",
+  "rematch",
+] as const;
 export type LocalCpuMatchEntry = (typeof localCpuMatchEntries)[number];
 export const localCpuMaxMoveCount = 10_000;
 export const localCpuMaxDurationMs = 24 * 60 * 60 * 1000;
@@ -76,7 +85,7 @@ export const localCpuCompletionReasons = [
 ] as const;
 export const localCpuAbandonmentReasons = ["left", "restart"] as const;
 
-type LocalCpuMatchFields = { game: "four-shogi"; localMatchId: string; cpuLevel: 1 | 2 };
+type LocalCpuMatchFields = { game: GameId; localMatchId: string; cpuLevel: 1 | 2 };
 
 /** 画面から送る、最初の1局までの段階とローカルCPU対局のイベントです。 */
 export type FunnelEventInput =
@@ -95,8 +104,8 @@ export type FunnelEventInput =
   | (LocalCpuMatchFields & {
       name: "local_cpu_match_started";
       entry: LocalCpuMatchEntry;
-      mode: "singles";
-      cpus: 3;
+      mode: RoomMode;
+      cpus: 1 | 3;
     })
   | (LocalCpuMatchFields & {
       name: "local_cpu_match_ended";

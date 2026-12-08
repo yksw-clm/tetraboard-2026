@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { gameIds } from "./games";
-import type { RoomError } from "./rooms";
+import { gameCapacity, gameCatalog } from "./games";
+import { gameIdSchema as game } from "./gameSchemas";
+import { roomModeSchema, type RoomError } from "./rooms";
 import {
   entryFailureReasons,
   localCpuAbandonmentReasons,
@@ -14,10 +15,9 @@ import {
   type FunnelEventInput,
 } from "./funnelEvents";
 
-const game = z.enum(gameIds);
 const intent = z.enum(roomEntryIntents);
 const localCpuMatchFields = {
-  game: z.literal("four-shogi"),
+  game,
   localMatchId: z.uuidv4(),
   cpuLevel: z.literal([1, 2]),
 };
@@ -55,20 +55,27 @@ export const funnelEventInputSchema = z.discriminatedUnion("name", [
     game,
     reason: z.enum(entryFailureReasons),
   }),
-  z.strictObject({
-    ...localCpuMatchFields,
-    name: z.literal("local_cpu_match_started"),
-    entry: z.enum(localCpuMatchEntries),
-    mode: z.literal("singles"),
-    cpus: z.literal(3),
-  }),
-  z.discriminatedUnion("result", [
-    z.strictObject({
-      ...localCpuMatchEndFields,
-      result: z.literal("completed"),
-      reason: z.enum(localCpuCompletionReasons),
-      rank: z.int().min(1).max(4),
+  z
+    .strictObject({
+      ...localCpuMatchFields,
+      name: z.literal("local_cpu_match_started"),
+      entry: z.enum(localCpuMatchEntries),
+      mode: roomModeSchema,
+      cpus: z.literal([1, 3]),
+    })
+    .refine(({ game, cpus }) => cpus === gameCapacity(game) - 1, { path: ["cpus"] })
+    .refine(({ game, mode }) => mode === "singles" || gameCatalog[game].hasModes, {
+      path: ["mode"],
     }),
+  z.discriminatedUnion("result", [
+    z
+      .strictObject({
+        ...localCpuMatchEndFields,
+        result: z.literal("completed"),
+        reason: z.enum(localCpuCompletionReasons),
+        rank: z.int().min(1).max(4),
+      })
+      .refine(({ game, rank }) => rank <= gameCapacity(game), { path: ["rank"] }),
     z.strictObject({
       ...localCpuMatchEndFields,
       result: z.literal("abandoned"),

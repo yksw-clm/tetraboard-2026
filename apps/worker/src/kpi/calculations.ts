@@ -1,6 +1,6 @@
 import type { EventKpi, KpiRatio } from "@tetraboard/protocol";
 import { eventNumber as number, eventText as text, eventTimestamp } from "./eventColumns";
-import { summarizeLocalCpuMatches } from "./localCpuMatches";
+import { summarizeLocalCpuMatches, type LocalCpuMatchRows } from "./localCpuMatches";
 import { dayMs, japanDayStart } from "./period";
 import type { QueryRow } from "./query";
 
@@ -149,8 +149,7 @@ export type EventRows = {
   ends: QueryRow[];
   registration: QueryRow[];
   matchmaking: QueryRow[];
-  localCpuStarts: QueryRow[];
-  localCpuEnds: QueryRow[];
+  localCpuMatches: LocalCpuMatchRows | null;
 };
 
 function eligibleEventFilter(tests: QueryRow[]) {
@@ -223,6 +222,28 @@ function groupMatchmaking(rows: QueryRow[]) {
   return matchmaking;
 }
 
+function calculateLocalCpuKpi(
+  rows: LocalCpuMatchRows | null,
+  eligible: (row: QueryRow) => boolean,
+  period: { fromMs: number; toMs: number },
+  visitors: Set<string>,
+  participants: Set<string>,
+) {
+  if (!rows) return { matchStartRateIncludingLocalCpu: null, localCpuMatches: null };
+  const { browsers, matchesKpi } = summarizeLocalCpuMatches(
+    rows.starts.filter(eligible),
+    rows.ends.filter(eligible),
+    period,
+  );
+  return {
+    matchStartRateIncludingLocalCpu: ratio(
+      [...visitors].filter((id) => participants.has(id) || browsers.has(id)).length,
+      visitors.size,
+    ),
+    localCpuMatches: matchesKpi,
+  };
+}
+
 export function calculateEventKpi(
   rows: EventRows,
   period: { fromMs: number; toMs: number },
@@ -245,22 +266,13 @@ export function calculateEventKpi(
   );
   const visits = rows.visits.filter(eligible);
   const browsers = new Set(visits.map((r) => text(r, "blob4")).filter(Boolean));
-  const localCpu = summarizeLocalCpuMatches(
-    rows.localCpuStarts.filter(eligible),
-    rows.localCpuEnds.filter(eligible),
-    period,
-  );
   const registration = summarizeRegistration(rows.registration.filter(eligible), period);
   const matchmaking = groupMatchmaking(rows.matchmaking.filter(eligible));
   return {
     newRegistrations: registration.registeredAccounts.size,
     visitingBrowsers: browsers.size,
     matchStartRate: ratio([...browsers].filter((id) => participants.has(id)).length, browsers.size),
-    matchStartRateIncludingLocalCpu: ratio(
-      [...browsers].filter((id) => participants.has(id) || localCpu.browsers.has(id)).length,
-      browsers.size,
-    ),
-    localCpuMatches: localCpu.matchesKpi,
+    ...calculateLocalCpuKpi(rows.localCpuMatches, eligible, period, browsers, participants),
     matchCompletionRate: ratio(
       [...starts.keys()].filter((id) => completed.has(id)).length,
       starts.size,

@@ -8,7 +8,7 @@ import { readKpi } from "../src/kpi/report";
 import { savePreviousMonthKpi } from "../src/kpi/monthly";
 import { readBusinessKpi } from "../src/kpi/business";
 import { accountFixture, markGoogleSession, origin } from "./accountFixtures";
-import { eventRow, fakeEventRows, fixedUsageQuery, visit } from "./kpiFixtures";
+import { eventRow, fakeEventRows, fixedUsageQuery } from "./kpiFixtures";
 import { kpiPeriod } from "../src/kpi/period";
 import type { UsageEvent } from "../src/usageEvents/events";
 
@@ -400,6 +400,37 @@ test("月次は日本時間の前月を一度だけ保存し、ID・表・週次
       .results,
   ).toEqual(first.results);
 });
+
+test.each(["started", "ended"])(
+  "練習対局の %s クエリが失敗しても、通常のKPIを返して月次に保存する",
+  async (event) => {
+    const usageQuery = fakeEvents();
+    const expected = await readKpi(env, period, now, usageQuery);
+    vi.spyOn(queries, "createUsageEventQuery").mockReturnValue({
+      async rows(sql, params) {
+        if (sql.includes(`blob1 = 'local_cpu_match_${event}'`))
+          throw new Error("practice query failed");
+        return usageQuery.rows(sql, params);
+      },
+    });
+
+    const result = await readKpi(env, period, now);
+    expect(result.eventsUnavailableReason).toBeNull();
+    expect(result.newRegistrations).toBe(1);
+    expect(result.events).toEqual({
+      ...expected.events,
+      matchStartRateIncludingLocalCpu: null,
+      localCpuMatches: null,
+    });
+    await savePreviousMonthKpi(env, now);
+    const { results } = await db
+      .prepare("SELECT metric, value FROM kpi_monthly WHERE month='1981-01'")
+      .all();
+    expect(results).toContainEqual({ metric: "newRegistrations", value: 1 });
+    expect(results).toContainEqual({ metric: "visitingBrowsers", value: 2 });
+    expect(results.some(({ metric }) => String(metric).includes("LocalCpu"))).toBe(false);
+  },
+);
 
 test("月次の問い合わせ失敗・保存途中の失敗では1行も残らず、次回に再試行できる", async () => {
   const factory = vi.spyOn(queries, "createUsageEventQuery").mockReturnValue({

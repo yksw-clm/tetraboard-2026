@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { localCpuMatchEntries } from "./funnelEvents";
+import { gameIdSchema } from "./gameSchemas";
+import { roomModeSchema } from "./rooms";
 
 export const kpiWeekCount = 12;
 
@@ -18,25 +20,29 @@ export const kpiRatioSchema = z.object({
 export const eventKpiSchema = z.object({
   visitingBrowsers: count,
   matchStartRate: kpiRatioSchema,
-  matchStartRateIncludingLocalCpu: kpiRatioSchema,
+  matchStartRateIncludingLocalCpu: kpiRatioSchema.nullable(),
   matchCompletionRate: kpiRatioSchema,
-  localCpuMatches: z.object({
-    daily: z.array(
-      z.object({
-        date: z.iso.date(),
-        breakdown: z.array(
-          z.object({
-            entry: z.enum(localCpuMatchEntries),
-            cpuLevel: z.literal([1, 2]),
-            started: count,
-            completed: count,
-          }),
-        ),
-      }),
-    ),
-    medianMoveCount: count.nullable(),
-    medianDurationMs: count.nullable(),
-  }),
+  localCpuMatches: z
+    .object({
+      daily: z.array(
+        z.object({
+          date: z.iso.date(),
+          breakdown: z.array(
+            z.object({
+              game: gameIdSchema,
+              mode: roomModeSchema,
+              entry: z.enum(localCpuMatchEntries),
+              cpuLevel: z.literal([1, 2]),
+              started: count,
+              completed: count,
+            }),
+          ),
+        }),
+      ),
+      medianMoveCount: count.nullable(),
+      medianDurationMs: count.nullable(),
+    })
+    .nullable(),
   humanMatchRate: kpiRatioSchema,
   acquisition: z.array(
     z.object({

@@ -6,6 +6,8 @@ import {
   type KpiQuery,
   type KpiRatio,
 } from "@tetraboard/protocol";
+import { gameCatalog, gameIds } from "@tetraboard/protocol/games";
+import type { LocalCpuMatchEntry } from "@tetraboard/protocol/funnel-events";
 import { useAdminData } from "./useAdminData";
 import { percent, quantity } from "./presentation";
 import { Button } from "./components/ui/button";
@@ -155,11 +157,12 @@ function KpiTable({
 }
 
 const localCpuEntryNames = {
-  top_button: "トップのボタン",
+  lobby: "ゲームのロビー",
+  top_button: "トップのボタン（廃止）",
   direct: "URLの直接表示",
   restart: "やり直す",
   rematch: "もう一局",
-};
+} satisfies Record<LocalCpuMatchEntry, string>;
 
 function LocalCpuMatches({
   matches,
@@ -168,12 +171,18 @@ function LocalCpuMatches({
   matches?: EventKpi["localCpuMatches"];
   unavailableReason: string;
 }) {
+  const [game, setGame] = useState("");
+  const [mode, setMode] = useState("");
   const [entry, setEntry] = useState("");
   const [level, setLevel] = useState("");
   const rows = matches?.daily
     .map(({ date, breakdown }) => {
       const groups = breakdown.filter(
-        (row) => (!entry || row.entry === entry) && (!level || String(row.cpuLevel) === level),
+        (row) =>
+          (!game || row.game === game) &&
+          (!mode || row.mode === mode) &&
+          (!entry || row.entry === entry) &&
+          (!level || String(row.cpuLevel) === level),
       );
       const starts = groups.reduce((total, group) => total + group.started, 0);
       const completions = groups.reduce((total, group) => total + group.completed, 0);
@@ -202,6 +211,25 @@ function LocalCpuMatches({
             秒です。
           </p>
           <div className="flex flex-wrap gap-4">
+            <label className="space-y-2 text-sm">
+              ゲーム
+              <NativeSelect value={game} onChange={(event) => setGame(event.target.value)}>
+                <NativeSelectOption value="">すべて</NativeSelectOption>
+                {gameIds.map((id) => (
+                  <NativeSelectOption key={id} value={id}>
+                    {gameCatalog[id].name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </label>
+            <label className="space-y-2 text-sm">
+              モード
+              <NativeSelect value={mode} onChange={(event) => setMode(event.target.value)}>
+                <NativeSelectOption value="">すべて</NativeSelectOption>
+                <NativeSelectOption value="singles">シングルス</NativeSelectOption>
+                <NativeSelectOption value="doubles">ダブルス</NativeSelectOption>
+              </NativeSelect>
+            </label>
             <label className="space-y-2 text-sm">
               入口
               <NativeSelect value={entry} onChange={(event) => setEntry(event.target.value)}>
@@ -233,6 +261,9 @@ function KpiResults({ period }: { period: KpiQuery }) {
   const data = report.data,
     events = data?.events;
   const unavailableReason = data?.eventsUnavailableReason ?? "イベント由来の値を取得できません。";
+  const localCpuUnavailableReason = events
+    ? "ローカルCPU対局の計測を取得できません。時間をおいて再試行してください。"
+    : unavailableReason;
   const unavailable = (
     <span className="text-sm font-normal text-muted-foreground">{unavailableReason}</span>
   );
@@ -253,7 +284,13 @@ function KpiResults({ period }: { period: KpiQuery }) {
               ["対局開始率", events ? <Ratio value={events.matchStartRate} /> : unavailable],
               [
                 "対局開始率（ローカルCPUを含む）",
-                events ? <Ratio value={events.matchStartRateIncludingLocalCpu} /> : unavailable,
+                events?.matchStartRateIncludingLocalCpu ? (
+                  <Ratio value={events.matchStartRateIncludingLocalCpu} />
+                ) : (
+                  <span className="text-sm font-normal text-muted-foreground">
+                    {localCpuUnavailableReason}
+                  </span>
+                ),
               ],
               ["訪問ブラウザ数", events ? quantity(events.visitingBrowsers) : unavailable],
               ["対局完了率", events ? <Ratio value={events.matchCompletionRate} /> : unavailable],
@@ -276,7 +313,7 @@ function KpiResults({ period }: { period: KpiQuery }) {
           </div>
           <LocalCpuMatches
             matches={events?.localCpuMatches}
-            unavailableReason={unavailableReason}
+            unavailableReason={localCpuUnavailableReason}
           />
           <KpiTable
             title="週次アクティブプレイヤー（12 週）"
