@@ -132,11 +132,8 @@ export function useSupporterAvatarFrame() {
       read();
     }
     function onReturn() {
-      if (!isVisible()) {
-        if (saving) setSnapshot(undefined);
-        stop();
-        return;
-      }
+      // 隠れたときは通信だけを止めます。保存中だった場合は保存の表示を残さないよう取り直します。
+      if (!isVisible()) return saving ? retry() : stop();
       if (saving) return;
       const now = Date.now();
       setSnapshot((previous) =>

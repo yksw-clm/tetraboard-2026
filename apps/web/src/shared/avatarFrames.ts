@@ -31,6 +31,8 @@ let nextRoomChatBatchAt = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let suspended = false;
 let offline = false;
+// 戻ったときに始めた照会は、失敗しても確認済みの枠を期限まで残します。
+let returningBatch = false;
 
 function canDisplay() {
   return navigator.onLine !== false && !offline && !suspended;
@@ -77,15 +79,16 @@ function refresh(returning = false) {
     (entry.roomChat ? roomChat : regular).push([key, entry]);
   }
   // 旧Workerが新しい発言参照を拒んでも、既存の参照は照会できます。
-  requestFrameBatches(regular, startedAt, returning);
+  returningBatch = returning;
+  requestFrameBatches(regular, startedAt);
   if (roomChat.length) {
     nextRoomChatBatchAt = startedAt + roomChatBatchIntervalMs;
-    requestFrameBatches(roomChat, startedAt, returning);
+    requestFrameBatches(roomChat, startedAt);
   }
   schedule();
 }
 
-function requestFrameBatches(targets: Pending[], startedAt: number, returning: boolean) {
+function requestFrameBatches(targets: Pending[], startedAt: number) {
   let batch: Pending[] = [];
   const rooms = new Set<string>();
   for (const pending of targets) {
@@ -94,19 +97,19 @@ function requestFrameBatches(targets: Pending[], startedAt: number, returning: b
       batch.length === avatarFramesBatchSize ||
       (scope && !rooms.has(scope) && rooms.size === avatarFrameRoomBatchSize)
     ) {
-      void requestFrames(batch, startedAt, returning);
+      void requestFrames(batch, startedAt);
       batch = [];
       rooms.clear();
     }
     batch.push(pending);
     if (scope) rooms.add(scope);
   }
-  if (batch.length) void requestFrames(batch, startedAt, returning);
+  if (batch.length) void requestFrames(batch, startedAt);
 }
 
-async function requestFrames(batch: Pending[], startedAt: number, returning: boolean) {
+async function requestFrames(batch: Pending[], startedAt: number) {
   const controller = new AbortController();
-  active.set(controller, returning);
+  active.set(controller, returningBatch);
   for (const [, entry] of batch) entry.request = controller;
   const complete = (body: unknown) => {
     const rows = Array.isArray(body) && body.length === batch.length ? body : undefined;

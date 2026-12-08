@@ -250,16 +250,12 @@ export function useTournamentList(game: Game) {
       invalidate();
       void refresh();
     };
+    // 隠れたときは通信だけを止め、確認済みの優勝者の表示は期限まで残します。
     const onReturn = () => {
-      if (document.visibilityState !== "visible") {
-        pause();
-        setPage((previous) => (previous.pending ? { ...previous, pending: null } : previous));
-        return;
-      }
-      if (navigator.onLine === false) return;
-      const now = Date.now();
-      setPage((previous) => expireWinnerFrames(previous, now));
-      if (!request.current?.returning) nextFrameCheck.current = 0;
+      const now = document.visibilityState === "visible" ? Date.now() : 0;
+      if (!now) pause();
+      setPage((previous) => expireWinnerFrames(previous, now, now ? previous.pending : null));
+      nextFrameCheck.current = 0;
       void refresh(false, true);
     };
     const restore = (event: PageTransitionEvent) => {
