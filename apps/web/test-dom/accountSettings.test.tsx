@@ -549,12 +549,13 @@ test("公開IDがない登録者は照合不能の一覧から開始できない
   expect(view.textContent).not.toContain("Google を連携する");
 });
 
-test("同じ本人のfocus再確認後に古い一覧が到着しても現行の世代で読み込み直す", async () => {
+test("同じ本人のセッション切替後に古い一覧が到着しても現行の世代で読み込み直す", async () => {
   const { router, view } = openSettings();
   await confirm();
   const previous = lists()[0]!;
   focusWindow();
-  await confirm();
+  sessions().at(-1)!.respond({ user: profile }, 200, { "X-Supporter-Viewer-Ref": "new-session" });
+  await flush();
   previous.respond({ code: "guest_merge_pending", profileId: profile.profileId }, 409);
   await flush();
   expect(router.state.location.pathname).toBe("/account/settings");

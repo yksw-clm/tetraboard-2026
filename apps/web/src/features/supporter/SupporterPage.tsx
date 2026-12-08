@@ -263,6 +263,9 @@ function SupporterPurchase() {
     setSubmission("sending");
     setNotice(null);
     try {
+      const checking = account.waitForSession?.(generation);
+      if (checking && !(await checking)) return;
+      if (!current()) return;
       const response = await fetch("/api/account/supporter/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -300,6 +303,10 @@ function SupporterPurchase() {
       }
       switch (response.status) {
         case 200: {
+          if (account.waitForSession?.(generation)) {
+            failCheckout(uncertainCheckout, true);
+            return;
+          }
           const url = typeof data?.url === "string" ? URL.parse(data.url) : null;
           if (url?.origin !== "https://checkout.stripe.com" || url.protocol !== "https:") {
             failCheckout();

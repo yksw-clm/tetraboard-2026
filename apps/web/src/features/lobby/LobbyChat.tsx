@@ -39,6 +39,7 @@ export function LobbyChat({ tournament }: { tournament: TournamentChatOptions })
   const page = useLobbyChat(
     account.user?.profileId ?? account.user?.username ?? null,
     tournament.id,
+    () => account.waitForSession?.(account.generation),
   );
   const messages = page.messages;
   const needsGuest = !getRoomEntryProfile(account.user);

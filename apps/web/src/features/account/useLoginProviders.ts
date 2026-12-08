@@ -33,7 +33,8 @@ export function useLoginProviders(
   attemptId: unknown,
   leaving: boolean,
 ) {
-  const { loading, error, refresh, recoverUnauthorized, isConfirmedSession } = useAccount();
+  const { loading, error, refresh, recoverUnauthorized, isConfirmedSession, waitForSession } =
+    useAccount();
   const { request, generation = accountRequestGeneration() } = useAccountDataRequest();
   const [revision, setRevision] = useState(0);
   const [loaded, setLoaded] = useState<{
@@ -167,6 +168,9 @@ export function useLoginProviders(
       document.visibilityState !== "hidden";
     let redirecting = false;
     try {
+      const checking = waitForSession?.(generation);
+      if (checking && !(await checking)) return;
+      if (!current()) return;
       const response = await fetch(`${loginProvidersPath}/link`, {
         method: "POST",
         credentials: "same-origin",
@@ -200,6 +204,8 @@ export function useLoginProviders(
       }
       if (!response.ok) throw new Error();
       const body: unknown = await response.json();
+      const rechecking = waitForSession?.(generation);
+      if (rechecking && !(await rechecking)) return;
       if (!current()) return;
       if (!body || typeof body !== "object" || !("status" in body)) throw new Error();
       if (body.status === "already_linked") {

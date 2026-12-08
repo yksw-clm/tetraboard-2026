@@ -222,6 +222,8 @@ export function useSupporterMembershipCheck({
   const {
     user,
     loading,
+    revalidating,
+    focusCheckFailed,
     error,
     generation = accountRequestGeneration(),
     sessionViewerRef,
@@ -232,7 +234,13 @@ export function useSupporterMembershipCheck({
     acceptSupporterSession,
   } = useAccount();
   const confirmed =
-    user && !user.isGuest && !loading && !error && isConfirmedSession?.(user) === true;
+    user &&
+    !user.isGuest &&
+    !loading &&
+    !revalidating &&
+    !focusCheckFailed &&
+    !error &&
+    isConfirmedSession?.(user) === true;
   const session = useMemo(() => {
     if (!confirmed || !user.profileId || !sessionViewerRef || !isCurrentAccountRequest(generation))
       return undefined;

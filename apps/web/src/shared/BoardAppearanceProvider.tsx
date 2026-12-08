@@ -61,6 +61,8 @@ function AccountBoardAppearance({
     boardHistory,
     roomEntrySessionChanged,
     loading,
+    revalidating,
+    focusCheckFailed,
     error,
     isConfirmedSession,
   } = useAccount();
@@ -95,7 +97,12 @@ function AccountBoardAppearance({
     expires: number;
   }>();
   const loadedVerification = boardAppearanceVerification(scope);
-  const eligible = confirmed && Boolean(user?.profileId) && !boardHistory?.hidden;
+  const eligible =
+    confirmed &&
+    !revalidating &&
+    !focusCheckFailed &&
+    Boolean(user?.profileId) &&
+    !boardHistory?.hidden;
   const saved = useSavedBoardAppearance(
     eligible && sessionViewerRef && isCurrentAccountRequest(generation)
       ? (user?.profileId ?? null)
@@ -141,7 +148,9 @@ function AccountBoardAppearance({
   const retained =
     boardFocusRecheck &&
     recheckTime < boardFocusRecheck.deadline &&
-    (loading || (scope === boardFocusRecheck.session && (settings?.checking ?? true))) &&
+    (loading ||
+      revalidating ||
+      (scope === boardFocusRecheck.session && (settings?.checking ?? true))) &&
     !boardHistory?.hidden &&
     applied?.view === view &&
     applied.session === boardFocusRecheck.session &&
@@ -150,6 +159,7 @@ function AccountBoardAppearance({
       : undefined;
   const waiting =
     loading ||
+    revalidating ||
     ((!roomEntrySessionChanged || boardHistory) &&
       eligible &&
       Boolean(sessionViewerRef) &&

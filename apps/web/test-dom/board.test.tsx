@@ -210,6 +210,9 @@ const latest = () => requests.at(-1)!;
 const articles = (view: HTMLElement) => [...view.querySelectorAll("article")];
 const input = (view: HTMLElement) => view.querySelector("textarea")!;
 const postingGame = (view: HTMLElement) => view.querySelector<HTMLSelectElement>("form select")!;
+function restorePage() {
+  act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+}
 function selectPostingGame(view: HTMLElement, game: GameId) {
   const select = postingGame(view);
   act(() => {
@@ -247,15 +250,14 @@ test.each([
       input(view).form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
     expect(boardWrites()).toHaveLength(0);
-    expect(input(view)).toBeNull();
-    expect(view.querySelector('form button[type="submit"]')).toBeNull();
-    expect(view.textContent).toContain("ログイン状態を確認しています");
+    expect(input(view).value).toBe("照合前の下書き");
+    expect(view.textContent).not.toContain("ログイン状態を確認しています");
 
     session().respond(null, 503);
     await flush();
     expect(boardWrites()).toHaveLength(0);
-    expect(view.textContent).toContain("ログイン状態を確認できません");
-    press(view.querySelector("main")!, "再試行");
+    expect(view.textContent).not.toContain("ログイン状態を確認できません");
+    act(() => window.dispatchEvent(new Event("focus")));
     session().respond({ user: { ...user, name: "同じアカウントの表示名" } });
     await flush();
     expect(input(view).value).toBe("照合前の下書き");
@@ -289,7 +291,7 @@ test.each(["投稿する", "いいね"])(
     if (label === "いいね") act(() => like(view).click());
     else press(view, label);
     expectBoardLinkDialog(label === "投稿する");
-    act(() => window.dispatchEvent(new Event("focus")));
+    restorePage();
     expect(dialog()).toBeNull();
     expect(like(view).getAttribute("aria-disabled")).toBe("true");
     expect(signInRequest()).toBeUndefined();
@@ -300,7 +302,7 @@ test.each(["投稿する", "いいね"])(
     press(opened, "Googleで続ける");
     await flush();
     const signIn = signInRequest()!;
-    act(() => window.dispatchEvent(new Event("focus")));
+    restorePage();
     try {
       expect(dialog()).toBeNull();
       expect(input(view)).toBeNull();
@@ -1701,7 +1703,7 @@ test.each(["同じ閲覧者の詳細", "別の閲覧者の詳細", "同じ閲覧
       await respond(null, 204);
       const oldCheck = detail();
       expect(latest()).toBe(oldCheck);
-      act(() => window.dispatchEvent(new Event("focus")));
+      restorePage();
       const sameViewer = destination !== "別の閲覧者の詳細";
       const history = destination === "同じ閲覧者の一覧履歴";
       session().respond({ user: sameViewer ? user : { ...user, username: "other_viewer" } });
@@ -2214,9 +2216,9 @@ test.each(["同じ本人", "別人"])(
       readDetail().respond(thread(parent));
       await flush();
 
-      act(() => window.dispatchEvent(new Event("focus")));
+      restorePage();
       const olderCheck = session();
-      act(() => window.dispatchEvent(new Event("focus")));
+      restorePage();
       const latestCheck = session();
       const previousMatch = matchRead();
       await act(async () => router.navigate(-1));
@@ -3308,7 +3310,7 @@ test("ログイン状態の取得失敗時には連携を案内せず、入力�
   enter(input(view), "入力中");
   press(view, "投稿する");
   expectBoardLinkDialog(true);
-  act(() => window.dispatchEvent(new Event("focus")));
+  restorePage();
   session().respond({}, 503);
   await flush();
   expect(input(view)).toBeNull();

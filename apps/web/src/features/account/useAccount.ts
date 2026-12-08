@@ -11,6 +11,9 @@ export type BoardHistory = Readonly<{ hidden: boolean }>;
 export const AccountContext = createContext<{
   user: AccountProfile | null;
   loading: boolean;
+  revalidating?: boolean;
+  focusCheckFailed?: boolean;
+  waitForSession?: (generation: number | undefined) => Promise<boolean> | undefined;
   error: string | null;
   pendingSource?: string | null;
   generation?: number;

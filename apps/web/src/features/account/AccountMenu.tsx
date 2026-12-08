@@ -19,7 +19,17 @@ import {
 } from "./registrationReturn";
 export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
   const frame = useOwnAvatarFrame();
-  const { user, loading, error, pendingSource, refresh, update, beginSignOut } = useAccount();
+  const {
+    user,
+    loading,
+    error,
+    pendingSource,
+    refresh,
+    update,
+    beginSignOut,
+    generation,
+    waitForSession,
+  } = useAccount();
   const navigate = useNavigate();
   const location = useLocation();
   const [busy, setBusy] = useState(false);
@@ -29,8 +39,14 @@ export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
     if (busy || user?.isGuest) return;
     setBusy(true);
     setMessage(null);
-    const restoreSession = beginSignOut?.();
+    let restoreSession: (() => void) | undefined;
     try {
+      const checking = waitForSession?.(generation);
+      if (checking && !(await checking)) {
+        setBusy(false);
+        return;
+      }
+      restoreSession = beginSignOut?.();
       await accountRequest("/api/auth/sign-out", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

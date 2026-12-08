@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { AccountLayout } from "../src/features/account/AccountSession";
 import { LobbyChat } from "../src/features/lobby/LobbyChat";
 import { useLobbyChat } from "../src/features/lobby/useLobbyChat";
 import {
@@ -103,6 +105,46 @@ test("大会別の下書きを保持し、別大会の入力と混ぜない", as
   await respond();
   expect(view.querySelector("input")!.value).toBe("大会1の下書き");
 });
+
+test.each([false, true])(
+  "復帰直後の投稿は本人確認を待ってから送る（セッション切替=%s）",
+  async (changed) => {
+    const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+    const posts = () =>
+      requests.filter(
+        ({ url, init }) => url === "/api/tournaments/1/chat" && init.method === "POST",
+      );
+    const user = guestProfile();
+    const view = render(
+      <MemoryRouter>
+        <Routes>
+          <Route element={<AccountLayout />}>
+            <Route path="/" element={<LobbyChat tournament={options} />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    sessions()[0]!.respond({ user }, 200, { "X-Room-Entry-Session-Ref": "original" });
+    await flush();
+    clock.advance(0);
+    await respond();
+
+    act(() => window.dispatchEvent(new Event("focus")));
+    const input = view.querySelector("input")!;
+    enter(input, "おつかれさまでした");
+    press(view, "送信");
+    await flush();
+    expect(posts()).toHaveLength(0);
+    expect(view.textContent).toContain(message.text);
+
+    sessions()[1]!.respond({ user }, 200, {
+      "X-Room-Entry-Session-Ref": changed ? "another" : "original",
+    });
+    await flush();
+    expect(posts()).toHaveLength(changed ? 0 : 1);
+    if (changed) expect(input.value).toBe("おつかれさまでした");
+  },
+);
 
 test("結果確定後も5秒更新し、サーバー時刻に基づく締切で投稿欄を閉じる", async () => {
   const view = render(

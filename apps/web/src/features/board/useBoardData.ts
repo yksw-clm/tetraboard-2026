@@ -101,7 +101,12 @@ export function useBoardData<T>(readFirst: (signal: AbortSignal) => Promise<T>, 
       return run("retry", operation);
     },
     async write(operation: (signal: AbortSignal) => Promise<void>) {
-      if (canStartBoardWrite(account)) await run("write", operation);
+      if (!canStartBoardWrite(account)) return;
+      await run("write", async (signal) => {
+        const checking = account.waitForSession?.(account.generation);
+        if (checking && !(await checking)) return;
+        if (!signal.aborted) await operation(signal);
+      });
     },
     replace,
   };

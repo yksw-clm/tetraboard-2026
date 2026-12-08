@@ -19,9 +19,9 @@ function switches() {
   return [...document.querySelectorAll<HTMLInputElement>('[role="switch"]')];
 }
 async function open(view: HTMLElement) {
+  await import("../src/shared/ui/BrowserSettingsDialogContent");
   await act(async () => {
     view.querySelector<HTMLButtonElement>('[aria-label="表示・サウンド設定"]')!.click();
-    await import("../src/shared/ui/BrowserSettingsDialogContent");
   });
 }
 

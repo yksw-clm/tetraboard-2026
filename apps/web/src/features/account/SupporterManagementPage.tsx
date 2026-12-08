@@ -43,6 +43,7 @@ function SupporterManagement() {
     generation,
     sessionViewerRef,
     isConfirmedSession,
+    waitForSession,
     refresh,
     recheckSupporterSession,
     acceptSupporterSession,
@@ -126,6 +127,9 @@ function SupporterManagement() {
     setBusy(true);
     setError(null);
     try {
+      const checking = waitForSession?.(expected);
+      if (checking && !(await checking)) return;
+      if (!current()) return;
       const response = await fetch(
         operation === "cancel" ? cancellationPath : "/api/account/supporter/portal",
         {
@@ -154,6 +158,7 @@ function SupporterManagement() {
         setView(data);
         setConfirmation(null);
       } else {
+        if (waitForSession?.(expected)) return;
         const url = "url" in data && typeof data.url === "string" ? URL.parse(data.url) : null;
         if (url?.origin !== "https://billing.stripe.com") throw new Error("Invalid URL");
         if (current()) window.location.assign(url.href);

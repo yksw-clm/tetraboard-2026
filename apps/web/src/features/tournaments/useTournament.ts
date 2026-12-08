@@ -31,6 +31,7 @@ const idle: TournamentParticipation = {
 
 export function useTournament(id: number) {
   const account = useAccount();
+  const { generation, waitForSession } = account;
   const [guestName, setGuestName] = useState(readGuestName);
   const navigate = useNavigate();
   const location = useLocation();
@@ -233,6 +234,9 @@ export function useTournament(id: number) {
     requests.current = null;
     setPending({ key, value: "room" });
     try {
+      const checking = waitForSession?.(generation);
+      if (checking && !(await checking)) return;
+      if (current.current.disposed || current.current.key !== key) return;
       const result = await claimTournamentController(id, {
         operationId: participation.operationId,
         controllerId,
@@ -312,6 +316,8 @@ export function useTournament(id: number) {
     navigate,
     account.loading,
     account.error,
+    generation,
+    waitForSession,
     documentController,
     controllerId,
     refresh,
@@ -433,10 +439,12 @@ export function useTournament(id: number) {
       requests.current?.abort();
       requests.current = null;
       setPending({ key, value: "controller" });
-      const nextControllerId = automatic
-        ? documentController.getIdentity()
-        : documentController.rotate();
+      let nextControllerId = documentController.getIdentity();
       try {
+        const checking = waitForSession?.(generation);
+        if (checking && !(await checking)) return;
+        if (current.current.disposed || current.current.key !== key) return;
+        if (!automatic) nextControllerId = documentController.rotate();
         const result = await claimTournamentController(id, {
           operationId: participation.operationId,
           controllerId: nextControllerId,
@@ -519,6 +527,8 @@ export function useTournament(id: number) {
       identity,
       account.loading,
       account.error,
+      generation,
+      waitForSession,
       key,
       documentController,
       id,
@@ -549,6 +559,9 @@ export function useTournament(id: number) {
       setPending({ key, value: label });
       setMessage({ key, value: null });
       try {
+        const checking = waitForSession?.(generation);
+        if (checking && !(await checking)) return;
+        if (current.current.disposed || current.current.key !== key) return;
         await run();
         if (!current.current.disposed && current.current.key === key) await refresh();
       } catch (error) {
@@ -565,7 +578,7 @@ export function useTournament(id: number) {
           setPending({ key, value: null });
       }
     },
-    [account.loading, account.error, key, refresh],
+    [account.loading, account.error, generation, key, refresh, waitForSession],
   );
   const enter = useCallback(() => {
     if (account.loading || account.error) return;
@@ -656,6 +669,9 @@ export function useTournament(id: number) {
         action.current = { key, label: "cancel" };
         setPending({ key, value: "cancel" });
         try {
+          const checking = waitForSession?.(generation);
+          if (checking && !(await checking)) return;
+          if (current.current.disposed || current.current.key !== key) return;
           await tournamentOperation(id, "queue", "DELETE", {
             operationId: participation.operationId,
             controllerId,

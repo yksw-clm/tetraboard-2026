@@ -28,7 +28,7 @@ export function useProfileDraft({
   onSaved?: (profile: AccountProfile) => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const { update } = useAccount();
+  const { update, generation, waitForSession } = useAccount();
   const profiles = usePlayerProfiles();
   const navigate = useNavigate();
   const [name, setName] = useState(user.name);
@@ -94,6 +94,9 @@ export function useProfileDraft({
     setSaving(true);
     onBusyChange?.(true);
     try {
+      const checking = waitForSession?.(generation);
+      if (checking && !(await checking)) return;
+      if (!active.current) return;
       let saved: AccountProfile;
       if (user.isGuest) {
         saved = await saveGuestName(name, avatarAction === "preset" ? presetId : undefined);
@@ -145,6 +148,9 @@ export function useProfileDraft({
     setSaving(true);
     onBusyChange?.(true);
     try {
+      const checking = waitForSession?.(generation);
+      if (checking && !(await checking))
+        throw new Error("現在のログイン状態を確認してから、もう一度連携してください。");
       const saved = await saveGuestName(name, avatarAction === "preset" ? presetId : undefined);
       if (!active.current) return;
       if (user.profileId && saved.profileId !== user.profileId)
