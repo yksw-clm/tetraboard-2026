@@ -1,4 +1,5 @@
 import type { DisplayNotificationList } from "./notificationResponses";
+import { sameFetchedValue } from "../../shared/fetchStore";
 
 /** 本人ごとの最新20件と、このタブで確定した既読だけをメモリに保持します。 */
 export class NotificationCache {
@@ -41,6 +42,7 @@ export class NotificationCache {
   }
   store(page: DisplayNotificationList) {
     const result = this.apply(page);
+    if (this.page && sameFetchedValue(this.page, result)) return this.page;
     this.publish(result);
     for (const listener of this.latestListeners) listener(result);
     return result;

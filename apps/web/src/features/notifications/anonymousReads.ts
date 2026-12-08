@@ -1,11 +1,11 @@
 export type AnonymousReads = { through: number; ids: number[] };
-const key = "tetraboard:notification-reads";
+export const anonymousReadsKey = "tetraboard:notification-reads";
 let fallback: AnonymousReads | null = null;
 let memoryOnly = false;
 export function loadAnonymousReads(): { state: AnonymousReads | null; storageError: boolean } {
   try {
     if (memoryOnly) return { state: fallback, storageError: true };
-    const raw = localStorage.getItem(key);
+    const raw = localStorage.getItem(anonymousReadsKey);
     if (!raw) return { state: null, storageError: false };
     const parsed = JSON.parse(raw) as AnonymousReads;
     if (
@@ -24,7 +24,7 @@ export function loadAnonymousReads(): { state: AnonymousReads | null; storageErr
 export function saveAnonymousReads(state: AnonymousReads): boolean {
   fallback = state;
   try {
-    localStorage.setItem(key, JSON.stringify(state));
+    localStorage.setItem(anonymousReadsKey, JSON.stringify(state));
     memoryOnly = false;
     return true;
   } catch {

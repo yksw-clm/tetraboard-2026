@@ -10,6 +10,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -42,6 +43,8 @@ import { BadgeNotificationProvider } from "../badges/BadgeNotificationProvider";
 import { LastLobbyGameTracker } from "../../shared/ui/AppNavigation";
 import { boardPagePathPattern, isGameViewPath } from "../../shared/siteNavigation";
 import type { AppToastContent } from "../../shared/ui/appToastContext";
+import { createFetchStore } from "../../shared/fetchStore";
+import type { LobbyGameRatings } from "@tetraboard/protocol/general-lobby";
 import {
   beginSupporterFocusRecheck,
   finishSupporterFocusRecheck,
@@ -92,6 +95,8 @@ export function AccountLayout() {
     generation: number;
     profileReconnectPending?: boolean;
     sessionViewerRef?: string;
+    // 認証の再確認中も、直近の応答で確定した取得先の区切りを保持します。
+    readSessionRef?: string;
     supporterSession?: SupporterSession;
     sessionFocusRecheck?: SessionFocusRecheck;
     boardFocusRecheck?: BoardFocusRecheck;
@@ -109,6 +114,19 @@ export function AccountLayout() {
     identityGeneration: accountRequestGeneration(),
     sessionLost: false,
   });
+  const lobbyRatingsKey = JSON.stringify([
+    accountIdentity(state.user),
+    Boolean(state.user && !state.user.isGuest),
+    state.readSessionRef,
+  ]);
+  const lobbyRatingsStore = useMemo(
+    () => createFetchStore<LobbyGameRatings>(lobbyRatingsKey),
+    [lobbyRatingsKey],
+  );
+  useLayoutEffect(() => () => lobbyRatingsStore.reset(), [lobbyRatingsStore]);
+  useLayoutEffect(() => {
+    if (state.loading || state.error) lobbyRatingsStore.cancel();
+  }, [lobbyRatingsStore, state.loading, state.error]);
   const userRef = useRef<AccountProfile | null>(null);
   const lastSessionConfirmedAt = useRef<number>(undefined);
   const sessionChannel = useRef<BroadcastChannel>(undefined);
@@ -229,6 +247,7 @@ export function AccountLayout() {
       setState((previous) => ({
         user,
         sessionViewerRef,
+        readSessionRef: sessionViewerRef,
         supporterSession,
         sessionFocusRecheck:
           supporterSession && previousSession === supporterSession
@@ -730,6 +749,7 @@ export function AccountLayout() {
       value={{
         ...state,
         boardHistory,
+        lobbyRatingsStore,
         refresh,
         update,
         confirmRoomEntry,

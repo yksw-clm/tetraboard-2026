@@ -10,24 +10,25 @@ import {
   type ReactNode,
 } from "react";
 import { notificationUnreadSchema, type Notification } from "@tetraboard/protocol";
+import { createFetchStore, pollFetch, watchFetchOnReturn } from "../../shared/fetchStore";
 import { useAccount } from "../account/useAccount";
 import { NotificationContext } from "./NotificationContext";
 import { NotificationCache } from "./notificationCache";
-import { isAnonymousRead, loadAnonymousReads, saveAnonymousReads } from "./anonymousReads";
+import {
+  anonymousReadsKey,
+  isAnonymousRead,
+  loadAnonymousReads,
+  saveAnonymousReads,
+} from "./anonymousReads";
+
+const refreshInterval = 30_000;
+const unreadPath = "account/notifications/unread";
 
 type NotificationStatus = {
-  owner: string;
-  identity: string | null;
   hasUnread: boolean;
   upperBound: number;
-  error: string | null;
   storageError: boolean;
 };
-function statusForOwner(status: NotificationStatus, owner: string): NotificationStatus {
-  return status.owner === owner
-    ? status
-    : { owner, identity: null, hasUnread: false, upperBound: 0, error: null, storageError: false };
-}
 
 class NotificationRequestScope {
   readonly identity: string | null;
@@ -62,42 +63,43 @@ class NotificationRequestScope {
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const account = useAccount();
-  const owner = account.user
-    ? `account:${account.user.profileId ?? account.user.username ?? `incomplete:${account.generation ?? 0}`}`
-    : "anonymous";
-  const identity = account.loading || account.error ? null : `${owner}:${account.generation ?? 0}`;
-  const current = useRef(identity);
-  useLayoutEffect(() => {
-    current.current = identity;
-  }, [identity]);
+  const anonymousOwner = !account.user;
+  const key = JSON.stringify([
+    account.user ? (account.user.profileId ?? account.user.username ?? "") : null,
+    account.readSessionRef,
+  ]);
+  const store = useMemo(() => createFetchStore<NotificationStatus>(key), [key]);
+  const identity = account.loading || account.error ? null : store.key;
   const [headers, setHeaders] = useState(0);
-  const [status, setStatus] = useState<NotificationStatus>({
-    owner,
-    identity,
-    hasUnread: false,
-    upperBound: 0,
-    error: null as string | null,
-    storageError: false,
-  });
-  // 認証の再確認中は非表示にし、確認後も同じ本人なら先読み結果を使えます。
-  const cache = useMemo(() => new NotificationCache(owner), [owner]);
+  const status = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const cache = useMemo(() => new NotificationCache(key), [key]);
   const cachedPage = useSyncExternalStore(cache.subscribe, cache.getSnapshot, cache.getSnapshot);
   const scope = useMemo(() => new NotificationRequestScope(identity), [identity]);
+  const current = useRef<NotificationRequestScope | null>(null);
+  useLayoutEffect(() => {
+    if (!scope.identity && current.current) store.invalidate();
+    current.current = scope.identity ? scope : null;
+  }, [scope, store]);
   const anonymous = useRef<ReturnType<typeof loadAnonymousReads>["state"]>(null);
-  const refreshVersion = useRef(0);
   const registerHeader = useCallback(() => {
     setHeaders((n) => n + 1);
     return () => setHeaders((n) => n - 1);
   }, []);
   const valid = useCallback(
-    () => Boolean(identity && current.current === identity && !scope.controller.signal.aborted),
-    [identity, scope],
+    () => current.current === scope && !scope.controller.signal.aborted,
+    [scope],
   );
   const request = useCallback(
-    async (path: string, body?: unknown) => {
+    async (path: string, body?: unknown, signal?: AbortSignal) => {
       if (!valid()) throw new Error("本人を確認しています。");
-      const load = () => notificationRequest(path, scope.controller.signal, body);
-      const value = await (body === undefined ? scope.share(path, load) : load());
+      const ownerSignal = scope.controller.signal;
+      const load = () =>
+        notificationRequest(
+          path,
+          signal ? AbortSignal.any([ownerSignal, signal]) : ownerSignal,
+          body,
+        );
+      const value = await (body === undefined && !signal ? scope.share(path, load) : load());
       if (!valid()) throw new Error("本人が切り替わりました。");
       return value;
     },
@@ -119,9 +121,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       if (!valid()) return;
       anonymous.current = state;
       const saved = saveAnonymousReads(state);
-      setStatus((old) => ({ ...statusForOwner(old, owner), identity, storageError: !saved }));
+      store.update((data) => ({ ...data, storageError: !saved }));
     },
-    [owner, identity, valid],
+    [store, valid],
   );
   const list = useCallback(
     async (cursor?: string) => {
@@ -131,7 +133,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       );
       if (!valid() || revision !== cache.getRevision())
         throw new Error("お知らせが更新されました。再試行してください。");
-      if (owner === "anonymous") {
+      if (anonymousOwner) {
         anonymous.current = loadAnonymousReads().state;
         if (!anonymous.current) storeAnonymous({ through: page.upperBound, ids: [] });
         page = {
@@ -144,29 +146,17 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       }
       return cursor === undefined ? cache.store(page) : cache.apply(page);
     },
-    [owner, requestList, storeAnonymous, valid, cache],
+    [anonymousOwner, requestList, storeAnonymous, valid, cache],
   );
-  const refresh = useCallback(async () => {
-    if (!valid()) return;
-    const version = ++refreshVersion.current;
-    const latest = () => valid() && version === refreshVersion.current;
-    const prefetch = () => {
-      void list().catch(() => {
-        if (latest())
-          setStatus((old) => ({
-            ...statusForOwner(old, owner),
-            identity,
-            error: "お知らせの一覧を更新できませんでした。",
-          }));
-      });
-    };
-    try {
-      if (owner === "anonymous") {
+  const loadStatus = useCallback(
+    async (signal: AbortSignal): Promise<NotificationStatus> => {
+      if (anonymousOwner) {
         const first = await list();
         const state = anonymous.current!;
         let page = first;
         let hasUnread = false;
         for (;;) {
+          signal.throwIfAborted();
           if (page.notifications.some((n) => !isAnonymousRead(state, n.id, n.legacy))) {
             hasUnread = true;
             break;
@@ -181,72 +171,63 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
             `notifications?after=${state.through}&cursor=${encodeURIComponent(page.nextCursor)}`,
           );
         }
-        if (latest())
-          setStatus({
-            owner,
-            identity,
-            hasUnread,
-            upperBound: first.upperBound,
-            error: null,
-            storageError: loadAnonymousReads().storageError,
-          });
-      } else {
-        // 初回は未読確認と一覧を並行取得し、ロビーやベル操作を待たせません。
-        const unreadRequest = request("account/notifications/unread");
-        if (!cache.getSnapshot()) prefetch();
-        const result = notificationUnreadSchema.parse(await unreadRequest);
-        if (!latest()) return;
-        const page = cache.getSnapshot();
-        setStatus({
-          owner,
-          identity,
-          hasUnread:
-            result.hasUnread ||
-            Boolean(page?.notifications.some((n) => n.id > result.upperBound && !n.read)),
-          upperBound: result.upperBound,
-          error: null,
-          storageError: false,
-        });
-        if (page && page.upperBound !== result.upperBound) prefetch();
+        return {
+          hasUnread,
+          upperBound: first.upperBound,
+          storageError: loadAnonymousReads().storageError,
+        };
       }
-    } catch {
-      if (latest())
-        setStatus((old) => ({
-          ...statusForOwner(old, owner),
-          identity,
-          error: "お知らせを更新できませんでした。",
-        }));
-    }
-  }, [owner, identity, request, requestList, list, valid, cache]);
+      // 初回は未読確認と一覧を並行取得し、ロビーやベル操作を待たせません。
+      const unreadRequest = request(unreadPath, undefined, signal);
+      if (!cache.getSnapshot()) void list().catch(() => {});
+      const result = notificationUnreadSchema.parse(await unreadRequest);
+      signal.throwIfAborted();
+      const page = cache.getSnapshot();
+      if (page && page.upperBound !== result.upperBound) void list().catch(() => {});
+      return {
+        hasUnread:
+          result.hasUnread ||
+          Boolean(page?.notifications.some((n) => n.id > result.upperBound && !n.read)),
+        upperBound: result.upperBound,
+        storageError: false,
+      };
+    },
+    [anonymousOwner, request, requestList, list, cache],
+  );
+  const refresh = useCallback(
+    () => (valid() ? store.load(loadStatus) : Promise.resolve()),
+    [valid, store, loadStatus],
+  );
   useEffect(() => {
     if (!headers || !identity) return;
-    let busy = false;
     const wake = () => {
-      if (busy || document.visibilityState === "hidden") return;
-      busy = true;
-      void refresh().finally(() => {
-        busy = false;
-      });
+      if (document.visibilityState !== "hidden") return store.load(loadStatus, refreshInterval);
     };
-    wake();
-    const timer = setInterval(wake, 30_000);
-    document.addEventListener("visibilitychange", wake);
-    window.addEventListener("focus", wake);
-    window.addEventListener("online", wake);
-    window.addEventListener("storage", wake);
+    const refreshVisible = () => {
+      if (document.visibilityState !== "hidden") void refresh();
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (!anonymousOwner || (event.key && event.key !== anonymousReadsKey)) return;
+      store.invalidate();
+      refreshVisible();
+    };
+    void wake();
+    const unwatch = watchFetchOnReturn(wake);
+    const stopPolling = pollFetch(wake, () => store.remaining(refreshInterval), refreshInterval);
+    window.addEventListener("online", refreshVisible);
+    window.addEventListener("storage", onStorage);
     return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", wake);
-      window.removeEventListener("focus", wake);
-      window.removeEventListener("online", wake);
-      window.removeEventListener("storage", wake);
+      unwatch();
+      stopPolling();
+      window.removeEventListener("online", refreshVisible);
+      window.removeEventListener("storage", onStorage);
     };
-  }, [headers, identity, refresh]);
+  }, [headers, identity, anonymousOwner, loadStatus, refresh, store]);
   useEffect(() => scope.attach(), [scope]);
   const read = useCallback(
     async (n: Notification) => {
       if (!valid()) throw new Error("本人を確認しています。");
-      if (owner === "anonymous") {
+      if (anonymousOwner) {
         if (!anonymous.current) await list();
         const state = anonymous.current!;
         if (!isAnonymousRead(state, n.id, n.legacy))
@@ -264,16 +245,15 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       }
       if (!valid()) throw new Error("本人が切り替わりました。");
       cache.markRead(n.id);
-      refreshVersion.current++;
-      scope.forget("account/notifications/unread");
+      store.cancel();
       void refresh();
     },
-    [owner, list, refresh, request, storeAnonymous, valid, cache, scope],
+    [anonymousOwner, list, refresh, request, storeAnonymous, valid, cache, scope, store],
   );
   const readAll = useCallback(
     async (through: number) => {
       if (!valid()) throw new Error("本人を確認しています。");
-      if (owner === "anonymous")
+      if (anonymousOwner)
         storeAnonymous({
           through: Math.max(through, anonymous.current?.through ?? 0),
           ids: (anonymous.current?.ids ?? []).filter((id) => id > through),
@@ -281,15 +261,14 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       else await request("account/notifications/read-all", { through });
       if (!valid()) throw new Error("本人が切り替わりました。");
       cache.markThrough(through);
-      refreshVersion.current++;
-      scope.forget("account/notifications/unread");
-      setStatus((old) => {
-        const status = statusForOwner(old, owner);
-        return { ...status, identity, hasUnread: status.upperBound > through && status.hasUnread };
-      });
+      store.cancel();
+      store.update((data) => ({
+        ...data,
+        hasUnread: data.upperBound > through && data.hasUnread,
+      }));
       void refresh();
     },
-    [owner, identity, refresh, request, storeAnonymous, valid, cache, scope],
+    [anonymousOwner, refresh, request, storeAnonymous, valid, cache, store],
   );
   const readAnnouncement = useCallback(
     async (id: string) => {
@@ -305,12 +284,16 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     },
     [requestList, read, cache],
   );
+  const hasUnread = Boolean(identity && status.data?.hasUnread);
+  const error =
+    identity && status.error && !status.data ? "お知らせを更新できませんでした。" : null;
+  const storageError = Boolean(identity && status.data?.storageError);
   const value = useMemo(
     () => ({
       identity,
-      hasUnread: status.identity === identity && status.hasUnread,
-      error: status.identity === identity ? status.error : null,
-      storageError: status.identity === identity && status.storageError,
+      hasUnread,
+      error,
+      storageError,
       cachedPage: identity ? cachedPage : null,
       subscribeLatest: cache.subscribeLatest,
       registerHeader,
@@ -322,7 +305,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     }),
     [
       identity,
-      status,
+      hasUnread,
+      error,
+      storageError,
       cachedPage,
       cache,
       registerHeader,
