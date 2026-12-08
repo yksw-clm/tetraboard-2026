@@ -307,6 +307,7 @@ export function PracticeRoomShell({
             <AppButton
               size="compact"
               appearance="primary"
+              className="w-full"
               onPress={() => session.start(nextLevel, nextMode, "rematch")}
             >
               もう一局
