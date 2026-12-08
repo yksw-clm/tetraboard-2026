@@ -110,7 +110,9 @@ test("登録とローカルCPU対局は時刻順の個別イベントを読み�
       expect(query).not.toMatch(/COUNT|GROUP BY/);
       expect(params).toEqual({ from: "2026-10-31T14:50:00.000Z", to: "2026-11-30T15:00:00.000Z" });
     } else if (query.includes("blob1 = 'local_cpu_match_started'")) {
-      expect(query).toContain("SELECT timestamp, blob2, blob4, blob5, blob6, blob7, double1");
+      expect(query).toContain(
+        "SELECT timestamp, blob3, blob2, blob4, blob5, blob6, blob7, blob8, double1",
+      );
       expect(query).toContain("ORDER BY timestamp");
       expect(params).toEqual({ from: "2026-10-31T15:00:00.000Z", to: "2026-11-30T15:00:00.000Z" });
     } else if (query.includes("blob1 = 'local_cpu_match_ended'")) {

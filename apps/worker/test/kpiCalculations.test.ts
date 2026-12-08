@@ -399,19 +399,20 @@ test("対局開始率の分子はオンラインとローカルCPUのブラウ�
   const result = calculateEventKpi(rows, eventPeriod);
   expect(result.matchStartRate).toEqual(ratio(2, 4));
   expect(result.matchStartRateIncludingLocalCpu).toEqual(ratio(3, 4));
-  expect(result.localCpuMatches.daily.slice(0, 3)).toEqual([
+  const singles = { game: "four-shogi", mode: "singles" };
+  expect(result.localCpuMatches?.daily.slice(0, 3)).toEqual([
     {
       date: "1981-01-01",
-      breakdown: [{ entry: "top_button", cpuLevel: 1, started: 2, completed: 1 }],
+      breakdown: [{ ...singles, entry: "top_button", cpuLevel: 1, started: 2, completed: 1 }],
     },
     {
       date: "1981-01-02",
-      breakdown: [{ entry: "restart", cpuLevel: 2, started: 1, completed: 1 }],
+      breakdown: [{ ...singles, entry: "restart", cpuLevel: 2, started: 1, completed: 1 }],
     },
     { date: "1981-01-03", breakdown: [] },
   ]);
-  expect(result.localCpuMatches.medianMoveCount).toBe(20);
-  expect(result.localCpuMatches.medianDurationMs).toBe(20_000);
+  expect(result.localCpuMatches?.medianMoveCount).toBe(20);
+  expect(result.localCpuMatches?.medianDurationMs).toBe(20_000);
 });
 
 test("新規登録はregisteredのアカウントIDを数え、重複・IDなし・他段階・テスト本人を除く", () => {

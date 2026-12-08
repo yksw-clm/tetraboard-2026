@@ -29,8 +29,10 @@ export function eventRows(events: QueryRow[]): EventRows {
     ends: named("match_ended"),
     registration: named("registration"),
     matchmaking: named("matchmaking"),
-    localCpuStarts: named("local_cpu_match_started"),
-    localCpuEnds: named("local_cpu_match_ended"),
+    localCpuMatches: {
+      starts: named("local_cpu_match_started"),
+      ends: named("local_cpu_match_ended"),
+    },
   };
 }
 

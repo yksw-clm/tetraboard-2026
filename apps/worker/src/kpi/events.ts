@@ -54,9 +54,14 @@ export async function readEventKpi(
     { from: new Date(fromMs - registrationLookbackMs).toISOString(), to },
   );
   const matchmaking = await grouped("matchmaking", [...identity, "blob7", "double1"]);
-  const localCpu = await readLocalCpuMatchRows(query, dataset, bounds, nowMs);
+  // ローカルCPU対局の取得に失敗しても、通常の指標と月次の保存は続けます。
+  const localCpuMatches = await readLocalCpuMatchRows(query, dataset, bounds, nowMs).catch(() => {
+    // SQL エラーには識別子等が含まれ得るため、その本文をログへ出しません。
+    console.warn("Local CPU match KPI unavailable");
+    return null;
+  });
   return calculateEventKpi(
-    { tests, visits, participants, starts, ends, registration, matchmaking, ...localCpu },
+    { tests, visits, participants, starts, ends, registration, matchmaking, localCpuMatches },
     bounds,
   );
 }
