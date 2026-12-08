@@ -19,7 +19,17 @@ import { createFriendRoomIntent } from "../src/shared/friendRoomIntent";
 import { profile } from "../test/fixtures/account";
 import { membership, now, token, waitingRoom } from "../test/fixtures/rooms";
 import { completeGuestAccount, guestProfile } from "./guestAccountFixtures";
-import { act, clock, enter, flush, press, render, requests } from "./harness";
+import {
+  focusAfterSessionInterval,
+  receiveSessionNotice,
+  act,
+  clock,
+  enter,
+  flush,
+  press,
+  render,
+  requests,
+} from "./harness";
 import { installSocket, Socket } from "./socket";
 
 const room = waitingRoom();
@@ -434,12 +444,14 @@ async function mountAccountEntry({
   user = entryUser,
   headers = sessionHeaders,
   instanceId,
+  startEntry = true,
 }: {
   entryPoint?: "friend" | "create" | "lobby-join" | "invitation";
   otherLoader?: () => Promise<null>;
   user?: AccountProfile;
   headers?: Record<string, string>;
   instanceId?: string;
+  startEntry?: boolean;
 } = {}) {
   const state =
     entryPoint === "friend"
@@ -470,10 +482,27 @@ async function mountAccountEntry({
   const view = render(<RouterProvider router={router} />);
   accountSessions()[0]!.respond({ user }, 200, headers);
   await flush();
-  if (entryPoint !== "friend") press(view, entryPoint === "create" ? "ルームを作る" : "参加する");
-  expect(accountSessions()).toHaveLength(2);
+  if (startEntry) {
+    if (entryPoint !== "friend") press(view, entryPoint === "create" ? "ルームを作る" : "参加する");
+    expect(accountSessions()).toHaveLength(2);
+  }
   return { router, view };
 }
+
+test("復帰時の本人確認が失敗したら入室を送らず、その場で通信エラーを知らせる", async () => {
+  const { router, view } = await mountAccountEntry({ startEntry: false });
+  focusAfterSessionInterval();
+  press(view, "ルームを作る");
+  await flush();
+  expect(accountSessions()).toHaveLength(2);
+  expect(roomCreations()).toHaveLength(0);
+  accountSessions()[1]!.respond({}, 503);
+  await flush();
+  expect(roomCreations()).toHaveLength(0);
+  expect(router.state.location.pathname).toBe(lobbyPath);
+  expect(document.body.textContent).toContain("通信に失敗しました。もう一度お試しください。");
+  expect(view.querySelector<HTMLButtonElement>("button")!.disabled).toBe(false);
+});
 
 const roomEntryFailureRequests = [
   { entryPoint: "create", request: "作成POST" },
@@ -522,7 +551,7 @@ test.each(
       if (failure === "通信失敗") failed.reject(new TypeError("Failed to fetch"));
       else failed.respond(undefined, roomReadFails ? 200 : 201);
     };
-    act(() => window.dispatchEvent(new Event("focus")));
+    focusAfterSessionInterval();
     const confirmFocus = () =>
       accountSessions()[2]!.respond({ user: entryUser }, 200, sessionHeaders);
     const replies =
@@ -571,7 +600,7 @@ test.each(["別セッションの確定待ち", "別セッションへの切替�
     const { router, view } = await mountAccountEntry({ otherLoader: () => other.promise });
     accountSessions()[1]!.respond({ user: entryUser }, 200, sessionHeaders);
     await flush();
-    act(() => window.dispatchEvent(new Event("focus")));
+    focusAfterSessionInterval();
     if (boundary === "遷移先の取得中") {
       act(() => view.querySelector<HTMLAnchorElement>('a[href="/other"]')!.click());
       expect(router.state.navigation.location?.pathname).toBe("/other");
@@ -683,7 +712,7 @@ test.each(["入室", "フォーカス"])(
   async (first) => {
     const { router, view } = await mountAccountEntry();
     const entrySession = accountSessions()[1]!;
-    act(() => window.dispatchEvent(new Event("focus")));
+    focusAfterSessionInterval();
     const focusSession = accountSessions()[2]!;
     const focusedUser = { ...entryUser, name: "フォーカスで確認した名前" };
     const replyEntry = () => entrySession.respond({ user: entryUser }, 200, sessionHeaders);
@@ -720,7 +749,7 @@ const focusEntryCases = focusAccounts.flatMap((account) =>
 );
 
 test.each(focusEntryCases)(
-  "$label の $entryPoint は連続フォーカスと競合する $phase を1回だけ反映する（入室側先着 $entryFirst）",
+  "$label の $entryPoint は復帰と別タブからの再確認と競合する $phase を1回だけ反映する（入室側先着 $entryFirst）",
   async ({ user, headers, entryPoint, phase, entryFirst }) => {
     const { router, view } = await mountAccountEntry({ entryPoint, user, headers });
     const preflight = accountSessions()[1]!;
@@ -758,7 +787,7 @@ test.each(focusEntryCases)(
       expect(posts()).toHaveLength(1);
     }
 
-    const focus = () => act(() => window.dispatchEvent(new Event("focus")));
+    const focus = () => focusAfterSessionInterval();
     focus();
     accountSessions()[2]!.respond({ user }, 200, headers);
     await flush();
@@ -770,7 +799,7 @@ test.each(focusEntryCases)(
       expect(posts()).toHaveLength(phase === "GET" ? 0 : 1);
       expect(readRoomMembershipToken(room.id)).toBeNull();
     }
-    focus();
+    receiveSessionNotice(null);
     expect(accountSessions()[3]!.init.signal?.aborted).toBe(true);
     accountSessions()[3]!.respond({ user: null });
     accountSessions()[4]!.respond({ user }, 200, headers);
@@ -812,7 +841,7 @@ test.each(
     if (boundary === "履歴キャッシュ") {
       act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
     } else {
-      act(() => window.dispatchEvent(new Event("focus")));
+      focusAfterSessionInterval();
     }
     const header = user.isGuest ? "X-Room-Entry-Session-Ref" : "X-Supporter-Viewer-Ref";
     accountSessions()[2]!.respond(
@@ -821,7 +850,7 @@ test.each(
       boundary === "別セッション" ? { [header]: "other-session" } : headers,
     );
     await flush();
-    act(() => window.dispatchEvent(new Event("focus")));
+    focusAfterSessionInterval();
     accountSessions()[3]!.respond({ user }, 200, headers);
     await flush();
     if (phase === "GET") preflight.respond({ user }, 200, headers);
@@ -841,7 +870,7 @@ test.each([...focusAccounts])(
     accountSessions()[1]!.respond({ user }, 200, headers);
     await flush();
     const membershipReads = () => requests.filter(({ url }) => url === `/api${roomPath}/me`);
-    act(() => window.dispatchEvent(new Event("focus")));
+    focusAfterSessionInterval();
     membershipReads()[0]!.respond(currentMembership);
     await flush();
     expect(router.state.location.pathname).toBe(lobbyPath);
@@ -872,7 +901,7 @@ test.each([
 ])("入室前の競合を引き継がない（%s）", async (scenario) => {
   const { router, view } = await mountAccountEntry();
   const entrySession = accountSessions()[1]!;
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   const focusSession = accountSessions()[2]!;
   const focusUser =
     scenario === "プロフィールID不一致"

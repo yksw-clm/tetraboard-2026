@@ -17,11 +17,23 @@ import {
 } from "../src/features/account/registrationReturn";
 import { profile } from "../test/fixtures/account";
 import { AccountMenu } from "../src/features/account/AccountMenu";
+import { accountPrivacyEvent } from "../src/features/account/accountPrivacy";
 import {
   saveSupporterCheckoutReturn,
   saveSupporterSetupReturn,
 } from "../src/features/account/supporterCheckoutReturn";
-import { act, clock, flush, render, requests, wrap, rerender } from "./harness";
+import {
+  act,
+  clock,
+  flush,
+  focusAfterSessionInterval,
+  receiveSessionNotice,
+  render,
+  requests,
+  rerender,
+  sentSessionNotices,
+  wrap,
+} from "./harness";
 
 test("focusで認証を再確認し、失敗時にアカウントをゲストへ降格せず、遅い旧応答を破棄", async () => {
   const sessions = () => requests.filter((request) => request.url === "/api/account/session");
@@ -40,16 +52,24 @@ test("focusで認証を再確認し、失敗時にアカウントをゲストへ
     </MemoryRouter>,
   );
   expect(account.loading).toBe(true);
+  clock.advance(5_000);
   sessions()[0]!.respond({ user: profile });
   await flush();
   expect(account.user).toEqual(profile);
+  clock.advance(59_999);
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(sessions()).toHaveLength(1);
+  clock.advance(1);
   act(() => window.dispatchEvent(new Event("focus")));
   sessions()[1]!.respond({}, 503);
   await flush();
   expect(account.user).toEqual(profile);
   expect(account.error).toBeNull();
+  expect(document.body.textContent).not.toContain("通信に失敗しました");
   act(() => window.dispatchEvent(new Event("focus")));
   act(() => window.dispatchEvent(new Event("focus")));
+  expect(sessions()).toHaveLength(3);
+  receiveSessionNotice(null);
   sessions()[3]!.respond({ user: null });
   await flush();
   sessions()[2]!.respond({ user: profile });
@@ -83,7 +103,7 @@ test("フォーカスでは本人と世代を維持し、プロフィールだ�
   sessions()[0]!.respond({ user }, 200, headers);
   await flush();
   const initial = account;
-  const focus = () => act(() => window.dispatchEvent(new Event("focus")));
+  const focus = () => focusAfterSessionInterval();
   focus();
   const same = account.waitForSession!(initial.generation);
   expect(account.revalidating).toBe(true);
@@ -107,8 +127,9 @@ test("フォーカスでは本人と世代を維持し、プロフィールだ�
   expect(account.user).toBe(initial.user);
   expect(account.generation).toBe(initial.generation);
   expect(view.textContent).not.toContain("再試行");
+  expect(document.body.textContent).toContain("通信に失敗しました。もう一度お試しください。");
 
-  focus();
+  act(() => window.dispatchEvent(new Event("focus")));
   sessions()[3]!.respond({ user: { ...user, name: "変更した名前" } }, 200, headers);
   await flush();
   expect(account.user?.name).toBe("変更した名前");
@@ -122,6 +143,168 @@ test("フォーカスでは本人と世代を維持し、プロフィールだ�
   expect(account.generation).not.toBe(initial.generation);
   expect(account.sessionViewerRef).toBe("next-session");
   expect(account.supporterSession).not.toBe(initial.supporterSession);
+});
+
+test("別タブの本人が異なるときだけ再確認し、非表示なら表示復帰を待つ", async () => {
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const first = { ...profile, profileId: "10000000-0000-4000-8000-000000000001" };
+  const second = {
+    ...first,
+    profileId: "10000000-0000-4000-8000-000000000002",
+    name: "新しい本人",
+  };
+  function Probe() {
+    const { user } = useAccount();
+    return <output>{user?.name ?? "未ログイン"}</output>;
+  }
+  const view = render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="*" element={<Probe />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user: first }, 200, { "X-Supporter-Viewer-Ref": "viewer-secret" });
+  await flush();
+  expect(sentSessionNotices).toEqual([first.profileId]);
+  receiveSessionNotice(first.profileId);
+  expect(sessions()).toHaveLength(1);
+  receiveSessionNotice(second.profileId);
+  receiveSessionNotice(second.profileId);
+  expect(sessions()).toHaveLength(2);
+  expect(view.textContent).toBe(first.name);
+  receiveSessionNotice(first.profileId);
+  expect(sessions()[1]!.init.signal?.aborted).toBe(true);
+  expect(sessions()).toHaveLength(3);
+  sessions()[1]!.respond({ user: second });
+  sessions()[2]!.respond({ user: first });
+  await flush();
+  expect(view.textContent).toBe(first.name);
+
+  receiveSessionNotice(second.profileId);
+  sessions()[3]!.respond({ user: second });
+  await flush();
+  expect(view.textContent).toBe(second.name);
+  expect(sentSessionNotices).toEqual([first.profileId, first.profileId, second.profileId]);
+
+  const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+  try {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    receiveSessionNotice(null);
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(sessions()).toHaveLength(4);
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(sessions()).toHaveLength(5);
+    sessions()[4]!.respond({ user: null });
+    await flush();
+    expect(view.textContent).toBe("未ログイン");
+    expect(sentSessionNotices).toEqual([first.profileId, first.profileId, second.profileId, null]);
+  } finally {
+    if (visibility) Object.defineProperty(document, "visibilityState", visibility);
+    else Reflect.deleteProperty(document, "visibilityState");
+  }
+});
+
+test("履歴キャッシュにある間は別タブの知らせを受けず、復元後に受け直す", async () => {
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const user = { ...profile, profileId: "10000000-0000-4000-8000-000000000001" };
+  const other = { ...user, profileId: "10000000-0000-4000-8000-000000000002" };
+  render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="*" element={<p>画面</p>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user });
+  await flush();
+  act(() => window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })));
+  receiveSessionNotice(other.profileId);
+  expect(sessions()).toHaveLength(1);
+  act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+  expect(sessions()).toHaveLength(2);
+  sessions()[1]!.respond({ user });
+  await flush();
+  receiveSessionNotice(other.profileId);
+  expect(sessions()).toHaveLength(3);
+});
+
+test("確認中に届いた知らせが確認の結果と同じ本人なら、もう一度は確かめない", async () => {
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="*" element={<p>画面</p>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  const user = { ...profile, profileId: "10000000-0000-4000-8000-000000000001" };
+  receiveSessionNotice(user.profileId);
+  sessions()[0]!.respond({ user });
+  await flush();
+  expect(sessions()).toHaveLength(1);
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(sessions()).toHaveLength(1);
+});
+
+test("BroadcastChannel を使えなくても60秒後の復帰でログアウトを確認する", async () => {
+  Reflect.deleteProperty(globalThis, "BroadcastChannel");
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const view = render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="*" element={<AccountMenu />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user: profile });
+  await flush();
+  expect(view.textContent).toContain(profile.name);
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(sessions()).toHaveLength(1);
+  focusAfterSessionInterval();
+  sessions()[1]!.respond({ user: null });
+  await flush();
+  expect(view.textContent).toContain("登録・ログイン");
+});
+
+test("履歴キャッシュ、再接続、プライバシー変更では確認の間隔を待たない", async () => {
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  render(
+    <MemoryRouter initialEntries={["/account"]}>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="*" element={<p>アカウント</p>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user: profile });
+  await flush();
+  for (const event of [
+    Object.assign(new Event("pageshow"), { persisted: true }),
+    new Event("online"),
+    new Event(accountPrivacyEvent),
+  ]) {
+    const count = sessions().length;
+    act(() => {
+      if (event.type === "online") window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(event);
+    });
+    expect(sessions()).toHaveLength(count + 1);
+    sessions()[count]!.respond({ user: profile });
+    await flush();
+  }
 });
 
 test.each([false, true])(
@@ -147,7 +330,7 @@ test.each([false, true])(
     const view = render(<RouterProvider router={router} />);
     sessions()[0]!.respond({ user: profile });
     await flush();
-    if (interrupted) act(() => window.dispatchEvent(new Event("focus")));
+    if (interrupted) focusAfterSessionInterval();
     act(() => window.dispatchEvent(new Event("offline")));
     if (interrupted) expect(sessions()[1]!.init.signal?.aborted).toBe(true);
 
@@ -198,7 +381,7 @@ test("ログアウト中はセッション参照を外し、失敗したら本�
   const signOut = requests.find((request) => request.url === "/api/auth/sign-out")!;
   expect(account.sessionViewerRef).toBeUndefined();
   expect(account.isConfirmedSession?.(account.user)).toBe(false);
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   expect(sessions()).toHaveLength(1);
   signOut.respond({}, 503);
   await flush();
@@ -432,7 +615,7 @@ test("退会による接続失効の通知で本人を再確認し、古いプ�
   const sessions = () => requests.filter((r) => r.url === "/api/account/session");
   sessions()[0].respond({ user: profile });
   await flush();
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   const stale = sessions().at(-1)!;
   act(() => window.dispatchEvent(new Event("tetraboard-account-privacy-check")));
   sessions().at(-1)!.respond({ user: null });

@@ -8,7 +8,16 @@ import { AccountLayout } from "../src/features/account/AccountSession";
 import { GeneralLobbyPage } from "../src/features/lobby/GeneralLobbyPage";
 import { profile } from "../test/fixtures/account";
 import { guestProfile } from "./guestAccountFixtures";
-import { act, clock, flush, press, render, requests, wrap } from "./harness";
+import {
+  focusAfterSessionInterval,
+  act,
+  clock,
+  flush,
+  press,
+  render,
+  requests,
+  wrap,
+} from "./harness";
 
 const user = { ...profile, profileId: "11111111-1111-4111-8111-111111111111" };
 const path = "/api/lobby/game-ratings";
@@ -122,7 +131,7 @@ test("同じ本人でウィンドウに戻ってもレートを読み直さず�
   await flush();
   expect(card(view, "shogi").textContent).toContain("1542");
 
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   expect(view.textContent).not.toContain("確認中…");
   expect(card(view, "shogi").textContent).toContain("1542");
   sessions()[1]!.respond({ user });
@@ -131,7 +140,7 @@ test("同じ本人でウィンドウに戻ってもレートを読み直さず�
   expect(ratings()).toHaveLength(1);
   expect(card(view, "shogi").textContent).toContain("1542");
 
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   sessions()[2]!.respond({ user: null });
   await flush();
   clock.advance(0);

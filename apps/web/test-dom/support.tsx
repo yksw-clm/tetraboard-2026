@@ -5,6 +5,31 @@ import { browserSettings } from "../src/shared/browserSettings";
 
 const roots = new Set<Root>();
 const mounted = new WeakMap<HTMLElement, Root>();
+const NativeBroadcastChannel = BroadcastChannel;
+let sessionChannels = new Set<BroadcastChannel>();
+export let sentSessionNotices: unknown[];
+
+class TestBroadcastChannel extends NativeBroadcastChannel {
+  constructor(name: string) {
+    super(name);
+    if (name === "tetraboard:account-session") sessionChannels.add(this);
+  }
+  override postMessage(data: unknown) {
+    if (sessionChannels.has(this)) sentSessionNotices.push(data);
+    else super.postMessage(data);
+  }
+  override close() {
+    sessionChannels.delete(this);
+    super.close();
+  }
+}
+
+export function receiveSessionNotice(profileId: string | null) {
+  act(() => {
+    for (const channel of sessionChannels)
+      channel.dispatchEvent(new MessageEvent("message", { data: profileId }));
+  });
+}
 export async function flush() {
   await act(async () => {
     for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -63,6 +88,7 @@ export { act };
 
 export class Clock {
   now = 0;
+  private wallTimeOffset = 0;
   private next = 1;
   private timers = new Map<number, { at: number; callback: () => void; interval: number }>();
   private restores: (() => void)[] = [];
@@ -92,7 +118,11 @@ export class Clock {
       replace(object, "cancelAnimationFrame", (id: number) => this.timers.delete(id));
     }
     replace(performance, "now", () => this.now);
-    replace(Date, "now", () => 1_790_899_200_000 + this.now);
+    replace(Date, "now", () => 1_790_899_200_000 + this.now + this.wallTimeOffset);
+  }
+  elapseWallTime(ms: number) {
+    // 休止中に時刻が進み、画面のタイマーは動かない場合を再現します。
+    this.wallTimeOffset += ms;
   }
   advance(ms: number, { delayed = false } = {}) {
     const end = this.now + ms;
@@ -120,6 +150,10 @@ export class Clock {
   }
 }
 export let clock: Clock;
+export function focusAfterSessionInterval() {
+  clock.elapseWallTime(60_000);
+  act(() => window.dispatchEvent(new Event("focus")));
+}
 export type Request = {
   url: string;
   init: RequestInit;
@@ -128,6 +162,9 @@ export type Request = {
 };
 export let requests: Request[];
 beforeEach(() => {
+  sessionChannels = new Set();
+  sentSessionNotices = [];
+  globalThis.BroadcastChannel = TestBroadcastChannel;
   clock = new Clock();
   clock.install();
   requests = [];
@@ -157,6 +194,7 @@ afterEach(() => {
   roots.clear();
   document.body.replaceChildren();
   clock.restore();
+  globalThis.BroadcastChannel = NativeBroadcastChannel;
 });
 
 export function denyStorage() {

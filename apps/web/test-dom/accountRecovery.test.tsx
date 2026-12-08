@@ -14,7 +14,17 @@ import { MatchReplayErrorPage } from "../src/features/room/MatchReplayPage";
 import { matchReplayLoader } from "../src/features/room/matchReplayLoader";
 import { profile } from "../test/fixtures/account";
 import { match } from "../test/fixtures/matchSummary";
-import { act, clock, enter, flush, press, render, requests, rerender } from "./harness";
+import {
+  focusAfterSessionInterval,
+  act,
+  clock,
+  enter,
+  flush,
+  press,
+  render,
+  requests,
+  rerender,
+} from "./harness";
 
 import * as accountApi from "../src/features/account/accountApi";
 
@@ -367,7 +377,7 @@ test.each([200, 401])(
 test("進行中の通常確認を共有し、認証更新後の古い確認応答を破棄", async () => {
   const m = mount();
   await signIn(m);
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   statsRequests()[0]!.respond({}, 401);
   await flush();
   expect(sessions()).toHaveLength(2);
@@ -522,7 +532,7 @@ test("画面離脱後の401と認証確認中のunmountは新しい画面へ影�
   old.respond({}, 401);
   await flush();
   expect(sessions()).toHaveLength(1);
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   const pending = sessions()[1]!;
   m.unmount();
   expect(pending.init.signal?.aborted).toBe(true);

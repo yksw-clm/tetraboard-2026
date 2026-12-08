@@ -13,13 +13,15 @@ import { badgeToastTitle } from "./badgeNotificationPresentation";
 export function BadgeNotificationProvider({
   children,
   enabled = true,
+  toastQueue,
 }: {
   children: ReactNode;
   enabled?: boolean;
+  toastQueue?: ToastQueue<AppToastContent>;
 }) {
   const { user, loading, error } = useAccount();
   const identity = user?.profileId ?? user?.username ?? null;
-  const [queue] = useState(() => new ToastQueue<AppToastContent>());
+  const [queue] = useState(() => toastQueue ?? new ToastQueue<AppToastContent>());
   const ready = useRef(false);
   useEffect(() => {
     ready.current = Boolean(user && !loading && !error);

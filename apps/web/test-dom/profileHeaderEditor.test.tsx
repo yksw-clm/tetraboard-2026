@@ -9,7 +9,17 @@ import { ProfilePage } from "../src/features/account/AccountPages";
 import { AccountLayout } from "../src/features/account/AccountSession";
 import { AccountContext, type SessionFocusRecheck } from "../src/features/account/useAccount";
 import { profile } from "../test/fixtures/account";
-import { act, clock, enter, flush, press, render, requests, rerender } from "./harness";
+import {
+  focusAfterSessionInterval,
+  act,
+  clock,
+  enter,
+  flush,
+  press,
+  render,
+  requests,
+  rerender,
+} from "./harness";
 import { draws, holdImage, installImageBoundary, image, setImage } from "./imageBoundary";
 
 installImageBoundary();
@@ -250,7 +260,7 @@ test.each(["別本人", "同じプロフィールの別セッション", "失効
 
 test("接続断の前に始まったfocusと再切断前に始まった本人応答は再接続に採用しない", async () => {
   await openConnectedEditor();
-  windowEvent("focus");
+  focusAfterSessionInterval();
   const beforeDisconnect = sessions()[1]!;
   setOnline(false);
   windowEvent("offline");
@@ -310,7 +320,7 @@ async function openCamera() {
 }
 
 function returnFromPicker() {
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   expect(sessions()).toHaveLength(2);
   expect(headerAction("ヘッダー画像を選ぶ")?.disabled).toBe(true);
   act(() => dialog().focus());
@@ -631,7 +641,7 @@ test("画像選択中に資格を失うとフォーカスを戻さず、後の�
   expect(headerSave()?.disabled).toBe(true);
   expect(operations()).toHaveLength(0);
 
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   await confirmCameraSession();
   ownerRequests()[2]!.respond({ version, hasImage: true, canReplace: true, viewerRef });
   await flush();

@@ -7,6 +7,9 @@ import {
   StaleAccountRequestError,
 } from "./accountRequestScope";
 import type { useAccount } from "./useAccount";
+
+export const accountCommunicationError = "通信に失敗しました。もう一度お試しください。";
+
 async function readAccountResponse(
   path: string,
   init?: RequestInit,
@@ -18,8 +21,7 @@ async function readAccountResponse(
     return null;
   })) as { message?: string } | null;
   if (response.status === 401) checkAccountPrivacy();
-  if (!response.ok)
-    throw new Error(body?.message ?? "通信に失敗しました。もう一度お試しください。");
+  if (!response.ok) throw new Error(body?.message ?? accountCommunicationError);
   return { body, headers: response.headers };
 }
 export async function accountRequest(
