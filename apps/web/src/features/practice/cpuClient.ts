@@ -1,21 +1,25 @@
 import type { CpuActionResponse } from "./cpuActionRequest";
 
-type PendingAction<Request, Action> = {
+type CpuRequestIdentity = { matchId: string; moveCount: number };
+
+type PendingRequest<Request, Response> = {
   request: Request;
-  resolve: (action: Action | null) => void;
+  workerOnly: boolean;
+  resolve: (response: Response | null) => void;
   reject: (reason: unknown) => void;
   removeAbortListener: () => void;
 };
 
 export class CpuChunkLoadError extends Error {}
 
-export function createCpuClient<Request extends { matchId: string; moveCount: number }, Action>(
+export function createCpuRequestClient<
+  Request extends CpuRequestIdentity,
+  Response extends CpuRequestIdentity,
+>(
   createWorker: () => Worker,
-  loadMainThread: () => Promise<{
-    handleCpuActionRequest: (request: Request) => CpuActionResponse<Action>;
-  }>,
+  loadMainThread: (request: Request) => Promise<() => Response> | null,
 ) {
-  type Pending = PendingAction<Request, Action>;
+  type Pending = PendingRequest<Request, Response>;
   let worker: Worker | null = null;
   let workerUnavailable = false;
   let pending: Pending | null = null;
@@ -40,12 +44,17 @@ export function createCpuClient<Request extends { matchId: string; moveCount: nu
 
   async function runOnMainThread(current: Pending) {
     try {
-      const { handleCpuActionRequest } = await loadMainThread().catch((cause: unknown) => {
+      const load = loadMainThread(current.request);
+      if (load === null) {
+        takePending()?.resolve(null);
+        return;
+      }
+      const handleRequest = await load.catch((cause: unknown) => {
         throw new CpuChunkLoadError("Could not load the practice CPU", { cause });
       });
       if (pending !== current) return;
-      const { action } = handleCpuActionRequest(current.request);
-      takePending()?.resolve(action);
+      const response = handleRequest();
+      takePending()?.resolve(response);
     } catch (error) {
       if (pending === current) takePending()?.reject(error);
     }
@@ -53,19 +62,25 @@ export function createCpuClient<Request extends { matchId: string; moveCount: nu
 
   function fallback() {
     terminateWorker();
+    if (pending?.workerOnly) {
+      takePending()?.resolve(null);
+      return;
+    }
     workerUnavailable = true;
     if (pending) void runOnMainThread(pending);
   }
 
   function startWorker() {
     const current = createWorker();
-    current.onmessage = ({ data }: MessageEvent<CpuActionResponse<Action>>) => {
+    current.onmessage = ({ data }: MessageEvent<Response>) => {
       if (
         worker === current &&
         pending?.request.matchId === data.matchId &&
         pending.request.moveCount === data.moveCount
-      )
-        takePending()?.resolve(data.action);
+      ) {
+        workerUnavailable = false;
+        takePending()?.resolve(data);
+      }
     };
     current.onerror = current.onmessageerror = () => {
       if (worker === current) fallback();
@@ -74,19 +89,20 @@ export function createCpuClient<Request extends { matchId: string; moveCount: nu
   }
 
   return {
-    chooseCpuAction(request: Request, signal?: AbortSignal) {
+    requestCpu(request: Request, signal?: AbortSignal, { workerOnly = false } = {}) {
       if (signal?.aborted) return Promise.resolve(null);
       cancelPending();
-      return new Promise<Action | null>((resolve, reject) => {
+      return new Promise<Response | null>((resolve, reject) => {
         signal?.addEventListener("abort", cancelPending, { once: true });
         const current: Pending = {
           request,
+          workerOnly,
           resolve,
           reject,
           removeAbortListener: () => signal?.removeEventListener("abort", cancelPending),
         };
         pending = current;
-        if (workerUnavailable) {
+        if (workerUnavailable && !workerOnly) {
           void runOnMainThread(current);
           return;
         }
@@ -102,5 +118,26 @@ export function createCpuClient<Request extends { matchId: string; moveCount: nu
       cancelPending();
       terminateWorker();
     },
+  };
+}
+
+export function createCpuClient<Request extends CpuRequestIdentity, Action>(
+  createWorker: () => Worker,
+  loadMainThread: () => Promise<{
+    handleCpuActionRequest: (request: Request) => CpuActionResponse<Action>;
+  }>,
+) {
+  const { requestCpu, dispose } = createCpuRequestClient<Request, CpuActionResponse<Action>>(
+    createWorker,
+    async (request) => {
+      const { handleCpuActionRequest } = await loadMainThread();
+      return () => handleCpuActionRequest(request);
+    },
+  );
+  return {
+    async chooseCpuAction(request: Request, signal?: AbortSignal) {
+      return (await requestCpu(request, signal))?.action ?? null;
+    },
+    dispose,
   };
 }

@@ -20,12 +20,12 @@ import { displayShogiGameForRoom } from "../room/fourShogiRoomPresentation";
 import { playerName } from "../room/roomCommonPresentation";
 import { useEventRoomReplay } from "../room/useEventRoomReplay";
 import { clearPracticeMatch } from "./fourShogiPracticeStorage";
-import { practiceGames } from "./practiceGames";
+import { fourShogiPractice } from "./fourShogiPracticeGame";
 import { useFourShogiPractice } from "./useFourShogiPractice";
 
 const theme = "four-shogi";
 const lobbyPath = gameCatalog[theme].lobbyPath;
-const { toRoomView } = practiceGames[theme];
+const { toRoomView } = fourShogiPractice;
 type Session = NonNullable<ReturnType<typeof useFourShogiPractice>>;
 type Dialog = "resign" | "restart" | "leave" | "settings" | null;
 

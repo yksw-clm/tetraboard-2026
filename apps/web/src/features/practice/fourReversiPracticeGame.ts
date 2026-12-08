@@ -1,0 +1,86 @@
+import type { FourReversiState } from "@tetraboard/four-reversi";
+import { fourReversiDefinition, type FourReversiTypes } from "@tetraboard/four-reversi/definition";
+import { roomTimeControl, type FourReversiRoom } from "@tetraboard/protocol";
+import {
+  fourColorPracticeRoom,
+  type FourColorPlayers,
+  type PracticeIdentity,
+} from "./fourColorPracticeRoom";
+import { createLocalMatch, type LocalMatch } from "./localMatch";
+
+type PracticeTypes = FourReversiTypes & {
+  settings: FourReversiTypes["settings"] & FourColorPlayers;
+};
+
+export type FourReversiPracticeMatch = LocalMatch<PracticeTypes, "four-reversi", FourColorPlayers>;
+const { catalog, rules, replay } = fourReversiDefinition;
+
+const progression = createLocalMatch<PracticeTypes, "four-reversi", FourColorPlayers>(
+  { catalog, rules },
+  {
+    defaultLevel: 1,
+    createSettings: (players) => ({ ...catalog.defaultSettings, players }),
+    initialDetails: ({ players }) => ({ players }),
+    afterTransition: (match, state) => ({ state, details: { players: match.players } }),
+  },
+);
+
+function selfRank({ state, humanSide }: FourReversiPracticeMatch): number | null {
+  if (state.mode !== "singles") return null;
+  if (state.result?.mode === "singles") {
+    return state.result.standings.find(({ color }) => color === humanSide)?.rank ?? null;
+  }
+  const index = state.eliminatedColors.indexOf(humanSide);
+  return index === -1 ? null : catalog.seats.length - index;
+}
+
+function endReason({ state, humanSide }: FourReversiPracticeMatch) {
+  return state.eliminatedColors.includes(humanSide) ? "resigned" : "finished";
+}
+
+function toPublicGame<State extends FourReversiState>(state: State) {
+  return {
+    ...state,
+    board: state.board.map((row) => [...row]),
+    eliminatedColors: [...state.eliminatedColors],
+    consecutivePasses: [...state.consecutivePasses],
+  };
+}
+
+function toRoomView(match: FourReversiPracticeMatch, identity?: PracticeIdentity): FourReversiRoom {
+  const { id, state, events } = match;
+  const { shared, playing, waiting, lastRoundPlayers } = fourColorPracticeRoom(
+    catalog.seats,
+    match,
+    identity,
+  );
+  const settings = { game: catalog.id, mode: state.mode, timeControl: roomTimeControl };
+  const game = toPublicGame(state);
+  if (game.status === "playing") return { ...shared, ...playing, settings, game };
+
+  const initial = rules.createInitialState(settings);
+  if (initial.status !== "playing")
+    throw new Error("Expected a playing Four Reversi initial state");
+  const steps = replay(initial, events).map((state, index) => {
+    const { passedColors, ...action } = events[index];
+    return { action, game: toPublicGame(state), passedColors: [...passedColors] };
+  });
+  return {
+    ...shared,
+    ...waiting,
+    settings,
+    lastRound: {
+      game,
+      players: lastRoundPlayers,
+      replay: { id, initial: toPublicGame(initial), steps },
+    },
+  };
+}
+
+export const fourReversiPractice = {
+  ...progression,
+  moveCount: ({ state }: FourReversiPracticeMatch) => state.moveNumber,
+  selfRank,
+  endReason,
+  toRoomView,
+};
