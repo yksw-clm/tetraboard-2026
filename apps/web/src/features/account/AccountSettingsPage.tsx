@@ -11,8 +11,14 @@ import {
   loginProviders,
   type LinkResult,
 } from "./loginProviders";
+import { SocialProviderButton } from "./SocialProviderButton";
 import { useAccount } from "./useAccount";
 import { useLoginProviders } from "./useLoginProviders";
+
+const loginProviderColumns: Partial<Record<number, string>> = {
+  2: "@min-[480px]:grid-cols-2",
+  3: "@min-[560px]:grid-cols-3",
+};
 
 export function AccountSettingsPage() {
   const { user, loading, error, sessionLost, identityGeneration } = useAccount();
@@ -95,7 +101,7 @@ function RegisteredAccountSettings({
         <AccountStatus />
       ) : (
         <>
-          <AppCard>
+          <AppCard className="@container">
             <h2 className="text-xl font-bold">ログイン方法</h2>
             {!list ? (
               <p role="status">ログイン方法を読み込んでいます…</p>
@@ -103,30 +109,28 @@ function RegisteredAccountSettings({
               <p role="alert">ログイン方法を確認できませんでした。</p>
             ) : list.status === "ready" ? (
               <>
-                {list.providers.length === 1 && (
+                {list.providers.length < loginProviders.length && (
                   <p className="text-sm text-muted">
                     今のログイン方法で本人確認した後、追加するサービスで認証します。連携すると、どちらの方法でも同じアカウントにログインできます。
                   </p>
                 )}
-                <ul role="list" className="m-0 list-none divide-y divide-line p-0">
+                <ul
+                  role="list"
+                  className={`m-0 grid list-none grid-cols-1 gap-2 p-0 ${loginProviderColumns[loginProviders.length] ?? ""}`}
+                >
                   {loginProviders.map((provider) => {
                     const name = loginProviderNames[provider];
                     const linked = list.providers.includes(provider);
                     return (
-                      <li key={provider} className="flex flex-wrap items-center gap-3 py-3">
-                        <div className="flex-1">
-                          <p className="font-bold">{name}</p>
-                          <p className="text-sm text-muted">{linked ? "連携済み" : "未連携"}</p>
-                        </div>
-                        {!linked && (
-                          <AppButton
-                            isDisabled={pending !== null || leaving}
-                            isPending={pending === provider}
-                            onPress={() => void start(provider)}
-                          >
-                            {name} を連携する
-                          </AppButton>
-                        )}
+                      <li key={provider}>
+                        <SocialProviderButton
+                          provider={provider}
+                          isDisabled={linked || pending !== null || leaving}
+                          isPending={pending === provider}
+                          onPress={() => void start(provider)}
+                        >
+                          {linked ? `${name} で連携済み` : `${name} を連携する`}
+                        </SocialProviderButton>
                       </li>
                     );
                   })}

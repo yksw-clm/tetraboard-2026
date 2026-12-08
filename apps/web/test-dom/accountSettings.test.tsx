@@ -84,26 +84,47 @@ function focusWindow() {
 }
 
 test.each([
-  { providers: ["google"], statuses: ["連携済み", "未連携"], button: "Discord を連携する" },
-  { providers: ["discord"], statuses: ["未連携", "連携済み"], button: "Google を連携する" },
-  { providers: ["google", "discord"], statuses: ["連携済み", "連携済み"], button: null },
+  {
+    providers: ["google"],
+    labels: ["Google で連携済み", "Discord を連携する"],
+    disabled: [true, false],
+  },
+  {
+    providers: ["discord"],
+    labels: ["Google を連携する", "Discord で連携済み"],
+    disabled: [false, true],
+  },
+  {
+    providers: ["google", "discord"],
+    labels: ["Google で連携済み", "Discord で連携済み"],
+    disabled: [true, true],
+  },
 ])(
-  "ログイン方法をGoogle・Discordの順で表示する: $providers",
-  async ({ providers, statuses, button }) => {
+  "ログイン方法をGoogle・Discordの順で表示し、連携済みは押せない: $providers",
+  async ({ providers, labels, disabled }) => {
     const { view } = openSettings();
     expect(view.textContent).toContain("ログイン状態を確認しています");
     expect(lists()).toHaveLength(0);
     await confirm();
     expect(view.textContent).toContain("ログイン方法を読み込んでいます");
-    expect(view.textContent).not.toContain("未連携");
+    expect(view.querySelector("main li button")).toBeNull();
     await respondList(providers);
-    const rows = [...view.querySelectorAll("main li")];
-    expect(rows.map((row) => row.querySelector("p")?.textContent)).toEqual(["Google", "Discord"]);
-    expect(rows.map((row) => row.querySelector("p + p")?.textContent)).toEqual([...statuses]);
-    expect(
-      rows.flatMap((row) => [...row.querySelectorAll("button")].map((el) => el.textContent)),
-    ).toEqual(button ? [button] : []);
-    expect(view.textContent?.includes("今のログイン方法で本人確認した後")).toBe(Boolean(button));
+    const buttons = [...view.querySelectorAll<HTMLButtonElement>("main li button")];
+    expect(buttons.map((button) => button.textContent)).toEqual([...labels]);
+    expect(buttons.map((button) => button.disabled)).toEqual([...disabled]);
+    const icons = buttons.map((button) => button.querySelector("img")!);
+    expect(icons.map((icon) => icon.getAttribute("src"))).toEqual([
+      "/assets/auth/google.png",
+      "/assets/auth/discord.svg",
+    ]);
+    expect(icons.every((icon) => icon.closest('[aria-hidden="true"]') !== null)).toBe(true);
+    act(() => {
+      for (const button of buttons.filter((item) => item.disabled)) button.click();
+    });
+    expect(starts()).toHaveLength(0);
+    expect(view.textContent?.includes("今のログイン方法で本人確認した後")).toBe(
+      disabled.some((isDisabled) => !isDisabled),
+    );
   },
 );
 
@@ -121,7 +142,7 @@ test.each([
     lists()[0]!.respond({ providers, profileId: profile.profileId });
     await flush();
     expect(view.textContent).toContain("ログイン方法を確認できませんでした");
-    expect(view.textContent).not.toContain("未連携");
+    expect(view.querySelector("main li button")).toBeNull();
     press(view, "再読み込み");
     await respondList(["google"]);
     expect(view.textContent).toContain("Discord を連携する");
@@ -158,6 +179,13 @@ test.each([
       await confirm();
       await respondList([source]);
       press(view, label);
+      const buttons = [...view.querySelectorAll<HTMLButtonElement>("main li button")];
+      expect(buttons.every((button) => button.disabled)).toBe(true);
+      expect(
+        buttons
+          .filter((button) => button.hasAttribute("data-pending"))
+          .map((button) => button.textContent),
+      ).toEqual([label]);
       press(view, label);
       expect(starts()).toHaveLength(1);
       expect(starts()[0]!.init).toMatchObject({
