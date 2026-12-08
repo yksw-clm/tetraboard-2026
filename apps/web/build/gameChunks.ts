@@ -47,7 +47,7 @@ export function gameChunks(): Plugin {
       const practiceFallback = chunks.find(
         (chunk) =>
           chunk.isDynamicEntry &&
-          Object.keys(chunk.modules).some((id) => id.endsWith("/practice/cpuActionRequest.ts")),
+          Object.keys(chunk.modules).some((id) => id.endsWith("/practice/fourShogiCpuAction.ts")),
       );
       if (!practiceFallback) this.error("Missing lazy four-shogi practice CPU fallback");
       const fallbackDependencies = dependencies(practiceFallback.fileName);

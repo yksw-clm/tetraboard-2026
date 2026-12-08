@@ -1,20 +1,29 @@
-import { chooseCpuAction, type CpuLevel } from "@tetraboard/four-shogi/cpu";
-import type { FourShogiAction, FourShogiState } from "@tetraboard/four-shogi";
+import type { GameId } from "@tetraboard/protocol/games";
 
-export type CpuActionRequest = Readonly<{
+export type CpuActionRequest<Game extends GameId, State, Level> = Readonly<{
+  game: Game;
   matchId: string;
   moveCount: number;
-  state: FourShogiState;
-  level: CpuLevel;
+  state: State;
+  level: Level;
 }>;
 
-export type CpuActionResponse = Pick<CpuActionRequest, "matchId" | "moveCount"> & {
-  action: FourShogiAction | null;
-};
+export type CpuActionResponse<Action> = Readonly<{
+  matchId: string;
+  moveCount: number;
+  action: Action | null;
+}>;
 
-export function handleCpuActionRequest(
-  { matchId, moveCount, state, level }: CpuActionRequest,
-  random?: () => number,
-): CpuActionResponse {
-  return { matchId, moveCount, action: chooseCpuAction(state, level, random) };
+export function createCpuActionHandler<Game extends GameId, State, Level, Action>(
+  game: Game,
+  chooseAction: (state: State, level: Level, random?: () => number) => Action | null,
+) {
+  return (
+    request: CpuActionRequest<Game, State, Level>,
+    random?: () => number,
+  ): CpuActionResponse<Action> => ({
+    matchId: request.matchId,
+    moveCount: request.moveCount,
+    action: request.game === game ? chooseAction(request.state, request.level, random) : null,
+  });
 }

@@ -1,13 +1,15 @@
 import { expect, test } from "bun:test";
 import { chooseCpuAction, createInitialState } from "@tetraboard/four-shogi";
+import { CpuChunkLoadError } from "../src/features/practice/cpuClient";
+import { handleCpuActionRequest } from "../src/features/practice/fourShogiCpuAction";
 import {
-  handleCpuActionRequest,
-  type CpuActionRequest,
-  type CpuActionResponse,
-} from "../src/features/practice/cpuActionRequest";
-import { CpuChunkLoadError, createCpuClient } from "../src/features/practice/cpuClient";
+  createFourShogiCpuClient,
+  type FourShogiCpuActionRequest,
+  type FourShogiCpuActionResponse,
+} from "../src/features/practice/fourShogiCpuClient";
 
-const request: CpuActionRequest = {
+const request: FourShogiCpuActionRequest = {
+  game: "four-shogi",
   matchId: "practice",
   moveCount: 0,
   state: createInitialState({
@@ -19,9 +21,9 @@ const request: CpuActionRequest = {
 
 class FakeWorker {
   static instances: FakeWorker[] = [];
-  onmessage?: (message: { data: CpuActionResponse }) => void;
+  onmessage?: (message: { data: FourShogiCpuActionResponse }) => void;
   onerror?: () => void;
-  messages: CpuActionRequest[] = [];
+  messages: FourShogiCpuActionRequest[] = [];
   terminated = false;
 
   constructor(
@@ -31,7 +33,7 @@ class FakeWorker {
     FakeWorker.instances.push(this);
   }
 
-  postMessage(message: CpuActionRequest) {
+  postMessage(message: FourShogiCpuActionRequest) {
     this.messages.push(message);
   }
 
@@ -39,7 +41,7 @@ class FakeWorker {
     this.terminated = true;
   }
 
-  reply(data: CpuActionResponse) {
+  reply(data: FourShogiCpuActionResponse) {
     this.onmessage?.({ data });
   }
 }
@@ -68,12 +70,12 @@ test("CPUの両レベルで局IDと手数を保ち、同じエンジンの手を
 
 test("モジュールWorkerを遅延作成し、局IDと手数が一致する結果だけを採用する", async () => {
   await withWorker(FakeWorker, async () => {
-    const client = createCpuClient();
+    const client = createFourShogiCpuClient();
     expect(FakeWorker.instances).toHaveLength(0);
     const firstRequest = client.chooseCpuAction(request);
     const [worker] = FakeWorker.instances;
     expect(worker.options).toEqual({ type: "module" });
-    expect(worker.url.pathname).toEndWith("/cpuWorker.ts");
+    expect(worker.url.pathname).toEndWith("/fourShogiCpuWorker.ts");
     expect(worker.messages).toEqual([request]);
     const response = handleCpuActionRequest(request);
     worker.reply({ ...response, matchId: "old", action: null });
@@ -94,7 +96,7 @@ test("モジュールWorkerを遅延作成し、局IDと手数が一致する結
 
 test("やり直しや中止の後に届いた応答を捨てる", async () => {
   await withWorker(FakeWorker, async () => {
-    const client = createCpuClient();
+    const client = createFourShogiCpuClient();
     const first = client.chooseCpuAction(request);
     const next = { ...request, matchId: "rematch" };
     const second = client.chooseCpuAction(next);
@@ -118,7 +120,7 @@ test("やり直しや中止の後に届いた応答を捨てる", async () => {
 
 test("Workerが使えないときは両レベルでメインスレッドに切り替える", async () => {
   await withWorker(undefined, async () => {
-    const client = createCpuClient();
+    const client = createFourShogiCpuClient();
     expect(await client.chooseCpuAction(request)).toEqual(handleCpuActionRequest(request).action);
     const lv1 = { ...request, level: 1 as const };
     const random = Math.random;
@@ -134,7 +136,7 @@ test("Workerが使えないときは両レベルでメインスレッドに切�
 
 test("作成できたWorkerが読み込み時に失敗した場合も同じ手を返す", async () => {
   await withWorker(FakeWorker, async () => {
-    const client = createCpuClient();
+    const client = createFourShogiCpuClient();
     const result = client.chooseCpuAction(request);
     const [worker] = FakeWorker.instances;
     worker.onerror?.();
@@ -147,7 +149,7 @@ test("作成できたWorkerが読み込み時に失敗した場合も同じ手�
 test("Workerと代替チャンクの両方を取得できないと、読み込みエラーを返す", async () => {
   await withWorker(FakeWorker, async () => {
     const cause = new TypeError("Missing CPU chunk");
-    const client = createCpuClient(() => Promise.reject(cause));
+    const client = createFourShogiCpuClient(() => Promise.reject(cause));
     const result = client.chooseCpuAction(request);
     const [worker] = FakeWorker.instances;
     worker.onerror?.();

@@ -11,6 +11,7 @@
     "./cpu": "./src/cpu.ts",
     "./game": "./src/game.ts",
     "./replay": "./src/replay.ts",
+    "./rules": "./src/rules.ts",
     "./formation-catalog": "./src/formationCatalog.ts"
   },
   "scripts": {
