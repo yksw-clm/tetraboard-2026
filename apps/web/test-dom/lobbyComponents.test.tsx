@@ -44,7 +44,6 @@ test("全6ロビーの作成導線はダイアログだけを開き、再訪時�
       name: "",
       roomCode: "",
       mode: "singles" as const,
-      cpuLevel: 1 as const,
       timeControl: { mainTimeMs: 60000, byoyomiMs: 0 } as const,
       isSubmitting: null,
       message: null,
@@ -52,7 +51,6 @@ test("全6ロビーの作成導線はダイアログだけを開き、再訪時�
       onNameChange() {},
       onRoomCodeChange() {},
       onModeChange() {},
-      onCpuLevelChange() {},
       onTimeControlChange() {},
       onClearMessage() {},
     };
@@ -189,8 +187,6 @@ function lobbyProps(game: (typeof gameIds)[number]): React.ComponentProps<typeof
     onNameChange() {},
     onRoomCodeChange() {},
     onModeChange() {},
-    cpuLevel: 1 as const,
-    onCpuLevelChange() {},
     onTimeControlChange() {},
     onClearMessage() {},
   };
@@ -311,11 +307,11 @@ test("スマホのランキングは既存の順位と切替・更新をすぐ�
   }
 });
 
-test("参加ダイアログはアカウントCPU確認条件と入力・送信ロック・取消を制御", async () => {
+test("作成ダイアログは入力・送信ロック・取消を制御", async () => {
   let sent = 0,
     closed = 0;
   const props = {
-    intent: "quick" as const,
+    intent: "create" as const,
     name: "入力",
     roomCode: "12345",
     mode: "singles" as const,
@@ -326,15 +322,13 @@ test("参加ダイアログはアカウントCPU確認条件と入力・送信�
     onNameChange() {},
     onRoomCodeChange() {},
     onModeChange() {},
-    cpuLevel: 1 as const,
-    onCpuLevelChange() {},
     onSubmit: () => sent++,
     onClose: () => closed++,
   };
   const view = render(wrap(profile)(<RoomEntryDialog {...props} />));
   await flush();
   expect(document.querySelector('[role="dialog"]')!.textContent).toContain(
-    "CPUを含んだ対局は、戦績に反映されません",
+    "対局の棋譜・結果は公開されます。",
   );
   act(() =>
     document

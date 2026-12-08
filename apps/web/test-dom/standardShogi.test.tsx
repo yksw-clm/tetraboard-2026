@@ -41,13 +41,13 @@ function connect(room: ReturnType<typeof standardWaitingRoom>) {
   socket.receive({ type: "room.authenticated", membership });
   return socket;
 }
-test("通常将棋の作成はCPU1人・モードなし", async () => {
+test("通常将棋の作成にモード選択はない", async () => {
   const room = standardWaitingRoom();
   render(
     wrap()(
       <RoomEntryDialog
         game="shogi"
-        intent="quick"
+        intent="create"
         name="ゲスト"
         roomCode=""
         mode="singles"
@@ -58,8 +58,6 @@ test("通常将棋の作成はCPU1人・モードなし", async () => {
         onNameChange={() => {}}
         onRoomCodeChange={() => {}}
         onModeChange={() => {}}
-        cpuLevel={1}
-        onCpuLevelChange={() => {}}
         onSubmit={() => {}}
         onClose={() => {}}
       />,
@@ -67,7 +65,7 @@ test("通常将棋の作成はCPU1人・モードなし", async () => {
   );
   await flush();
   const dialog = document.querySelector('[role="dialog"]')!;
-  expect(dialog.textContent).toContain("CPUと対戦");
+  expect(dialog.textContent).toContain("ルームを作る");
   expect(dialog.textContent).not.toContain("シングルス");
   expect(dialog.querySelectorAll('input[type="radio"][name="mode"]')).toHaveLength(0);
 });

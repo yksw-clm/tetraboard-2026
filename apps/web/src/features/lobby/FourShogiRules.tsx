@@ -2,7 +2,7 @@ export function FourShogiRules({ heading: Heading = "h3" }: { heading?: "h2" | "
   return (
     <>
       <p className="text-muted text-[13px] leading-[1.8]">
-        9×9の盤を4人で囲み、相手の王を詰ませる将棋です。CPUや友達とオンラインで遊べます。
+        9×9の盤を4人で囲み、相手の王を詰ませる将棋です。「CPUと遊ぶ」でモードとCPUレベルを選び、「対局を始める」を押すと練習対局が始まります。練習対局は記録されません。友達とは公開ルームで対局できます。
       </p>
       <section>
         <Heading>4つの方向から指す将棋</Heading>

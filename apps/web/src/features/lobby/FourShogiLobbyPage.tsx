@@ -24,8 +24,6 @@ export function FourShogiLobbyPage() {
         roomNameDraft={entry.roomNameDraft}
         roomCode={entry.roomCode}
         mode={entry.mode}
-        cpuLevel={entry.cpuLevel}
-        onCpuLevelChange={entry.setCpuLevel}
         timeControl={entry.timeControl}
         threePlayerAttackProhibited={entry.threePlayerAttackProhibited}
         isSubmitting={entry.isSubmitting}

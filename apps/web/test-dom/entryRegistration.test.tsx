@@ -17,7 +17,7 @@ import type { GameId, Room } from "@tetraboard/protocol";
 
 const actions = () => requests.filter((request) => request.url !== "/api/analytics/registration");
 
-test("両ゲームの作成・すぐ遊ぶは入力と設定を送り、アカウント名を省略し送信中に再送しない", async () => {
+test("両ゲームの作成は入力と設定を送り、アカウント名を省略し送信中に再送しない", async () => {
   for (const game of ["four-reversi", "four-shogi"] as const) {
     requests.length = 0;
     const h = renderHook(
@@ -31,16 +31,16 @@ test("両ゲームの作成・すぐ遊ぶは入力と設定を送り、アカ�
       h.current.setThreePlayerAttackProhibited(false);
     });
     act(() => {
-      void h.current.submitRoom("quick");
-      void h.current.submitRoom("quick");
+      void h.current.submitRoom("create");
+      void h.current.submitRoom("create");
     });
     expect(actions()).toHaveLength(1);
-    expect(h.current.isSubmitting).toBe("quick");
+    expect(h.current.isSubmitting).toBe("create");
     actions()[0]!.respond({ user: profile });
     await flush();
     const payload = JSON.parse(String(actions()[1]!.init.body));
     expect(payload.name).toBeUndefined();
-    expect(payload.quickPlay).toBe(true);
+    expect(payload.quickPlay).toBe(false);
     expect(payload.mode).toBe("doubles");
     expect(payload.timeControl).toEqual({ mainTimeMs: 60000, byoyomiMs: 0 });
     if (game === "four-shogi") {
@@ -230,7 +230,7 @@ test("復帰入力は履歴stateから一度だけ読み、保存不能でもOAu
     createdAt: Date.now(),
     oauthStarted: true,
     entry: {
-      intent: "quick",
+      intent: "create",
       name: "下書き",
       roomCode: "",
       mode: "doubles",

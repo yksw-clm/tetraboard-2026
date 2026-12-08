@@ -12,7 +12,7 @@ import desktopRoom from "../../assets/help/room-desktop.webp";
 
 export const helpScreenshots = {
   home: { src: home, width: 780, height: 1688 },
-  cpu: { src: cpu, width: 716, height: 1624 },
+  cpu: { src: cpu, width: 390, height: 844 },
   invite: { src: invite, width: 716, height: 712 },
   ready: { src: ready, width: 780, height: 1688 },
   publicRooms: { src: publicRooms, width: 700, height: 712 },

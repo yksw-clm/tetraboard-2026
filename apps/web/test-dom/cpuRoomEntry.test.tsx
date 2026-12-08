@@ -8,7 +8,7 @@ import { GomokuLobbyPage } from "../src/features/lobby/GomokuLobbyPage";
 import { LobbyView } from "../src/features/lobby/LobbyView";
 import { ReversiLobbyPage } from "../src/features/lobby/ReversiLobbyPage";
 import { useRoomEntry } from "../src/features/lobby/useRoomEntry";
-import { act, enter, flush, press, render, renderHook, requests, rerender, wrap } from "./harness";
+import { act, enter, flush, press, render, requests, rerender, wrap } from "./harness";
 import { guestProfile } from "./guestAccountFixtures";
 import { profile } from "../test/fixtures/account";
 
@@ -45,106 +45,89 @@ async function submitCreation(dialog: HTMLElement, button: string, user: Account
   return creation;
 }
 
-for (const game of gameIds) {
-  test(`${game}: CPUレベルはquick作成だけに表示・送信し、閉じる・失敗後も保持する`, async () => {
+test.each([...gameIds])(
+  "%s の CPU ダイアログは練習対局へ遷移し、そのゲームの選択をタブに保存する",
+  async (game) => {
     function Probe() {
-      const h = useRoomEntry(game);
+      const entry = useRoomEntry(game);
       return (
         <LobbyView
           game={game}
-          name={h.name}
-          roomNameDraft={h.roomNameDraft}
-          roomCode={h.roomCode}
-          mode={h.mode}
-          cpuLevel={h.cpuLevel}
-          onCpuLevelChange={h.setCpuLevel}
-          timeControl={h.timeControl}
-          isSubmitting={h.isSubmitting}
-          message={h.message}
+          {...entry}
           renderRooms={() => null}
-          onNameChange={h.setName}
-          onRoomCodeChange={h.setRoomCode}
-          onModeChange={h.setMode}
-          onTimeControlChange={h.setTimeControl}
-          onClearMessage={h.clearMessage}
-          onSubmitRoom={h.submitRoom}
+          onNameChange={entry.setName}
+          onRoomCodeChange={entry.setRoomCode}
+          onModeChange={entry.setMode}
+          onTimeControlChange={entry.setTimeControl}
+          onClearMessage={entry.clearMessage}
+          onSubmitRoom={entry.submitRoom}
         />
       );
     }
-    const view = render(wrap(profile)(<Probe />));
+    const { lobbyPath, hasModes } = gameCatalog[game];
+    const practicePath = lobbyPath + "/practice";
+    const router = createMemoryRouter(
+      [
+        { path: lobbyPath, element: <Probe /> },
+        { path: practicePath, element: <p>練習対局</p> },
+      ],
+      { initialEntries: [lobbyPath] },
+    );
+    const view = render(
+      <AccountContext
+        value={{
+          user: null,
+          loading: false,
+          error: null,
+          refresh: async () => {},
+          update: () => {},
+        }}
+      >
+        <RouterProvider router={router} />
+      </AccountContext>,
+    );
     await flush();
     const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
-    const defaultRoomName = `${profile.name}の部屋`;
-    open(view, "公開ルームを作る");
-    expect(roomNameField(dialog()).value).toBe(defaultRoomName);
-    act(() => dialog().querySelector<HTMLButtonElement>('[aria-label="閉じる"]')!.click());
+    const radio = (name: string, value: string) =>
+      dialog().querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`)!;
 
     open(view, "CPUと遊ぶ");
     await flush();
-    const radio = (level: number) =>
-      dialog().querySelector<HTMLInputElement>(`input[name="cpu-level"][value="${level}"]`)!;
-    expect(radio(1).checked).toBe(true);
-    act(() => radio(2).click());
+    expect(dialog().textContent).toContain("この対局は記録されません。");
+    expect(dialog().querySelectorAll('[role="radiogroup"]')).toHaveLength(hasModes ? 2 : 1);
+    expect(dialog().querySelector("#nickname")).toBeNull();
+    expect(radio("cpu-level", "1").checked).toBe(true);
+    if (hasModes) {
+      expect(radio("mode", "singles").checked).toBe(true);
+      act(() => radio("mode", "doubles").click());
+    }
+    act(() => radio("cpu-level", "2").click());
+    press(dialog(), "対局を始める");
     await flush();
-    expect(radio(2).checked).toBe(true);
-    act(() => dialog().querySelector<HTMLButtonElement>('[aria-label="閉じる"]')!.click());
+    expect(router.state.location.pathname).toBe(practicePath);
+    expect(router.state.location.search).toBe("");
+    expect(router.state.location.state).toEqual({
+      entry: "lobby",
+      level: 2,
+      mode: hasModes ? "doubles" : "singles",
+    });
+    expect(
+      requests.some(({ url, init }) => url.startsWith("/api/rooms") && init.method === "POST"),
+    ).toBe(false);
+    expect(requests.some(({ url }) => url.startsWith("/api/account/guest"))).toBe(false);
+
+    await act(async () => {
+      await router.navigate(-1);
+    });
     open(view, "CPUと遊ぶ");
     await flush();
-    expect(radio(2).checked).toBe(true);
-    const field = roomNameField(dialog());
-    expect(field?.type).toBe("text");
-    expect(field.labels?.[0]?.textContent).toBe("ルーム名");
-    expect(field.value).toBe(defaultRoomName);
-    expect(dialog().textContent).toContain("1〜20文字（URLは使えません）");
-    const creation = await submitCreation(dialog(), "CPUとの待機室へ", profile);
-    expect(JSON.parse(String(creation.init.body))).toMatchObject({
-      quickPlay: true,
-      cpuLevel: 2,
-      roomName: defaultRoomName,
-    });
-    expect(radio(2).disabled).toBe(true);
-    creation.respond({ error: "internal_error" }, 500);
+    expect(radio("cpu-level", "2").checked).toBe(true);
+    if (hasModes) expect(radio("mode", "doubles").checked).toBe(true);
+    press(dialog(), "キャンセル");
     await flush();
-    expect(radio(2).checked).toBe(true);
-    expect(radio(2).disabled).toBe(false);
-    enter(field, "  誰でもどうぞ  ");
-    act(() => dialog().querySelector<HTMLButtonElement>('[aria-label="閉じる"]')!.click());
-    open(view, "公開ルームを作る");
-    await flush();
-    expect(dialog().textContent).not.toContain("CPUレベル");
-    const normalCreation = await submitCreation(dialog(), "ルームを作る", profile);
-    const normalRequest = JSON.parse(String(normalCreation.init.body));
-    expect(normalRequest.cpuLevel).toBeUndefined();
-    expect(normalRequest.roomName).toBe("誰でもどうぞ");
-    normalCreation.respond({ error: "internal_error" }, 500);
-    await flush();
-    rerender(view, null);
-    const fresh = renderHook(() => useRoomEntry(game), undefined, wrap());
-    expect(fresh.current.cpuLevel).toBe(1);
-    fresh.unmount();
-  });
-  test(`${game}: OAuthから戻るとCPUレベルも復元し、旧下書きはLv1にする`, () => {
-    for (const cpuLevel of [undefined, 2] as const) {
-      const h = renderHook(
-        () => useRoomEntry(game),
-        undefined,
-        wrap(null, {
-          pathname: `/games/${game}`,
-          state: {
-            registrationReturn: {
-              path: `/games/${game}`,
-              createdAt: Date.now(),
-              oauthStarted: true,
-              entry: { intent: "quick", name: "下書き", roomCode: "", mode: "singles", cpuLevel },
-            },
-          },
-        }),
-      );
-      expect(h.current.cpuLevel).toBe(cpuLevel ?? 1);
-      h.unmount();
-    }
-  });
-}
+    expect(dialog()).toBeNull();
+  },
+);
 
 test("通常作成では初期値と入力した名前を検証し、エラーを欄の近くに表示する", async () => {
   function Probe() {
@@ -157,7 +140,6 @@ test("通常作成では初期値と入力した名前を検証し、エラー�
         onNameChange={entry.setName}
         onRoomCodeChange={entry.setRoomCode}
         onModeChange={entry.setMode}
-        onCpuLevelChange={entry.setCpuLevel}
         onTimeControlChange={entry.setTimeControl}
         onClearMessage={entry.clearMessage}
         onSubmitRoom={entry.submitRoom}

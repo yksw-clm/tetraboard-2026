@@ -64,14 +64,12 @@ function Entry({
       name={entry.name}
       roomCode="12345"
       mode={entry.mode}
-      cpuLevel={entry.cpuLevel}
       timeControl={entry.timeControl}
       busy={entry.isSubmitting !== null}
       message={entry.message}
       onNameChange={entry.setName}
       onRoomCodeChange={entry.setRoomCode}
       onModeChange={entry.setMode}
-      onCpuLevelChange={entry.setCpuLevel}
       onTimeControlChange={entry.setTimeControl}
       onSubmit={(preset) => void entry.submitRoom(intent, "12345", undefined, preset)}
       onClose={() => {}}
@@ -128,13 +126,13 @@ test("初期表示とシャッフルは保存せず、連続して別のプリ�
   }
 });
 
-test("全6ゲームの作成・CPU・参加は初期／変更済みアイコンを名前と一緒に保存し、送信中は変更しない", async () => {
+test("全6ゲームの作成・参加は初期／変更済みアイコンを名前と一緒に保存し、送信中は変更しない", async () => {
   for (const game of gameIds) {
-    for (const intent of ["create", "quick", "join"] as const) {
+    for (const intent of ["create", "join"] as const) {
       const offset = requests.length;
       const view = render(wrap()(<Entry game={game} intent={intent} />));
       await flush();
-      if (intent !== "quick") act(() => shuffle().click());
+      if (intent === "join") act(() => shuffle().click());
       const selected = preview()!;
       submit();
       expect(shuffle().disabled).toBe(true);
@@ -192,7 +190,6 @@ test("プロフィール保存後にルーム作成が失敗しても保存済�
 test.each([
   { label: "名前入力済みの作成", intent: "create", name: "参加者" },
   { label: "名前未入力の作成", intent: "create", name: "" },
-  { label: "名前未入力のCPU対局", intent: "quick", name: "" },
 ] as const)(
   "$label は別タブで先に保存されたプロフィールを再確認してから進む",
   async ({ intent, name }) => {
@@ -226,7 +223,7 @@ test.each([
     expect(requests[2]!.url).toBe("/api/rooms?snapshot=1");
     const body = JSON.parse(String(requests[2]!.init.body));
     expect(body).not.toHaveProperty("name");
-    expect(body.quickPlay).toBe(intent === "quick");
+    expect(body.quickPlay).toBe(false);
   },
 );
 

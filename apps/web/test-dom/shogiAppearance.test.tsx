@@ -493,8 +493,8 @@ function LobbyRoomEntry() {
     <>
       <AppHeader homeTo="/" homeLabel="ロビー" />
       <output>{account.user?.name}</output>
-      <button type="button" onClick={() => void entry.submitRoom("quick")}>
-        CPUとの待機室へ
+      <button type="button" onClick={() => void entry.submitRoom("create")}>
+        ルームを作る
       </button>
     </>
   );
@@ -526,7 +526,7 @@ test.each(["initial-session", "new-session"])(
     expect(prepared.length).toBeGreaterThan(0);
     expect(load).toHaveBeenCalledTimes(1);
     act(() => document.querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')!.click());
-    press(view, "CPUとの待機室へ");
+    press(view, "ルームを作る");
     sessions()[1]!.respond({ user }, 200, { "X-Supporter-Viewer-Ref": viewerRef });
     await flush();
     requests
@@ -567,7 +567,7 @@ test("入室セッションの遅着は、後から確認した本人を上書�
   const headers = (viewerRef: string) => ({ "X-Supporter-Viewer-Ref": viewerRef });
   sessions()[0]!.respond({ user }, 200, headers("initial-session"));
   await flush();
-  press(view, "CPUとの待機室へ");
+  press(view, "ルームを作る");
   act(() => window.dispatchEvent(new Event("focus")));
   const other = { ...user, name: "交代後", profileId: crypto.randomUUID() };
   sessions()[2]!.respond({ user: other }, 200, headers("other-session"));
@@ -600,7 +600,7 @@ test.each([
     );
     sessions()[0]!.respond({ user }, 200, headers("initial-session"));
     await flush();
-    press(view, "CPUとの待機室へ");
+    press(view, "ルームを作る");
     sessions()[1]!.respond({ user }, 200, headers("initial-session"));
     await flush();
     const creates = () => requests.filter(({ url }) => url === "/api/rooms?snapshot=1");
@@ -643,7 +643,7 @@ test("初参加ゲストは自分のセッション確定後に待機室を作�
   );
   sessions()[0]!.respond({ user: null });
   await flush();
-  press(view, "CPUとの待機室へ");
+  press(view, "ルームを作る");
   sessions()[1]!.respond({ user: null });
   await flush();
   const guest = guestProfile("参加者");

@@ -60,10 +60,10 @@ function connect(room: ReturnType<typeof waiting>) {
   socket.receive({ type: "room.authenticated", membership });
   return socket;
 }
-test("通常リバーシの作成・遊び方はCPU1人、モード選択なし", async () => {
+test("通常リバーシの作成にモード選択はない", async () => {
   const props = {
     game: "reversi" as const,
-    intent: "quick" as const,
+    intent: "create" as const,
     name: "ゲスト",
     roomCode: "",
     mode: "singles" as const,
@@ -74,15 +74,13 @@ test("通常リバーシの作成・遊び方はCPU1人、モード選択なし"
     onNameChange() {},
     onRoomCodeChange() {},
     onModeChange() {},
-    cpuLevel: 1 as const,
-    onCpuLevelChange() {},
     onSubmit() {},
     onClose() {},
   };
   render(wrap()(<RoomEntryDialog {...props} />));
   await flush();
   const dialog = document.querySelector('[role="dialog"]')!;
-  expect(dialog.textContent).toContain("CPUと対戦");
+  expect(dialog.textContent).toContain("ルームを作る");
   expect(dialog.textContent).not.toContain("シングルス");
   expect(dialog.textContent).not.toContain("ダブルス");
   expect(dialog.querySelectorAll('input[type="radio"][name="mode"]')).toHaveLength(0);

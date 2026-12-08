@@ -117,7 +117,6 @@ test("ゲーム別の大会一覧は公開ルーム・ランキング・最近�
     name: "",
     roomCode: "",
     mode: "singles",
-    cpuLevel: 1,
     timeControl: { mainTimeMs: 60000, byoyomiMs: 0 },
     isSubmitting: null,
     message: null,
@@ -125,7 +124,6 @@ test("ゲーム別の大会一覧は公開ルーム・ランキング・最近�
     onNameChange() {},
     onRoomCodeChange() {},
     onModeChange() {},
-    onCpuLevelChange() {},
     onTimeControlChange() {},
     onClearMessage() {},
   };
