@@ -132,6 +132,52 @@ test("照会の期限に達した時点で Premium を外し、既存の金枠�
   expect(hasPremium(view)).toBe(true);
 });
 
+test("表示とフォーカスの復帰を一度の照会にまとめ、失敗しても期限まで Premium と金枠を保つ", async () => {
+  const view = render(page());
+  requests[0]!.respond({ ...member, enabled: true });
+  await flush();
+  clock.advance(avatarFrameRefreshMs - 1000);
+
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(requests).toHaveLength(2);
+  expect(hasPremium(view)).toBe(true);
+  expect(view.textContent).toContain("金枠あり");
+
+  clock.advance(avatarFrameTimeoutMs);
+  expect(requests[1]!.init.signal?.aborted).toBe(true);
+  expect(hasPremium(view)).toBe(true);
+  clock.advance(avatarFrameMaxAgeMs - clock.now - 1);
+  expect(view.textContent).toContain("金枠あり");
+  clock.advance(1);
+  expect(hasPremium(view)).toBe(false);
+  expect(view.textContent).not.toContain("金枠あり");
+});
+
+test.each([200, 401])(
+  "復帰の照会が %s で資格を確認できなければ Premium を外し、履歴復元では確認し直す",
+  async (status) => {
+    const view = render(page());
+    requests[0]!.respond(member);
+    await flush();
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(hasPremium(view)).toBe(true);
+    requests[1]!.respond({ ...member, available: false }, status);
+    await flush();
+    expect(hasPremium(view)).toBe(false);
+
+    act(() => window.dispatchEvent(new Event("focus")));
+    requests[2]!.respond(member);
+    await flush();
+    act(() => window.dispatchEvent(new Event("pagehide")));
+    expect(hasPremium(view)).toBe(false);
+    expect(requests).toHaveLength(3);
+    act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+    expect(requests).toHaveLength(4);
+    expect(hasPremium(view)).toBe(false);
+  },
+);
+
 test.each(["通信エラー", "タイムアウト"])(
   "資格の更新が%sなら期限前でも Premium を外す",
   async (failure) => {

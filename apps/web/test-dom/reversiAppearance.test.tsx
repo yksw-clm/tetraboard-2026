@@ -189,7 +189,10 @@ test("四人リバーシの対局中は設定を共有し、切替後も合法�
     expect(document.querySelectorAll('input[type="radio"]')).toHaveLength(0);
     expect(reads()).toHaveLength(1);
 
-    qualify();
+    await act(async () => {
+      qualify();
+      await import("../src/shared/ui/BoardAppearanceChoiceGroups");
+    });
     await flush();
     expectAppearance(view, "walnut", 4);
     expect(

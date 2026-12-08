@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
-import type { AvatarFrameTarget } from "@tetraboard/protocol";
+import {
+  avatarFrameMaxAgeMs,
+  avatarFrameRefreshMs,
+  type AvatarFrameTarget,
+} from "@tetraboard/protocol";
 import { RoomAvatarFramesConnected } from "../src/shared/avatarFrames";
 import { AppAvatar } from "../src/shared/ui/AppAvatar";
 import { act, clock, flush, render, requests, rerender } from "./harness";
@@ -83,6 +87,54 @@ test("復元と切断で古い応答を破棄し、ルーム世代の照合後�
   queries()[4]!.respond([gold]);
   await flush();
   expect(view.querySelector(selector)).toBeNull();
+});
+
+test("タブ復帰では確認時刻を迎えた枠だけをまとめて照会し、失敗した枠は期限まで保つ", async () => {
+  const avatars = (showOther = false) => (
+    <>
+      <AppAvatar src={null} frameTarget={player} />
+      {showOther && <AppAvatar src={null} frameTarget={other} />}
+    </>
+  );
+  const view = render(avatars());
+  clock.advance(0);
+  queries()[0]!.respond([gold]);
+  await flush();
+  clock.advance(10_000);
+  rerender(view, avatars(true));
+  clock.advance(0);
+  queries()[1]!.respond([gold]);
+  await flush();
+
+  const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+  const setVisibility = (value: DocumentVisibilityState) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value });
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+  };
+  try {
+    setVisibility("hidden");
+    clock.advance(avatarFrameRefreshMs - 9_000);
+    expect(queries()).toHaveLength(2);
+    setVisibility("visible");
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(queries()).toHaveLength(3);
+    expect(targetsFor(queries()[2]!)).toEqual([player]);
+    expect(view.querySelectorAll(selector)).toHaveLength(2);
+    queries()[2]!.respond({}, 503);
+    await flush();
+    expect(view.querySelectorAll(selector)).toHaveLength(2);
+
+    clock.advance(9000);
+    expect(targetsFor(queries()[3]!)).toEqual([other]);
+    queries()[3]!.respond([{}]);
+    await flush();
+    expect(view.querySelectorAll(selector)).toHaveLength(1);
+    clock.advance(avatarFrameMaxAgeMs - 55_000);
+    expect(view.querySelectorAll(selector)).toHaveLength(0);
+  } finally {
+    if (visibility) Object.defineProperty(document, "visibilityState", visibility);
+    else Reflect.deleteProperty(document, "visibilityState");
+  }
 });
 
 const roomSeat = {

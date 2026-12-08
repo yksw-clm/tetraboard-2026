@@ -13,6 +13,11 @@ import { readTournamentList } from "./tournamentApi";
 type Game = GameId | "all";
 type WinnerSnapshot = { winners: TournamentListItem["winners"] };
 type TimedTournament = TournamentListItem & { winnerSnapshot?: WinnerSnapshot };
+type ListRequest = {
+  controller: AbortController;
+  source: "auto" | "refresh" | "more";
+  returning?: boolean;
+};
 // 同じ枠を確認し直したときは、表示を描き直さず期限だけを延長します。
 const winnerDeadlines = new WeakMap<WinnerSnapshot, number>();
 type Page = {
@@ -66,6 +71,13 @@ function withoutWinnerFrame(tournament: TimedTournament) {
     : tournament;
 }
 
+function expireWinnerFrames(page: Page, now: number, pending = page.pending) {
+  const tournaments = page.tournaments.map((item) =>
+    winnerDeadline(item.winnerSnapshot) > now ? item : withoutWinnerFrame(item),
+  );
+  return keepFetchedValue(page, { ...page, pending, tournaments });
+}
+
 function withWinnerSnapshot(tournament: TournamentListItem, expiresAt: number): TimedTournament {
   const { winners } = tournament;
   if (tournament.status !== "finished" || !winners.length) return tournament;
@@ -78,10 +90,7 @@ export function useTournamentList(game: Game) {
   const [page, setPage] = useStableState(() => emptyPage(game));
   const savingFrame = useRef(false);
   const nextFrameCheck = useRef(0);
-  const request = useRef<{
-    controller: AbortController;
-    source: "auto" | "refresh" | "more";
-  } | null>(null);
+  const request = useRef<ListRequest | null>(null);
   const pageCount = useRef(1);
   const consumedCursors = useRef(new Set<string>());
   const pagesWithTies = useRef(new Set<string | undefined>());
@@ -99,12 +108,7 @@ export function useTournamentList(game: Game) {
       if (!Number.isFinite(next)) return;
       timer = setTimeout(() => {
         const now = Date.now();
-        setPage((previous) => {
-          const tournaments = previous.tournaments.map((item) =>
-            winnerDeadline(item.winnerSnapshot) > now ? item : withoutWinnerFrame(item),
-          );
-          return keepFetchedValue(previous, { ...previous, tournaments });
-        });
+        setPage((previous) => expireWinnerFrames(previous, now));
         schedule();
       }, next - now);
     }
@@ -113,7 +117,7 @@ export function useTournamentList(game: Game) {
   }, [currentPage.tournaments, setPage]);
 
   const refresh = useCallback(
-    async (manual = false) => {
+    async (manual = false, returning = false) => {
       if (document.visibilityState !== "visible" || navigator.onLine === false) return;
       if (manual && request.current?.source === "more") return;
       setPage((previous) => {
@@ -124,10 +128,12 @@ export function useTournamentList(game: Game) {
       });
       if (request.current) {
         if (manual) request.current.source = "refresh";
+        if (returning && request.current.source === "auto") request.current.returning = true;
         return;
       }
       const controller = new AbortController();
-      request.current = { controller, source: manual ? "refresh" : "auto" };
+      const pending: ListRequest = { controller, source: manual ? "refresh" : "auto", returning };
+      request.current = pending;
       const startedAt = Date.now();
       const readFrames = !savingFrame.current && startedAt >= nextFrameCheck.current;
       try {
@@ -206,14 +212,16 @@ export function useTournamentList(game: Game) {
       } catch {
         if (!controller.signal.aborted) {
           nextFrameCheck.current = 0;
-          setPage((previous) =>
-            keepFetchedValue(previous, {
+          const keepWinners = pending.source === "auto" && pending.returning;
+          setPage((previous) => {
+            if (keepWinners && previous.loaded) return previous;
+            return keepFetchedValue(previous, {
               ...(previous.game === game ? previous : emptyPage(game)),
               pending: null,
               error: "大会一覧を取得できませんでした。",
               tournaments: previous.tournaments.map(withoutWinnerFrame),
-            }),
-          );
+            });
+          });
         }
       } finally {
         if (request.current?.controller === controller) request.current = null;
@@ -229,20 +237,30 @@ export function useTournamentList(game: Game) {
     pagesWithTies.current = new Set();
     const timeout = window.setTimeout(() => void refresh(), 0);
     const interval = window.setInterval(() => void refresh(), 5000);
-    const reset = () => {
-      nextFrameCheck.current = 0;
+    const pause = () => {
       request.current?.controller.abort();
       request.current = null;
-      setPage((previous) =>
-        previous.pending || previous.tournaments.some((item) => winnerDeadline(item.winnerSnapshot))
-          ? {
-              ...previous,
-              pending: null,
-              tournaments: previous.tournaments.map(withoutWinnerFrame),
-            }
-          : previous,
-      );
+    };
+    const invalidate = () => {
+      pause();
+      setPage((previous) => expireWinnerFrames(previous, Infinity, null));
+      nextFrameCheck.current = 0;
+    };
+    const reset = () => {
+      invalidate();
       void refresh();
+    };
+    const onReturn = () => {
+      if (document.visibilityState !== "visible") {
+        pause();
+        setPage((previous) => (previous.pending ? { ...previous, pending: null } : previous));
+        return;
+      }
+      if (navigator.onLine === false) return;
+      const now = Date.now();
+      setPage((previous) => expireWinnerFrames(previous, now));
+      if (!request.current?.returning) nextFrameCheck.current = 0;
+      void refresh(false, true);
     };
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted) reset();
@@ -251,17 +269,20 @@ export function useTournamentList(game: Game) {
       savingFrame.current = (event as CustomEvent<boolean>).detail === true;
       reset();
     };
-    document.addEventListener("visibilitychange", reset);
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
+    window.addEventListener("pagehide", invalidate);
     window.addEventListener("pageshow", restore);
     window.addEventListener("online", reset);
     window.addEventListener("offline", reset);
     window.addEventListener("avatarframechange", frameChange);
     return () => {
-      request.current?.controller.abort();
-      request.current = null;
+      pause();
       window.clearTimeout(timeout);
       window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", reset);
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
+      window.removeEventListener("pagehide", invalidate);
       window.removeEventListener("pageshow", restore);
       window.removeEventListener("online", reset);
       window.removeEventListener("offline", reset);

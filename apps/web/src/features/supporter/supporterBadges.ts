@@ -13,7 +13,7 @@ export function useOwnSupporterBadge(scope: string | null, viewerRef?: string | 
   const read = useCallback(
     async (signal: AbortSignal) => {
       const setting = await readBadgeVisibility(signal);
-      if (setting.viewerRef !== viewerRef) return { value: null };
+      if (!setting || setting.viewerRef !== viewerRef) return { value: null };
       const badgeLifetimeMs =
         setting.badgeUntil && setting.serverTimeMs !== undefined
           ? Date.parse(setting.badgeUntil) - setting.serverTimeMs
@@ -52,6 +52,7 @@ export async function readBadgeVisibility(signal: AbortSignal) {
     cache: "no-store",
     signal,
   });
+  if (response.status === 401) return null;
   if (!response.ok) throw new Error("Supporter badge settings unavailable");
   return supporterBadgeVisibilitySchema.parse(await response.json());
 }
