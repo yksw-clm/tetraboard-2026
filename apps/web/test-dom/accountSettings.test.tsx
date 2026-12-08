@@ -122,9 +122,9 @@ test.each([
       for (const button of buttons.filter((item) => item.disabled)) button.click();
     });
     expect(starts()).toHaveLength(0);
-    expect(view.textContent?.includes("今のログイン方法で本人確認した後")).toBe(
-      disabled.some((isDisabled) => !isDisabled),
-    );
+    expect(
+      view.textContent?.includes("連携すると、どの方法でも同じアカウントにログインできます。"),
+    ).toBe(disabled.some((isDisabled) => !isDisabled));
   },
 );
 

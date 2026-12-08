@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   authPost,
+  beginLegacyLink,
   beginLink,
   beginNormal,
   createOAuthProfile,
@@ -39,14 +40,10 @@ test.each(["owners", "different subjects", "same subject"] as const)(
     const competing = kind === "different subjects" ? createOAuthProfile("discord") : primary;
     const a = await beginLink("discord", first.cookie);
     const b = await beginLink("discord", second.cookie);
-    const [nextA, nextB] = await Promise.all([
-      oauth.callback(a, first.profile).then((response) => readNextLink(response, a)),
-      oauth.callback(b, second.profile).then((response) => readNextLink(response, b)),
-    ]);
     const wait = synchronize(2);
     const [resultA, resultB] = await Promise.all([
-      oauth.callback(nextA, primary, { wait }),
-      oauth.callback(nextB, competing, { wait }),
+      oauth.callback(a, primary, { wait }),
+      oauth.callback(b, competing, { wait }),
     ]);
     const winner =
       new URL(resultA.headers.get("Location")!, env.APP_ORIGIN).searchParams.get("linkResult") ===
@@ -81,8 +78,7 @@ test.each([true, false])(
     const oauth = await mockProviderHTTP();
     const account = await registeredFixture("google");
     const target = createOAuthProfile("discord");
-    const source = await beginLink("discord", account.cookie);
-    const next = readNextLink(await oauth.callback(source, account.profile), source);
+    const flow = await beginLink("discord", account.cookie);
     const normal = await beginNormal("discord");
     const baseline = {
       user: await rowCount("user"),
@@ -102,7 +98,7 @@ test.each([true, false])(
       ]);
       if (!linkFirst) commit.release();
       if (!linkFirst) await pendingRegistration;
-      const linked = await oauth.callback(next, target);
+      const linked = await oauth.callback(flow, target);
       expectLinkResult(linked, linkFirst ? "linked" : "in_use");
     } finally {
       commit.release();
@@ -137,41 +133,38 @@ test("成功応答の喪失と D1 書き込み障害を区別し、本人が一�
   const oauth = await mockProviderHTTP();
   const user = await registeredFixture("google");
   const target = createOAuthProfile("discord");
-  const source = await beginLink("discord", user.cookie);
-  const next = readNextLink(await oauth.callback(source, user.profile), source);
+  const flow = await beginLink("discord", user.cookie);
   await env.APP_DB.prepare(`CREATE TRIGGER tb264_link_abort BEFORE DELETE ON login_provider_links
     WHEN OLD.stage='finishing' BEGIN SELECT RAISE(ABORT, 'private failure'); END`).run();
   try {
-    expectLinkResult(await oauth.callback(next, target), "unavailable");
+    expectLinkResult(await oauth.callback(flow, target), "unavailable");
     expect(await credentialOwner(target)).toBeNull();
     expect(await (await listProviders(user.cookie)).json()).toMatchObject({
       providers: ["google"],
     });
-    expectLinkResult(await oauth.callback(next, target), "restart");
+    expectLinkResult(await oauth.callback(flow, target), "restart");
   } finally {
     await env.APP_DB.prepare("DROP TRIGGER tb264_link_abort").run();
   }
   const retry = await beginLink("discord", user.cookie);
-  const retryTarget = readNextLink(await oauth.callback(retry, user.profile), retry);
-  await oauth.callback(retryTarget, target);
+  await oauth.callback(retry, target);
   expect(await (await listProviders(user.cookie)).json()).toMatchObject({
     providers: ["google", "discord"],
   });
   expect(await (await linkPost({ provider: "discord" }, user.cookie)).json()).toEqual({
     status: "already_linked",
   });
-  expectLinkResult(await oauth.callback(retryTarget, target), "restart");
+  expectLinkResult(await oauth.callback(retry, target), "restart");
 });
 
 test("外部認証中にログアウトしたセッションの遅延応答は書き込まない", async () => {
   const oauth = await mockProviderHTTP();
   const user = await registeredFixture("google");
   const target = createOAuthProfile("discord");
-  const first = await beginLink("discord", user.cookie);
-  const next = readNextLink(await oauth.callback(first, user.profile), first);
+  const flow = await beginLink("discord", user.cookie);
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  const callback = oauth.callback(next, target, {
+  const callback = oauth.callback(flow, target, {
     wait: async () => {
       entered.resolve();
       await release.promise;
@@ -209,16 +202,20 @@ test.each(["source", "target"] as const)(
     const user = await registeredFixture("google");
     const target = createOAuthProfile("discord");
     const fault = { bindings: { ...env, APP_DB: failLinkCleanup(env.APP_DB) } };
-    const flow = await beginLink("discord", user.cookie);
+    let flow;
+    if (stage === "source") {
+      const source = await beginLegacyLink(user, "discord");
+      const proved = await oauth.callback(source, user.profile, fault);
+      expect(proved.headers.get("Location")).toMatch(/^https:\/\/discord\.com\//);
+      flow = readNextLink(proved, source);
+    } else {
+      flow = await beginLink("discord", user.cookie);
+    }
 
-    const proved = await oauth.callback(flow, user.profile, stage === "source" ? fault : undefined);
-    expect(proved.headers.get("Location")).toMatch(/^https:\/\/discord\.com\//);
-    const next = readNextLink(proved, flow);
-
-    const linked = await oauth.callback(next, target, stage === "target" ? fault : undefined);
+    const linked = await oauth.callback(flow, target, stage === "target" ? fault : undefined);
     expectLinkResult(linked, "linked");
     expect(await credentialOwner(target)).toBe(user.id);
-    expectLinkResult(await oauth.callback(next, target), "restart");
+    expectLinkResult(await oauth.callback(flow, target), "restart");
   },
 );
 

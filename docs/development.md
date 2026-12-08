@@ -1134,9 +1134,11 @@ WorkerのAPI、Cookie、保存形式、protocol契約は変更しません。DOM
 
 初回設定前など画面に公開IDがない場合は GET で `none`、POST で `null` を指定します。Cookie 側にも公開IDがないときは初回設定・引き継ぎの案内に進めます。両方のIDが欠落している場合も、一覧や認可を使うには有効な公開IDが必要です。409 は引き継ぎを優先して `guest_merge_pending` を返し、初回設定には `profile_setup_required` を返します。新形式の409本文は `{"code":"…","profileId":…}` で、旧形式の要求は `code` だけの409または401を受け取ります。プロフィール設定済みの旧データに公開IDが欠落している場合も401です。旧 Worker の公開IDを含まないGET応答・409は新しい画面では採用せず、新しいPOST本文は追加のキーを許さない旧Workerが受け付けません。
 
-開始済みの認可に遷移するときは `200 {"status":"redirect","url":"…","attemptId":"…"}`、すでに連携済みなら `200 {"status":"already_linked"}` です。操作の印 `attemptId` は追加先を固定した既存の手続きIDです。認可の開始から最大10分間有効です。最初の認可先は元の登録方法の絶対 HTTPS URL で、Google は `https://accounts.google.com/o/oauth2/v2/auth`、Discord は `https://discord.com/api/oauth2/authorize` に認可パラメーターが付きます。Worker は元の本人確認を終えてから追加先に進めます。Discord の認可・トークン交換の URL と PKCE S256 対応は [Discord の OAuth メタデータ](https://discord.com/.well-known/oauth-authorization-server)で確認できます。
+認可を開始できるときは `200 {"status":"redirect","url":"…","attemptId":"…"}`、すでに連携済みなら `200 {"status":"already_linked"}` です。操作の印 `attemptId` は追加先を固定した手続きIDです。開始は本人ごとに10分で5回までで、各手続きは開始から最大10分間有効です。開始応答は追加先の認可 URL を返し、手続きは `target` 段階で作成します。Google は `https://accounts.google.com/o/oauth2/v2/auth`、Discord は `https://discord.com/api/oauth2/authorize` に認可パラメーターが付きます。Discord の認可・トークン交換の URL と PKCE S256 対応は [Discord の OAuth メタデータ](https://discord.com/.well-known/oauth-authorization-server)で確認できます。
 
-通常の新規登録と追加連携では、同じプロバイダー・同じ外部本人について、以前の退会の解除確定より後に開始した認可だけを保存します。初回切替・障害復元では、環境の新規書き込みを再開した時刻より後に開始したことも必要です。準備中は既に登録されている本人の通常ログインを継続します。サーバーが記録した認可の開始と、鍵付きハッシュで照合する解除の確定を、資格を保存する D1 の処理で比較します。確定直前にアクセストークンを使ってプロバイダーの本人情報を取得します。一致・利用可否を確かめられた時点以降の、プロバイダー内での伝播時刻は未確認です。
+`ADMIN_ACCOUNT_IDS` に含まれるアカウントが Google を追加する場合は、元の登録方法の認可 URL を返し、`source` 段階から始めます。この段階の callback は元の登録方法の外部 ID が一致したら、state と照合用 Cookie を作り直して追加先へ進めます。配信前に始まった `source` 段階の手続きも同じ経路で完了します。保存形式は共通で、直接開始した `target` 段階は旧 Worker の callback でも処理できます。
+
+通常の新規登録と追加連携では、同じプロバイダー・同じ外部本人について、以前の退会の解除確定より後に開始した認可だけを保存します。初回切替・障害復元では、環境の新規書き込みを再開した時刻より後に開始したことも必要です。準備中は既に登録されている本人の通常ログインを継続します。追加連携の開始時刻は、手続きの行を作成した時点の D1 時刻です。資格を保存する D1 の処理で、記録した認可の開始と、鍵付きハッシュで照合する解除の確定を比較します。確定直前にアクセストークンを使ってプロバイダーの本人情報を取得します。一致・利用可否を確かめられた時点以降の、プロバイダー内での伝播時刻は未確認です。
 
 追加連携の callback は `/api/account/login-providers/callback/{google|discord}` です。ブラウザーの最終復帰先は `/account?linkResult=<結果>`（303）で、結果は `linked`、`already_linked`、`in_use`、`cancelled`、`restart`、`unavailable` のいずれかです。Cookie の本人・セッション、認可の段階、state と照合用Cookieを確認し、期限内に処理を確保できた場合だけ、DB上の操作の印を `linkAttempt` として付けます。操作の印の用途は結果表示の照合です。
 
