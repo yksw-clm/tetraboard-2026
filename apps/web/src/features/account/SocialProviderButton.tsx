@@ -12,6 +12,10 @@ type SocialProviderButtonProps = Omit<
 
 const buttonClasses =
   "min-h-11 w-full gap-2.5 border-[#747775] bg-white px-3 text-sm font-medium text-[#1f1f1f]";
+const providerClasses = {
+  google: `${buttonClasses} [font-family:Google_Sans,Arial,sans-serif]`,
+  discord: buttonClasses,
+} satisfies Record<SocialProvider, string>;
 
 const providerIcons = {
   google: (
@@ -39,17 +43,12 @@ const providerIcons = {
   ),
 } satisfies Record<SocialProvider, ReactNode>;
 
+// 状態を持たない包みなので、初回 JS を増やすメモ化をしない。
 export function SocialProviderButton({ provider, children, ...props }: SocialProviderButtonProps) {
+  "use no memo";
+
   return (
-    <AppButton
-      {...props}
-      appearance="secondary"
-      className={
-        provider === "google"
-          ? `${buttonClasses} [font-family:Google_Sans,Arial,sans-serif]`
-          : buttonClasses
-      }
-    >
+    <AppButton {...props} appearance="secondary" className={providerClasses[provider]}>
       {providerIcons[provider]}
       {children}
     </AppButton>
