@@ -39,7 +39,7 @@ import {
   token,
   waitingRoom,
 } from "../test/fixtures/rooms";
-import { act, clock, flush, render, requests } from "./harness";
+import { focusAfterSessionInterval, act, clock, flush, render, requests } from "./harness";
 import { installSocket, Socket } from "./socket";
 
 let user: AccountProfile;
@@ -391,7 +391,7 @@ test.each([
     const original = reads()[0]!;
 
     clock.advance(9_000);
-    act(() => window.dispatchEvent(new Event("focus")));
+    focusAfterSessionInterval();
     expect(original.init.signal?.aborted).toBe(true);
     clock.advance(999);
     expectBoardLoading(view);
@@ -456,7 +456,7 @@ test.each(["資格", "照合JS", "外観CSS"])(
       for (const index of [2, 3]) {
         clock.advance(4_100);
         const previousMembership = reads().at(-1);
-        act(() => window.dispatchEvent(new Event("focus")));
+        focusAfterSessionInterval();
         sessions()[index]!.respond({ user }, 200, headers);
         await flush();
         if (phase === "外観CSS") {

@@ -4,6 +4,7 @@ import { AccountLayout } from "../src/features/account/AccountSession";
 import { LobbyChat } from "../src/features/lobby/LobbyChat";
 import { useLobbyChat } from "../src/features/lobby/useLobbyChat";
 import {
+  focusAfterSessionInterval,
   clock,
   flush,
   requests,
@@ -129,7 +130,7 @@ test.each([false, true])(
     clock.advance(0);
     await respond();
 
-    act(() => window.dispatchEvent(new Event("focus")));
+    focusAfterSessionInterval();
     const input = view.querySelector("input")!;
     enter(input, "おつかれさまでした");
     press(view, "送信");

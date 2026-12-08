@@ -55,6 +55,7 @@ import "../src/features/board/boardMediaRequests";
 import "../src/features/room/fourShogiMatchReplay";
 import "../src/features/room/replayFrames";
 import {
+  focusAfterSessionInterval,
   act,
   clock,
   denyStorage,
@@ -245,6 +246,7 @@ test.each([
       .respond(path === allBoardPath ? timeline([]) : thread(post(1, "返信先")));
     await flush();
     enter(input(view), "照合前の下書き");
+    clock.elapseWallTime(60_000);
     act(() => {
       window.dispatchEvent(new Event("focus"));
       input(view).form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -257,6 +259,7 @@ test.each([
     await flush();
     expect(boardWrites()).toHaveLength(0);
     expect(view.textContent).not.toContain("ログイン状態を確認できません");
+    expect(document.body.textContent).toContain("通信に失敗しました。もう一度お試しください。");
     act(() => window.dispatchEvent(new Event("focus")));
     session().respond({ user: { ...user, name: "同じアカウントの表示名" } });
     await flush();
@@ -2246,7 +2249,7 @@ test.each(["同じ本人", "別人"])(
       await flush();
       expect(input(view).value).toBe("");
       const previous = readBoard();
-      act(() => window.dispatchEvent(new Event("focus")));
+      focusAfterSessionInterval();
       session().respond({ user: viewer });
       await flush();
       expect(readBoard()).not.toBe(previous);

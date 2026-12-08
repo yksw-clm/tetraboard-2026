@@ -15,7 +15,17 @@ import { ReversiLobbyPage } from "../src/features/lobby/ReversiLobbyPage";
 import { ShogiLobbyPage } from "../src/features/lobby/ShogiLobbyPage";
 import { profile } from "../test/fixtures/account";
 import { guestProfile } from "./guestAccountFixtures";
-import { act, clock, flush, mockMobileLobby, press, render, requests, rerender } from "./harness";
+import {
+  focusAfterSessionInterval,
+  act,
+  clock,
+  flush,
+  mockMobileLobby,
+  press,
+  render,
+  requests,
+  rerender,
+} from "./harness";
 
 const seenKey = "tetraboard:board-launch:seen";
 const title = "掲示板を公開しました！";
@@ -332,7 +342,7 @@ test("フォーカスがない間と非表示中は開かず、利用できる�
   expect(announcement()).toBeUndefined();
   expect(previewRequests()).toHaveLength(1);
   foreground.mockReturnValue(true);
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   await settle();
   expect(announcement()).toBeDefined();
   const close = announcement()!.querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')!;

@@ -14,6 +14,7 @@ import { SupporterPage } from "../src/features/supporter/SupporterPage";
 import { updatePageMetadata } from "../src/seo/pageMetadata";
 import { profile } from "../test/fixtures/account";
 import {
+  focusAfterSessionInterval,
   act,
   clock,
   denyStorage,
@@ -671,7 +672,7 @@ test("本人確認の参照値がないときに旧形式の 409 と 200 が届�
       submitCheckout(view);
 
       // フォーカスで再確認が始まると、現在の本人確認の参照値は消えます。
-      act(() => window.dispatchEvent(new Event("focus")));
+      focusAfterSessionInterval();
       await flush();
       posts().at(-1)!.respond(body, status);
       await flush();
@@ -894,7 +895,7 @@ test("設定復帰の照会中に同じ本人を再確認しても、次の照�
   const memberships = () => requests.filter(({ url }) => url === "/api/account/supporter");
   expect(memberships()).toHaveLength(1);
   expect(sessionStorage.getItem(setupKey)).not.toBeNull();
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   expect(memberships()[0]!.init.signal?.aborted).toBe(true);
   memberships()[0]!.respond({ viewerRef: "ABCDEFGHIJKLMNOPQRSTUV" });
   respondSession(1, firstUser);
@@ -1015,7 +1016,7 @@ test("文書を開いた後に同じ本人を再確認しても最終確認と�
   await flush();
   press(view, "申込内容を確認する");
   for (const checkbox of checkboxes(view)) click(checkbox);
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   respondSession(1, firstUser);
   await flush();
   expect(confirmationVisible(view)).toBe(true);
@@ -1038,7 +1039,7 @@ test.each([otherUser, null, firstUser])(
       press(view, "申込内容を確認する");
       click(checkboxes(view)[0]!);
       press(view, "Stripe で支払いへ進む");
-      act(() => window.dispatchEvent(new Event("focus")));
+      focusAfterSessionInterval();
       expect(sessions()).toHaveLength(2);
       posts()[0]!.respond({
         url: "https://checkout.stripe.com/c/pay/during-verification",

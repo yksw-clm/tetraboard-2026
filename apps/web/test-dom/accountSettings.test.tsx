@@ -12,7 +12,16 @@ import {
 } from "../src/features/account/registrationReturn";
 import type { AccountProfile } from "@tetraboard/protocol";
 import { profile as accountFixture } from "../test/fixtures/account";
-import { act, clock, flush, press, render, requests, rerender } from "./harness";
+import {
+  focusAfterSessionInterval,
+  act,
+  clock,
+  flush,
+  press,
+  render,
+  requests,
+  rerender,
+} from "./harness";
 
 const providersPath = "/api/account/login-providers";
 const lists = () => requests.filter(({ url }) => url === providersPath);
@@ -71,7 +80,7 @@ async function respondList(providers: readonly string[]) {
 }
 
 function focusWindow() {
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
 }
 
 test.each([

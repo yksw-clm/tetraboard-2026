@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { ToastQueue } from "@heroui/react";
 import { matchPath, Navigate, Outlet, useLocation, useNavigationType } from "react-router";
 import { publicPlayerPagePathPattern, type AccountProfile } from "@tetraboard/protocol";
 import {
@@ -31,6 +32,7 @@ import {
   type SupporterSession,
 } from "./useAccount";
 import {
+  accountCommunicationError,
   accountSessionTimeoutMs,
   readAccountSessionWithTimeout,
   type ReadRoomEntrySession,
@@ -39,12 +41,20 @@ import { RegistrationCompletion } from "./RegistrationCompletion";
 import { BadgeNotificationProvider } from "../badges/BadgeNotificationProvider";
 import { LastLobbyGameTracker } from "../../shared/ui/AppNavigation";
 import { boardPagePathPattern, isGameViewPath } from "../../shared/siteNavigation";
+import type { AppToastContent } from "../../shared/ui/appToastContext";
 import {
   beginSupporterFocusRecheck,
   finishSupporterFocusRecheck,
 } from "../supporter/supporterMembershipRecheck";
+
+const accountReturnIntervalMs = 60_000;
+
 function accountIdentity(user: AccountProfile | null) {
   return user?.profileId ?? user?.username ?? null;
+}
+
+function sessionProfileId(user: AccountProfile | null) {
+  return user === null ? null : user.profileId;
 }
 
 type RoomEntrySession = Readonly<{
@@ -54,6 +64,7 @@ type RoomEntrySession = Readonly<{
   guest: boolean;
 }>;
 type FocusRechecks = { account: SessionFocusRecheck; board: BoardFocusRecheck };
+type SessionNotice = { profileId: string | null };
 type SessionCheckReason = "focus" | "history" | "profile-reconnect";
 
 function matchesRoomEntrySession(
@@ -103,6 +114,10 @@ export function AccountLayout() {
     sessionLost: false,
   });
   const userRef = useRef<AccountProfile | null>(null);
+  const lastSessionConfirmedAt = useRef<number>(undefined);
+  const sessionChannel = useRef<BroadcastChannel>(undefined);
+  const pendingSessionNotice = useRef<SessionNotice>(undefined);
+  const [toastQueue] = useState(() => new ToastQueue<AppToastContent>());
   const sessionRefs = useRef<{ viewerRef?: string; roomEntryRef?: string }>({});
   const supporterSessionRef = useRef<SupporterSession>(undefined);
   const roomEntrySessionRef = useRef<RoomEntrySession>(undefined);
@@ -117,6 +132,8 @@ export function AccountLayout() {
     promise: Promise<AccountRecoveryResult>;
     reason?: SessionCheckReason;
     sessionFocusRecheck?: SessionFocusRecheck;
+    notice?: SessionNotice;
+    operationWaiting?: boolean;
   } | null>(null);
   const offline = useRef(navigator.onLine === false);
   const interruptedCheck = useRef<number>(undefined);
@@ -139,6 +156,23 @@ export function AccountLayout() {
   const supporterCheckoutReturn =
     location.pathname.replace(/\/$/, "") === "/account" &&
     (params.has("supporter") || location.state?.supporterCheckoutReturn === true);
+  const publishSession = useCallback((user: AccountProfile | null) => {
+    const profileId = sessionProfileId(user);
+    if (profileId !== undefined) sessionChannel.current?.postMessage(profileId);
+  }, []);
+  const recordSessionCheck = useCallback(
+    (user: AccountProfile | null) => {
+      lastSessionConfirmedAt.current = Date.now();
+      publishSession(user);
+    },
+    [publishSession],
+  );
+  const reportInterruptedOperation = useCallback(() => {
+    toastQueue.add(
+      { title: accountCommunicationError, description: null, polite: true },
+      { timeout: 5000 },
+    );
+  }, [toastQueue]);
   const confirm = useCallback(
     (
       user: AccountProfile | null,
@@ -249,10 +283,13 @@ export function AccountLayout() {
         (session
           ? roomEntrySessionRef.current === session
           : generation === accountRequestGeneration()),
-      pendingFocus: () =>
-        sameEntry() && roomEntrySessionRef.current === session && active.current?.reason === "focus"
-          ? active.current.promise
-          : undefined,
+      pendingFocus: () => {
+        const pending = active.current;
+        if (!sameEntry() || roomEntrySessionRef.current !== session || pending?.reason !== "focus")
+          return;
+        pending.operationWaiting = true;
+        return pending.promise;
+      },
     };
   }, []);
   const waitForSession = useCallback((generation: number | undefined) => {
@@ -261,6 +298,7 @@ export function AccountLayout() {
     if (active.current?.reason !== "focus") return;
     return (async () => {
       while (isCurrent() && active.current?.reason === "focus") {
+        active.current.operationWaiting = true;
         const result = await active.current.promise;
         if (
           result.status === "unavailable" ||
@@ -280,6 +318,7 @@ export function AccountLayout() {
         });
       const current = ++version.current;
       const previous = active.current;
+      const notice = pendingSessionNotice.current;
       previous?.controller.abort();
       const controller = new AbortController();
       const background = reason === "focus";
@@ -327,12 +366,16 @@ export function AccountLayout() {
           if (current !== version.current)
             return { status: "stale", generation: accountRequestGeneration() };
           const generation = confirm(user, true, session, false, focusRechecks, background);
+          if (pendingSessionNotice.current === notice) pendingSessionNotice.current = undefined;
+          recordSessionCheck(user);
           return { status: user ? "authenticated" : "signed-out", generation };
         } catch {
           if (current !== version.current)
             return { status: "stale", generation: accountRequestGeneration() };
           entryOperation.current++;
+          lastSessionConfirmedAt.current = undefined;
           if (background && previousSession) finishSupporterFocusRecheck(previousSession);
+          if (background && active.current?.operationWaiting) reportInterruptedOperation();
           setState((previous) => ({
             ...previous,
             ...(background
@@ -351,10 +394,17 @@ export function AccountLayout() {
           if (active.current?.controller === controller) active.current = null;
         }
       })();
-      active.current = { controller, promise, reason, sessionFocusRecheck };
+      active.current = {
+        controller,
+        promise,
+        reason,
+        sessionFocusRecheck,
+        notice,
+        operationWaiting: background && previous?.reason === "focus" && previous.operationWaiting,
+      };
       return promise;
     },
-    [confirm],
+    [confirm, recordSessionCheck, reportInterruptedOperation],
   );
   const confirmRoomEntry = useCallback(
     async (isCurrent?: () => boolean, readSession?: ReadRoomEntrySession) => {
@@ -385,6 +435,7 @@ export function AccountLayout() {
         recovery.current = null;
         supporterRecheckUsed.current = !session.viewerRef;
         confirm(user, false, session, true);
+        recordSessionCheck(user);
         return { user, ...roomEntryScope() };
       } catch (error) {
         if (!isActive()) return null;
@@ -400,10 +451,15 @@ export function AccountLayout() {
         throw error;
       }
     },
-    [confirm, roomEntryScope],
+    [confirm, recordSessionCheck, roomEntryScope],
   );
   const update = useCallback(
     (user: AccountProfile | null, source?: "profile-save") => {
+      const profileId = sessionProfileId(user);
+      if (profileId !== sessionProfileId(userRef.current)) {
+        lastSessionConfirmedAt.current = undefined;
+        publishSession(user);
+      }
       version.current++;
       active.current?.controller.abort();
       recovery.current = null;
@@ -413,7 +469,7 @@ export function AccountLayout() {
       if (source === "profile-save" && user && !user.isGuest && supportsFrameSession.current)
         void verify("supporter-session");
     },
-    [confirm, verify],
+    [confirm, publishSession, verify],
   );
   const refresh = useCallback(
     async (source?: string, reason?: SessionCheckReason) => {
@@ -491,11 +547,21 @@ export function AccountLayout() {
     [verify],
   );
   useEffect(() => {
+    let channel: BroadcastChannel | undefined;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        channel = new BroadcastChannel("tetraboard:account-session");
+        sessionChannel.current = channel;
+      } catch {
+        // タブ間通信を使えない場合は、復帰時の間隔だけで確認します。
+      }
+    }
     // 外部のセッション取得結果を画面へ同期します。
     // eslint-disable-next-line react/set-state-in-effect
     void refresh();
     const onOffline = () => {
       offline.current = true;
+      lastSessionConfirmedAt.current = undefined;
       if (!onAccountProfile()) return;
       const pending = active.current;
       if (pending) {
@@ -503,6 +569,7 @@ export function AccountLayout() {
         entryOperation.current++;
         active.current = null;
         pending.controller.abort();
+        if (pending.operationWaiting) reportInterruptedOperation();
       }
       setState((previous) => ({
         ...previous,
@@ -528,12 +595,32 @@ export function AccountLayout() {
       }
     };
     const onFocus = () => {
+      if (document.visibilityState === "hidden") return;
       if (active.current && active.current.reason !== "focus") return;
       if (offline.current && onAccountProfile()) {
         if (navigator.onLine !== false) onOnline();
         return;
       }
+      const notice = pendingSessionNotice.current;
+      if (active.current && active.current.notice === notice) return;
+      const confirmedAt = lastSessionConfirmedAt.current;
+      if (!notice && confirmedAt !== undefined) {
+        const elapsed = Date.now() - confirmedAt;
+        if (elapsed >= 0 && elapsed < accountReturnIntervalMs) return;
+      }
       void refresh(undefined, "focus");
+    };
+    const onVisibility = () => {
+      if (pendingSessionNotice.current) onFocus();
+    };
+    const onSessionNotice = ({ data }: MessageEvent<unknown>) => {
+      if (data !== null && (typeof data !== "string" || !data)) return;
+      const notice = pendingSessionNotice.current;
+      if (data === (notice ? notice.profileId : sessionProfileId(userRef.current))) return;
+      pendingSessionNotice.current = { profileId: data };
+      const pending = active.current;
+      if (pending && pending.reason !== "focus") void pending.promise.then(onVisibility);
+      else onVisibility();
     };
     const onPageHide = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
@@ -562,6 +649,8 @@ export function AccountLayout() {
     const onPrivacy = () => {
       if (userRef.current) void refresh("privacy");
     };
+    channel?.addEventListener("message", onSessionNotice);
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener(accountPrivacyEvent, onPrivacy);
     window.addEventListener("focus", onFocus);
     window.addEventListener("offline", onOffline);
@@ -571,6 +660,10 @@ export function AccountLayout() {
     const requests = version;
     const session = confirmed;
     return () => {
+      channel?.close();
+      sessionChannel.current = undefined;
+      pendingSessionNotice.current = undefined;
+      document.removeEventListener("visibilitychange", onVisibility);
       requests.current++;
       session.current = false;
       active.current?.controller.abort();
@@ -583,7 +676,7 @@ export function AccountLayout() {
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("pageshow", onPageShow);
     };
-  }, [refresh]);
+  }, [refresh, reportInterruptedOperation]);
   const practicing = practiceGameForPath(location.pathname) !== undefined;
   const content =
     state.user &&
@@ -652,7 +745,7 @@ export function AccountLayout() {
         <LastLobbyGameTracker />
         {!practicing && <GuestMergeConfirmation />}
         <NotificationProvider>
-          <BadgeNotificationProvider enabled={!practicing}>
+          <BadgeNotificationProvider enabled={!practicing} toastQueue={toastQueue}>
             <div
               className={
                 isGameViewPath(location.pathname)

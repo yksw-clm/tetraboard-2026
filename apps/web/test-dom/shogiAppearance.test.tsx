@@ -55,7 +55,17 @@ import {
   waitingRoom,
 } from "../test/fixtures/rooms";
 import { readRoomMembershipToken, saveRoomMembershipToken } from "../src/shared/roomMembership";
-import { act, clock, flush, press, render, requests, rerender } from "./harness";
+import {
+  focusAfterSessionInterval,
+  receiveSessionNotice,
+  act,
+  clock,
+  flush,
+  press,
+  render,
+  requests,
+  rerender,
+} from "./harness";
 import { guestProfile } from "./guestAccountFixtures";
 import { installSocket, Socket } from "./socket";
 
@@ -568,7 +578,7 @@ test("入室セッションの遅着は、後から確認した本人を上書�
   sessions()[0]!.respond({ user }, 200, headers("initial-session"));
   await flush();
   press(view, "ルームを作る");
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   const other = { ...user, name: "交代後", profileId: crypto.randomUUID() };
   sessions()[2]!.respond({ user: other }, 200, headers("other-session"));
   await flush();
@@ -609,7 +619,7 @@ test.each([
         { room: roomForEntryResponse(waiting), membership: { ...hostMembership, token } },
         201,
       );
-    act(() => window.dispatchEvent(new Event("focus")));
+    focusAfterSessionInterval();
     if (first === "入室") {
       respondToEntry();
       await flush();
@@ -685,7 +695,7 @@ test.each(["期限切れ", "ログアウト", "別セッション"])(
     expectBoardLoading(view);
     if (outcome === "期限切れ") clock.advance(1_000);
     else {
-      act(() => window.dispatchEvent(new Event("focus")));
+      focusAfterSessionInterval();
       sessions()[1]!.respond({ user: outcome === "ログアウト" ? null : user }, 200, {
         "X-Supporter-Viewer-Ref": "new-session",
       });
@@ -715,6 +725,7 @@ test("通常の復帰では本人の照会中も適用済みの盤だけを期�
   );
   sessions()[0]!.respond({ user }, 200, headers);
   await settle();
+  clock.elapseWallTime(60_000);
   reads()[0]!.respond(membership("initial-session", true, 1000));
   await settle();
   open(view);
@@ -724,7 +735,7 @@ test("通常の復帰では本人の照会中も適用済みの盤だけを期�
   act(() => document.dispatchEvent(new Event("visibilitychange")));
   const oldMembership = reads()[1]!;
   act(() => window.dispatchEvent(new Event("focus")));
-  act(() => window.dispatchEvent(new Event("focus")));
+  receiveSessionNotice(null);
   expectBoard(view, "futamoji");
   expect(radios()).toHaveLength(0);
   expect(sessions()[1]!.init.signal?.aborted).toBe(true);
@@ -747,7 +758,7 @@ test("通常の復帰では本人の照会中も適用済みの盤だけを期�
   expectBoard(view, "futamoji");
 });
 
-test("フォーカスが重なっても最初の本人照会から10秒で外観の保持を打ち切る", async () => {
+test("復帰と別タブからの再確認が重なっても最初の本人照会から10秒で外観の保持を打ち切る", async () => {
   const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
   const headers = { "X-Supporter-Viewer-Ref": "initial-session" };
   const view = render(
@@ -761,17 +772,18 @@ test("フォーカスが重なっても最初の本人照会から10秒で外観
   );
   sessions()[0]!.respond({ user }, 200, headers);
   await settle();
+  clock.elapseWallTime(60_000);
   reads()[0]!.respond(membership());
   await settle();
   expectBoard(view, "futamoji");
 
   act(() => window.dispatchEvent(new Event("focus")));
   clock.advance(requestTimeout - 1);
-  act(() => window.dispatchEvent(new Event("focus")));
+  receiveSessionNotice(null);
   expectBoard(view, "futamoji");
   clock.advance(1);
   expectBoard(view, "classic");
-  act(() => window.dispatchEvent(new Event("focus")));
+  receiveSessionNotice(crypto.randomUUID());
   sessions()[1]!.respond({ user }, 200, headers);
   sessions()[2]!.respond({ user }, 200, headers);
   await settle();
@@ -795,6 +807,7 @@ test("同じ本人を確認できても資格の応答を待つ間は最初の�
   );
   sessions()[0]!.respond({ user }, 200, headers);
   await settle();
+  clock.elapseWallTime(60_000);
   reads()[0]!.respond(membership());
   await settle();
   open(view);
@@ -844,7 +857,7 @@ test("盤のタブを表示する前に準備した外観は本人の再確認�
   reads()[0]!.respond(membership());
   await settle();
   expect(prepare).toHaveBeenCalled();
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   press(view, "盤面を開く");
   expectBoard(view, "classic");
   sessions()[1]!.respond({ user }, 200, headers);
@@ -879,6 +892,7 @@ test.each(["盤", "共通ヘッダー"])(
     );
     sessions()[0]!.respond({ user }, 200, headers);
     await settle();
+    clock.elapseWallTime(60_000);
     reads()[0]!.respond(membership());
     await settle();
     open(view);
@@ -946,6 +960,7 @@ test("本人の照会中に別のルームを開いて戻ると以前の盤を�
   );
   sessions()[0]!.respond({ user }, 200, headers);
   await settle();
+  clock.elapseWallTime(60_000);
   reads()[0]!.respond(membership());
   await settle();
   act(() => window.dispatchEvent(new Event("focus")));
@@ -975,6 +990,7 @@ test.each(["同プロフィールの別セッション", "別プロフィール"
     );
     sessions()[0]!.respond({ user }, 200, headers);
     await settle();
+    clock.elapseWallTime(60_000);
     reads()[0]!.respond(membership());
     await settle();
     act(() => window.dispatchEvent(new Event("focus")));
@@ -1030,7 +1046,7 @@ test("ブラウザの履歴キャッシュ復元では同じ本人参照でも�
   expectBoardLoading(view);
   act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
   expectBoardLoading(view);
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   expect(sessions()).toHaveLength(2);
   sessions()[1]!.respond({ user }, 200, headers);
   await settle();
@@ -1131,7 +1147,7 @@ test.each([
     for (const count of [2, 3]) {
       clock.advance(4_500);
       const previous = reads().at(-1)!;
-      act(() => window.dispatchEvent(new Event("focus")));
+      focusAfterSessionInterval();
       const confirm = count === 2 || lastFocus === "本人確認済み";
       if (confirm) sessions().at(-1)!.respond({ user }, 200, headers);
       await settle();
@@ -1186,6 +1202,7 @@ test.each(["room", "chat"])(
     );
     sessions()[0]!.respond({ user }, 200, headers);
     await settle();
+    clock.elapseWallTime(60_000);
     reads()[0]!.respond(membership());
     await settle();
     expectBoard(view, "futamoji");

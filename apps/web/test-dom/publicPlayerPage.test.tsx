@@ -10,7 +10,16 @@ import { PublicPlayerPage } from "../src/features/players/PublicPlayerPage";
 import { startPageMetadata } from "../src/seo/pageMetadata";
 import { match } from "../test/fixtures/matchSummary";
 import { profile as signedIn } from "../test/fixtures/account";
-import { act, clock, flush, press, render, requests } from "./harness";
+import {
+  focusAfterSessionInterval,
+  receiveSessionNotice,
+  act,
+  clock,
+  flush,
+  press,
+  render,
+  requests,
+} from "./harness";
 
 const playerId = "10000000-0000-4000-8000-000000000001";
 const otherId = "20000000-0000-4000-8000-000000000002";
@@ -175,7 +184,7 @@ test("公開本文のバッジをお気に入りの後ろに置き、更新と�
   expect(view.textContent).not.toContain("連続1ヶ月");
   expect(expired.init?.signal?.aborted).toBe(true);
 
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   const late = badgeRequests().at(-1)!;
   await act(async () => {
     await router.navigate(otherUsernamePath);
@@ -547,7 +556,7 @@ test("本人のカード内の名前リンクは再確認中でもマイペー�
   profiles()[0]!.respond(player("four-shogi"));
   await flush();
 
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   act(() => document.querySelector<HTMLAnchorElement>(`a[href^="${usernamePath}?"]`)!.click());
   await flush();
   expect(router.state.location.pathname).toBe(usernamePath);
@@ -608,7 +617,7 @@ test.each([
     histories()[0]!.respond({ matches: [reversiMatch] });
     await flush();
 
-    act(() => window.dispatchEvent(new Event("focus")));
+    focusAfterSessionInterval();
     const replayLink = `a[href="/matches/${reversiMatch.id}"]`;
     expect(view.querySelector("h1")?.textContent).toBe("公開プレイヤー");
     expect(view.querySelector(replayLink)).not.toBeNull();
@@ -620,7 +629,7 @@ test.each([
     expect(histories()).toHaveLength(1);
     expect(ratings()).toHaveLength(1);
 
-    act(() => window.dispatchEvent(new Event("focus")));
+    focusAfterSessionInterval();
     session().respond({ user: { ...signedIn, profileId: playerId } });
     await flush();
     expect(router.state.historyAction).toBe(NavigationType.Replace);
@@ -1198,7 +1207,7 @@ test("公開プロフィールが切り替わると前の画像の遅着を破�
   expect(view.querySelector("h1")?.textContent).toBe("移動先のプレイヤー");
 });
 
-test("ログイン済みの公開プロフィールで履歴復元後も同じ閲覧セッションの通常focusを区別する", async () => {
+test("公開プロフィールの履歴復元と別タブの知らせによる本人の再確認を区別する", async () => {
   const { view } = open(usernamePath);
   const user = { ...signedIn, profileId: viewerId };
   const viewer = { "X-Supporter-Viewer-Ref": "abcdefghijklmnopqrstuv" };
@@ -1222,7 +1231,7 @@ test("ログイン済みの公開プロフィールで履歴復元後も同じ�
   await confirmImage();
   const original = image()?.src;
 
-  act(() => window.dispatchEvent(new Event("focus")));
+  receiveSessionNotice(null);
   expect(image()?.src).toBe(original);
   expect(metadata()).toHaveLength(1);
   session().respond({ user }, 200, viewer);
@@ -1245,13 +1254,13 @@ test("ログイン済みの公開プロフィールで履歴復元後も同じ�
   expect(restored).not.toBe(original);
 
   clock.advance(11_000);
-  act(() => window.dispatchEvent(new Event("focus")));
+  receiveSessionNotice(null);
   session().respond({ user }, 200, viewer);
   await flush();
   metadata()[3]!.respond({ imageUrl });
   await flush();
   clock.advance(11_000);
-  act(() => window.dispatchEvent(new Event("focus")));
+  receiveSessionNotice(null);
   expect(image()?.src).toBe(restored);
   expect(metadata()).toHaveLength(4);
   session().respond({ user }, 200, { "X-Supporter-Viewer-Ref": "ABCDEFGHIJKLMNOPQRSTUV" });
@@ -1262,10 +1271,10 @@ test("ログイン済みの公開プロフィールで履歴復元後も同じ�
 
   const replacement = { "X-Supporter-Viewer-Ref": "ABCDEFGHIJKLMNOPQRSTUV" };
   const confirmedSrc = image()?.src;
-  act(() => window.dispatchEvent(new Event("focus")));
+  receiveSessionNotice(null);
   const firstFocus = session();
   clock.advance(5_000);
-  act(() => window.dispatchEvent(new Event("focus")));
+  receiveSessionNotice(crypto.randomUUID());
   expect(firstFocus.init.signal?.aborted).toBe(true);
   expect(image()?.src).toBe(confirmedSrc);
   clock.advance(5_000);

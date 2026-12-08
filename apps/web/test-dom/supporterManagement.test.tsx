@@ -9,7 +9,16 @@ import { saveRegistrationReturn } from "../src/features/account/registrationRetu
 import { saveSupporterCheckoutReturn } from "../src/features/account/supporterCheckoutReturn";
 import { SupporterManagementPage } from "../src/features/account/SupporterManagementPage";
 import { profile } from "../test/fixtures/account";
-import { act, clock, flush, press, render, requests, rerender } from "./harness";
+import {
+  focusAfterSessionInterval,
+  act,
+  clock,
+  flush,
+  press,
+  render,
+  requests,
+  rerender,
+} from "./harness";
 
 const path = "/api/account/supporter/cancel";
 const viewerRef = "abcdefghijklmnopqrstuv";
@@ -541,7 +550,7 @@ test.each([false, true])(
     await flush();
     expect(view.querySelector("h1")?.textContent).toBe(firstUser.name);
     expect(memberships()).toHaveLength(1);
-    if (focusFirst) act(() => window.dispatchEvent(new Event("focus")));
+    if (focusFirst) focusAfterSessionInterval();
     restoreFromBfcache();
     await flush();
     const latestSession = focusFirst ? 2 : 1;
@@ -707,7 +716,7 @@ test("フォーカス復帰の同一本人の確認では古い照会を破棄�
   );
   respondSession(0, firstUser);
   await flush();
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   respondSession(1, firstUser);
   await flush();
   expect(memberships()[0]!.init.signal?.aborted).toBe(true);
@@ -829,7 +838,7 @@ test.each([
       respondSession(sessionIndex++, firstUser);
       await flush();
       if (caseName === "bfcache の復元") restoreFromBfcache();
-      else act(() => window.dispatchEvent(new Event("focus")));
+      else focusAfterSessionInterval();
       await flush();
     }
     // Cookie が切り替わった後に、先に開始していた P の本人確認が返ります。
