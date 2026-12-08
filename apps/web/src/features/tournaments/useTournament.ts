@@ -195,20 +195,14 @@ export function useTournament(id: number) {
           participation.controllerVersion,
       );
       setState((previous) =>
-        previous.key === key &&
-        previous.canEnterRoom === canEnterRoom &&
-        previous.participationReady &&
-        previous.error === null &&
-        sameFetchedValue(previous.participation, participation)
-          ? previous
-          : {
-              key,
-              data: previous.key === key ? previous.data : data,
-              participation,
-              canEnterRoom,
-              participationReady: true,
-              error: null,
-            },
+        keepFetchedValue(previous, {
+          key,
+          data,
+          participation,
+          canEnterRoom,
+          participationReady: true,
+          error: null,
+        }),
       );
     } catch (error) {
       if (!controller.signal.aborted && current.current.key === key && !current.current.disposed)

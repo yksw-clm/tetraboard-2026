@@ -50,22 +50,12 @@ export function ActiveTournamentProvider({ children }: { children: ReactNode }) 
         // 全ゲームの公開情報をまとめて取得し、本人の参加状態は取得しません。
         const data = await readLobbyTournaments("all", controller.signal);
         if (!disposed && !controller.signal.aborted) {
-          const receivedAt = performance.now();
           const previous = clock.current;
           const changed = !previous || !sameTournamentSections(previous.data, data);
-          if (!changed && previous.data.serverTimeMs === data.serverTimeMs) return;
-          clock.current = { data, receivedAt };
+          clock.current = { data, receivedAt: performance.now() };
           if (changed) setSections(data);
-          const estimated = previous
-            ? previous.data.serverTimeMs + Math.max(0, receivedAt - previous.receivedAt)
-            : 0;
-          const crossedBoundary = [...data.current, ...data.upcoming].some(
-            ({ startsAtMs, endsAtMs, status }) =>
-              (status === "upcoming" || status === "active") &&
-              (startsAtMs <= estimated !== startsAtMs <= data.serverTimeMs ||
-                endsAtMs <= estimated !== endsAtMs <= data.serverTimeMs),
-          );
-          scheduleClock(changed || crossedBoundary);
+          // 同じ大会なら時刻の補正だけを次の境界の予約に使い、表示は毎秒の時計で進めます。
+          scheduleClock(changed);
         }
       } catch {
         // 取得済み情報は期限まで保持し、初回失敗時は案内を出しません。
