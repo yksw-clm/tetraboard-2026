@@ -1,5 +1,5 @@
-import { createFourShogiReplayFrame } from "../room/fourShogiReplayV1";
 import { fourShogiPractice, type PracticeMatch } from "./fourShogiPracticeGame";
+import { createFourShogiReplayFrame } from "../room/fourShogiReplayV1";
 
 const { applyCpuAction, applyHumanAction, initializePracticeMatch, resign } = fourShogiPractice;
 
