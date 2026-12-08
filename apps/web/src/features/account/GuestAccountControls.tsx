@@ -94,6 +94,8 @@ export function GuestMergeConfirmation() {
     setBusy(true);
     setMessage(null);
     try {
+      const checking = account.waitForSession?.(account.generation);
+      if (checking && !(await checking)) return;
       await accountRequest("/api/account/guest-merge", { method: merge ? "POST" : "DELETE" });
       const supporterSetupDeclined =
         !merge &&

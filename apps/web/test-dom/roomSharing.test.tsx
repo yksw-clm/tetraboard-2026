@@ -61,6 +61,7 @@ describe("招待リンクからのルーム参加", () => {
       import("../src/features/room/GomokuRoomDetail"),
       import("../src/features/room/FourGomokuRoomDetail"),
       import("../src/features/room/ShogiRoomDetail"),
+      import("../src/shared/BoardAppearanceProvider"),
     ]);
   });
   let restoreSocket: () => void;
@@ -102,8 +103,7 @@ describe("招待リンクからのルーム参加", () => {
         <RouterProvider router={router} />
       </AccountContext.Provider>,
     );
-    requests[0]!.respond(snapshot(room));
-    await flush();
+    await act(async () => requests[0]!.respond(snapshot(room)));
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialog?.textContent ?? view.textContent).toContain(`ルーム ${room.id} に参加`);
     press(dialog, "参加する");

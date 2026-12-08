@@ -2,9 +2,10 @@ import { registrationContext, sendRegistrationEntry } from "./registrationAnalyt
 import type { RegistrationAnalyticsInput, RegistrationEntry } from "@tetraboard/protocol";
 import type { GameId } from "@tetraboard/protocol/games";
 import { legalVersion } from "@tetraboard/protocol/legal-consent";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { accountRequest } from "./accountApi";
 import type { RegistrationCredential } from "@tetraboard/protocol";
+import { AccountContext } from "./useAccount";
 import {
   clearRegistrationReturn,
   saveRegistrationReturn,
@@ -18,6 +19,7 @@ export function useSocialSignIn(
   game: GameId | null = null,
   observeEntry = false,
 ) {
+  const account = useContext(AccountContext);
   const analytics = useRef<RegistrationAnalyticsInput | null>(null);
   const observed = useRef<string | null>(null);
   const context = useCallback(() => {
@@ -61,6 +63,13 @@ export function useSocialSignIn(
     const draftDestination = registrationDestination?.boardDraft ? registrationDestination : null;
     let savingDraft = false;
     try {
+      const checking = account?.waitForSession?.(account.generation);
+      if (checking && (!(await checking) || request.signal.aborted || canContinue?.() === false)) {
+        submitting.current = false;
+        setBusy(false);
+        setPendingProvider(null);
+        return false;
+      }
       if (!draftDestination) {
         if (registrationDestination) saveRegistrationReturn(registrationDestination, true);
         else clearRegistrationReturn();
@@ -91,7 +100,7 @@ export function useSocialSignIn(
         }),
       })) as { url?: string } | null;
       if (request.signal.aborted) return false;
-      if (canContinue?.() === false) {
+      if (canContinue?.() === false || account?.waitForSession?.(account.generation)) {
         submitting.current = false;
         setBusy(false);
         setPendingProvider(null);

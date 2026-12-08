@@ -902,8 +902,7 @@ test.each([
   expect(readRoomMembershipToken(room.id)).toBeNull();
   if (scenario === "ログアウト") expect(view.textContent).toContain("未ログイン");
   if (scenario === "プロフィールID不一致") expect(view.textContent).toContain(focusUser.name);
-  if (scenario === "フォーカスGETの失敗")
-    expect(view.textContent).toContain("ログイン状態を確認できません");
+  if (scenario === "フォーカスGETの失敗") expect(view.textContent).toContain(entryUser.name);
 });
 
 test.each([

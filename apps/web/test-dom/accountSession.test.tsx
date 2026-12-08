@@ -21,7 +21,7 @@ import {
   saveSupporterCheckoutReturn,
   saveSupporterSetupReturn,
 } from "../src/features/account/supporterCheckoutReturn";
-import { act, flush, render, requests, wrap, rerender } from "./harness";
+import { act, clock, flush, render, requests, wrap, rerender } from "./harness";
 
 test("focusで認証を再確認し、失敗時にアカウントをゲストへ降格せず、遅い旧応答を破棄", async () => {
   const sessions = () => requests.filter((request) => request.url === "/api/account/session");
@@ -47,7 +47,7 @@ test("focusで認証を再確認し、失敗時にアカウントをゲストへ
   sessions()[1]!.respond({}, 503);
   await flush();
   expect(account.user).toEqual(profile);
-  expect(account.error).not.toBeNull();
+  expect(account.error).toBeNull();
   act(() => window.dispatchEvent(new Event("focus")));
   act(() => window.dispatchEvent(new Event("focus")));
   sessions()[3]!.respond({ user: null });
@@ -56,6 +56,72 @@ test("focusで認証を再確認し、失敗時にアカウントをゲストへ
   await flush();
   expect(account.user).toBeNull();
   expect(account.error).toBeNull();
+});
+
+test("フォーカスでは本人と世代を維持し、プロフィールだけの変更とセッションの切替を区別する", async () => {
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const user = {
+    ...profile,
+    profileId: "11111111-1111-4111-8111-111111111111",
+    favoriteGames: ["shogi"],
+  };
+  const headers = { "X-Supporter-Viewer-Ref": "first-session" };
+  let account!: ReturnType<typeof useAccount>;
+  function Probe() {
+    account = useAccount();
+    return <AccountMenu />;
+  }
+  const view = render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="*" element={<Probe />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user }, 200, headers);
+  await flush();
+  const initial = account;
+  const focus = () => act(() => window.dispatchEvent(new Event("focus")));
+  focus();
+  const same = account.waitForSession!(initial.generation);
+  expect(account.revalidating).toBe(true);
+  expect(account.loading).toBe(false);
+  expect(account.sessionViewerRef).toBe(initial.sessionViewerRef);
+  expect(account.supporterSession).toBe(initial.supporterSession);
+  expect(view.textContent).not.toContain("確認中…");
+  sessions()[1]!.respond({ user }, 200, headers);
+  await flush();
+  expect(await same).toBe(true);
+  expect(account.revalidating).toBe(false);
+  expect(account.user).toBe(initial.user);
+  expect(account.generation).toBe(initial.generation);
+
+  focus();
+  const timedOut = account.waitForSession!(initial.generation);
+  clock.advance(10_000);
+  await flush();
+  expect(await timedOut).toBe(false);
+  expect(sessions()[2]!.init.signal?.aborted).toBe(true);
+  expect(account.user).toBe(initial.user);
+  expect(account.generation).toBe(initial.generation);
+  expect(view.textContent).not.toContain("再試行");
+
+  focus();
+  sessions()[3]!.respond({ user: { ...user, name: "変更した名前" } }, 200, headers);
+  await flush();
+  expect(account.user?.name).toBe("変更した名前");
+  expect(account.generation).toBe(initial.generation);
+
+  focus();
+  const changed = account.waitForSession!(account.generation);
+  sessions()[4]!.respond({ user }, 200, { "X-Supporter-Viewer-Ref": "next-session" });
+  await flush();
+  expect(await changed).toBe(false);
+  expect(account.generation).not.toBe(initial.generation);
+  expect(account.sessionViewerRef).toBe("next-session");
+  expect(account.supporterSession).not.toBe(initial.supporterSession);
 });
 
 test.each([false, true])(

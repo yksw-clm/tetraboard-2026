@@ -102,6 +102,7 @@ export function createRoomEntryScope(
     waitForFocus,
     waitCurrent,
     async confirm(readSession?: ReadRoomEntrySession) {
+      if (identity.pendingFocus?.()) await waitForFocus();
       if (!isCurrent()) return null;
       if (account.confirmRoomEntry) {
         try {

@@ -23,6 +23,7 @@ export function SupporterSetupCompletion({
   const account = useContext(AccountContext);
   const {
     user,
+    revalidating,
     sessionViewerRef,
     isConfirmedSession,
     recheckSupporterSession,
@@ -30,7 +31,7 @@ export function SupporterSetupCompletion({
   } = account ?? {};
   const navigate = useNavigate();
   useEffect(() => {
-    if (!enabled || !pending) return;
+    if (!enabled || !pending || revalidating) return;
     const controller = new AbortController();
     const expected = generation ?? accountRequestGeneration();
     const current = () =>
@@ -68,6 +69,7 @@ export function SupporterSetupCompletion({
     generation,
     navigate,
     pending,
+    revalidating,
     user,
     sessionViewerRef,
     isConfirmedSession,

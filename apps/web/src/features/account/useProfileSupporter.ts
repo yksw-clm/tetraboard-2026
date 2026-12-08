@@ -18,6 +18,7 @@ export function useProfileSupporter(checkoutReturned: SupporterCheckoutReturn | 
   const {
     user,
     loading,
+    revalidating,
     error,
     generation,
     identityGeneration,
@@ -41,6 +42,7 @@ export function useProfileSupporter(checkoutReturned: SupporterCheckoutReturn | 
   }>();
   const [blockedFor, setBlockedFor] = useState<string>();
   const returning = dismissed?.checkout === checkoutReturned ? null : checkoutReturned;
+  const checkingReturn = Boolean(returning && revalidating);
   const ready =
     Boolean(user) &&
     !loading &&
@@ -68,7 +70,7 @@ export function useProfileSupporter(checkoutReturned: SupporterCheckoutReturn | 
     const requestGeneration = generation ?? accountRequestGeneration();
     const current = () =>
       isCurrentAccountRequest(requestGeneration, signal) && isConfirmedSession?.(user) === true;
-    if (!ready || closedForScope || !current()) return dispose;
+    if (!ready || checkingReturn || closedForScope || !current()) return dispose;
     const getOffer = () => readSupporterOffer(signal).catch(() => null);
     const getMembership = () => readSupporterMembership(signal).catch(() => null);
 
@@ -160,6 +162,7 @@ export function useProfileSupporter(checkoutReturned: SupporterCheckoutReturn | 
     })();
     return dispose;
   }, [
+    checkingReturn,
     closedForScope,
     generation,
     isConfirmedSession,

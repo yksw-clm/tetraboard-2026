@@ -479,7 +479,7 @@ test("正常な再確認後の旧401は再確認を起動せず、未取得デ�
   const m = mount();
   await signIn(m);
   const old = statsRequests()[0]!;
-  act(() => window.dispatchEvent(new Event("focus")));
+  act(() => void m.account.refresh());
   respondSession(profile, sessions()[1]!);
   await flush();
   old.respond({}, 401);
@@ -499,7 +499,7 @@ test("初回失敗後の更新が認証世代変更で古くなっても、空�
   await flush();
   press(statsSection(m.view), "更新");
   const old = statsRequests()[1]!;
-  act(() => window.dispatchEvent(new Event("focus")));
+  act(() => void m.account.refresh());
   respondSession(profile, sessions()[1]!);
   await flush();
   old.respond(stats);

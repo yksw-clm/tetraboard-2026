@@ -17,6 +17,7 @@ const idle: ObservedState = { status: "idle", serverNowMs: 0, receivedAtMs: 0 };
 export function useMatchmaking(game: RatedMatchmakingGame) {
   const account = useAccount(),
     navigate = useNavigate();
+  const { generation, waitForSession } = account;
   const { controller, controllerId } = useQueueController();
   const identity = account.user?.isGuest ? null : (account.user?.profileId ?? null);
   const legacyIdentity = game === "four-reversi" ? account.user?.profileId : undefined;
@@ -255,14 +256,20 @@ export function useMatchmaking(game: RatedMatchmakingGame) {
       ++active.current.sequence;
       setVisible((previous) => ({ ...previous, epoch, pending: true, error: null }));
       try {
+        if (action === "join" && !canStoreRoomMembership())
+          throw Error("参加資格を保存できません。ブラウザの保存領域を確認してください。");
+        if (action === "join" || action === "takeover") await controller.acquire(scope, true);
+        const checking = waitForSession?.(generation);
+        if (checking && !(await checking)) {
+          if (action === "join" || action === "takeover") controller.release(scope);
+          if (valid()) setVisible((previous) => ({ ...previous, pending: false }));
+          return;
+        }
+        if (!valid()) return;
         if (action === "join") {
-          if (!canStoreRoomMembership())
-            throw Error("参加資格を保存できません。ブラウザの保存領域を確認してください。");
           saveMatchmakingQueue(actor, { operationId, controllerId, version: 1 }, game);
           active.current.joinOperationId = operationId;
         }
-        if (action === "join" || action === "takeover") await controller.acquire(scope, true);
-        if (!valid()) return;
         const request = matchmakingOperation(
           game,
           action,
@@ -297,6 +304,8 @@ export function useMatchmaking(game: RatedMatchmakingGame) {
       valid,
       account.loading,
       account.error,
+      generation,
+      waitForSession,
       controllerId,
       controller,
       scope,
@@ -326,6 +335,9 @@ export function useMatchmaking(game: RatedMatchmakingGame) {
     ++active.current.sequence;
     setVisible((previous) => ({ ...previous, pending: true, error: null }));
     try {
+      const checking = waitForSession?.(generation);
+      if (checking && !(await checking)) return;
+      if (!valid()) return;
       const latest = await readMatchmaking(game, controllerId, undefined, data.legacy);
       if (valid() && latest.previousMatch) {
         accept(latest);
@@ -368,7 +380,19 @@ export function useMatchmaking(game: RatedMatchmakingGame) {
         if (!active.current.moving) setVisible((previous) => ({ ...previous, pending: false }));
       }
     }
-  }, [identity, legacyIdentity, valid, controllerId, controller, scope, navigate, game, accept]);
+  }, [
+    identity,
+    legacyIdentity,
+    valid,
+    controllerId,
+    controller,
+    scope,
+    navigate,
+    game,
+    accept,
+    generation,
+    waitForSession,
+  ]);
   const data = visible.epoch === epoch ? visible.data : idle;
   const owned =
     data.controllerId === controllerId &&

@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { useState } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { ratedMatchmakingGameIds, type AccountProfile } from "@tetraboard/protocol";
 import type { LobbyGameRatings } from "@tetraboard/protocol/general-lobby";
 import { AccountContext } from "../src/features/account/useAccount";
+import { AccountLayout } from "../src/features/account/AccountSession";
 import { GeneralLobbyPage } from "../src/features/lobby/GeneralLobbyPage";
 import { profile } from "../test/fixtures/account";
 import { guestProfile } from "./guestAccountFixtures";
@@ -100,6 +101,44 @@ test.each([null, guestProfile()])(
     expect(section(view).textContent).not.toContain("1542");
   },
 );
+
+test("同じ本人でウィンドウに戻ってもレートを読み直さず、ログアウトの確認で以前のレートを外す", async () => {
+  visibility("visible");
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const ratings = () => requests.filter(({ url }) => url === path);
+  const view = render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="/" element={<GeneralLobbyPage />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user });
+  await flush();
+  clock.advance(0);
+  latest().respond(result());
+  await flush();
+  expect(card(view, "shogi").textContent).toContain("1542");
+
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(view.textContent).not.toContain("確認中…");
+  expect(card(view, "shogi").textContent).toContain("1542");
+  sessions()[1]!.respond({ user });
+  await flush();
+  clock.advance(0);
+  expect(ratings()).toHaveLength(1);
+  expect(card(view, "shogi").textContent).toContain("1542");
+
+  act(() => window.dispatchEvent(new Event("focus")));
+  sessions()[2]!.respond({ user: null });
+  await flush();
+  clock.advance(0);
+  expect(ratings()).toHaveLength(2);
+  expect(card(view, "shogi").textContent).not.toContain("1542");
+  expect(view.textContent).toContain("登録・ログイン");
+});
 
 test("取得失敗を認定前や受付停止にせず、再取得でゲーム別の失敗からも回復する", async () => {
   visibility("visible");

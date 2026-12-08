@@ -20,6 +20,8 @@ export function useProfileHeaderSession() {
   const {
     user,
     loading,
+    revalidating,
+    focusCheckFailed,
     error,
     sessionViewerRef,
     supporterSession,
@@ -41,6 +43,8 @@ export function useProfileHeaderSession() {
     setRestored(boardHistory);
   const verified =
     !loading &&
+    !revalidating &&
+    !focusCheckFailed &&
     !error &&
     !historyPending &&
     supporterSession?.profileId === user?.profileId &&
@@ -54,7 +58,8 @@ export function useProfileHeaderSession() {
       : undefined;
   // eslint-disable-next-line react/purity -- 復帰時にタイマーが遅れていても元の期限を使います。
   const pastDeadline = focus && (expired === focus || performance.now() >= focus.deadline);
-  const retaining = loading && focus && !pastDeadline && scope.session === focus.session;
+  const retaining =
+    (loading || revalidating) && focus && !pastDeadline && scope.session === focus.session;
   const session = verified ?? (retaining ? focus.session : undefined);
   const completed = verified ? focus : scope.completed;
   if (scope.session !== session || scope.completed !== completed) {

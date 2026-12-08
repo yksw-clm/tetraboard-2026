@@ -39,12 +39,20 @@ import { RegistrationCompletion } from "./RegistrationCompletion";
 import { BadgeNotificationProvider } from "../badges/BadgeNotificationProvider";
 import { LastLobbyGameTracker } from "../../shared/ui/AppNavigation";
 import { boardPagePathPattern, isGameViewPath } from "../../shared/siteNavigation";
-import { beginSupporterFocusRecheck } from "../supporter/supporterMembershipRecheck";
+import {
+  beginSupporterFocusRecheck,
+  finishSupporterFocusRecheck,
+} from "../supporter/supporterMembershipRecheck";
 function accountIdentity(user: AccountProfile | null) {
   return user?.profileId ?? user?.username ?? null;
 }
 
-type RoomEntrySession = Readonly<{ profileId: string; reference: string; guest: boolean }>;
+type RoomEntrySession = Readonly<{
+  profileId: string;
+  username: AccountProfile["username"];
+  reference: string;
+  guest: boolean;
+}>;
 type FocusRechecks = { account: SessionFocusRecheck; board: BoardFocusRecheck };
 type SessionCheckReason = "focus" | "history" | "profile-reconnect";
 
@@ -56,6 +64,7 @@ function matchesRoomEntrySession(
   return (
     session &&
     session.profileId === user?.profileId &&
+    session.username === user.username &&
     session.reference === reference &&
     session.guest === Boolean(user?.isGuest)
   );
@@ -69,6 +78,8 @@ export function AccountLayout() {
   const [state, setState] = useState<{
     user: AccountProfile | null;
     loading: boolean;
+    revalidating: boolean;
+    focusCheckFailed?: boolean;
     error: string | null;
     pendingSource: string | null;
     generation: number;
@@ -84,6 +95,7 @@ export function AccountLayout() {
   }>({
     user: null,
     loading: true,
+    revalidating: false,
     error: null,
     pendingSource: null,
     generation: accountRequestGeneration(),
@@ -91,6 +103,7 @@ export function AccountLayout() {
     sessionLost: false,
   });
   const userRef = useRef<AccountProfile | null>(null);
+  const sessionRefs = useRef<{ viewerRef?: string; roomEntryRef?: string }>({});
   const supporterSessionRef = useRef<SupporterSession>(undefined);
   const roomEntrySessionRef = useRef<RoomEntrySession>(undefined);
   const confirmed = useRef(false);
@@ -136,18 +149,36 @@ export function AccountLayout() {
       }: { viewerRef?: string; roomEntryRef?: string } = {},
       roomEntry = false,
       focusRechecks?: FocusRechecks,
+      background = false,
     ) => {
       const previousUser = userRef.current;
+      const sameSession =
+        background &&
+        confirmed.current &&
+        Boolean(previousUser) === Boolean(user) &&
+        previousUser?.profileId === user?.profileId &&
+        previousUser?.username === user?.username &&
+        Boolean(previousUser?.isGuest) === Boolean(user?.isGuest) &&
+        sessionRefs.current.viewerRef === sessionViewerRef &&
+        sessionRefs.current.roomEntryRef === roomEntryRef;
+      // セッション応答のプロフィールはスキーマで項目の順序がそろっています。
+      if (sameSession && JSON.stringify(user) === JSON.stringify(previousUser)) user = previousUser;
       const sessionLost = preserveSessionLoss && Boolean(previousUser && !user);
       userRef.current = user;
+      sessionRefs.current = { viewerRef: sessionViewerRef, roomEntryRef };
       confirmed.current = true;
       if (sessionViewerRef) supportsFrameSession.current = true;
       const previousSession = supporterSessionRef.current;
       const profileId = user?.profileId;
       if (!matchesRoomEntrySession(roomEntrySessionRef.current, user, roomEntryRef)) {
         roomEntrySessionRef.current =
-          profileId && roomEntryRef
-            ? { profileId, reference: roomEntryRef, guest: Boolean(user?.isGuest) }
+          user && profileId && roomEntryRef
+            ? {
+                profileId,
+                username: user.username,
+                reference: roomEntryRef,
+                guest: Boolean(user.isGuest),
+              }
             : undefined;
       }
       const supporterSession =
@@ -163,7 +194,9 @@ export function AccountLayout() {
         Boolean(previousUser) &&
         (previousSession !== supporterSession ||
           accountIdentity(previousUser) !== accountIdentity(user));
-      const generation = advanceAccountRequestGeneration();
+      const generation = sameSession
+        ? accountRequestGeneration()
+        : advanceAccountRequestGeneration();
       setState((previous) => ({
         user,
         sessionViewerRef,
@@ -179,6 +212,7 @@ export function AccountLayout() {
         boardHistory: previous.boardHistory,
         roomEntrySessionChanged,
         loading: false,
+        revalidating: false,
         error: null,
         pendingSource: null,
         generation,
@@ -197,11 +231,13 @@ export function AccountLayout() {
     [],
   );
   const isCurrentSupporterSession = useCallback(
-    (session: SupporterSession) => confirmed.current && supporterSessionRef.current === session,
+    (session: SupporterSession) =>
+      confirmed.current &&
+      active.current?.reason !== "focus" &&
+      supporterSessionRef.current === session,
     [],
   );
   const roomEntryScope = useCallback(() => {
-    const accountVersion = version.current;
     const generation = accountRequestGeneration();
     const operation = entryOperation.current;
     const session = roomEntrySessionRef.current;
@@ -212,15 +248,28 @@ export function AccountLayout() {
         confirmed.current &&
         (session
           ? roomEntrySessionRef.current === session
-          : accountVersion === version.current && generation === accountRequestGeneration()),
+          : generation === accountRequestGeneration()),
       pendingFocus: () =>
-        session &&
-        sameEntry() &&
-        roomEntrySessionRef.current === session &&
-        active.current?.reason === "focus"
+        sameEntry() && roomEntrySessionRef.current === session && active.current?.reason === "focus"
           ? active.current.promise
           : undefined,
     };
+  }, []);
+  const waitForSession = useCallback((generation: number | undefined) => {
+    const isCurrent = () => generation === accountRequestGeneration() && !signingOut.current;
+    if (!isCurrent()) return Promise.resolve(false);
+    if (active.current?.reason !== "focus") return;
+    return (async () => {
+      while (isCurrent() && active.current?.reason === "focus") {
+        const result = await active.current.promise;
+        if (
+          result.status === "unavailable" ||
+          (result.status === "stale" && active.current?.reason !== "focus")
+        )
+          return false;
+      }
+      return isCurrent() && confirmed.current;
+    })();
   }, []);
   const verify = useCallback(
     (source?: string, reason?: SessionCheckReason) => {
@@ -233,10 +282,10 @@ export function AccountLayout() {
       const previous = active.current;
       previous?.controller.abort();
       const controller = new AbortController();
-      confirmed.current = false;
+      const background = reason === "focus";
       const previousSession = supporterSessionRef.current;
       let focusRechecks: FocusRechecks | undefined;
-      if (reason === "focus" && previousSession) {
+      if (background && previousSession) {
         const deadline = performance.now() + accountSessionTimeoutMs;
         const pendingFocus = previous?.sessionFocusRecheck;
         focusRechecks = {
@@ -248,41 +297,54 @@ export function AccountLayout() {
         };
       }
       const sessionFocusRecheck = focusRechecks?.account;
-      if (reason !== "focus") {
+      if (!background) {
+        confirmed.current = false;
+        entryOperation.current++;
         supporterSessionRef.current = undefined;
         roomEntrySessionRef.current = undefined;
       }
       setState((previous) => ({
         ...previous,
-        loading: true,
-        profileReconnectPending: reason === "profile-reconnect" || previous.profileReconnectPending,
-        sessionViewerRef: undefined,
-        supporterSession: undefined,
+        ...(background
+          ? { revalidating: true }
+          : {
+              loading: true,
+              revalidating: false,
+              focusCheckFailed: false,
+              profileReconnectPending:
+                reason === "profile-reconnect" || previous.profileReconnectPending,
+              sessionViewerRef: undefined,
+              supporterSession: undefined,
+              pendingSource: source ?? null,
+              error: source ? previous.error : null,
+            }),
         sessionFocusRecheck,
         boardFocusRecheck: focusRechecks?.board,
-        pendingSource: source ?? null,
-        error: source ? previous.error : null,
       }));
       const promise = (async (): Promise<AccountRecoveryResult> => {
         try {
           const { user, ...session } = await readAccountSessionWithTimeout(controller);
           if (current !== version.current)
             return { status: "stale", generation: accountRequestGeneration() };
-          const generation = confirm(user, true, session, false, focusRechecks);
+          const generation = confirm(user, true, session, false, focusRechecks, background);
           return { status: user ? "authenticated" : "signed-out", generation };
         } catch {
           if (current !== version.current)
             return { status: "stale", generation: accountRequestGeneration() };
-          supporterSessionRef.current = undefined;
-          roomEntrySessionRef.current = undefined;
+          entryOperation.current++;
+          if (background && previousSession) finishSupporterFocusRecheck(previousSession);
           setState((previous) => ({
             ...previous,
-            loading: false,
-            profileReconnectPending: false,
+            ...(background
+              ? { revalidating: false, focusCheckFailed: true }
+              : {
+                  loading: false,
+                  profileReconnectPending: false,
+                  pendingSource: null,
+                  error: "ログイン状態を確認できません。再試行してください。",
+                }),
             sessionFocusRecheck: undefined,
             boardFocusRecheck: undefined,
-            pendingSource: null,
-            error: "ログイン状態を確認できません。再試行してください。",
           }));
           return { status: "unavailable", generation: accountRequestGeneration() };
         } finally {
@@ -372,6 +434,7 @@ export function AccountLayout() {
     const generation = advanceAccountRequestGeneration();
     setState((previous) => ({
       ...previous,
+      revalidating: false,
       sessionViewerRef: undefined,
       supporterSession: undefined,
       sessionFocusRecheck: undefined,
@@ -417,7 +480,7 @@ export function AccountLayout() {
       const entry = { generation, promise };
       recovery.current = entry;
       const result = await promise;
-      if (result.status === "unavailable" && recovery.current === entry) recovery.current = null;
+      if (result.generation === generation && recovery.current === entry) recovery.current = null;
       if (
         result.generation !== accountRequestGeneration() ||
         (result.status === "authenticated" && identity !== accountIdentity(userRef.current))
@@ -437,10 +500,16 @@ export function AccountLayout() {
       const pending = active.current;
       if (pending) {
         interruptedCheck.current = ++version.current;
+        entryOperation.current++;
         active.current = null;
         pending.controller.abort();
       }
-      setState((previous) => ({ ...previous, profileReconnectPending: true }));
+      setState((previous) => ({
+        ...previous,
+        revalidating: false,
+        focusCheckFailed: previous.focusCheckFailed || pending?.reason === "focus",
+        profileReconnectPending: true,
+      }));
     };
     const onOnline = () => {
       if (!offline.current) return;
@@ -459,8 +528,7 @@ export function AccountLayout() {
       }
     };
     const onFocus = () => {
-      const reason = active.current?.reason;
-      if (reason === "history" || reason === "profile-reconnect") return;
+      if (active.current && active.current.reason !== "focus") return;
       if (offline.current && onAccountProfile()) {
         if (navigator.onLine !== false) onOnline();
         return;
@@ -571,6 +639,7 @@ export function AccountLayout() {
         update,
         confirmRoomEntry,
         roomEntryScope,
+        waitForSession,
         recoverUnauthorized,
         isConfirmedSession,
         isCurrentSupporterSession,

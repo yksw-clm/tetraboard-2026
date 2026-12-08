@@ -53,12 +53,13 @@ export function ProfileHeaderEditor({
   const {
     user,
     loading,
+    revalidating,
     error: sessionError,
     sessionViewerRef,
     isConfirmedSession,
     recheckSupporterSession,
   } = useAccount();
-  const ready = !loading && !sessionError && sessionViewerRef === viewerRef;
+  const ready = !loading && !revalidating && !sessionError && sessionViewerRef === viewerRef;
   const authorized = useCallback(
     () => ready && isConfirmedSession?.(user) === true,
     [ready, isConfirmedSession, user],
