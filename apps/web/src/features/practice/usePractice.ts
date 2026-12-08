@@ -1,35 +1,83 @@
-import type { CpuLevel } from "@tetraboard/four-shogi/cpu";
-import type { FourShogiAction } from "@tetraboard/four-shogi/game";
+import type { RoomMode } from "@tetraboard/protocol";
+import type { GameId } from "@tetraboard/protocol/games";
 import {
   localCpuMaxDurationMs,
   localCpuMaxMoveCount,
+  type FunnelEventInput,
   type LocalCpuMatchEntry,
 } from "@tetraboard/protocol/funnel-events";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createUuid } from "../../shared/createUuid";
 import { sendFunnelEvent } from "../../shared/funnelEvents";
 import { roomSounds, useSoundEffects } from "../../shared/soundEffects";
+import type { CpuActionRequest } from "./cpuActionRequest";
 import { CpuChunkLoadError } from "./cpuClient";
-import { createFourShogiCpuClient } from "./fourShogiCpuClient";
-import { fourShogiPractice, type PracticeMatch } from "./fourShogiPracticeGame";
-import { readPracticeMatch, savePracticeMatch } from "./fourShogiPracticeStorage";
 import { practiceStartedEvent } from "./practiceAnalytics";
+import type { PracticeViewProps } from "./practiceViews";
 
-const {
-  applyHumanAction,
-  applyCpuAction,
-  createPracticeMatch,
-  endReason,
-  getTurn,
-  moveCount,
-  resign,
-  selfRank,
-} = fourShogiPractice;
+type CpuLevel = 1 | 2;
+type MatchPosition = {
+  id: string;
+  game: GameId;
+  humanSide: string;
+  level: CpuLevel;
+  mode: RoomMode;
+  startedAtMs: number;
+  entry: LocalCpuMatchEntry;
+  endReported: boolean;
+  state: { status: "playing" | "finished" };
+};
+type MatchEndReason = Extract<
+  FunnelEventInput,
+  { name: "local_cpu_match_ended"; result: "completed" }
+>["reason"];
+type Progression<Match, Action> = {
+  createPracticeMatch: (options: {
+    level: CpuLevel;
+    mode: RoomMode;
+    entry: LocalCpuMatchEntry;
+    random: () => number;
+    newId: () => string;
+    startedAtMs: number;
+  }) => Match;
+  getTurn: (match: Match) => string | null;
+  applyHumanAction: (match: Match, action: Action) => Match;
+  applyCpuAction: (match: Match, action: Action) => Match;
+  resign: (match: Match) => Match;
+  moveCount: (match: Match) => number;
+  selfRank: (match: Match) => number | null;
+  endReason: (match: Match) => MatchEndReason;
+};
+type Storage<Match> = {
+  readPracticeMatch: (options: {
+    signal: AbortSignal;
+  }) => Promise<{ match: Match | null; failed: boolean }>;
+  savePracticeMatch: (match: Match) => boolean;
+  clearPracticeMatch: () => void;
+};
+type CpuClient<Match extends MatchPosition, Action> = {
+  chooseCpuAction: (
+    request: CpuActionRequest<Match["game"], Match["state"], CpuLevel>,
+    signal: AbortSignal,
+  ) => Promise<Action | null>;
+  finishCpuMatch?: (match: Match, signal: AbortSignal) => Promise<Match | null>;
+  dispose: () => void;
+};
 const cpuDelayMs = 1000;
 
-function startMatch(level: CpuLevel, entry: LocalCpuMatchEntry) {
+export type PracticeSession<Match extends MatchPosition, Action> = NonNullable<
+  ReturnType<typeof usePractice<Match, Action>>
+>;
+
+function startMatch<Match>(
+  createPracticeMatch: Progression<Match, never>["createPracticeMatch"],
+  level: CpuLevel,
+  mode: RoomMode,
+  entry: LocalCpuMatchEntry,
+) {
   return createPracticeMatch({
     level,
+    mode,
     entry,
     random: Math.random,
     newId: createUuid,
@@ -37,9 +85,14 @@ function startMatch(level: CpuLevel, entry: LocalCpuMatchEntry) {
   });
 }
 
-function reportMatchEnd(
-  match: PracticeMatch,
+function reportMatchEnd<Match extends MatchPosition>(
+  match: Match,
   report: { matchId: string; ended: boolean } | null,
+  {
+    moveCount,
+    selfRank,
+    endReason,
+  }: Pick<Progression<Match, never>, "moveCount" | "selfRank" | "endReason">,
   abandonment?: "left" | "restart",
 ): void {
   if (report?.matchId !== match.id || report.ended) return;
@@ -66,11 +119,24 @@ function reportMatchEnd(
   }
 }
 
-export function useFourShogiPractice(
-  { resume, entry = "direct" }: { resume: boolean; entry?: "direct" | "top_button" },
-  makeCpuClient: () => ReturnType<typeof createFourShogiCpuClient> = createFourShogiCpuClient,
+export function usePractice<Match extends MatchPosition, Action>(
+  { resume, entry = "direct" }: PracticeViewProps,
+  progression: Progression<Match, Action>,
+  { readPracticeMatch, savePracticeMatch, clearPracticeMatch }: Storage<Match>,
+  makeCpuClient: () => CpuClient<NoInfer<Match>, Action>,
 ) {
-  const [match, setMatch] = useState(() => (resume ? null : startMatch(1, entry)));
+  const {
+    applyHumanAction,
+    applyCpuAction,
+    createPracticeMatch,
+    getTurn,
+    moveCount,
+    resign,
+    selfRank,
+  } = progression;
+  const [match, setMatch] = useState(() =>
+    resume ? null : startMatch(createPracticeMatch, 1, "singles", entry),
+  );
   const report = useRef<{ matchId: string; ended: boolean } | null>(null);
   const [restoreFailed, setRestoreFailed] = useState(false);
   const [storageFailed, setStorageFailed] = useState(false);
@@ -93,10 +159,10 @@ export function useFourShogiPractice(
         };
       }
       setRestoreFailed(failed);
-      setMatch(match ?? startMatch(1, entry));
+      setMatch(match ?? startMatch(createPracticeMatch, 1, "singles", entry));
     });
     return () => controller.abort();
-  }, [entry, resume]);
+  }, [createPracticeMatch, entry, readPracticeMatch, resume]);
 
   useLayoutEffect(() => {
     if (!match || leaving) return;
@@ -104,7 +170,7 @@ export function useFourShogiPractice(
       report.current = { matchId: match.id, ended: false };
       sendFunnelEvent(practiceStartedEvent(match));
     }
-    if (match.state.status === "finished") reportMatchEnd(match, report.current);
+    reportMatchEnd(match, report.current, progression);
     const saved = savePracticeMatch({ ...match, endReported: report.current.ended });
     let current = true;
     // 再読み込みに備えて保存は描画直後に済ませ、案内だけ後から更新します。
@@ -114,18 +180,29 @@ export function useFourShogiPractice(
     return () => {
       current = false;
     };
-  }, [leaving, match]);
+  }, [leaving, match, progression, savePracticeMatch]);
+
+  const finishing = Boolean(match && match.state.status === "playing" && selfRank(match) !== null);
 
   useEffect(() => {
-    if (!match || leaving) return;
+    if (!match || leaving || match.state.status === "finished") return;
     const turn = getTurn(match);
-    if (turn === null || turn === match.humanSide) return;
+    if (!finishing && (turn === null || turn === match.humanSide)) return;
     const controller = new AbortController();
     const deadline = performance.now() + cpuDelayMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     function fail(error?: unknown) {
       if (!controller.signal.aborted)
         setCpuFailure(error instanceof CpuChunkLoadError ? "reload" : "retry");
+    }
+    if (finishing && cpu.finishCpuMatch) {
+      void cpu.finishCpuMatch(match, controller.signal).then((next) => {
+        if (controller.signal.aborted) return;
+        if (!next || next.state.status !== "finished") return fail();
+        setMatch((current) => (current === match ? next : current));
+        roomSounds.play(["end"]);
+      }, fail);
+      return () => controller.abort();
     }
     void cpu
       .chooseCpuAction(
@@ -157,25 +234,28 @@ export function useFourShogiPractice(
       controller.abort();
       clearTimeout(timer);
     };
-  }, [attempt, cpu, leaving, match]);
+  }, [applyCpuAction, attempt, cpu, finishing, getTurn, leaving, match, moveCount]);
 
   if (!match) return null;
-  const canPlay = !leaving && getTurn(match) === match.humanSide;
+  const canPlay = !leaving && !finishing && getTurn(match) === match.humanSide;
   return {
     match,
     canPlay,
+    finishing,
     restoreFailed,
     storageFailed,
     cpuFailure,
     leave() {
-      reportMatchEnd(match, report.current, "left");
+      reportMatchEnd(match, report.current, progression, "left");
       setLeaving(true);
+      clearPracticeMatch();
     },
     retryCpu() {
       setCpuFailure(null);
       setAttempt((value) => value + 1);
     },
-    handleShogiAction(action: FourShogiAction) {
+    handleAction(action: Action) {
+      if (!canPlay) return false;
       const next = applyHumanAction(match, action);
       if (next === match) return false;
       setMatch(next);
@@ -183,16 +263,17 @@ export function useFourShogiPractice(
       return true;
     },
     handleResignClick() {
+      if (!canPlay) return;
       const next = resign(match);
       if (next === match) return;
       setMatch(next);
-      roomSounds.play(["end"]);
+      if (next.state.status === "finished") roomSounds.play(["end"]);
     },
-    start(level: CpuLevel, entry: "rematch" | "restart") {
-      reportMatchEnd(match, report.current, "restart");
+    start(level: CpuLevel, mode: RoomMode, entry: "rematch" | "restart") {
+      reportMatchEnd(match, report.current, progression, "restart");
       setRestoreFailed(false);
       setCpuFailure(null);
-      setMatch(startMatch(level, entry));
+      setMatch(startMatch(createPracticeMatch, level, mode, entry));
       roomSounds.play(["start"]);
     },
   };

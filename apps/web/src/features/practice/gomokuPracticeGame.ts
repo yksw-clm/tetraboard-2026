@@ -1,5 +1,6 @@
+import { gomokuCatalog as catalog } from "@tetraboard/gomoku/catalog";
 import type { GomokuState } from "@tetraboard/gomoku";
-import { gomokuDefinition, type GomokuTypes } from "@tetraboard/gomoku/definition";
+import { gomokuRules, gomokuReplay, type GomokuTypes } from "@tetraboard/gomoku/rules";
 import { roomTimeControl, type GomokuRoom } from "@tetraboard/protocol";
 import { createLocalMatch, type LocalMatch } from "./localMatch";
 import {
@@ -10,6 +11,7 @@ import {
   twoPlayerSelfRank,
   type PracticeIdentity,
 } from "./twoPlayerPracticeRoom";
+import { createStonePracticeStorage } from "./stonePracticeStorage";
 
 type Details = { players: Record<GomokuTypes["seat"], string> };
 type PracticeTypes = Omit<GomokuTypes, "settings"> & {
@@ -17,13 +19,16 @@ type PracticeTypes = Omit<GomokuTypes, "settings"> & {
 };
 export type GomokuPracticeMatch = LocalMatch<PracticeTypes, "gomoku", Details>;
 
-const { catalog, rules, replay } = gomokuDefinition;
-const progression = createLocalMatch<PracticeTypes, "gomoku", Details>(gomokuDefinition, {
-  defaultLevel: 1,
-  createSettings: (players) => ({ ...catalog.defaultSettings, players }),
-  initialDetails: ({ players }) => ({ players }),
-  afterTransition: ({ players }, state) => ({ state, details: { players } }),
-});
+const rules = gomokuRules;
+const progression = createLocalMatch<PracticeTypes, "gomoku", Details>(
+  { catalog, rules },
+  {
+    defaultLevel: 1,
+    createSettings: (players) => ({ ...catalog.defaultSettings, players }),
+    initialDetails: ({ players }) => ({ players }),
+    afterTransition: ({ players }, state) => ({ state, details: { players } }),
+  },
+);
 
 function toPublicGame(state: GomokuState) {
   return {
@@ -61,7 +66,7 @@ function toRoomView(match: GomokuPracticeMatch, identity?: PracticeIdentity): Go
   }
   const initial = toPublicGame(rules.createInitialState(settings));
   if (initial.status !== "playing") throw new Error("練習対局を開始できませんでした。");
-  const states = replay(initial, events);
+  const states = gomokuReplay(initial, events);
   return {
     ...base,
     status: "waiting",
@@ -92,3 +97,9 @@ export const gomokuPractice = {
     events.at(-1)?.type === "eliminate" ? ("resigned" as const) : ("finished" as const),
   toRoomView,
 };
+
+export const gomokuPracticeStorage = createStonePracticeStorage(
+  "gomoku",
+  catalog.seats,
+  gomokuPractice,
+);

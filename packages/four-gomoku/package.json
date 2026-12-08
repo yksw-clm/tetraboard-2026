@@ -8,6 +8,7 @@
     "./catalog": "./src/catalog.ts",
     "./cpu": "./src/cpu.ts",
     "./definition": "./src/definition.ts",
+    "./rules": "./src/rules.ts",
     "./replay": "./src/replay.ts"
   },
   "scripts": {

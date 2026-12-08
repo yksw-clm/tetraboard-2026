@@ -1,6 +1,4 @@
-import { colors, type Color, type Position } from "@tetraboard/four-reversi";
-import { fourGomokuPractice, type FourGomokuPracticeMatch } from "./fourGomokuPracticeGame";
-import { fourReversiPractice, type FourReversiPracticeMatch } from "./fourReversiPracticeGame";
+import type { GameId } from "@tetraboard/protocol/games";
 import {
   createPracticeStorage,
   isLocalId,
@@ -9,10 +7,19 @@ import {
   readMatchMetadata,
 } from "./practiceStorage";
 
-function createFourColorPracticeStorage<
-  Match extends FourReversiPracticeMatch | FourGomokuPracticeMatch,
+type Position = { x: number; y: number };
+
+export function createStonePracticeStorage<
+  Color extends string,
+  Match extends NonNullable<ReturnType<typeof readMatchMetadata>> & {
+    humanSide: Color;
+    players: Record<Color, string>;
+    state: { board: readonly unknown[] };
+    events: readonly ({ type: "place"; position: Position } | { type: "eliminate" })[];
+  },
 >(
-  game: Match["game"],
+  game: GameId,
+  colors: readonly Color[],
   {
     applyCpuAction,
     applyHumanAction,
@@ -48,13 +55,16 @@ function createFourColorPracticeStorage<
       const humanSide = colors.find((color) => color === value.humanSide);
       const { players, moves } = value;
       if (!metadata || !humanSide || !isRecord(players) || !Array.isArray(moves)) return null;
-      const { black, white, red, blue } = players;
-      if (!isLocalId(black) || !isLocalId(white) || !isLocalId(red) || !isLocalId(blue))
-        return null;
-      if (new Set([black, white, red, blue]).size !== colors.length) return null;
+      const ids = colors.map((color) => players[color]);
+      if (!ids.every(isLocalId) || new Set(ids).size !== colors.length) return null;
+      if (colors.length === 2 && metadata.mode !== "singles") return null;
+      const seats = Object.fromEntries(colors.map((color, index) => [color, ids[index]])) as Record<
+        Color,
+        string
+      >;
 
       signal?.throwIfAborted();
-      let match = initializePracticeMatch({ ...metadata, humanSide }, { black, white, red, blue });
+      let match = initializePracticeMatch({ ...metadata, humanSide }, seats);
       const size = match.state.board.length;
       for (const move of moves as unknown[]) {
         let next: Match;
@@ -73,12 +83,3 @@ function createFourColorPracticeStorage<
     },
   });
 }
-
-export const fourReversiPracticeStorage = createFourColorPracticeStorage(
-  "four-reversi",
-  fourReversiPractice,
-);
-export const fourGomokuPracticeStorage = createFourColorPracticeStorage(
-  "four-gomoku",
-  fourGomokuPractice,
-);

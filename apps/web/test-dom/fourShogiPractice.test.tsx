@@ -1,16 +1,19 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { getLegalActions, type FourShogiAction } from "@tetraboard/four-shogi/game";
-import { fourShogiPracticePath, gameCatalog } from "@tetraboard/protocol/games";
+import { fourShogiPracticePath, gameCatalog, practiceRoutePath } from "@tetraboard/protocol/games";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { AccountLayout } from "../src/features/account/AccountSession";
 import { LocalCpuMatchLink } from "../src/features/lobby/LocalCpuMatchLink";
-import { Component as FourShogiPracticePage } from "../src/features/practice/FourShogiPracticePage";
+import { Component as PracticePage } from "../src/features/practice/PracticePage";
 import FourShogiPracticeView from "../src/features/practice/FourShogiPracticeView";
 import type { FourShogiCpuActionRequest } from "../src/features/practice/fourShogiCpuClient";
 import { CpuChunkLoadError } from "../src/features/practice/cpuClient";
+import * as storage from "../src/features/practice/fourShogiPracticeStorage";
+import { fourShogiPractice } from "../src/features/practice/fourShogiPracticeGame";
+import type { PracticeViewProps } from "../src/features/practice/practiceViews";
 import { readPracticeMatch } from "../src/features/practice/fourShogiPracticeStorage";
 import { practiceStorageKey } from "../src/features/practice/practiceStorage";
-import { useFourShogiPractice } from "../src/features/practice/useFourShogiPractice";
+import { usePractice } from "../src/features/practice/usePractice";
 import { ActiveTournamentProvider } from "../src/features/tournaments/ActiveTournamentProvider";
 import { resetFunnelEventsForTest } from "../src/shared/funnelEvents";
 import { localCpuMaxDurationMs } from "@tetraboard/protocol/funnel-events";
@@ -63,6 +66,13 @@ function fakeCpu() {
   return { calls, create, answer };
 }
 
+function useFourShogiPractice(
+  props: PracticeViewProps,
+  client: ReturnType<typeof fakeCpu>["create"],
+) {
+  return usePractice(props, fourShogiPractice, storage, client);
+}
+
 function renderPractice(resume = false) {
   const router = createMemoryRouter(
     [
@@ -100,11 +110,9 @@ test("CPUは1秒以上待ち、人間の着手を拒否する間は遅いCPUの�
     expect(hook.current!.match.level).toBe(1);
     expect(hook.current!.canPlay).toBe(true);
     expect(cpu.calls).toHaveLength(0);
-    act(() => hook.current!.handleShogiAction(getLegalActions(hook.current!.match.state)[0]!));
+    act(() => hook.current!.handleAction(getLegalActions(hook.current!.match.state)[0]!));
     expect(hook.current!.canPlay).toBe(false);
-    expect(hook.current!.handleShogiAction(getLegalActions(hook.current!.match.state)[0]!)).toBe(
-      false,
-    );
+    expect(hook.current!.handleAction(getLegalActions(hook.current!.match.state)[0]!)).toBe(false);
     await cpu.answer(0);
     clock.advance(999);
     expect(hook.current!.match.state.moveNumber).toBe(1);
@@ -126,7 +134,7 @@ test("中止を破棄し、現局のnullとエラーは再試行できる", asyn
   try {
     const hook = renderHook(() => useFourShogiPractice({ resume: false }, cpu.create), undefined);
     const oldId = hook.current!.match.id;
-    act(() => hook.current!.start(2, "restart"));
+    act(() => hook.current!.start(2, "singles", "restart"));
     expect(hook.current!.match.id).not.toBe(oldId);
     expect(cpu.calls[0]!.signal?.aborted).toBe(true);
     await act(async () => cpu.calls[0]!.resolve(null));
@@ -174,7 +182,7 @@ test("保存に失敗しても進行し、次の保存が成功したら案内�
     expect(hook.current!.storageFailed).toBe(true);
     expect(hook.current!.canPlay).toBe(true);
     storage.mockRestore();
-    act(() => hook.current!.handleShogiAction(getLegalActions(hook.current!.match.state)[0]!));
+    act(() => hook.current!.handleAction(getLegalActions(hook.current!.match.state)[0]!));
     await flush();
     expect(hook.current!.storageFailed).toBe(false);
     expect((await readPracticeMatch()).match?.state.moveNumber).toBe(1);
@@ -189,8 +197,8 @@ test("再読み込みで局とレベルを復元し、CPU の待ち時間を数�
   const cpu = fakeCpu();
   try {
     const old = renderHook(() => useFourShogiPractice({ resume: false }, cpu.create), undefined);
-    act(() => old.current!.start(2, "restart"));
-    act(() => old.current!.handleShogiAction(getLegalActions(old.current!.match.state)[0]!));
+    act(() => old.current!.start(2, "singles", "restart"));
+    act(() => old.current!.handleAction(getLegalActions(old.current!.match.state)[0]!));
     const saved = old.current!.match;
     await cpu.answer(0);
     clock.advance(800);
@@ -266,7 +274,7 @@ test("トップの練習対局リンクから開始すると入口を記録し�
         ),
         children: [
           { path: "/", element: <LocalCpuMatchLink /> },
-          { path: fourShogiPracticePath, Component: FourShogiPracticePage },
+          { path: practiceRoutePath, Component: PracticePage },
         ],
       },
     ]);
@@ -330,7 +338,7 @@ test.each([
     expect(start).not.toBeNull();
     expect(playerCard().getAttribute("aria-label")).toContain("プレイヤー");
     expect(playerCard().querySelector("img")).toBeNull();
-    expect(view.textContent).toContain("あなたの手番");
+    expect(view.textContent).toContain("あなたの番です。");
     expect(view.textContent).not.toMatch(/引分提案|秒読み|準備完了/);
     expect(view.querySelector('[aria-label="対局時計"]')).toBeNull();
     requests.find(({ url }) => url === "/api/account/session")!.respond({ user });
@@ -346,7 +354,7 @@ test.each([
     expect(sessionStorage.getItem(storageKey)).toBe(start);
     press(view, "投了");
     press(dialog(), "キャンセル");
-    expect(view.textContent).toContain("あなたの手番");
+    expect(view.textContent).toContain("あなたの番です。");
     press(view, "投了");
     press(dialog(), "投了する");
     await flush();
@@ -407,7 +415,7 @@ test.each([
     press(view, "退室");
     press(dialog(), "退室する");
     await flush();
-    expect(router.state.location.pathname).toBe("/");
+    expect(router.state.location.pathname).toBe(lobbyPath);
     expect(sessionStorage.getItem(storageKey)).toBeNull();
     expect(sessionStorage.getItem(key)).toBeNull();
     expect(sessionStorage.getItem(otherKey)).toBe("別のゲームの保存");
@@ -468,7 +476,7 @@ test.each([
   }
 });
 
-test("終局後の退室ではトップに戻ることを案内する", async () => {
+test("終局後の退室では確認なしでゲームのロビーに戻る", async () => {
   const random = spyOn(Math, "random").mockReturnValue(0.99);
   const { router, view } = renderPractice();
   try {
@@ -478,10 +486,8 @@ test("終局後の退室ではトップに戻ることを案内する", async ()
       dialog().querySelector<HTMLButtonElement>('[data-slot="modal-close-trigger"]')!.click(),
     );
     press(view, "退室");
-    expect(dialog().textContent).toContain("退室すると、トップへ戻ります。");
-    press(dialog(), "退室する");
     await flush();
-    expect(router.state.location.pathname).toBe("/");
+    expect(router.state.location.pathname).toBe(lobbyPath);
   } finally {
     random.mockRestore();
     router.dispose();
@@ -489,9 +495,8 @@ test("終局後の退室ではトップに戻ることを案内する", async ()
 });
 
 test.each([
-  { label: "オンラインで遊ぶ", path: lobbyPath, create: false },
+  { label: "ロビーへ", path: lobbyPath, create: false },
   { label: "友達とルームを作る", path: lobbyPath, create: true },
-  { label: "トップへ", path: "/", create: false },
   { label: "ログイン", path: "/login", create: false },
 ])("結果から $label へ移る", async ({ label, path, create }) => {
   const random = spyOn(Math, "random").mockReturnValue(0.99);

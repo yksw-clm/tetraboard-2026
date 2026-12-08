@@ -1,4 +1,4 @@
-import { fourShogiPracticePath, fourShogiRulesPath } from "@tetraboard/protocol/games";
+import { fourShogiRulesPath, practiceGameForPath } from "@tetraboard/protocol/games";
 import { findPublicLegalPage } from "@tetraboard/protocol/legal-pages";
 import { NotificationProvider } from "../notifications/NotificationProvider";
 import { GuestMergeConfirmation } from "./GuestAccountControls";
@@ -516,11 +516,13 @@ export function AccountLayout() {
       window.removeEventListener("pageshow", onPageShow);
     };
   }, [refresh]);
+  const practicing = practiceGameForPath(location.pathname) !== undefined;
   const content =
     state.user &&
     !state.user.profileCompleted &&
     !supporterCheckoutReturn &&
     !accountSettings &&
+    !practicing &&
     location.pathname !== "/account/setup" &&
     location.pathname !== "/" &&
     !findPublicLegalPage(location.pathname) &&
@@ -579,11 +581,9 @@ export function AccountLayout() {
     >
       <OwnAvatarFrameProvider>
         <LastLobbyGameTracker />
-        <GuestMergeConfirmation />
+        {!practicing && <GuestMergeConfirmation />}
         <NotificationProvider>
-          <BadgeNotificationProvider
-            enabled={location.pathname.replace(/\/$/, "") !== fourShogiPracticePath}
-          >
+          <BadgeNotificationProvider enabled={!practicing}>
             <div
               className={
                 isGameViewPath(location.pathname)

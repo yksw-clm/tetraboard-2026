@@ -11,7 +11,11 @@ import {
 } from "@tetraboard/four-shogi/game";
 import { fourShogiCatalog } from "@tetraboard/four-shogi/catalog";
 import { fourShogiRules, type FourShogiTypes } from "@tetraboard/four-shogi/rules";
-import type { FourShogiPublicState, FourShogiRoom } from "@tetraboard/protocol";
+import {
+  roomTimeControl,
+  type FourShogiPublicState,
+  type FourShogiRoom,
+} from "@tetraboard/protocol";
 import { createLocalMatch, doublesRank, type LocalMatch } from "./localMatch";
 
 type PracticeTypes = FourShogiTypes & { action: FourShogiAction };
@@ -110,7 +114,7 @@ function toRoomView(
       mode: state.mode,
       threePlayerAttackProhibited: state.threePlayerAttackProhibited,
       // ルーム表示の型に合わせるための値です。練習対局の計時には使いません。
-      timeControl: { mainTimeMs: 300_000, byoyomiMs: 30_000 },
+      timeControl: roomTimeControl,
     },
     publicUpdatedAtMs: startedAtMs,
     lastActivityAtMs: startedAtMs,

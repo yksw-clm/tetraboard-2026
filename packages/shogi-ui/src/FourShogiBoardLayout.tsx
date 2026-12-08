@@ -80,7 +80,7 @@ const standardLayout = [
 
 const fourPlayerLayout = [
   "[--player-height:60px] [@media(max-width:767px)]:[--player-height:48px]",
-  "[--shogi-side-width:clamp(140px,21cqw,220px)] [--seat-width:var(--shogi-side-width)] [@media(max-width:767px)]:[--seat-width:100%]",
+  "[--shogi-side-width:min(21cqw,220px)] [--seat-width:var(--shogi-side-width)] [@media(max-width:767px)]:[--seat-width:100%]",
   // 上下の各段では、カードと持ち駒のうち高い方が盤に使える高さを決めます。
   "[--shogi-available-height:calc(100cqh_-_32px_-_var(--board-status-space,0px))]",
   "[--shogi-board-width:max(0px,min(calc(100cqw_-_2_*_var(--shogi-side-width)_-_16px),calc(var(--shogi-available-height)_-_2_*_var(--player-height)),calc((var(--shogi-available-height)_-_2_*_14px)_/_var(--shogi-board-with-hands-ratio))))]",

@@ -72,7 +72,18 @@ export function gameNameWithAlias(game: GameId): string {
 }
 
 export const fourShogiRulesPath = `${gameCatalog["four-shogi"].lobbyPath}/rules`;
-export const fourShogiPracticePath = `${gameCatalog["four-shogi"].lobbyPath}/practice`;
+export const practiceRoutePath = "/games/:gameId/practice";
+
+export function practicePath(game: GameId): string {
+  return `${gameCatalog[game].lobbyPath}/practice`;
+}
+
+export function practiceGameForPath(path: string): GameId | undefined {
+  const normalized = path.replace(/\/$/, "");
+  return gameIds.find((game) => normalized === practicePath(game));
+}
+
+export const fourShogiPracticePath = practicePath("four-shogi");
 
 export function isGameId(value: unknown): value is GameId {
   return gameIds.some((id) => id === value);

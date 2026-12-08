@@ -4,7 +4,7 @@ import { roomBoardMotion } from "./boardMotion";
 import { useBoardRotation } from "./useBoardRotation";
 import { canProposeImpasse } from "@tetraboard/shogi";
 import { useState } from "react";
-import { AppDialog } from "../../shared/ui/AppDialog";
+import { ShogiDeclarationDialog } from "./ShogiDeclarationDialog";
 import { AppButton } from "../../shared/ui/AppButton";
 import { ShogiRoomBoard } from "./ShogiRoomBoard";
 import { ShogiResult } from "./ShogiResult";
@@ -127,35 +127,14 @@ export function ShogiRoomView({
             declaration.roundId === room.roundId &&
             declaration.positionRevision === room.positionRevision &&
             session.self?.side === room.game.turn && (
-              <AppDialog
-                size="compact"
-                title="入玉を宣言しますか？"
-                theme="shogi"
+              <ShogiDeclarationDialog
+                canPlay={session.canPlay}
                 onClose={() => setDeclaration(null)}
-              >
-                <p>
-                  敵陣に玉と玉以外の駒10枚以上があり、王手がかかっていないことが条件です。敵陣の駒と持ち駒の合計が31点以上なら勝利、24〜30点なら引き分けです。条件を満たさない宣言は敗北になります。
-                </p>
-                <div className="mt-4 flex justify-end gap-2">
-                  <AppButton
-                    size="compact"
-                    appearance="secondary"
-                    onPress={() => setDeclaration(null)}
-                  >
-                    キャンセル
-                  </AppButton>
-                  <AppButton
-                    size="compact"
-                    isDisabled={!session.canPlay}
-                    onPress={() => {
-                      session.handleDeclaration();
-                      setDeclaration(null);
-                    }}
-                  >
-                    宣言する
-                  </AppButton>
-                </div>
-              </AppDialog>
+                onDeclare={() => {
+                  session.handleDeclaration();
+                  setDeclaration(null);
+                }}
+              />
             )}
         </>
       }

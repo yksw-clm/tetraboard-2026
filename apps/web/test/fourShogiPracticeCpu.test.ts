@@ -160,3 +160,22 @@ test("Workerと代替チャンクの両方を取得できないと、読み込�
     client.dispose();
   });
 });
+
+test("代替のCPU処理が失敗したときは再試行できる", async () => {
+  await withWorker(undefined, async () => {
+    const failure = new Error("CPUの着手に失敗");
+    let attempts = 0;
+    const client = createFourShogiCpuClient(async () => ({
+      handleCpuActionRequest(input: typeof request) {
+        if (++attempts === 1) throw failure;
+        return handleCpuActionRequest(input);
+      },
+    }));
+    try {
+      await expect(client.chooseCpuAction(request)).rejects.toBe(failure);
+      expect(await client.chooseCpuAction(request)).toEqual(handleCpuActionRequest(request).action);
+    } finally {
+      client.dispose();
+    }
+  });
+});

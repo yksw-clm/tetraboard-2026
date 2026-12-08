@@ -158,7 +158,7 @@ test.each(browserUserAgents)("$browser のHTML取得だけではCookieを発行�
 test.each([
   { path: "/", page: "general-lobby", game: null },
   ...gameIds.map((game) => ({ path: `/games/${game}`, page: "lobby", game })),
-  { path: "/games/four-shogi/practice", page: "practice", game: "four-shogi" },
+  ...gameIds.map((game) => ({ path: `/games/${game}/practice`, page: "practice", game })),
   { path: "/rooms/12345", page: "room", game: null },
   { path: "/matches/example", page: "replay", game: null },
   { path: "/account/matches/example", page: "replay", game: null },

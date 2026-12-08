@@ -1,6 +1,7 @@
+import { shogiCatalog as catalog } from "@tetraboard/shogi/catalog";
 import { roomTimeControl, type ShogiRoom } from "@tetraboard/protocol";
 import { getActionAvailability, getCheckState, sides, type ShogiState } from "@tetraboard/shogi";
-import { shogiDefinition, type ShogiTypes } from "@tetraboard/shogi/definition";
+import { shogiRules, type ShogiTypes } from "@tetraboard/shogi/rules";
 import { createLocalMatch, type LocalMatch } from "./localMatch";
 import {
   practiceClock,
@@ -19,13 +20,13 @@ export type ShogiPracticeMatch = LocalMatch<PracticeTypes, "shogi", Details>;
 
 const progression = createLocalMatch<PracticeTypes, "shogi", Details>(
   {
-    catalog: shogiDefinition.catalog,
+    catalog,
     rules: {
-      ...shogiDefinition.rules,
+      ...shogiRules,
       applyAction(state, side, action: ShogiTypes["action"], history) {
         if (action.type === "drawProposal")
           return { ok: false, reason: { type: "invalid_proposal" } };
-        return shogiDefinition.rules.applyAction(state, side, action, history);
+        return shogiRules.applyAction(state, side, action, history);
       },
     },
   },
