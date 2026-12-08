@@ -1,4 +1,4 @@
-import type { FourGomokuState } from "@tetraboard/four-gomoku";
+import { teamForColor, type FourGomokuState } from "@tetraboard/four-gomoku";
 import { fourGomokuDefinition, type FourGomokuTypes } from "@tetraboard/four-gomoku/definition";
 import { roomTimeControl, type FourGomokuRoom } from "@tetraboard/protocol";
 import {
@@ -6,7 +6,7 @@ import {
   type FourColorPlayers,
   type PracticeIdentity,
 } from "./fourColorPracticeRoom";
-import { createLocalMatch, type LocalMatch } from "./localMatch";
+import { createLocalMatch, doublesRank, type LocalMatch } from "./localMatch";
 
 type PracticeTypes = FourGomokuTypes & {
   settings: FourGomokuTypes["settings"] & FourColorPlayers;
@@ -19,7 +19,7 @@ const progression = createLocalMatch<PracticeTypes, "four-gomoku", FourColorPlay
   { catalog, rules },
   {
     defaultLevel: 1,
-    createSettings: (players) => ({ ...catalog.defaultSettings, players }),
+    createSettings: (players, mode) => ({ ...catalog.defaultSettings, players, mode }),
     initialDetails: ({ players }) => ({ players }),
     afterTransition: (match, state) => ({ state, details: { players: match.players } }),
   },
@@ -29,8 +29,19 @@ function selfStanding({ state, humanSide }: FourGomokuPracticeMatch) {
   return state.standings.find(({ color }) => color === humanSide);
 }
 
+function selfRank(match: FourGomokuPracticeMatch) {
+  const { result } = match.state;
+  return result?.mode === "doubles"
+    ? doublesRank(result.winner, teamForColor(match.humanSide))
+    : (selfStanding(match)?.rank ?? null);
+}
+
 function endReason(match: FourGomokuPracticeMatch) {
-  return selfStanding(match)?.reason === "resigned" ? "resigned" : "finished";
+  const resigned =
+    match.mode === "doubles"
+      ? match.state.eliminatedColors.includes(match.humanSide)
+      : selfStanding(match)?.reason === "resigned";
+  return resigned ? "resigned" : "finished";
 }
 
 function toPublicGame<State extends FourGomokuState>(state: State) {
@@ -77,7 +88,7 @@ function toRoomView(match: FourGomokuPracticeMatch, identity?: PracticeIdentity)
 export const fourGomokuPractice = {
   ...progression,
   moveCount: ({ state }: FourGomokuPracticeMatch) => state.moveNumber,
-  selfRank: (match: FourGomokuPracticeMatch) => selfStanding(match)?.rank ?? null,
+  selfRank,
   endReason,
   toRoomView,
 };

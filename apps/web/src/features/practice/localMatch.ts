@@ -1,11 +1,13 @@
 import type { GameDefinition, GameTransition, GameTypes } from "@tetraboard/game-contract";
+import type { RoomMode } from "@tetraboard/protocol";
 import type { LocalCpuMatchEntry } from "@tetraboard/protocol/funnel-events";
-import type { GameId } from "@tetraboard/protocol/games";
+import { gameCatalog, type GameId } from "@tetraboard/protocol/games";
 
 export type LocalMatchMetadata<T extends GameTypes> = Readonly<{
   id: string;
   humanSide: T["seat"];
   level: T["cpuLevel"];
+  mode: RoomMode;
   startedAtMs: number;
   entry: LocalCpuMatchEntry;
   endReported: boolean;
@@ -21,6 +23,7 @@ export type LocalMatch<T extends GameTypes, Id extends GameId, Details> = LocalM
 
 type LocalMatchOptions<T extends GameTypes> = {
   level?: T["cpuLevel"];
+  mode?: RoomMode;
   random: () => number;
   newId: () => string;
   startedAtMs: number;
@@ -37,7 +40,7 @@ export function createLocalMatch<T extends GameTypes, Id extends GameId, Details
   },
   adapter: {
     defaultLevel: T["cpuLevel"];
-    createSettings: (players: Record<T["seat"], string>) => T["settings"];
+    createSettings: (players: Record<T["seat"], string>, mode: RoomMode) => T["settings"];
     initialDetails: (settings: T["settings"]) => Details;
     history?: (match: LocalMatch<T, Id, Details>) => T["history"];
     afterTransition: (
@@ -50,8 +53,11 @@ export function createLocalMatch<T extends GameTypes, Id extends GameId, Details
 
   function initializePracticeMatch(
     metadata: LocalMatchMetadata<T>,
-    settings: T["settings"],
+    players: Record<T["seat"], string>,
   ): Match {
+    if (metadata.mode === "doubles" && !gameCatalog[catalog.id].hasModes)
+      throw new TypeError("このゲームではダブルスを選べません。");
+    const settings = adapter.createSettings(players, metadata.mode);
     return {
       ...adapter.initialDetails(settings),
       ...metadata,
@@ -63,6 +69,7 @@ export function createLocalMatch<T extends GameTypes, Id extends GameId, Details
 
   function createPracticeMatch({
     level = adapter.defaultLevel,
+    mode = "singles",
     random,
     newId,
     startedAtMs,
@@ -80,8 +87,8 @@ export function createLocalMatch<T extends GameTypes, Id extends GameId, Details
       catalog.seats.map((seat, index) => [seat, playerIds[index]]),
     ) as Record<T["seat"], string>;
     return initializePracticeMatch(
-      { id, humanSide, level, startedAtMs, entry, endReported: false },
-      adapter.createSettings(players),
+      { id, humanSide, level, mode, startedAtMs, entry, endReported: false },
+      players,
     );
   }
 
@@ -128,4 +135,8 @@ export function createLocalMatch<T extends GameTypes, Id extends GameId, Details
     applyCpuAction,
     resign,
   };
+}
+
+export function doublesRank<Team extends string>(winner: Team | null, humanTeam: Team): 1 | 2 {
+  return winner === null || winner === humanTeam ? 1 : 2;
 }

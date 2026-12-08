@@ -25,7 +25,7 @@ export {
   formationIds,
 } from "./formations";
 export type { FormationPosition, FormationId, FormationMatch } from "./formations";
-export { getActiveSides, sides, handPieceKinds } from "./types";
+export { getActiveSides, sides, handPieceKinds, teamForSide } from "./types";
 export { getCheckState } from "./board";
 export type {
   ApplyActionResult,

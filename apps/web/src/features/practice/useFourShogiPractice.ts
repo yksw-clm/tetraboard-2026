@@ -13,6 +13,7 @@ import { CpuChunkLoadError } from "./cpuClient";
 import { createFourShogiCpuClient } from "./fourShogiCpuClient";
 import { fourShogiPractice, type PracticeMatch } from "./fourShogiPracticeGame";
 import { readPracticeMatch, savePracticeMatch } from "./fourShogiPracticeStorage";
+import { practiceStartedEvent } from "./practiceAnalytics";
 
 const {
   applyHumanAction,
@@ -44,7 +45,7 @@ function reportMatchEnd(
   if (report?.matchId !== match.id || report.ended) return;
   const fields = {
     name: "local_cpu_match_ended",
-    game: "four-shogi",
+    game: match.game,
     localMatchId: match.id,
     cpuLevel: match.level,
     moveCount: Math.min(localCpuMaxMoveCount, moveCount(match)),
@@ -101,15 +102,7 @@ export function useFourShogiPractice(
     if (!match || leaving) return;
     if (report.current?.matchId !== match.id) {
       report.current = { matchId: match.id, ended: false };
-      sendFunnelEvent({
-        name: "local_cpu_match_started",
-        game: "four-shogi",
-        localMatchId: match.id,
-        cpuLevel: match.level,
-        entry: match.entry,
-        mode: "singles",
-        cpus: 3,
-      });
+      sendFunnelEvent(practiceStartedEvent(match));
     }
     if (match.state.status === "finished") reportMatchEnd(match, report.current);
     const saved = savePracticeMatch({ ...match, endReported: report.current.ended });

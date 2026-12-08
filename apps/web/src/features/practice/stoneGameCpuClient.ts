@@ -28,6 +28,7 @@ export function createStoneGameCpuClient<Game extends GameId, T extends StoneGam
       match: LocalMatch<T, Game, Details>,
       signal?: AbortSignal,
     ): Promise<LocalMatch<T, Game, Details> | null> {
+      if (match.mode === "doubles") return null;
       const { id, game, state, humanSide } = match;
       const response = await requestCpu(
         { game, matchId: id, moveCount: state.moveNumber, state, humanSide, finish: true },

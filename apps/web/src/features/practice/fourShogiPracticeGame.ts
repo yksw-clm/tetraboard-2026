@@ -4,6 +4,7 @@ import {
   getActionAvailability,
   getCheckState,
   sides,
+  teamForSide,
   type EliminatedHands,
   type FourShogiAction,
   type FourShogiState,
@@ -11,7 +12,7 @@ import {
 import { fourShogiCatalog } from "@tetraboard/four-shogi/catalog";
 import { fourShogiRules, type FourShogiTypes } from "@tetraboard/four-shogi/rules";
 import type { FourShogiPublicState, FourShogiRoom } from "@tetraboard/protocol";
-import { createLocalMatch, type LocalMatch } from "./localMatch";
+import { createLocalMatch, doublesRank, type LocalMatch } from "./localMatch";
 
 type PracticeTypes = FourShogiTypes & { action: FourShogiAction };
 type Details = { eliminatedHands: EliminatedHands };
@@ -21,14 +22,16 @@ const progression = createLocalMatch<PracticeTypes, "four-shogi", Details>(
   { catalog: fourShogiCatalog, rules: fourShogiRules },
   {
     defaultLevel: 1,
-    createSettings: (players) => ({ ...fourShogiCatalog.defaultSettings, players }),
+    createSettings: (players, mode) => ({ ...fourShogiCatalog.defaultSettings, players, mode }),
     initialDetails: () => ({ eliminatedHands: {} }),
     afterTransition(match, next) {
-      const state = next.eliminations
-        .slice(match.state.eliminations.length)
-        .some(({ side }) => side === match.humanSide)
-        ? finishWithoutHumans(next)
-        : next;
+      const state =
+        match.mode === "singles" &&
+        next.eliminations
+          .slice(match.state.eliminations.length)
+          .some(({ side }) => side === match.humanSide)
+          ? finishWithoutHumans(next)
+          : next;
       return {
         state,
         details: {
@@ -40,9 +43,11 @@ const progression = createLocalMatch<PracticeTypes, "four-shogi", Details>(
 );
 
 function selfRank({ state, humanSide }: PracticeMatch): number | null {
-  return state.result?.mode === "singles"
-    ? (state.result.standings.find(({ side }) => side === humanSide)?.rank ?? null)
-    : null;
+  const { result } = state;
+  if (!result) return null;
+  return result.mode === "singles"
+    ? (result.standings.find(({ side }) => side === humanSide)?.rank ?? null)
+    : doublesRank(result.winner, teamForSide(humanSide));
 }
 
 function moveCount(match: PracticeMatch): number {
