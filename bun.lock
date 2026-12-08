@@ -76,6 +76,7 @@
         "@tetraboard/four-gomoku": "workspace:*",
         "@tetraboard/four-reversi": "workspace:*",
         "@tetraboard/four-shogi": "workspace:*",
+        "@tetraboard/game-contract": "workspace:*",
         "@tetraboard/gomoku": "workspace:*",
         "@tetraboard/protocol": "workspace:*",
         "@tetraboard/reversi": "workspace:*",

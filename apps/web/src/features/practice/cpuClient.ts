@@ -1,19 +1,24 @@
-import type { FourShogiAction } from "@tetraboard/four-shogi";
-import type { CpuActionRequest, CpuActionResponse } from "./cpuActionRequest";
+import type { CpuActionResponse } from "./cpuActionRequest";
 
-type PendingAction = {
-  request: CpuActionRequest;
-  resolve: (action: FourShogiAction | null) => void;
+type PendingAction<Request, Action> = {
+  request: Request;
+  resolve: (action: Action | null) => void;
   reject: (reason: unknown) => void;
   removeAbortListener: () => void;
 };
 
 export class CpuChunkLoadError extends Error {}
 
-export function createCpuClient(loadMainThread = () => import("./cpuActionRequest")) {
+export function createCpuClient<Request extends { matchId: string; moveCount: number }, Action>(
+  createWorker: () => Worker,
+  loadMainThread: () => Promise<{
+    handleCpuActionRequest: (request: Request) => CpuActionResponse<Action>;
+  }>,
+) {
+  type Pending = PendingAction<Request, Action>;
   let worker: Worker | null = null;
   let workerUnavailable = false;
-  let pending: PendingAction | null = null;
+  let pending: Pending | null = null;
 
   function takePending() {
     const current = pending;
@@ -33,7 +38,7 @@ export function createCpuClient(loadMainThread = () => import("./cpuActionReques
     takePending()?.resolve(null);
   }
 
-  async function runOnMainThread(current: PendingAction) {
+  async function runOnMainThread(current: Pending) {
     try {
       const { handleCpuActionRequest } = await loadMainThread().catch((cause: unknown) => {
         throw new CpuChunkLoadError("Could not load the practice CPU", { cause });
@@ -53,8 +58,8 @@ export function createCpuClient(loadMainThread = () => import("./cpuActionReques
   }
 
   function startWorker() {
-    const current = new Worker(new URL("./cpuWorker.ts", import.meta.url), { type: "module" });
-    current.onmessage = ({ data }: MessageEvent<CpuActionResponse>) => {
+    const current = createWorker();
+    current.onmessage = ({ data }: MessageEvent<CpuActionResponse<Action>>) => {
       if (
         worker === current &&
         pending?.request.matchId === data.matchId &&
@@ -69,12 +74,12 @@ export function createCpuClient(loadMainThread = () => import("./cpuActionReques
   }
 
   return {
-    chooseCpuAction(request: CpuActionRequest, signal?: AbortSignal) {
+    chooseCpuAction(request: Request, signal?: AbortSignal) {
       if (signal?.aborted) return Promise.resolve(null);
       cancelPending();
-      return new Promise<FourShogiAction | null>((resolve, reject) => {
+      return new Promise<Action | null>((resolve, reject) => {
         signal?.addEventListener("abort", cancelPending, { once: true });
-        const current: PendingAction = {
+        const current: Pending = {
           request,
           resolve,
           reject,

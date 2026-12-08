@@ -9,18 +9,22 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createUuid } from "../../shared/createUuid";
 import { sendFunnelEvent } from "../../shared/funnelEvents";
 import { roomSounds, useSoundEffects } from "../../shared/soundEffects";
-import { CpuChunkLoadError, createCpuClient } from "./cpuClient";
-import {
-  applyCpuAction,
+import { CpuChunkLoadError } from "./cpuClient";
+import { createFourShogiCpuClient } from "./fourShogiCpuClient";
+import type { PracticeMatch } from "./fourShogiPracticeGame";
+import { readPracticeMatch, savePracticeMatch } from "./fourShogiPracticeStorage";
+import { practiceGames } from "./practiceGames";
+
+const {
   applyHumanAction,
+  applyCpuAction,
   createPracticeMatch,
+  endReason,
+  getTurn,
   moveCount,
   resign,
   selfRank,
-  type PracticeMatch,
-} from "./fourShogiPracticeGame";
-import { readPracticeMatch, savePracticeMatch } from "./practiceStorage";
-
+} = practiceGames["four-shogi"];
 const cpuDelayMs = 1000;
 
 function startMatch(level: CpuLevel, entry: LocalCpuMatchEntry) {
@@ -49,17 +53,12 @@ function reportMatchEnd(
   } as const;
   const rank = selfRank(match);
   if (rank !== null) {
-    const elimination = match.state.eliminations.find(({ side }) => side === match.humanSide);
-    const reason = elimination?.reason;
     report.ended = true;
     sendFunnelEvent({
       ...fields,
       result: "completed",
       rank,
-      reason:
-        reason === "resigned" || reason === "checkmate" || reason === "no_legal_actions"
-          ? reason
-          : "finished",
+      reason: endReason(match),
     });
   } else if (abandonment) {
     report.ended = true;
@@ -69,7 +68,7 @@ function reportMatchEnd(
 
 export function useFourShogiPractice(
   { resume, entry = "direct" }: { resume: boolean; entry?: "direct" | "top_button" },
-  makeCpuClient: () => ReturnType<typeof createCpuClient> = createCpuClient,
+  makeCpuClient: () => ReturnType<typeof createFourShogiCpuClient> = createFourShogiCpuClient,
 ) {
   const [match, setMatch] = useState(() => (resume ? null : startMatch(1, entry)));
   const report = useRef<{ matchId: string; ended: boolean } | null>(null);
@@ -127,8 +126,8 @@ export function useFourShogiPractice(
 
   useEffect(() => {
     if (!match || leaving) return;
-    const { state, humanSide } = match;
-    if (state.status !== "playing" || state.turn === humanSide) return;
+    const turn = getTurn(match);
+    if (turn === null || turn === match.humanSide) return;
     const controller = new AbortController();
     const deadline = performance.now() + cpuDelayMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -138,7 +137,13 @@ export function useFourShogiPractice(
     }
     void cpu
       .chooseCpuAction(
-        { matchId: match.id, moveCount: state.moveNumber, state, level: match.level },
+        {
+          game: match.game,
+          matchId: match.id,
+          moveCount: moveCount(match),
+          state: match.state,
+          level: match.level,
+        },
         controller.signal,
       )
       .then((action) => {
@@ -163,8 +168,7 @@ export function useFourShogiPractice(
   }, [attempt, cpu, leaving, match]);
 
   if (!match) return null;
-  const canPlay =
-    !leaving && match.state.status === "playing" && match.state.turn === match.humanSide;
+  const canPlay = !leaving && getTurn(match) === match.humanSide;
   return {
     match,
     canPlay,

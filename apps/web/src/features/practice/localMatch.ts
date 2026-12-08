@@ -1,0 +1,125 @@
+import type { GameDefinition, GameTransition, GameTypes } from "@tetraboard/game-contract";
+import type { LocalCpuMatchEntry } from "@tetraboard/protocol/funnel-events";
+import type { GameId } from "@tetraboard/protocol/games";
+
+export type LocalMatchMetadata<T extends GameTypes> = Readonly<{
+  id: string;
+  humanSide: T["seat"];
+  level: T["cpuLevel"];
+  startedAtMs: number;
+  entry: LocalCpuMatchEntry;
+  endReported: boolean;
+}>;
+
+export type LocalMatch<T extends GameTypes, Id extends GameId, Details> = LocalMatchMetadata<T> &
+  Readonly<{
+    game: Id;
+    state: T["state"];
+    events: readonly T["event"][];
+  }> &
+  Readonly<Details>;
+
+type LocalMatchOptions<T extends GameTypes> = {
+  level?: T["cpuLevel"];
+  random: () => number;
+  newId: () => string;
+  startedAtMs: number;
+  entry?: LocalCpuMatchEntry;
+};
+
+export function createLocalMatch<T extends GameTypes, Id extends GameId, Details extends object>(
+  { catalog, rules }: Pick<GameDefinition<T, Id>, "catalog" | "rules">,
+  adapter: {
+    defaultLevel: T["cpuLevel"];
+    createSettings: (players: Record<T["seat"], string>) => T["settings"];
+    initialDetails: () => Details;
+    history?: (match: LocalMatch<T, Id, Details>) => T["history"];
+    afterTransition: (
+      match: LocalMatch<T, Id, Details>,
+      state: T["state"],
+    ) => { state: T["state"]; details: Details };
+  },
+) {
+  type Match = LocalMatch<T, Id, Details>;
+
+  function initializePracticeMatch(
+    metadata: LocalMatchMetadata<T>,
+    settings: T["settings"],
+  ): Match {
+    return {
+      ...adapter.initialDetails(),
+      ...metadata,
+      game: catalog.id,
+      state: rules.createInitialState(settings),
+      events: [],
+    };
+  }
+
+  function createPracticeMatch({
+    level = adapter.defaultLevel,
+    random,
+    newId,
+    startedAtMs,
+    entry = "direct",
+  }: LocalMatchOptions<T>): Match {
+    const id = newId();
+    const playerIds = catalog.seats.map(() => newId());
+    const humanId = playerIds[0];
+    for (let index = playerIds.length - 1; index > 0; index--) {
+      const other = Math.floor(random() * (index + 1));
+      [playerIds[index], playerIds[other]] = [playerIds[other], playerIds[index]];
+    }
+    const humanSide = catalog.seats[playerIds.indexOf(humanId)];
+    const players = Object.fromEntries(
+      catalog.seats.map((seat, index) => [seat, playerIds[index]]),
+    ) as Record<T["seat"], string>;
+    return initializePracticeMatch(
+      { id, humanSide, level, startedAtMs, entry, endReported: false },
+      adapter.createSettings(players),
+    );
+  }
+
+  function advance(match: Match, transition: GameTransition<T["state"], T["event"]>): Match {
+    const { state, details } = adapter.afterTransition(match, transition.state);
+    return { ...match, ...details, state, events: [...match.events, transition.event] };
+  }
+
+  function applyMove(
+    match: Match,
+    seat: T["seat"],
+    action: T["action"],
+    history = adapter.history?.(match),
+  ): Match {
+    const result = rules.applyAction(match.state, seat, action, history);
+    return result.ok ? advance(match, result) : match;
+  }
+
+  function getTurn(match: Match): T["seat"] | null {
+    return rules.getTurn(match.state);
+  }
+
+  function applyHumanAction(match: Match, action: T["action"], history?: T["history"]): Match {
+    if (getTurn(match) !== match.humanSide) return match;
+    return applyMove(match, match.humanSide, action, history);
+  }
+
+  function applyCpuAction(match: Match, action: T["action"], history?: T["history"]): Match {
+    const turn = getTurn(match);
+    if (turn === null || turn === match.humanSide) return match;
+    return applyMove(match, turn, action, history);
+  }
+
+  function resign(match: Match, history = adapter.history?.(match)): Match {
+    if (getTurn(match) !== match.humanSide) return match;
+    return advance(match, rules.eliminateSeat(match.state, match.humanSide, "resigned", history));
+  }
+
+  return {
+    createPracticeMatch,
+    initializePracticeMatch,
+    getTurn,
+    applyHumanAction,
+    applyCpuAction,
+    resign,
+  };
+}

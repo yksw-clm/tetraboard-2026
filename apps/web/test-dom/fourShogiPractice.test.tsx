@@ -6,9 +6,10 @@ import { AccountLayout } from "../src/features/account/AccountSession";
 import { LocalCpuMatchLink } from "../src/features/lobby/LocalCpuMatchLink";
 import { Component as FourShogiPracticePage } from "../src/features/practice/FourShogiPracticePage";
 import FourShogiPracticeView from "../src/features/practice/FourShogiPracticeView";
-import type { CpuActionRequest } from "../src/features/practice/cpuActionRequest";
+import type { FourShogiCpuActionRequest } from "../src/features/practice/fourShogiCpuClient";
 import { CpuChunkLoadError } from "../src/features/practice/cpuClient";
-import { readPracticeMatch } from "../src/features/practice/practiceStorage";
+import { readPracticeMatch } from "../src/features/practice/fourShogiPracticeStorage";
+import { practiceStorageKey } from "../src/features/practice/practiceStorage";
 import { useFourShogiPractice } from "../src/features/practice/useFourShogiPractice";
 import { ActiveTournamentProvider } from "../src/features/tournaments/ActiveTournamentProvider";
 import { resetFunnelEventsForTest } from "../src/shared/funnelEvents";
@@ -18,7 +19,7 @@ import { act, clock, denyStorage, flush, press, render, renderHook, requests } f
 import { installSocket, Socket } from "./socket";
 
 const lobbyPath = gameCatalog["four-shogi"].lobbyPath;
-const storageKey = "tetraboard:four-shogi-practice";
+const storageKey = practiceStorageKey("four-shogi");
 
 const originalBeacon = Object.getOwnPropertyDescriptor(navigator, "sendBeacon");
 let beacon: ReturnType<typeof mock<(url: string, body: Blob) => boolean>>;
@@ -43,13 +44,13 @@ async function sent() {
 
 function fakeCpu() {
   const calls: {
-    request: CpuActionRequest;
+    request: FourShogiCpuActionRequest;
     signal?: AbortSignal;
     resolve: (action: FourShogiAction | null) => void;
     reject: (reason: unknown) => void;
   }[] = [];
   const create = () => ({
-    chooseCpuAction: (request: CpuActionRequest, signal?: AbortSignal) =>
+    chooseCpuAction: (request: FourShogiCpuActionRequest, signal?: AbortSignal) =>
       new Promise<FourShogiAction | null>((resolve, reject) => {
         calls.push({ request, signal, resolve, reject });
       }),
@@ -326,6 +327,7 @@ test.each([
     const playerCard = () =>
       view.querySelector('[data-testid="player-card"][aria-label*="あなた"]')!;
     const start = sessionStorage.getItem(storageKey);
+    expect(start).not.toBeNull();
     expect(playerCard().getAttribute("aria-label")).toContain("プレイヤー");
     expect(playerCard().querySelector("img")).toBeNull();
     expect(view.textContent).toContain("あなたの手番");
@@ -364,9 +366,14 @@ test.each([
   }
 });
 
-test("壊れた保存の案内、結果からの再戦、やり直しと戻る操作の確認", async () => {
+test.each([
+  { key: storageKey, raw: "{" },
+  { key: "tetraboard:four-shogi-practice", raw: '{"version":1}' },
+])("続けられない保存（$key）の案内、再戦、やり直しと退室", async ({ key, raw }) => {
   const random = spyOn(Math, "random").mockReturnValue(0.99);
-  sessionStorage.setItem(storageKey, "{");
+  const otherKey = practiceStorageKey("shogi");
+  sessionStorage.setItem(otherKey, "別のゲームの保存");
+  sessionStorage.setItem(key, raw);
   const { router, view } = renderPractice(true);
   try {
     await flush();
@@ -402,6 +409,8 @@ test("壊れた保存の案内、結果からの再戦、やり直しと戻る�
     await flush();
     expect(router.state.location.pathname).toBe("/");
     expect(sessionStorage.getItem(storageKey)).toBeNull();
+    expect(sessionStorage.getItem(key)).toBeNull();
+    expect(sessionStorage.getItem(otherKey)).toBe("別のゲームの保存");
     const events = (await sent()).map(({ localMatchId, entry, reason, result, cpuLevel }) => ({
       localMatchId,
       entry,

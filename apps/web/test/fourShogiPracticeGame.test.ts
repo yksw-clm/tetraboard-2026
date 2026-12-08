@@ -6,11 +6,17 @@ import {
   getLegalActions,
   type Side,
 } from "@tetraboard/four-shogi";
-import { chooseCpuAction, chooseCpuActionWithDiagnostics } from "@tetraboard/four-shogi/cpu";
 import { fourShogiRoomSchema } from "@tetraboard/protocol";
 import { seededRandom } from "../../../packages/four-shogi/bench/measurement";
 import { fixture, move } from "../../../packages/four-shogi/bench/positionFixture";
 import {
+  readPracticeMatch,
+  savePracticeMatch,
+} from "../src/features/practice/fourShogiPracticeStorage";
+import { handleCpuActionRequest } from "../src/features/practice/fourShogiCpuAction";
+import { practiceGames } from "../src/features/practice/practiceGames";
+
+const {
   applyCpuAction,
   applyHumanAction,
   createPracticeMatch,
@@ -18,8 +24,7 @@ import {
   resign,
   selfRank,
   toRoomView,
-} from "../src/features/practice/fourShogiPracticeGame";
-import { readPracticeMatch, savePracticeMatch } from "../src/features/practice/practiceStorage";
+} = practiceGames["four-shogi"];
 
 function start(sample = 0.99) {
   let id = 0;
@@ -156,7 +161,7 @@ test("旧版・壊れたデータ・不正な着手・保存領域の例外を�
   for (const raw of [
     "{",
     "{}",
-    JSON.stringify({ ...snapshot, version: 0 }),
+    JSON.stringify({ ...snapshot, version: 1 }),
     JSON.stringify({ ...snapshot, moves: [move("A1", "A2")] }),
     JSON.stringify({ ...snapshot, moves: [{ type: "movePiece", to: null }] }),
   ])
@@ -179,12 +184,12 @@ test("旧版・壊れたデータ・不正な着手・保存領域の例外を�
 });
 
 test.each([
-  { level: 1 as const, seed: 1, expectedMoves: 276 },
-  { level: 1 as const, seed: 5, expectedMoves: 105 },
-  { level: 2 as const, seed: 7, expectedMoves: 13 },
+  { level: 1 as const, seed: 1, expectedMoves: 276, expectedRank: 3 },
+  { level: 1 as const, seed: 5, expectedMoves: 105, expectedRank: 4 },
+  { level: 2 as const, seed: 7, expectedMoves: 13, expectedRank: 4 },
 ])(
   "Lv$level の seed $seed は全手が合法で人間の脱落時に終局する",
-  async ({ level, seed, expectedMoves }) => {
+  async ({ level, seed, expectedMoves, expectedRank }) => {
     const random = seededRandom(seed);
     let match = createPracticeMatch({
       level,
@@ -194,11 +199,16 @@ test.each([
     });
     while (match.state.status === "playing" && moveCount(match) < expectedMoves) {
       const humanTurn = match.state.turn === match.humanSide;
-      // 通し対局では、各手の進行を確かめるために探索量を固定します。
-      const action =
-        !humanTurn && level === 2
-          ? chooseCpuActionWithDiagnostics(match.state, { maxWork: 128 }).action
-          : chooseCpuAction(match.state, 1, random);
+      const { action } = handleCpuActionRequest(
+        {
+          game: match.game,
+          matchId: match.id,
+          moveCount: moveCount(match),
+          state: match.state,
+          level: humanTurn ? 1 : level,
+        },
+        random,
+      );
       if (!action) throw new Error("着手がありません。");
       expect(getLegalActions(match.state)).toContainEqual(action);
       const next = humanTurn ? applyHumanAction(match, action) : applyCpuAction(match, action);
@@ -212,6 +222,7 @@ test.each([
     expect(result?.reason).toBe("no_humans");
     const humanElimination = match.state.eliminations.find(({ side }) => side === match.humanSide);
     expect(selfRank(match)).toBe(humanElimination!.rank!);
+    expect(selfRank(match)).toBe(expectedRank);
     expect(
       result?.mode === "singles" &&
         result.standings.filter(({ rank }) => rank === 1).map(({ side }) => side),
