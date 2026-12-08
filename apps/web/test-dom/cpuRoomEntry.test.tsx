@@ -27,6 +27,13 @@ async function openRoomCreation(view: HTMLElement) {
   });
 }
 
+async function openPractice(view: HTMLElement) {
+  await act(async () => {
+    open(view, "CPUと遊ぶ");
+    await import("../src/features/lobby/PracticeLevelDialog");
+  });
+}
+
 function roomNameField(dialog: HTMLElement) {
   return [...dialog.querySelectorAll("input")].find(
     (input) => input.labels?.[0]?.textContent === "ルーム名",
@@ -98,8 +105,7 @@ test.each([...gameIds])(
     const radio = (name: string, value: string) =>
       dialog().querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`)!;
 
-    open(view, "CPUと遊ぶ");
-    await flush();
+    await openPractice(view);
     expect(dialog().textContent).toContain("この対局は記録されません。");
     expect(dialog().querySelectorAll('[role="radiogroup"]')).toHaveLength(hasModes ? 2 : 1);
     expect(dialog().querySelector("#nickname")).toBeNull();
