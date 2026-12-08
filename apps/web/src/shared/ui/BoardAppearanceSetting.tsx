@@ -2,9 +2,6 @@ import { Suspense, useContext, useEffect, type ReactNode, type RefObject } from 
 import { useLocation } from "react-router";
 import { gameCatalog } from "@tetraboard/protocol/games";
 import { AccountContext } from "../../features/account/useAccount";
-import type { BoardAppearanceFamily } from "../boardAppearance";
-import { prepareSavedAppearance } from "../boardAppearanceAssets";
-import { boardAppearanceSettings, useSavedBoardAppearance } from "../boardAppearanceSettings";
 import { useVerifiedBoardAppearance } from "../useVerifiedBoardAppearance";
 import {
   BoardAppearanceSettingsContext,
@@ -12,82 +9,24 @@ import {
   useBoardAppearanceVisibility,
 } from "../useBoardAppearanceSettings";
 import { boardAppearanceChoices } from "./boardAppearanceChoices";
+import type { BoardAppearanceChoiceGroupsProps } from "./BoardAppearanceChoiceGroups";
 
-export type { BoardAppearanceChoicesProps } from "./boardAppearanceChoices";
-
-type Settings = Pick<ReturnType<typeof useVerifiedBoardAppearance>, "profileId" | "select"> & {
-  assetScope?: object | null;
-  canPrepare?: () => boolean;
-  appearanceVisit?: RefObject<object | null>;
-  standardShogi?: boolean;
-};
 export type BoardAppearanceSettingProps = {
   scope: "header" | "board";
   appearanceVisit?: RefObject<object | null>;
   children: (visible: boolean) => ReactNode;
 };
 
-function FamilyChoices({
-  family,
-  settings,
-}: {
-  family: BoardAppearanceFamily;
-  settings: Settings;
-}) {
-  const selected = useSavedBoardAppearance(settings.profileId, family);
-  const { assetScope, canPrepare, appearanceVisit, profileId, standardShogi } = settings;
-  useEffect(() => {
-    if (!assetScope || !canPrepare || !appearanceVisit) return;
-    const visit = appearanceVisit.current;
-    if (!visit) return;
-    prepareSavedAppearance(
-      assetScope,
-      family,
-      selected,
-      standardShogi,
-      () =>
-        appearanceVisit.current === visit &&
-        canPrepare() &&
-        boardAppearanceSettings.getSnapshot(profileId, family) === selected,
-    );
-  }, [assetScope, canPrepare, appearanceVisit, family, profileId, selected, standardShogi]);
-  const Choices = boardAppearanceChoices[family];
-  return <Choices selected={selected} onSelect={(value) => settings.select(family, value)} />;
-}
-
-function VisibleChoices({
-  family,
-  settings,
-  children,
-}: {
-  family?: BoardAppearanceFamily;
-  settings: Settings;
-  children: (visible: boolean) => ReactNode;
-}) {
+function VisibleChoices({ family, settings, children }: BoardAppearanceChoiceGroupsProps) {
   const available = settings.profileId !== null;
   useBoardAppearanceVisibility("settings", available);
   if (!available) return children(false);
-  if (family) {
-    return (
-      <Suspense fallback={children(false)}>
-        <div className="mt-3 grid gap-3">
-          <FamilyChoices family={family} settings={settings} />
-        </div>
-        {children(true)}
-      </Suspense>
-    );
-  }
   return (
-    <>
-      <div className="mt-3 grid gap-3 empty:hidden">
-        {(Object.keys(boardAppearanceChoices) as BoardAppearanceFamily[]).map((family) => (
-          <Suspense key={family} fallback={null}>
-            <FamilyChoices family={family} settings={settings} />
-          </Suspense>
-        ))}
-      </div>
-      {children(true)}
-    </>
+    <Suspense fallback={children(false)}>
+      <boardAppearanceChoices.Content family={family} settings={settings}>
+        {children}
+      </boardAppearanceChoices.Content>
+    </Suspense>
   );
 }
 
