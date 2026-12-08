@@ -5,12 +5,11 @@ import {
   type Position,
 } from "@tetraboard/four-shogi/game";
 import { fourShogiCatalog } from "@tetraboard/four-shogi/catalog";
-import type { PracticeMatch } from "./fourShogiPracticeGame";
-import { practiceGames } from "./practiceGames";
+import { fourShogiPractice, type PracticeMatch } from "./fourShogiPracticeGame";
 import { createPracticeStorage, isLocalId, isRecord, readMatchMetadata } from "./practiceStorage";
 
 const game = "four-shogi";
-const { applyCpuAction, applyHumanAction, initializePracticeMatch, resign } = practiceGames[game];
+const { applyCpuAction, applyHumanAction, initializePracticeMatch, resign } = fourShogiPractice;
 
 function snapshot(match: PracticeMatch) {
   const { id, humanSide, level, startedAtMs, entry, endReported, state, events } = match;

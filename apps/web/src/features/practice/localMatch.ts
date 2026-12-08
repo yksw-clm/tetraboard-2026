@@ -28,11 +28,17 @@ type LocalMatchOptions<T extends GameTypes> = {
 };
 
 export function createLocalMatch<T extends GameTypes, Id extends GameId, Details extends object>(
-  { catalog, rules }: Pick<GameDefinition<T, Id>, "catalog" | "rules">,
+  {
+    catalog,
+    rules,
+  }: {
+    catalog: Pick<GameDefinition<T, Id>["catalog"], "id" | "seats">;
+    rules: GameDefinition<T, Id>["rules"];
+  },
   adapter: {
     defaultLevel: T["cpuLevel"];
     createSettings: (players: Record<T["seat"], string>) => T["settings"];
-    initialDetails: () => Details;
+    initialDetails: (settings: T["settings"]) => Details;
     history?: (match: LocalMatch<T, Id, Details>) => T["history"];
     afterTransition: (
       match: LocalMatch<T, Id, Details>,
@@ -47,7 +53,7 @@ export function createLocalMatch<T extends GameTypes, Id extends GameId, Details
     settings: T["settings"],
   ): Match {
     return {
-      ...adapter.initialDetails(),
+      ...adapter.initialDetails(settings),
       ...metadata,
       game: catalog.id,
       state: rules.createInitialState(settings),

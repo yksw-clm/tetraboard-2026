@@ -1,9 +1,7 @@
-import type { PracticeMatch } from "./fourShogiPracticeGame";
+import { fourShogiPractice, type PracticeMatch } from "./fourShogiPracticeGame";
 import { createFourShogiReplayFrame } from "../room/fourShogiReplayV1";
-import { practiceGames } from "./practiceGames";
 
-const { applyCpuAction, applyHumanAction, initializePracticeMatch, resign } =
-  practiceGames["four-shogi"];
+const { applyCpuAction, applyHumanAction, initializePracticeMatch, resign } = fourShogiPractice;
 
 export async function buildPracticeReplay(match: PracticeMatch, signal: AbortSignal) {
   const { id, humanSide, level, startedAtMs, entry, endReported, state } = match;
