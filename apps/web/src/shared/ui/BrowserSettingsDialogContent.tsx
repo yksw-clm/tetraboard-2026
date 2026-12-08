@@ -1,19 +1,14 @@
-import { lazy, Suspense, type ComponentType } from "react";
 import { browserSettings } from "../browserSettings";
 import { useBrowserSettings } from "../useBrowserSettings";
 import { roomSounds } from "../soundEffects";
-import type { BoardAppearanceSettingProps } from "./BoardAppearanceSetting";
+import BoardAppearanceSetting, { type BoardAppearanceSettingProps } from "./BoardAppearanceSetting";
 import {
   BrowserSettingSwitch,
   SettingsStorageNotice,
   StampVisibilitySetting,
 } from "./BrowserSettingsControls";
 
-const BoardAppearanceSetting = lazy<ComponentType<BoardAppearanceSettingProps>>(() =>
-  import("./BoardAppearanceSetting").catch(() => ({
-    default: ({ children }) => children(false),
-  })),
-);
+import { preloadBoardAppearanceChoices } from "./boardAppearanceChoices";
 
 export type BrowserSettingsDialogContentProps = {
   appearanceScope: BoardAppearanceSettingProps["scope"] | "none";
@@ -55,11 +50,9 @@ export default function BrowserSettingsDialogContent({
         />
       </div>
       {appearanceScope !== "none" ? (
-        <Suspense fallback={renderStorageScope(false)}>
-          <BoardAppearanceSetting scope={appearanceScope} appearanceVisit={appearanceVisit}>
-            {renderStorageScope}
-          </BoardAppearanceSetting>
-        </Suspense>
+        <BoardAppearanceSetting scope={appearanceScope} appearanceVisit={appearanceVisit}>
+          {renderStorageScope}
+        </BoardAppearanceSetting>
       ) : (
         renderStorageScope(false)
       )}
@@ -70,3 +63,5 @@ export default function BrowserSettingsDialogContent({
     </>
   );
 }
+
+BrowserSettingsDialogContent.preloadBoardAppearanceChoices = preloadBoardAppearanceChoices;

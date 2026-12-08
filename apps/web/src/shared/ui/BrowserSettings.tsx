@@ -1,17 +1,25 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { useIsSupporter } from "../../features/account/useSupporterAvatarFrame";
 import { preloadRecovery } from "../preloadRecovery";
+import { BoardAppearanceSettingsContext } from "../boardAppearanceSettingsContext";
 import { AppButton } from "./AppButton";
 import { AppDialog } from "./AppDialog";
 import { AppIcon } from "./AppIcon";
 import type { BrowserSettingsDialogContentProps } from "./BrowserSettingsDialogContent";
 import type { AppTheme } from "./appTheme";
-import { importBrowserSettingsDialogContent } from "./importBrowserSettingsDialogContent";
+import {
+  getBrowserSettingsDialogContent,
+  importBrowserSettingsDialogContent,
+} from "./importBrowserSettingsDialogContent";
 
 type SettingsContent = Awaited<ReturnType<typeof importBrowserSettingsDialogContent>>["default"];
 
 function BrowserSettingsContent(props: BrowserSettingsDialogContentProps) {
-  const [Content, setContent] = useState<SettingsContent | "failed">();
+  const [Content, setContent] = useState<SettingsContent | "failed" | undefined>(
+    () => getBrowserSettingsDialogContent()?.default,
+  );
   useEffect(() => {
+    if (Content) return;
     let active = true;
     void importBrowserSettingsDialogContent().then(
       ({ default: content }) => {
@@ -24,7 +32,7 @@ function BrowserSettingsContent(props: BrowserSettingsDialogContentProps) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [Content]);
 
   if (Content === "failed")
     return (
@@ -62,6 +70,23 @@ export function BrowserSettingsButton({
   const [localOpen, setLocalOpen] = useState(false);
   const open = isOpen ?? localOpen;
   const anchor = useRef<HTMLButtonElement>(null);
+  const supporterHint = useIsSupporter();
+  const boardSettings = useContext(BoardAppearanceSettingsContext);
+  function preload() {
+    if (disabled) return;
+    void importBrowserSettingsDialogContent().then(
+      ({ default: content }) => {
+        if (appearanceScope === "header" && supporterHint) content.preloadBoardAppearanceChoices();
+        if (
+          appearanceScope === "board" &&
+          boardSettings &&
+          (supporterHint || boardSettings.profileId)
+        )
+          content.preloadBoardAppearanceChoices(boardSettings.family);
+      },
+      () => {},
+    );
+  }
   function setOpen(value: boolean) {
     if (onOpenChange) onOpenChange(value);
     else setLocalOpen(value);
@@ -78,6 +103,9 @@ export function BrowserSettingsButton({
         aria-label="表示・サウンド設定"
         aria-haspopup="dialog"
         aria-expanded={open}
+        onPointerEnter={preload}
+        onFocus={preload}
+        onPointerDown={preload}
         onPress={() => setOpen(true)}
         className={compact ? "size-6 min-h-0! min-w-0! p-0! rounded-md" : "size-11 min-w-11 p-0"}
       >
