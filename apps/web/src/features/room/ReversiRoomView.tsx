@@ -2,15 +2,14 @@ import { roomMatchKind } from "@tetraboard/protocol";
 import { roomBoardMotion } from "./boardMotion";
 import { useState } from "react";
 import type { QuarterTurn } from "./boardRotation";
-import { FourReversiBoard } from "./FourReversiBoard";
-import { ReversiBoardLayout } from "./ReversiBoardLayout";
-import { ReversiPlayerCard } from "./ReversiPlayerCard";
 import { ReversiResult } from "./ReversiResult";
 import { useReversiReplay } from "./reversiReplay";
 import { ReplayCard } from "./ReplayCard";
 import { RoomViewShell } from "./RoomViewShell";
 import type { useReversiSession } from "./useReversiSession";
 import type { useRoomChat } from "./useRoomChat";
+import { ReversiRoomBoard } from "./ReversiRoomBoard";
+
 export function ReversiRoomView({
   session,
   chat,
@@ -24,34 +23,21 @@ export function ReversiRoomView({
   const [rotation, setRotation] = useState<QuarterTurn>(0);
   const displayRotation = membership ? 0 : rotation;
   const replay = useReversiReplay(room.status === "waiting" ? room.lastRound : null);
-  const anchor =
-    room.players.find((p) => p.id === membership?.playerId) ??
-    (room.status === "playing" ? room.players.find((p) => p.color === "black") : room.players[0]);
-  const seats = [anchor ?? null, room.players.find((p) => p.id !== anchor?.id) ?? null];
   const board = (
-    <ReversiBoardLayout>
-      {seats.map((p, i) => (
-        <ReversiPlayerCard
-          key={p?.id ?? i}
-          player={p}
-          position={(i === 0) === (displayRotation === 0) ? "bottom" : "top"}
-          self={!!p && p.id === membership?.playerId}
-          host={p?.id === presence.hostPlayerId}
-          connected={p ? presence.connectedPlayerIds.includes(p.id) : undefined}
-          room={room}
-          now={session.serverNowMs}
-        />
-      ))}
-      <FourReversiBoard
-        motion={roomBoardMotion(session, replay)}
-        label="リバーシの盤面"
-        game={replay.frame?.game ?? session.displayGame}
-        rotation={displayRotation}
-        legalMoves={session.legalMoves}
-        canPlay={session.canPlay}
-        onPlaceStone={session.handlePlaceStone}
-      />
-    </ReversiBoardLayout>
+    <ReversiRoomBoard
+      room={room}
+      selfPlayerId={membership?.playerId}
+      viewerRotation={displayRotation}
+      replay={replay}
+      presence={presence}
+      clockTimeMs={session.serverNowMs}
+      showPlayerProfiles
+      motion={roomBoardMotion(session, replay)}
+      game={session.displayGame}
+      legalMoves={session.legalMoves}
+      canPlay={session.canPlay}
+      onPlaceStone={session.handlePlaceStone}
+    />
   );
   return (
     <RoomViewShell

@@ -16,13 +16,17 @@ export function FourGomokuPlayerCard({
   connected,
   room,
   game,
-  now = 0,
+  now,
   profileTarget,
+  showPlayerProfile = true,
+  showReadyBadge = true,
 }: {
   player: FourGomokuRoom["players"][number] | ReplayFourGomokuMatch["participants"][number] | null;
   position: Parameters<typeof PlayerCardView>[0]["position"];
   self: boolean;
   host: boolean;
+  showPlayerProfile?: boolean;
+  showReadyBadge?: boolean;
   connected?: boolean;
   room?: FourGomokuRoom;
   game?: FourGomokuState;
@@ -31,15 +35,17 @@ export function FourGomokuPlayerCard({
 }) {
   const color = room?.status === "waiting" ? null : player?.color;
   const state = game ?? (room?.status === "playing" ? room.game : null);
-  const clock = room ? playerClock(room, color ?? null, now) : null;
+  const clock = room && now !== undefined ? playerClock(room, color ?? null, now) : null;
   const standing = state?.standings.find((s) => s.color === color);
   return (
     <PlayerCardView
       game="four-gomoku"
       profileTarget={
-        room && player
+        room && player && showPlayerProfile
           ? { source: "room", roomId: room.id, instanceId: room.instanceId, playerId: player.id }
-          : profileTarget
+          : showPlayerProfile
+            ? profileTarget
+            : null
       }
       player={player}
       position={position}
@@ -59,7 +65,7 @@ export function FourGomokuPlayerCard({
       clock={clock}
       score={
         room?.status === "waiting"
-          ? player && "ready" in player && player.ready && <PlayerReadyBadge />
+          ? showReadyBadge && player && "ready" in player && player.ready && <PlayerReadyBadge />
           : color &&
             state && (
               <PlayerStoneCount
