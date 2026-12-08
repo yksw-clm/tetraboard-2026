@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { localCpuMaxDurationMs, localCpuMaxMoveCount } from "@tetraboard/protocol/funnel-events";
+import { gameCapacity, gameIds } from "@tetraboard/protocol/games";
 import { expect, test, vi } from "vitest";
 import worker from "../src/worker";
 
@@ -76,6 +77,35 @@ test.each([
     "",
   ],
   [practiceStart, ["top_button", "singles"], [2, 3], room],
+  ...gameIds.map((game) => {
+    const cpus = gameCapacity(game) - 1;
+    return [
+      { ...practiceStart, game, entry: "lobby", cpus },
+      ["lobby", "singles"],
+      [2, cpus],
+      room,
+    ] as const;
+  }),
+  ...gameIds
+    .filter((game) => gameCapacity(game) === 4)
+    .map(
+      (game) =>
+        [
+          { ...practiceStart, game, entry: "lobby", mode: "doubles" },
+          ["lobby", "doubles"],
+          [2, 3],
+          room,
+        ] as const,
+    ),
+  ...gameIds.map(
+    (game) =>
+      [
+        { ...practiceEnd, game, result: "completed", reason: "finished", rank: 1 },
+        ["completed", "finished"],
+        [2, 1, 24, 75_000],
+        room,
+      ] as const,
+  ),
   [
     { ...practiceEnd, result: "completed", reason: "checkmate", rank: 3 },
     ["completed", "checkmate"],
@@ -133,6 +163,22 @@ test.each([
   ["ローカル対局に指し手を追加", { ...practiceStart, moves: [] }],
   ["ローカル対局にアカウントIDを追加", { ...practiceStart, accountId: "example" }],
   ["ローカル対局のレベルが範囲外", { ...practiceStart, cpuLevel: 3 }],
+  ...gameIds.map(
+    (game) =>
+      [
+        `${game} のローカル対局のCPU数が不一致`,
+        { ...practiceStart, game, cpus: gameCapacity(game) === 4 ? 1 : 3 },
+      ] as const,
+  ),
+  ...gameIds
+    .filter((game) => gameCapacity(game) === 2)
+    .map(
+      (game) =>
+        [
+          `${game} のローカル対局でダブルスを指定`,
+          { ...practiceStart, game, cpus: 1, mode: "doubles" },
+        ] as const,
+    ),
   [
     "ローカル対局の手数が上限を超えた",
     {

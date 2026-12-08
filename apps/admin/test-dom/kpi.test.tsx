@@ -37,9 +37,46 @@ function report(overrides: Partial<KpiReport> = {}): KpiReport {
           {
             date: "2026-12-01",
             breakdown: [
-              { entry: "top_button", cpuLevel: 1, started: 8, completed: 6 },
-              { entry: "restart", cpuLevel: 1, started: 4, completed: 4 },
-              { entry: "restart", cpuLevel: 2, started: 6, completed: 4 },
+              {
+                game: "four-shogi",
+                mode: "singles",
+                entry: "top_button",
+                cpuLevel: 1,
+                started: 8,
+                completed: 6,
+              },
+              {
+                game: "four-shogi",
+                mode: "singles",
+                entry: "restart",
+                cpuLevel: 1,
+                started: 4,
+                completed: 4,
+              },
+              {
+                game: "four-shogi",
+                mode: "singles",
+                entry: "restart",
+                cpuLevel: 2,
+                started: 6,
+                completed: 4,
+              },
+              {
+                game: "four-shogi",
+                mode: "doubles",
+                entry: "restart",
+                cpuLevel: 2,
+                started: 2,
+                completed: 1,
+              },
+              {
+                game: "reversi",
+                mode: "singles",
+                entry: "lobby",
+                cpuLevel: 1,
+                started: 2,
+                completed: 1,
+              },
             ],
           },
         ],
@@ -146,7 +183,7 @@ test("日本時間の今日を含む30日で取得し、実数・割合・分母
   expect(link.getAttribute("rel")).toContain("noopener");
 });
 
-test("ローカルCPU対局の日別の実数と完了率を、入口とCPUレベルで絞り込む", async () => {
+test("ローカルCPU対局の日別の実数と完了率を、ゲーム・モード・入口・CPUレベルで絞り込む", async () => {
   const view = render(<Kpi />);
   requests[0]!.respond(report());
   await flush();
@@ -158,20 +195,63 @@ test("ローカルCPU対局の日別の実数と完了率を、入口とCPUレ�
   expect(local.textContent).toContain("手数 24 手");
   expect(local.textContent).toContain("対局時間 75 秒");
   expect(rows()).toEqual([
-    ["2026-12-01", "18", "14", "77.8%"],
+    ["2026-12-01", "22", "16", "72.7%"],
     ["2026-11-30", "0", "0", "—"],
   ]);
-  const [entry, level] = local.querySelectorAll("select");
-  act(() => {
-    entry!.value = "restart";
-    entry!.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  const [game, mode, entry, level] = local.querySelectorAll("select");
+  expect([...game!.options].map((option) => option.textContent)).toEqual([
+    "すべて",
+    "四人リバーシ",
+    "四人将棋",
+    "リバーシ",
+    "将棋",
+    "五目並べ",
+    "四人五目並べ",
+  ]);
+  expect([...mode!.options].map((option) => option.textContent)).toEqual([
+    "すべて",
+    "シングルス",
+    "ダブルス",
+  ]);
+  expect(entry!.querySelector('option[value="top_button"]')?.textContent).toBe(
+    "トップのボタン（廃止）",
+  );
+  expect(entry!.querySelector('option[value="lobby"]')?.textContent).toBe("ゲームのロビー");
+  const select = (input: HTMLSelectElement, value: string) =>
+    act(() => {
+      input.value = value;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  select(game!, "reversi");
+  expect(rows()[0]).toEqual(["2026-12-01", "2", "1", "50.0%"]);
+  select(entry!, "restart");
+  expect(rows()[0]).toEqual(["2026-12-01", "0", "0", "—"]);
+  select(game!, "four-shogi");
+  expect(rows()[0]).toEqual(["2026-12-01", "12", "9", "75.0%"]);
+  select(mode!, "doubles");
+  expect(rows()[0]).toEqual(["2026-12-01", "2", "1", "50.0%"]);
+  select(mode!, "singles");
   expect(rows()[0]).toEqual(["2026-12-01", "10", "8", "80.0%"]);
-  act(() => {
-    level!.value = "2";
-    level!.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  select(level!, "2");
   expect(rows()[0]).toEqual(["2026-12-01", "6", "4", "66.7%"]);
+});
+
+test("練習対局の取得だけが失敗したら、その計測を使う項目に取得失敗を表示する", async () => {
+  const view = render(<Kpi />);
+  const data = report();
+  requests[0]!.respond({
+    ...data,
+    events: { ...data.events, localCpuMatches: null, matchStartRateIncludingLocalCpu: null },
+  });
+  await flush();
+  const reason = "ローカルCPU対局の計測を取得できません。";
+  const local = card(view, "ローカルCPU対局（日別）");
+  expect(local.textContent).toContain(reason);
+  expect(local.querySelector("table")).toBeNull();
+  expect(card(view, "対局開始率（ローカルCPUを含む）").textContent).toContain(reason);
+  expect(card(view, "対局開始率").textContent).toContain("45.0%（9 / 20）");
+  expect(card(view, "訪問ブラウザ数").querySelector("p")?.textContent).toBe("20");
+  expect(card(view, "新規登録数").querySelector("p")?.textContent).toBe("12");
 });
 
 test("週次アクティブプレイヤーの実数・連携率・集計中を12週の表に表示する", async () => {

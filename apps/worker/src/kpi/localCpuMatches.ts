@@ -1,11 +1,13 @@
-import type { EventKpi } from "@tetraboard/protocol";
+import { roomModeSchema, type EventKpi } from "@tetraboard/protocol";
 import { localCpuMatchEntries } from "@tetraboard/protocol/funnel-events";
+import { isGameId } from "@tetraboard/protocol/games";
 import { eventNumber, eventText, eventTimestamp } from "./eventColumns";
 import { dayMs, japanDate } from "./period";
 import type { QueryRow, UsageEventQuery } from "./query";
 
-type LocalCpuMatches = EventKpi["localCpuMatches"];
+type LocalCpuMatches = NonNullable<EventKpi["localCpuMatches"]>;
 type Breakdown = LocalCpuMatches["daily"][number]["breakdown"][number];
+export type LocalCpuMatchRows = { starts: QueryRow[]; ends: QueryRow[] };
 
 const matchKey = (browser: string, id: string) => JSON.stringify([browser, id]);
 
@@ -14,12 +16,12 @@ export async function readLocalCpuMatchRows(
   dataset: string,
   { from, to, toMs }: { from: string; to: string; toMs: number },
   nowMs: number,
-) {
+): Promise<LocalCpuMatchRows> {
   const identity = "blob2, blob4, blob5, blob6, blob7";
   const starts = await query.rows(
-    `SELECT timestamp, ${identity}, double1 FROM ${dataset}
+    `SELECT timestamp, blob3, ${identity}, blob8, double1 FROM ${dataset}
      WHERE blob1 = 'local_cpu_match_started' AND timestamp >= $from AND timestamp < $to
-     ORDER BY timestamp, ${identity}, double1`,
+     ORDER BY timestamp, ${identity}, double1, blob3, blob8`,
     { from, to },
   );
   const ends = await query.rows(
@@ -28,7 +30,7 @@ export async function readLocalCpuMatchRows(
      ORDER BY timestamp, ${identity}, double3, double4`,
     { from, to: new Date(Math.max(toMs, nowMs)).toISOString() },
   );
-  return { localCpuStarts: starts, localCpuEnds: ends };
+  return { starts, ends };
 }
 
 function median(values: number[]): number | null {
@@ -63,15 +65,19 @@ export function summarizeLocalCpuMatches(
     const id = eventText(row, "blob6");
     const key = matchKey(browser, id);
     if (!browser || !id || matches.has(key)) continue;
+    const game = eventText(row, "blob3");
+    const modeText = eventText(row, "blob8");
+    const mode = roomModeSchema.options.find((value) => value === modeText);
     const source = eventText(row, "blob7");
     const entry = localCpuMatchEntries.find((value) => value === source);
     const cpuLevel = eventNumber(row, "double1");
     const groups = daily.get(japanDate(eventTimestamp(row)));
-    if (!groups || !entry || (cpuLevel !== 1 && cpuLevel !== 2)) continue;
+    if (!groups || !isGameId(game) || !mode || !entry || (cpuLevel !== 1 && cpuLevel !== 2))
+      continue;
     matches.add(key);
     browsers.add(browser);
-    const groupKey = `${entry}:${cpuLevel}`;
-    const group = groups.get(groupKey) ?? { entry, cpuLevel, started: 0, completed: 0 };
+    const groupKey = `${game}:${mode}:${entry}:${cpuLevel}`;
+    const group = groups.get(groupKey) ?? { game, mode, entry, cpuLevel, started: 0, completed: 0 };
     group.started++;
     const completion = completions.get(key);
     if (completion) {
