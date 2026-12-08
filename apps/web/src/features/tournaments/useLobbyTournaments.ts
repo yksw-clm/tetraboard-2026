@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import type { TournamentLobbySections } from "@tetraboard/protocol";
 import type { GameId } from "@tetraboard/protocol/games";
+import { keepFetchedValue } from "../../shared/fetchStore";
+import { useStableState } from "../../shared/useStableState";
 import { useAccount } from "../account/useAccount";
 import { readTournamentParticipation } from "./tournamentApi";
-import { readLobbyTournaments } from "./tournamentLobbyApi";
+import { readLobbyTournaments, sameTournamentSections } from "./tournamentLobbyApi";
+import { tournamentRemainingMinutes } from "./tournamentPresentation";
 import type { MobileLobbyTournaments } from "./useMobileLobbyTournaments";
 
 type Participation = { entered: boolean; ready: boolean; error: string | null };
@@ -15,13 +18,13 @@ export function useLobbyTournaments(game: GameId, mobileLobby?: MobileLobbyTourn
     ? (account.user.profileId ?? account.user.username)
     : null;
   const authAvailable = !account.loading && !account.error;
-  const scope = `${game}:${identity ?? "guest"}:${Boolean(authAvailable)}`;
-  const [publicState, setPublicState] = useState<{
+  const scope = JSON.stringify([game, identity, authAvailable, account.readSessionRef]);
+  const [publicState, setPublicState] = useStableState<{
     game: GameId;
     data: TournamentLobbySections | null;
     error: string | null;
   }>({ game, data: null, error: null });
-  const [participations, setParticipations] = useState<{
+  const [participations, setParticipations] = useStableState<{
     scope: string;
     entries: Record<number, Participation>;
   }>({ scope, entries: {} });
@@ -46,59 +49,74 @@ export function useLobbyTournaments(game: GameId, mobileLobby?: MobileLobbyTourn
         const data = await readLobbyTournaments(game, controller.signal);
         if (disposed || controller.signal.aborted) return;
         // 本人状態を待たずに、大会名・人数・状態を先に表示します。
-        setPublicState({ game, data, error: null });
+        setPublicState((previous) => {
+          const prior = previous.data;
+          if (
+            previous.game === game &&
+            !previous.error &&
+            prior &&
+            sameTournamentSections(prior, data) &&
+            data.current.every(
+              (tournament) =>
+                tournament.status !== "active" ||
+                tournamentRemainingMinutes(tournament, prior.serverTimeMs) ===
+                  tournamentRemainingMinutes(tournament, data.serverTimeMs),
+            )
+          )
+            return previous;
+          return { game, data, error: null };
+        });
         if (identity && authAvailable) {
           const eligible = participationIds(data);
-          setParticipations((previous) => ({
-            scope,
-            entries: Object.fromEntries(
-              eligible.map((id) => [
-                id,
-                previous.scope === scope
-                  ? (previous.entries[id] ?? unknownParticipation)
-                  : unknownParticipation,
-              ]),
-            ),
-          }));
+          setParticipations((previous) =>
+            keepFetchedValue(previous, {
+              scope,
+              entries: Object.fromEntries(
+                eligible.map((id) => [
+                  id,
+                  previous.scope === scope
+                    ? (previous.entries[id] ?? unknownParticipation)
+                    : unknownParticipation,
+                ]),
+              ),
+            }),
+          );
           await Promise.all(
             eligible.map(async (id) => {
               try {
                 const participation = await readTournamentParticipation(id, controller.signal);
                 if (disposed || controller.signal.aborted) return;
-                setParticipations((previous) => ({
-                  scope,
-                  entries: {
-                    ...previous.entries,
-                    [id]: { entered: participation.entered, ready: true, error: null },
-                  },
-                }));
+                updateParticipation(id, {
+                  entered: participation.entered,
+                  ready: true,
+                  error: null,
+                });
               } catch {
                 if (disposed || controller.signal.aborted) return;
-                setParticipations((previous) => ({
-                  scope,
-                  entries: {
-                    ...previous.entries,
-                    [id]: {
-                      entered: previous.entries[id]?.entered ?? false,
-                      ready: previous.entries[id]?.ready ?? false,
-                      error: "参加状態を確認できませんでした。",
-                    },
-                  },
-                }));
+                updateParticipation(id, { error: "参加状態を確認できませんでした。" });
               }
             }),
           );
-        } else setParticipations({ scope, entries: {} });
+        } else setParticipations((previous) => keepFetchedValue(previous, { scope, entries: {} }));
       } catch {
         if (!disposed && !controller.signal.aborted)
-          setPublicState((previous) => ({
-            game,
-            data: previous.game === game ? previous.data : null,
-            error: "大会の情報を取得できませんでした。",
-          }));
+          setPublicState((previous) =>
+            keepFetchedValue(previous, {
+              game,
+              data: previous.game === game ? previous.data : null,
+              error: "大会の情報を取得できませんでした。",
+            }),
+          );
       } finally {
         if (request === controller) request = null;
       }
+    }
+    function updateParticipation(id: number, update: Partial<Participation>) {
+      setParticipations((previous) => {
+        const prior = previous.entries[id] ?? unknownParticipation;
+        const next = keepFetchedValue(prior, { ...prior, ...update });
+        return next === prior ? previous : { scope, entries: { ...previous.entries, [id]: next } };
+      });
     }
     const timeout = window.setTimeout(() => void load(), 0);
     const interval = window.setInterval(() => void load(), 5000);
@@ -117,7 +135,7 @@ export function useLobbyTournaments(game: GameId, mobileLobby?: MobileLobbyTourn
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [game, identity, authAvailable, scope, revision]);
+  }, [game, identity, authAvailable, scope, revision, setPublicState, setParticipations]);
 
   const publicData = publicState.game === game ? publicState.data : null;
   const error = publicState.game === game ? publicState.error : null;

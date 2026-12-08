@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Link } from "react-router";
+import { Profiler } from "react";
 import type { TournamentPublic } from "@tetraboard/protocol";
 import { ActiveTournamentProvider } from "../src/features/tournaments/ActiveTournamentProvider";
 import { ActiveTournamentsContext } from "../src/features/tournaments/useActiveTournaments";
@@ -120,6 +121,34 @@ test("通信失敗中も時刻が進み、終了時刻からホームとヘッ�
   await flush();
   expect(view.querySelector('[aria-label="開催中の大会"]')).toBeNull();
   expect(view.querySelector('header a[href="/tournaments/1"]')).toBeNull();
+});
+
+test("同じ大会案内を読み直しても描画せず、応答のサーバー時刻で終了時刻を補正する", async () => {
+  let commits = 0;
+  const view = render(
+    wrap()(
+      <Profiler id="active-tournaments" onRender={() => commits++}>
+        <ActiveTournamentProvider>
+          <ActiveTournamentNotice />
+        </ActiveTournamentProvider>
+      </Profiler>,
+    ),
+  );
+  const serverTimeMs = Date.now();
+  const current = [tournament(1, serverTimeMs, 6800)];
+  clock.advance(0);
+  await respond(current, serverTimeMs);
+  clock.advance(4999);
+  expect(loads()).toHaveLength(1);
+  clock.advance(1);
+  expect(loads()).toHaveLength(2);
+  const afterClock = commits;
+  await respond(current, serverTimeMs + 6100);
+  expect(commits).toBe(afterClock);
+  clock.advance(699);
+  expect(view.textContent).toContain("四人将棋大会1");
+  clock.advance(1);
+  expect(view.textContent).not.toContain("四人将棋大会1");
 });
 
 test("初回失敗では表示せず再取得で回復し、非表示で中断・復帰時に期限を再確認する", async () => {

@@ -9,7 +9,7 @@ import { AppSkeletonCard } from "../../shared/ui/AppSkeleton";
 import { appThemeClasses, gameThemes } from "../../shared/ui/appTheme";
 import { LobbyBoardPreview } from "../lobby/LobbyBoardPreview";
 import { tournamentListDate } from "./tournamentPresentation";
-import { useTournamentList } from "./useTournamentList";
+import { freshTournamentWinners, useTournamentList } from "./useTournamentList";
 import { mobileTournamentStage, type MobileLobbyTournaments } from "./useMobileLobbyTournaments";
 
 function sectionOrder(status: string) {
@@ -166,9 +166,8 @@ function TournamentWinners({
 }: {
   tournament: ReturnType<typeof useTournamentList>["tournaments"][number];
 }) {
-  const snapshot = tournament.winnerSnapshot;
-  const valid = snapshot && snapshot.expiresAt > Date.now();
-  const winners = valid ? snapshot.winners : tournament.winners;
+  const freshWinners = freshTournamentWinners(tournament);
+  const winners = freshWinners ?? tournament.winners;
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
       {winners.length > 0 ? (
@@ -181,7 +180,7 @@ function TournamentWinners({
               <li key={index} className="flex min-w-0 items-center gap-2">
                 <AppAvatar
                   src={winner.avatarUrl}
-                  frame={valid ? winner.avatarFrame : undefined}
+                  frame={freshWinners ? winner.avatarFrame : undefined}
                   className="size-7"
                 />
                 <span className="min-w-0 text-sm font-semibold wrap-anywhere">{winner.name}</span>

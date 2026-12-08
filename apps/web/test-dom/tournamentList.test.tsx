@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { Profiler } from "react";
+import { avatarFrameMaxAgeMs } from "@tetraboard/protocol";
 import type { TournamentList as ListData, TournamentListItem } from "@tetraboard/protocol";
 import { TournamentList } from "../src/features/tournaments/TournamentList";
 import { act, clock, flush, press, render, rerender, requests, wrap } from "./harness";
@@ -34,6 +36,74 @@ const card = (view: HTMLElement, id: number) =>
     `[role="article"][aria-labelledby="tournament-list-${id}-name"]`,
   )!;
 const firstPage = () => Array.from({ length: 20 }, (_, index) => tournament(40 - index));
+
+test("大会一覧は時刻だけが変わった応答で描画せず、復帰時も5秒更新と同じように読み直す", async () => {
+  let commits = 0;
+  const view = render(
+    wrap()(
+      <Profiler id="tournament-list" onRender={() => commits++}>
+        <TournamentList game="all" />
+      </Profiler>,
+    ),
+  );
+  const events = [tournament(1, "active")];
+  clock.advance(0);
+  latest().respond(page(events, cursor));
+  await flush();
+  press(view, "もっと見る");
+  const moreEvents = [tournament(2)];
+  latest().respond(page(moreEvents));
+  await flush();
+  const initialCommits = commits;
+  clock.advance(4999);
+  expect(requests).toHaveLength(2);
+  clock.advance(1);
+  expect(requests).toHaveLength(3);
+  latest().respond(page(events, cursor));
+  await flush();
+  expect(latest().url).toBe(moreUrl);
+  latest().respond(page(moreEvents));
+  await flush();
+  expect(commits).toBe(initialCommits);
+
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect(requests).toHaveLength(5);
+  latest().respond(page([{ ...events[0]!, entryCount: 14 }]));
+  await flush();
+  expect(card(view, 1).textContent).toContain("エントリー 14人");
+});
+
+test("同じ優勝者の枠は描画せずに確認期限を延ばし、期限ちょうどに外す", async () => {
+  let commits = 0;
+  const view = render(
+    wrap()(
+      <Profiler id="winner-frames" onRender={() => commits++}>
+        <TournamentList game="all" />
+      </Profiler>,
+    ),
+  );
+  const events = [
+    tournament(2, "finished", [
+      { name: "優勝者A", avatarUrl: null, avatarFrame: "gold" },
+      { name: "優勝者B", avatarUrl: null },
+    ]),
+  ];
+  const frame = () => view.querySelector('[data-avatar-frame="gold"]');
+  clock.advance(0);
+  latest().respond(page(events));
+  await flush();
+  expect(frame()).not.toBeNull();
+  const initialCommits = commits;
+
+  clock.advance(5000);
+  latest().respond(page(events));
+  await flush();
+  expect(commits).toBe(initialCommits);
+  clock.advance(avatarFrameMaxAgeMs - 1);
+  expect(frame()).not.toBeNull();
+  clock.advance(1);
+  expect(frame()).toBeNull();
+});
 
 test("全公開状態の大会を表示し、確定した優勝者全員の名前・アイコンと表彰なしを区別する", async () => {
   const images: HTMLImageElement[] = [];

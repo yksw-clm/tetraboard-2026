@@ -3,6 +3,10 @@ const empty = { data: null, loading: true, error: false };
 // 値は API のスキーマで項目の順序がそろった JSON です。
 export const sameFetchedValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+export function keepFetchedValue<T>(previous: T, next: T): T {
+  return sameFetchedValue(previous, next) ? previous : next;
+}
+
 export function createFetchStore<T>(key: string) {
   let snapshot: { data: T | null; loading: boolean; error: boolean } = empty;
   let fetchedAt = -Infinity;
