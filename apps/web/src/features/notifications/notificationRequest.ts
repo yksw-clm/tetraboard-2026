@@ -33,6 +33,7 @@ export async function notificationRequest(
             body: JSON.stringify(body),
           }),
     });
+    controller.signal.throwIfAborted();
     if (response.status === 401) checkAccountPrivacy();
     if (!response.ok) throw new NotificationRequestError(response.status);
     const value: unknown = await response.json();

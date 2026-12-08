@@ -1,5 +1,7 @@
 import { createContext, useContext } from "react";
 import type { AccountProfile } from "@tetraboard/protocol";
+import type { LobbyGameRatings } from "@tetraboard/protocol/general-lobby";
+import type { createFetchStore } from "../../shared/fetchStore";
 import type { AccountRecoveryResult } from "./accountRequestScope";
 import type { ReadRoomEntrySession, RoomEntryAccountScope } from "./accountApi";
 
@@ -19,6 +21,8 @@ export const AccountContext = createContext<{
   generation?: number;
   readonly profileReconnectPending?: boolean;
   sessionViewerRef?: string;
+  readSessionRef?: string;
+  lobbyRatingsStore?: ReturnType<typeof createFetchStore<LobbyGameRatings>>;
   supporterSession?: SupporterSession;
   sessionFocusRecheck?: SessionFocusRecheck;
   // 本人と資格を照会し直す間、直前に描画した盤との照合に使います。

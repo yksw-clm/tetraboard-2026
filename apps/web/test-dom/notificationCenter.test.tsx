@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { StrictMode, type ReactNode } from "react";
+import { StrictMode, useEffect, type ReactNode } from "react";
 import { MemoryRouter, Routes, Route } from "react-router";
 import { AppHeader } from "../src/shared/ui/AppHeader";
 import { NotificationProvider } from "../src/features/notifications/NotificationProvider";
@@ -284,6 +284,42 @@ test("30秒の未読確認は変更がない間は一覧を再取得せず、新
   expect(dialog().textContent).toContain("更新情報2");
 });
 
+test("表示とフォーカスの復帰は未読確認から30秒まで待ち、同じ結果では表示を更新しない", async () => {
+  const values: unknown[] = [];
+  function Probe() {
+    const center = useNotificationCenter();
+    useEffect(() => {
+      values.push(center);
+    }, [center]);
+    return <Header />;
+  }
+  render(authShell(profile, false, 1, <Probe />));
+  await reply(unreadUrl, { hasUnread: true, upperBound: 1 });
+  await reply(listUrl, page([announcement()]));
+  const valueCount = values.length;
+  const unreadRequests = () => requests.filter(({ url }) => url === unreadUrl);
+  const resume = () =>
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+    });
+  clock.elapseWallTime(29_999);
+  resume();
+  expect(unreadRequests()).toHaveLength(1);
+  clock.elapseWallTime(1);
+  resume();
+  expect(unreadRequests()).toHaveLength(2);
+  expect(bell().getAttribute("aria-label")).toContain("未読あり");
+  await reply(unreadUrl, { hasUnread: true, upperBound: 1 });
+  expect(values).toHaveLength(valueCount);
+
+  clock.elapseWallTime(30_000);
+  resume();
+  await reply(unreadUrl, {}, 503);
+  expect(values).toHaveLength(valueCount);
+  expect(bell().getAttribute("aria-label")).toContain("未読あり");
+});
+
 test("追加取得失敗でも既存項目を残し、まとめて既読は取得済み上限より後の新着を残す", async () => {
   await warm([announcement(30)], "30", 30);
   await openList();
@@ -418,6 +454,7 @@ function authShell(
   loading: boolean,
   generation: number,
   children: ReactNode = <Header />,
+  readSessionRef?: string,
 ) {
   return (
     <MemoryRouter>
@@ -426,6 +463,7 @@ function authShell(
           user,
           loading,
           generation,
+          readSessionRef,
           error: null,
           refresh: async () => {},
           update: () => {},
@@ -443,6 +481,9 @@ test("同じ本人の認証再確認・画面遷移ではキャッシュを保�
   const view = render(authShell(guest, false, 1));
   await reply(unreadUrl, { hasUnread: true, upperBound: 1 });
   await reply(listUrl, page([award()]));
+  rerender(view, authShell(guest, false, 2));
+  expect(requests.filter(({ url }) => url === unreadUrl)).toHaveLength(1);
+  expect(bell().getAttribute("aria-label")).toContain("未読あり");
   rerender(view, authShell(guest, true, 1));
   await flush();
   expect(bell().disabled).toBe(true);
@@ -460,6 +501,26 @@ test("同じ本人の認証再確認・画面遷移ではキャッシュを保�
   await flush();
   act(() => bell().click());
   expect(dialog().textContent).toContain("本人限定大会1");
+});
+
+test("本人が同じでもセッションが切り替わるとお知らせの取得済み表示を破棄する", async () => {
+  const view = render(authShell(profile, false, 1, <Header />, "first-session"));
+  await reply(unreadUrl, { hasUnread: true, upperBound: 1 });
+  await reply(listUrl, page([award()]));
+  await openList();
+  const oldPage = take(listUrl);
+  const oldStatus = take(unreadUrl);
+  expect(dialog().textContent).toContain("本人限定大会1");
+
+  rerender(view, authShell(profile, false, 2, <Header />, "next-session"));
+  expect(bell().getAttribute("aria-label")).toBe("お知らせ");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  oldPage.respond(page([award()]));
+  oldStatus.respond({ hasUnread: true, upperBound: 1 });
+  await flush();
+  expect(bell().getAttribute("aria-label")).toBe("お知らせ");
+  await reply(unreadUrl, { hasUnread: false, upperBound: 0 });
+  await reply(listUrl, page([]));
 });
 
 test("別アカウントとログアウトではキャッシュと詳細を直ちに隠し、旧本人の応答を無視する", async () => {
