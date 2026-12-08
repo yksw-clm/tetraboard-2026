@@ -55,10 +55,12 @@ export class BoundarySocket {
   ): Promise<MessageOf<T>> {
     if (this.changed !== null) throw new Error("A socket wait is already pending");
     return new Promise((resolve, reject) => {
+      // テストの制限時間（5秒）より先に失敗させ、どの通知を待っていたかを残します。
       const timeout = setTimeout(() => {
         this.changed = null;
-        reject(new Error(`Timed out waiting for ${type}`));
-      }, 5000);
+        const received = this.messages.map((message) => message.type).join(", ") || "none";
+        reject(new Error(`Timed out waiting for ${type}; unread messages: ${received}`));
+      }, 4000);
       const check = () => {
         for (const [index, message] of this.messages.entries()) {
           if (!hasType(message, type) || !predicate(message)) continue;
