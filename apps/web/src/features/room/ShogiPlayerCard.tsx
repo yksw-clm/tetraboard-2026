@@ -21,6 +21,8 @@ export function ShogiPlayerCard({
   connected,
   now,
   position,
+  showPlayerProfile = true,
+  showReadyBadge = true,
 }: {
   player: ShogiRoom["players"][number] | null;
   room: ShogiRoom;
@@ -28,8 +30,10 @@ export function ShogiPlayerCard({
   side: Side;
   self: boolean;
   host: boolean;
-  connected: boolean;
-  now: number;
+  showPlayerProfile?: boolean;
+  showReadyBadge?: boolean;
+  connected?: boolean;
+  now?: number;
   position: "top" | "bottom";
 }) {
   const displayed = game ?? room.game;
@@ -57,12 +61,16 @@ export function ShogiPlayerCard({
       connected={connected}
       position={position}
       current={room.status === "playing" && side === room.game.turn}
-      clock={player ? shogiPlayerClock(room, room.status === "playing" ? side : null, now) : null}
+      clock={
+        player && now !== undefined
+          ? shogiPlayerClock(room, room.status === "playing" ? side : null, now)
+          : null
+      }
       rank={rank}
       profileTarget={
-        player
+        player && showPlayerProfile
           ? { source: "room", roomId: room.id, instanceId: room.instanceId, playerId: player.id }
-          : undefined
+          : null
       }
       score={
         room.status === "playing" || game ? (
@@ -70,7 +78,7 @@ export function ShogiPlayerCard({
             side={playedSide}
             proposed={displayed?.drawProposals.includes(playedSide) ?? false}
           />
-        ) : player?.ready ? (
+        ) : showReadyBadge && player?.ready ? (
           <PlayerReadyBadge />
         ) : null
       }

@@ -2,18 +2,14 @@ import { ShogiRoomAppearance } from "./ShogiRoomAppearance";
 import { roomMatchKind } from "@tetraboard/protocol";
 import { roomBoardMotion } from "./boardMotion";
 import { useBoardRotation } from "./useBoardRotation";
-import { otherSide, canProposeImpasse } from "@tetraboard/shogi";
+import { canProposeImpasse } from "@tetraboard/shogi";
 import { useState } from "react";
 import { AppDialog } from "../../shared/ui/AppDialog";
-import { sides, type Side } from "@tetraboard/shogi";
-import type { ReactNode } from "react";
 import { AppButton } from "../../shared/ui/AppButton";
-import { FourShogiBoardLayout as ShogiBoardLayout } from "./FourShogiBoardLayout";
+import { ShogiRoomBoard } from "./ShogiRoomBoard";
 import { ShogiResult } from "./ShogiResult";
-import { ShogiPlayerCard } from "./ShogiPlayerCard";
 import { ReplayCard } from "./ReplayCard";
 import { RoomViewShell } from "./RoomViewShell";
-import { shogiRoomSeats, shogiViewerSide } from "./standardShogiRoomPresentation";
 import { useShogiRoomReplay } from "./useShogiRoomReplay";
 import type { useShogiRoomSession } from "./useShogiRoomSession";
 import type { useRoomChat } from "./useRoomChat";
@@ -34,29 +30,6 @@ export function ShogiRoomView({
     positionRevision: number;
   } | null>(null);
   const replay = useShogiRoomReplay(room);
-  const baseSide = shogiViewerSide(room, membership?.playerId);
-  const viewerSide = membership === null && rotation % 2 ? otherSide(baseSide) : baseSide;
-  const seats = shogiRoomSeats(room, membership?.playerId);
-  const playerCards = Object.fromEntries(
-    sides.map((side) => {
-      const player = seats[side];
-      return [
-        side,
-        <ShogiPlayerCard
-          key={side}
-          player={player}
-          side={side}
-          position={side === viewerSide ? "bottom" : "top"}
-          room={room}
-          game={replay.frame?.game}
-          self={!!player && player.id === membership?.playerId}
-          host={!!player && player.id === presence.hostPlayerId}
-          connected={!!player && presence.connectedPlayerIds.includes(player.id)}
-          now={session.serverNowMs}
-        />,
-      ];
-    }),
-  ) as Record<Side, ReactNode>;
   const selfIsEliminated =
     room.status === "playing" &&
     room.game.eliminations.some((entry) => entry.side === session.self?.side);
@@ -64,20 +37,23 @@ export function ShogiRoomView({
     session.unavailable !== null || (!session.authenticated && session.socketError !== null);
   const board = (
     <>
-      <ShogiBoardLayout
+      <ShogiRoomBoard
+        room={room}
+        selfPlayerId={membership?.playerId}
+        viewerRotation={membership === null ? rotation : 0}
+        replay={replay}
+        presence={presence}
+        clockTimeMs={session.serverNowMs}
+        showPlayerProfiles
         motion={roomBoardMotion(session, replay)}
-        standard
-        game={replay.frame?.game ?? session.displayGame}
-        pendingAction={replay.frame === null ? session.pendingMove?.action : undefined}
-        viewerSide={viewerSide}
-        revision={`${room.roundId ?? room.lastRound?.roundId ?? "waiting"}:${room.positionRevision}:${replay.index}`}
-        canPlay={session.canPlay && replay.frame === null}
+        game={session.displayGame}
+        pendingAction={session.pendingMove?.action}
+        canPlay={session.canPlay}
         promotionContext={
           room.status === "playing" &&
           session.self?.side &&
           !selfIsEliminated &&
-          !promotionUnavailable &&
-          replay.frame === null
+          !promotionUnavailable
             ? {
                 instanceId: room.instanceId,
                 playerId: session.self.id,
@@ -88,10 +64,7 @@ export function ShogiRoomView({
               }
             : undefined
         }
-        legalActions={room.legalActions}
         onAction={session.handleShogiAction}
-        playerCards={playerCards}
-        checkState={replay.frame?.checkState ?? room.checkState}
       />
       {(replay.loading || replay.error) && (
         <div
