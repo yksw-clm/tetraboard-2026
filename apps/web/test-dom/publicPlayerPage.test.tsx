@@ -1290,6 +1290,47 @@ test("公開ヘッダーの印はタブ内に持ち、再訪時はプロフィ�
   expect(metadata()).toHaveLength(2);
 });
 
+test("再訪で同じ名前が別のプロフィールを指すときは前の画像を出さない", async () => {
+  const path = "/users/@header_player";
+  const owner = { ...player("four-reversi"), username: "header_player" };
+  const next = { ...player("four-reversi", otherId), username: "header_player" };
+  const { view, router } = open(path);
+  const metadataUrl = `/api${pagePath}/header`;
+  const imageUrl = `${metadataUrl}/30000000-0000-4000-8000-000000000003`;
+  const metadata = () => requests.filter(({ url }) => url === metadataUrl);
+  const otherMetadata = () => requests.filter(({ url }) => url === `/api${otherPath}/header`);
+  const header = () => view.querySelector<HTMLImageElement>('[alt="プロフィールのヘッダー画像"]');
+  const frame = () =>
+    [...view.querySelectorAll('main [aria-hidden="true"]')].find((el) =>
+      el.classList.contains("aspect-[4/1]"),
+    );
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(owner);
+  await flush();
+  metadata()[0]!.respond({ imageUrl });
+  await flush();
+  requests
+    .find(({ url }) => url === imageUrl)!
+    .respond("image", 200, { "Content-Type": "image/webp" });
+  await flush();
+  act(() => header()?.dispatchEvent(new Event("load")));
+
+  await act(async () => {
+    await router.navigate("/lobby");
+  });
+  await act(async () => {
+    await router.navigate(path);
+  });
+  await flush();
+  expect(frame()).toBeDefined();
+  profiles()[1]!.respond(next);
+  await flush();
+  expect(header()).toBeNull();
+  expect(frame()).toBeUndefined();
+  expect(otherMetadata()).toHaveLength(1);
+});
+
 test("公開プロフィールが切り替わると前の画像の遅着を破棄する", async () => {
   const { view, router } = open(usernamePath);
   session().respond({ user: null });
