@@ -201,3 +201,22 @@ test("専用Workerが終局まで進め、キャンセルした結果を捨て�
     gomokuCpu.dispose();
   }
 });
+
+test("Workerを作れないときは残りの対局をメインスレッドで終局まで進める", async () => {
+  const original = globalThis.Worker;
+  globalThis.Worker = class {
+    constructor() {
+      throw new Error("Worker unavailable");
+    }
+  } as unknown as typeof Worker;
+  const client = createFourReversiCpuClient();
+  try {
+    const match = reversi.resign(reversi.createPracticeMatch(options()));
+    const finished = await client.finishCpuMatch(match);
+    expect(finished?.state.status).toBe("finished");
+    expect(reversi.selfRank(finished ?? match)).toBe(4);
+  } finally {
+    client.dispose();
+    globalThis.Worker = original;
+  }
+});

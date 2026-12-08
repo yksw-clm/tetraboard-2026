@@ -1,5 +1,5 @@
 import type { GameId } from "@tetraboard/protocol/games";
-import type { CpuActionRequest, CpuActionResponse } from "./cpuActionRequest";
+import type { CpuActionRequest } from "./cpuActionRequest";
 import { createCpuRequestClient } from "./cpuClient";
 import type { StoneGameCpuRequest, StoneGameCpuResponse, StoneGameTypes } from "./cpuFinishRequest";
 import type { LocalMatch } from "./localMatch";
@@ -7,21 +7,14 @@ import type { LocalMatch } from "./localMatch";
 export function createStoneGameCpuClient<Game extends GameId, T extends StoneGameTypes>(
   createWorker: () => Worker,
   loadMainThread: () => Promise<{
-    handleCpuActionRequest: (
-      request: CpuActionRequest<Game, T["state"], T["cpuLevel"]>,
-    ) => CpuActionResponse<T["action"]>;
+    handleCpuRequest: (request: StoneGameCpuRequest<Game, T>) => StoneGameCpuResponse<T>;
   }>,
 ) {
+  // Worker を使えないときは、残りの対局を進める処理もメインスレッドで行います（数十 ms）。
   const { requestCpu, dispose } = createCpuRequestClient<
     StoneGameCpuRequest<Game, T>,
     StoneGameCpuResponse<T>
-  >(createWorker, (request) => {
-    // 残りの対局はまとめて計算するため、メインスレッドでの代替実行は行いません。
-    if ("finish" in request) return null;
-    return loadMainThread().then(({ handleCpuActionRequest }) => {
-      return () => handleCpuActionRequest(request);
-    });
-  });
+  >(createWorker, async () => (await loadMainThread()).handleCpuRequest);
 
   return {
     async chooseCpuAction(
@@ -39,7 +32,6 @@ export function createStoneGameCpuClient<Game extends GameId, T extends StoneGam
       const response = await requestCpu(
         { game, matchId: id, moveCount: state.moveNumber, state, humanSide, finish: true },
         signal,
-        { workerOnly: true },
       );
       if (!response || !("finished" in response) || !response.finished) return null;
       return {
