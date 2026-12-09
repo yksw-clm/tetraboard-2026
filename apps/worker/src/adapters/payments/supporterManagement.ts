@@ -132,6 +132,14 @@ export async function cancellationView(
     cardUpdateAvailable: false,
   };
   if (!details) return view;
+  const periodEnd = details.subscription.items.data[0]?.current_period_end;
+  if (
+    state === "ready" &&
+    details.subscription.status === "active" &&
+    periodEnd !== undefined &&
+    periodEnd * 1000 > now
+  )
+    view.nextRenewalAt = iso(periodEnd * 1000);
   const managementTarget = {
     subscriptionId: details.subscription.id,
     customerId: details.customerId,

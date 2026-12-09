@@ -40,6 +40,22 @@ export function SupporterDocuments({ offer }: { offer: SupporterOffer }) {
   );
 }
 
+export function SupporterBenefits({ offer }: { offer: SupporterOffer }) {
+  if (!offer.benefits?.length) return null;
+  return (
+    <section aria-labelledby="supporter-offer-benefits" className="space-y-2">
+      <h2 id="supporter-offer-benefits" className="font-semibold">
+        申込時の特典
+      </h2>
+      <ul className="list-disc space-y-1 pl-5">
+        {offer.benefits.map((benefit, index) => (
+          <li key={index}>{benefit}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function SupporterConfirmation({
   offer,
   busy,
@@ -76,6 +92,7 @@ export function SupporterConfirmation({
       </AppCard.Header>
       <AppCard.Content className="flex flex-col gap-4">
         <SupporterTerms offer={offer} />
+        <SupporterBenefits offer={offer} />
         <SupporterDocuments offer={offer} />
         <p>
           次の画面（Stripe）でカード情報を入力し、申込みを確定します。Stripe

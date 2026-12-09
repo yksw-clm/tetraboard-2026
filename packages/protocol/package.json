@@ -17,6 +17,7 @@
     "./tournament-pages": "./src/tournamentPages.ts",
     "./legal-consent": "./src/legalConsent.ts",
     "./legal-pages": "./src/legalPages.ts",
+    "./supporter-sale-terms": "./src/supporterSaleTerms.ts",
     "./privacy": "./src/privacy.ts",
     "./profile-header": "./src/profileHeader.ts",
     "./visits": "./src/visits.ts",

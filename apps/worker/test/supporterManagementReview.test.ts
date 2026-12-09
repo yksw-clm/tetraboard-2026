@@ -47,6 +47,7 @@ test("Customer の契約一覧の2ページ目の503を所有関係の判定に�
   });
   const page = await management(account);
   expect(page.state).toBe("ready");
+  expect(page.nextRenewalAt).toBeUndefined();
   expect(page.cardUpdateToken).toBeUndefined();
   const reply = await post(account, "cancel", { confirmationToken: page.confirmationToken });
   expect(reply.status).toBe(202);
@@ -158,7 +159,7 @@ test.each(["webhook", "admin", "cron"] as const)(
         collection_method: "charge_automatically",
         default_source: null,
         default_payment_method: null,
-        items: list([{ ...remote.items.data[0], quantity: 1 }]),
+        items: list([{ ...remote.items.data[0], quantity: 1, current_period_end: at + 10_000 }]),
       };
       if (url.pathname === "/v1/subscriptions") return Response.json(list([contract]));
       if (url.pathname === `/v1/subscriptions/${id}`) {
@@ -215,8 +216,11 @@ test.each(["webhook", "admin", "cron"] as const)(
       throw new Error("Unexpected Stripe call");
     });
     const view = await management(account);
+    expect(view.nextRenewalAt).toBe(new Date((at + 10_000) * 1000).toISOString());
+    expect(view.paidThrough).toBe(new Date((at - 300) * 1000).toISOString());
     const accepted = await post(account, "cancel", { confirmationToken: view.confirmationToken });
     expect(accepted.status).toBe(renewalUnavailable ? 202 : 200);
+    expect(await accepted.json()).not.toHaveProperty("nextRenewalAt");
     if (renewalUnavailable) {
       const renewal = () =>
         db

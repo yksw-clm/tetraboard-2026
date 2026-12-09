@@ -1,6 +1,7 @@
-import type { SupporterOffer } from "@tetraboard/protocol";
+import { supporterServiceName, type SupporterOffer } from "@tetraboard/protocol";
 import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
 import { legalDocuments } from "@tetraboard/protocol/privacy";
+import { supporterSaleTerms20261211 as sale } from "@tetraboard/protocol/supporter-sale-terms";
 import { paymentConfig } from "./config";
 import type { SupporterEnvironment } from "./supporterAccess";
 
@@ -113,10 +114,66 @@ const sandboxPremiumOffer: CheckoutOfferVersion = {
   ),
 };
 
-const sandboxOffers = [sandboxOffer, sandboxBadgeOffer, sandboxPremiumOffer];
+const checkoutSummary =
+  "TetraBoard プレミアムサポーター1契約、カード払いで月額480円（支払総額）、12か月で5,760円。初回はカードの決済完了時に契約が成立し、確認でき次第、特典を提供します。解約するまで初回の決済日から1か月ごとに自動更新します。該当日のない月は月末日です。次の更新日時はサイトの契約管理をご確認ください。更新日時より前にサイトで解約を受け付けた場合は次回の請求を行いません。反映の遅れで決済が確定した場合は全額を返金します。日割り返金はありません。退会受付時に契約と特典は終了し、退会受付後に確定した決済は全額を返金します。金色の枠は初期設定で公開され、マイページでオフにできます。サポーターバッジと連続月数の公開はマイページで選べます。18歳未満は法定代理人の同意が必要です。確定前はこの画面で訂正するか、サイトへ戻って中止できます。";
 
 // 本番向けに承認された文面・文書版・提供同意の判定は、版を追加して固定します。
-const approvedLiveOffers: readonly CheckoutOfferVersion[] = [];
+const liveOffer: CheckoutOfferVersion = {
+  channel: "live",
+  version: "live-2026-12-11-v1",
+  service: supporterServiceName,
+  documents: publicLegalPages.map(({ path, label }) => ({ path, label, version: "2026-12-11" })),
+  transfer: {
+    decision: "required",
+    version: "stripe-2026-12-11-v1",
+    text: "決済と契約を照合するための識別子などをStripeへ提供することと、Stripeが不正対策やサービス改善などに利用し、米国・インドなど日本国外で取り扱うことに同意します。詳しくはプライバシーポリシーの決済に関する項目をご確認ください。",
+  },
+  summary: [
+    { label: "サービス", value: supporterServiceName },
+    { label: "数量", value: "1契約" },
+    { label: "料金", value: sale.price },
+    { label: "支払方法", value: sale.paymentMethod },
+    { label: "動作環境", value: sale.browser },
+    { label: "初回の支払と契約の成立", value: sale.contractStart },
+    { label: "特典の提供時期", value: sale.provision },
+    { label: "契約期間と更新", value: sale.renewal },
+    { label: "通常解約", value: sale.cancellation },
+    { label: "退会", value: sale.withdrawal },
+    {
+      label: "18歳未満の方",
+      value:
+        "この契約と毎月の支払いについて、保護者（法定代理人）の同意を得てからお申し込みください。",
+    },
+  ],
+  benefits: sale.benefits,
+  checkoutText: checkoutSummary,
+  terms: checkoutSummary,
+};
+
+const sandboxSalesTermsOffer: CheckoutOfferVersion = {
+  ...liveOffer,
+  channel: "sandbox",
+  version: "sandbox-2026-12-11-v1",
+  transfer: {
+    decision: "required",
+    version: "sandbox-stripe-2026-12-11-v1",
+    text: "テスト決済の照合情報をStripeへ提供することと、Stripeが米国・インドなど日本国外で取り扱うことに同意します。詳しくはプライバシーポリシーの決済に関する項目をご確認ください。",
+  },
+  summary: [
+    { label: "テスト決済", value: "テストカードを使用してください。" },
+    ...liveOffer.summary,
+  ],
+  checkoutText: `テスト決済専用。テストカードを使用してください。 ${checkoutSummary}`,
+  terms: `テスト決済専用。テストカードを使用してください。 ${checkoutSummary}`,
+};
+
+const sandboxOffers = [
+  sandboxOffer,
+  sandboxBadgeOffer,
+  sandboxPremiumOffer,
+  sandboxSalesTermsOffer,
+];
+const approvedLiveOffers: readonly CheckoutOfferVersion[] = [liveOffer];
 
 export function configuredCheckoutOffer(env: SupporterEnvironment, accountId: string | null) {
   const config = paymentConfig(env);

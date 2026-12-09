@@ -24,7 +24,12 @@ import {
   waitForSupporter,
 } from "./supporterApi";
 import { SupporterBrand } from "./SupporterBrand";
-import { SupporterConfirmation, SupporterDocuments, SupporterTerms } from "./SupporterConfirmation";
+import {
+  SupporterBenefits,
+  SupporterConfirmation,
+  SupporterDocuments,
+  SupporterTerms,
+} from "./SupporterConfirmation";
 
 const destination = { path: "/supporter" };
 const failedCheckout = "申込みを開始できませんでした。";
@@ -432,18 +437,7 @@ function SupporterPurchase() {
                   月額{offer.amount.toLocaleString("ja-JP")}円（支払総額）
                 </p>
               )}
-              {offer.benefits && offer.benefits.length > 0 && (
-                <section aria-labelledby="supporter-offer-benefits" className="space-y-2">
-                  <h3 id="supporter-offer-benefits" className="font-semibold">
-                    申込時の特典
-                  </h3>
-                  <ul className="list-disc space-y-1 pl-5">
-                    {offer.benefits.map((benefit, index) => (
-                      <li key={index}>{benefit}</li>
-                    ))}
-                  </ul>
-                </section>
-              )}
+              <SupporterBenefits offer={offer} />
               <SupporterTerms offer={offer} />
               <SupporterDocuments offer={offer} />
             </>
