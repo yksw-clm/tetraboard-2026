@@ -69,10 +69,7 @@ test.each(publicLegalPages)(
     const html = await response.text();
     const { title, sections } = legalDocuments[kind];
     expect(html).toContain(`<title>${title} | TetraBoard</title>`);
-    const signature =
-      kind === "privacy"
-        ? "TetraBoard・運営：chaossi　文書版：2026-12-06-r2　改定日：2026-12-06"
-        : legalDocumentSignature(kind);
+    const signature = legalDocumentSignature(kind);
     expect(html).toContain(`<h1>${title}</h1><p>${signature}</p>`);
     expect(html).toContain("TetraBoard プレミアムサポーター");
     expect(html.match(/<section>.*?<\/section>/g)).toEqual(

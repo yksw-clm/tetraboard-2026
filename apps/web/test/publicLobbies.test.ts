@@ -43,6 +43,8 @@ test("トップ・6ロビー・四人将棋のルールのheadに構造化デー
 
 test.each([...gameIds])("公開後のHTML検証は%sの生成済みナビゲーションを受け付ける", (game) => {
   const html = renderPublicLobby(template, game, lobbyBoardSources);
+  if (game === "reversi")
+    expect(html).toContain("Google、XまたはDiscordと連携した登録者向けの対局です。");
   expectPublicLegalLinks(html);
   expect(() =>
     validateDeploymentLobbyHtml(html, game, {
@@ -315,6 +317,8 @@ test("利用ガイドの初期HTMLに8章・実在する11枚の画像・検索�
     expect(html).toContain('href="/posts"');
     expect(html).not.toContain('href="/how-to-play" aria-current="page"');
     expect(html).toMatch(/<h1\b[^>]*>TetraBoardの使い方<\/h1>/);
+    expect(html).toContain("Google、XまたはDiscordで登録すると、");
+    expect(html).toContain("Xはログイン方法に表示されている場合に使えます。");
     expect(
       [...html.matchAll(/<section\b[^>]*>[\s\S]*?<h2\b[^>]*>([^<]+)<\/h2>/g)].map(
         ([, heading]) => heading,
@@ -355,7 +359,7 @@ test("サイトマップは総合と6ゲームのロビー、四人将棋のル�
   for (const [url, lastModified] of [
     ["https://tetraboard.net/", "2026-12-02"],
     [`https://tetraboard.net${fourShogiRulesPath}`, "2026-11-24"],
-    ["https://tetraboard.net/how-to-play", "2026-12-02"],
+    ["https://tetraboard.net/how-to-play", "2026-12-09"],
     ...gameIds.map((game) => [
       `https://tetraboard.net${gameCatalog[game].lobbyPath}`,
       game === "four-shogi" ? "2026-12-07" : lobbyMetadata[game].lastModified,

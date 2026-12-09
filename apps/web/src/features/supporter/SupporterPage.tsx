@@ -10,6 +10,7 @@ import { AppCard } from "../../shared/ui/AppCard";
 import { AccountPageShell } from "../account/AccountPageShell";
 import { accountRequestGeneration, isCurrentAccountRequest } from "../account/accountRequestScope";
 import { saveRegistrationReturn } from "../account/registrationReturn";
+import { loginProviderChoices } from "../account/socialProviders";
 import {
   saveSupporterCheckoutReturn,
   saveSupporterSetupReturn,
@@ -523,7 +524,7 @@ function SupporterOfferAction({
       return (
         <>
           <p>
-            {supporterServiceName}の申込みには、Google または Discord
+            {supporterServiceName}の申込みには、{loginProviderChoices()}
             との連携が必要です。ゲストで遊んだ記録は引き継げます。
           </p>
           <AppButton
