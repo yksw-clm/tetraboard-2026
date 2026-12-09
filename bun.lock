@@ -258,6 +258,23 @@
         "typescript": "^5.5.2",
       },
     },
+    "packages/daily-puzzle": {
+      "name": "@tetraboard/daily-puzzle",
+      "version": "0.0.0",
+      "dependencies": {
+        "@tetraboard/four-gomoku": "workspace:*",
+        "@tetraboard/four-reversi": "workspace:*",
+        "@tetraboard/four-shogi": "workspace:*",
+        "@tetraboard/game-contract": "workspace:*",
+        "@tetraboard/gomoku": "workspace:*",
+        "@tetraboard/reversi": "workspace:*",
+        "@tetraboard/shogi": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.4.2",
+        "typescript": "^5.5.2",
+      },
+    },
     "packages/four-gomoku": {
       "name": "@tetraboard/four-gomoku",
       "version": "0.0.0",
@@ -1166,6 +1183,8 @@
     "@tetraboard/context-shared": ["@tetraboard/context-shared@workspace:packages/contexts/shared"],
 
     "@tetraboard/context-tournament": ["@tetraboard/context-tournament@workspace:packages/contexts/tournament"],
+
+    "@tetraboard/daily-puzzle": ["@tetraboard/daily-puzzle@workspace:packages/daily-puzzle"],
 
     "@tetraboard/four-gomoku": ["@tetraboard/four-gomoku@workspace:packages/four-gomoku"],
 
