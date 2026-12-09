@@ -103,6 +103,7 @@ jobs:
           CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false"
           CLOUDFLARE_INCLUDE_PROCESS_ENV: "true"
           TETRABOARD_PROCESS_ENV_LEAK: must-not-be-loaded
+          WORKER_TEST_TMPDIR: /dev/shm
         run: bun scripts/ci/run.ts check
       - name: Verify generated types with conflicting development settings
         run: diff -u "$RUNNER_TEMP/worker-configuration.clean.d.ts" apps/worker/worker-configuration.d.ts
