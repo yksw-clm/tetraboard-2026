@@ -6,7 +6,7 @@ export const deletionAvatarUploadWindowMs = 600_000;
 export const deletionJobLimit = 10;
 export const deletionRoomLimit = 100;
 
-export type DeletionProvider = "google" | "discord";
+export type DeletionProvider = "google" | "discord" | "twitter";
 
 export function tooManyDeletionChallenges(count: number): boolean {
   return count >= deletionChallengeLimit;

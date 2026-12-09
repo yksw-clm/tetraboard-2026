@@ -5,6 +5,7 @@ import type {
 } from "@tetraboard/context-privacy";
 import type { AuthEnv } from "../../adapters/account/auth";
 import { unsealToken } from "../account/authTokens";
+import { twitterClientCredentials } from "../account/twitterOAuth";
 import { minimumRevocationClaimToSendMs, revocationRequestTimeoutMs } from "./revocationTiming";
 
 export async function revokeProviderToken(
@@ -24,6 +25,14 @@ export async function revokeProviderToken(
     headers.set(
       "Authorization",
       `Basic ${btoa(`${env.DISCORD_CLIENT_ID ?? ""}:${env.DISCORD_CLIENT_SECRET ?? ""}`)}`,
+    );
+  } else if (provider === "twitter") {
+    const credentials = twitterClientCredentials(env);
+    if (!credentials) return "rejected";
+    endpoint = "https://api.x.com/2/oauth2/revoke";
+    headers.set(
+      "Authorization",
+      `Basic ${btoa(`${credentials.clientId}:${credentials.clientSecret}`)}`,
     );
   } else return "rejected";
 

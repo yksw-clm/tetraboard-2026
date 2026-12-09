@@ -1069,9 +1069,13 @@ migration 0021はゲストセッション、OAuth対応、統合済み内部ID�
 
 ## Google認証とアカウント移行
 
+### Worker の X 認証
+
+`X_CLIENT_ID` と `X_CLIENT_SECRET` がそろう環境では、通常の OAuth コールバックと退会の再認証で `twitter` を受け付けます。`twitterOAuth.ts` は `users/me` の 1 回の応答から外部 ID を取り出します。初回登録に使う仮のメールは ID から組み立てます。`twitterAuth.test.ts` は取得回数、設定不足、退会時の再認証・再認可と取り消しの再試行をモックで確かめます。[X でのログインの仕様](specs/x-login.md)
+
 ### 管理一覧のアカウント日時
 
-管理者認証を通した一覧の D1 クエリは、`user u` を基点に `admin/accountTimestamps.ts` の `adminAccountTimestampColumns` を選択し、`adminAccountVisibleSql` で退会受付済みと統合元を除きます。`createdAtMs` はユーザー作成時の UTC Unix ミリ秒、`lastLoginAtMs` は直近に記録できた OAuth ログイン成功時刻の同単位の整数または `null` です。どちらのログイン方法でも、元の登録方法（Google・Discord のうち `addedLoginProvider=0` の唯一の行）の `account.last_login_at_ms` を更新します。ゲストの昇格時にはこの行が元のゲスト ID に移り、作成日はゲスト作成時の値を保ちます。日本時間への変換は表示側で行います。収集対象と保持期間は[プライバシー仕様](specs/privacy.md#管理用の最終ログイン日時)に従います。
+管理者認証を通した一覧の D1 クエリは、`user u` を基点に `admin/accountTimestamps.ts` の `adminAccountTimestampColumns` を選択し、`adminAccountVisibleSql` で退会受付済みと統合元を除きます。`createdAtMs` はユーザー作成時の UTC Unix ミリ秒、`lastLoginAtMs` は直近に記録できた OAuth ログイン成功時刻の同単位の整数または `null` です。ログイン方法を問わず、元の登録方法（`addedLoginProvider=0` の唯一の OAuth 資格）の `account.last_login_at_ms` を更新します。ゲストの昇格時にはこの行が元のゲスト ID に移り、作成日はゲスト作成時の値を保ちます。日本時間への変換は表示側で行います。収集対象と保持期間は[プライバシー仕様](specs/privacy.md#管理用の最終ログイン日時)に従います。
 
 ### 認証時のDB読み取り
 

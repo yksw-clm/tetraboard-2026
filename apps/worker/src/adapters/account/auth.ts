@@ -5,13 +5,14 @@ import {
 } from "../../routes/guestSession";
 import { authSecret } from "./authTokens";
 import { isDeleted } from "../privacy/identity";
-import { isLoginProvider } from "@tetraboard/context-account";
+import { isLoginProvider, type LoginProvider } from "@tetraboard/context-account";
 import { addOAuthServerContext, createAuthMiddleware } from "better-auth/api";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { oauthDatabaseNow } from "./providerAuthorizationClock";
 import { D1AccountProfiles } from "./profiles";
 import { issuedSessionSetCookie } from "./authCookies";
 import type { IssuedOAuthSession } from "./lastLogin";
+import { twitterOptions } from "./twitterOAuth";
 export type { StoredProfile } from "@tetraboard/context-account";
 export {
   publicProfile,
@@ -26,6 +27,8 @@ export type AuthEnv = Env & {
   GOOGLE_CLIENT_SECRET?: string;
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
+  X_CLIENT_ID?: string;
+  X_CLIENT_SECRET?: string;
   LOGIN_PROVIDER_LINKING_ENABLED?: string;
   OAUTH_WRITE_DB_ID?: string;
 };
@@ -71,7 +74,13 @@ export function socialProviders(env: AuthEnv) {
       disableDefaultScope: true,
       scope: ["openid", "email", "profile"],
     },
+    twitter: twitterOptions(env),
   } satisfies BetterAuthOptions["socialProviders"];
+}
+
+export function socialProviderConfigured(env: AuthEnv, provider: LoginProvider) {
+  const options = socialProviders(env)[provider];
+  return Boolean(options?.clientId && options.clientSecret);
 }
 
 function userOptions() {

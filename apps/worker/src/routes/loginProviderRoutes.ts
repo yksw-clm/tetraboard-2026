@@ -6,13 +6,12 @@ import {
   type LoginProviderLinkResult,
 } from "@tetraboard/context-account";
 import { Hono, type Context } from "hono";
-import { accountSessionIdentity, type AuthEnv } from "../adapters/account/auth";
+import { accountSessionIdentity, socialProviderConfigured } from "../adapters/account/auth";
 import { D1LoginProviderLinks, type LinkFlow } from "../adapters/account/loginProviderLinks";
 import {
   callbackAuthorizationCode,
   createOAuthStage,
   loginProviderLinkLifetimeMs,
-  oauthLinkConfigured,
   oauthLinkSecret,
   sealLoginCredential,
   verifyLoginCredential,
@@ -67,11 +66,13 @@ function expectedProfileId(input: unknown) {
 
 function readProvider(input: unknown) {
   if (!input || typeof input !== "object" || Object.keys(input).length !== 2) return null;
-  if ("provider" in input && isLoginProvider(input.provider)) return input.provider;
+  // X の追加連携は後続の TB-82 PR で有効にします。
+  if ("provider" in input && isLoginProvider(input.provider) && input.provider !== "twitter")
+    return input.provider;
   return null;
 }
 
-function cookieName(env: AuthEnv, id: string) {
+function cookieName(env: AdminEnv, id: string) {
   const secure = new URL(env.APP_ORIGIN).protocol === "https:";
   return `${secure ? "__Host-" : ""}tetraboard-2026.provider-link.${id}`;
 }
@@ -129,8 +130,9 @@ loginProviderRoutes.post(`${path}/link`, async (c) => {
   if (providers.includes(provider)) return c.json({ status: "already_linked" });
   if (
     !source ||
-    !oauthLinkConfigured(c.env, source.providerId) ||
-    !oauthLinkConfigured(c.env, provider)
+    source.providerId === "twitter" ||
+    !socialProviderConfigured(c.env, source.providerId) ||
+    !socialProviderConfigured(c.env, provider)
   )
     return c.json({ message: "ログイン方法を追加できません。" }, 503);
 
@@ -188,6 +190,7 @@ async function handleLinkCallback(c: RouteContext, provider: string) {
   const state = params.get("state");
   if (
     !isLoginProvider(provider) ||
+    provider === "twitter" ||
     !state ||
     !secretPattern.test(state) ||
     params.getAll("state").length !== 1
