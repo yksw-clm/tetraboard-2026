@@ -1,4 +1,5 @@
 import { gameCatalog, type GameId } from "@tetraboard/protocol/games";
+import { lobbyMetadata } from "../../seo/lobbyMetadata";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppIcon } from "../../shared/ui/AppIcon";
 import { LobbyBoardPreview } from "./LobbyBoardPreview";
@@ -14,16 +15,23 @@ const descriptions = {
 } satisfies Record<GameId, string>;
 
 export function LobbyGameTitle({ game, onRules }: { game: GameId; onRules: () => void }) {
+  const { heading } = lobbyMetadata[game];
   return (
     <div className="flex min-w-0 items-center gap-5 [@media(max-width:767px)]:gap-2.5">
       <span className="grid size-16 shrink-0 place-items-center [@media(max-width:767px)]:size-10">
         <LobbyBoardPreview game={game} compact className="!w-12 [@media(max-width:767px)]:!w-9" />
       </span>
-      <div className="min-w-0 [@media(max-width:767px)]:grid [@media(max-width:767px)]:grid-cols-[auto_1fr] [@media(max-width:767px)]:items-center [@media(max-width:767px)]:gap-x-2">
-        <h1 className="text-[36px] leading-[1.35] tracking-[0.02em] [@media(max-width:767px)]:text-[22px]">
-          {gameCatalog[game].name}
+      <div
+        className={`min-w-0 [@media(max-width:767px)]:grid [@media(max-width:767px)]:items-center [@media(max-width:767px)]:gap-x-2 ${heading ? "[@media(max-width:767px)]:grid-cols-[minmax(0,1fr)_auto]" : "[@media(max-width:767px)]:grid-cols-[auto_1fr]"}`}
+      >
+        <h1
+          className={`leading-[1.35] tracking-[0.02em] ${heading ? "text-2xl text-balance [@media(max-width:767px)]:col-span-2 [@media(max-width:767px)]:text-lg" : "text-[36px] [@media(max-width:767px)]:text-[22px]"}`}
+        >
+          {heading ?? gameCatalog[game].name}
         </h1>
-        <p className="mt-[6px]! text-sm text-muted [@media(max-width:767px)]:col-span-2 [@media(max-width:767px)]:row-start-2 [@media(max-width:767px)]:mt-0! [@media(max-width:767px)]:text-xs">
+        <p
+          className={`mt-[6px]! text-sm text-muted [@media(max-width:767px)]:row-start-2 [@media(max-width:767px)]:mt-0! [@media(max-width:767px)]:text-xs ${heading ? "" : "[@media(max-width:767px)]:col-span-2"}`}
+        >
           ひとりでも、友達とでも。{descriptions[game]}
         </p>
         <AppButton

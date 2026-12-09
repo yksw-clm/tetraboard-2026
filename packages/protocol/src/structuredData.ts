@@ -14,12 +14,8 @@ export function renderWebSiteJsonLd(url: string): string {
 
 type Breadcrumb = { name: string; url: string };
 
-export function renderBreadcrumbJsonLd(
-  homeUrl: string,
-  ...pages: [Breadcrumb, ...Breadcrumb[]]
-): string {
-  return renderJsonLd({
-    "@context": "https://schema.org",
+function breadcrumbList(homeUrl: string, pages: readonly Breadcrumb[]) {
+  return {
     "@type": "BreadcrumbList",
     itemListElement: [{ name: "ホーム", url: homeUrl }, ...pages].map(({ name, url }, index) => ({
       "@type": "ListItem",
@@ -27,5 +23,33 @@ export function renderBreadcrumbJsonLd(
       name,
       item: url,
     })),
+  };
+}
+
+export function renderBreadcrumbJsonLd(
+  homeUrl: string,
+  ...pages: [Breadcrumb, ...Breadcrumb[]]
+): string {
+  return renderJsonLd({ "@context": "https://schema.org", ...breadcrumbList(homeUrl, pages) });
+}
+
+export function renderBreadcrumbWithFaqJsonLd(
+  homeUrl: string,
+  page: Breadcrumb,
+  questions: readonly { question: string; answer: string }[],
+): string {
+  return renderJsonLd({
+    "@context": "https://schema.org",
+    "@graph": [
+      breadcrumbList(homeUrl, [page]),
+      {
+        "@type": "FAQPage",
+        mainEntity: questions.map(({ question, answer }) => ({
+          "@type": "Question",
+          name: question,
+          acceptedAnswer: { "@type": "Answer", text: answer },
+        })),
+      },
+    ],
   });
 }

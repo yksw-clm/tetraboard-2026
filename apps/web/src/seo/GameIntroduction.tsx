@@ -21,6 +21,7 @@ export function GameIntroduction({ game }: { game: GameId }) {
   const { name, hasModes } = gameCatalog[game];
   const capacity = gameCapacity(game);
   const friend = capacity === 2 ? "友達" : "友人";
+  const inviteTwoPlayers = game === "shogi" || game === "gomoku";
   return (
     <section
       aria-label={`${name}の紹介`}
@@ -39,15 +40,24 @@ export function GameIntroduction({ game }: { game: GameId }) {
             <li>{`${hasModes ? "シングルスかダブルスを選び、" : ""}CPUレベルを選びます。`}</li>
             <li>{`「対局を始める」を押すと、CPU${capacity - 1}人との練習対局が始まります。`}</li>
           </ol>
-          <h2 className="mt-5 text-xl font-bold">{`${friend}とオンラインで遊ぶ`}</h2>
+          <h2 className="mt-5 text-xl font-bold">
+            {inviteTwoPlayers ? `二人用の${name}をWebで遊ぶには` : `${friend}とオンラインで遊ぶ`}
+          </h2>
           <ol className="mt-3 list-decimal space-y-2 pl-5">
             <li>ロビー上部の「公開ルームを作る」から部屋を作成します。</li>
-            <li>{`部屋の招待URLを${friend}へ共有し、それぞれの端末から参加してもらいます。`}</li>
-            <li>{`人数が足りなければ、ホストがCPUを追加して、人間とCPUで${capacity}席を埋めます。`}</li>
+            <li>
+              {inviteTwoPlayers
+                ? "部屋の招待URLを友達に送り、友達がWebブラウザで開いて参加します。"
+                : `部屋の招待URLを${friend}へ共有し、それぞれの端末から参加してもらいます。`}
+            </li>
+            {!inviteTwoPlayers && (
+              <li>{`人数が足りなければ、ホストがCPUを追加して、人間とCPUで${capacity}席を埋めます。`}</li>
+            )}
             <li>人間全員が「準備完了」にし、ホストが「対局開始」を押します。</li>
           </ol>
           <p className="mt-3">
             招待URLを共有した部屋も公開ルーム一覧に掲載され、他の人が参加・観戦できます。全員が準備完了になっても、自動では始まりません。
+            {inviteTwoPlayers && "公開ルームでひとりで遊ぶ場合は、ホストがCPUを追加できます。"}
           </p>
         </>
       ) : (

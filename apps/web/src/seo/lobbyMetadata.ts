@@ -3,7 +3,16 @@ import { gameCatalog, gameIds, type GameId } from "@tetraboard/protocol/games";
 export const publicOrigin = import.meta.env?.VITE_PUBLIC_ORIGIN ?? "https://tetraboard.net";
 export const searchIndexable = import.meta.env?.VITE_SEARCH_INDEXABLE !== "false";
 
-export const lobbyMetadata = {
+type LobbyMetadata = {
+  title: string;
+  description: string;
+  heading?: string;
+  lastModified: string;
+  overview: string;
+  rules: string[];
+};
+
+export const lobbyMetadata: Record<GameId, LobbyMetadata> = {
   "four-gomoku": {
     title: "四人五目並べをブラウザで無料対戦 | TetraBoard",
     description:
@@ -18,10 +27,11 @@ export const lobbyMetadata = {
     ],
   },
   gomoku: {
-    title: "五目並べを無料でオンライン対戦｜友達と2人・CPU戦・登録不要 | TetraBoard",
+    title: "五目並べを無料で2人対戦｜オンライン・Webブラウザで友達と・登録不要 | TetraBoard",
     description:
-      "五目並べ（五目ならべ）をブラウザで無料オンライン対戦。登録・インストール不要で、招待URLを送るだけで友達と2人で遊べます。CPU戦でひとりでも練習でき、禁手ありとなしを選べます。スマホでもPCでも遊べ、対局の棋譜も見られます。",
-    lastModified: "2026-11-24",
+      "二人用の五目並べ（五目ならべ）をWebブラウザで無料オンライン対戦。登録・インストール不要で、招待URLから友達と遊べます。CPU戦でひとりでも練習でき、公開ルームでは禁手設定を選べます。スマホでもPCでも遊べ、対局の棋譜も見られます。",
+    heading: "五目並べ オンライン2人対戦（無料・ブラウザ）",
+    lastModified: "2026-12-09",
     overview:
       "五目並べ（五目ならべ）は、黒と白が交互に交点へ石を置き、縦・横・斜めに5つ並べることを目指す2人用のボードゲームです。TetraBoardでは登録なしでブラウザから遊べ、CPUとひとりで練習することも、招待URLを送って友達とオンラインで対戦することもできます。",
     rules: [
@@ -31,10 +41,11 @@ export const lobbyMetadata = {
     ],
   },
   shogi: {
-    title: "将棋を無料でオンライン対戦｜友達と2人・CPU戦・登録不要 | TetraBoard",
+    title: "将棋ゲームを無料で2人対戦｜オンライン・Webブラウザで友達と・登録不要 | TetraBoard",
     description:
-      "将棋をブラウザで無料オンライン対戦。ダウンロード・登録不要で、招待URLを送るだけで友達と2人で対局できます。CPU戦でひとりでも練習でき、登録するとレート戦にも参加できます。スマホでもPCでも遊べ、対局の棋譜も見られます。",
-    lastModified: "2026-11-24",
+      "二人用の将棋ゲームをWebブラウザで無料オンライン対戦。ダウンロード・登録不要で、招待URLから友達と対局できます。CPU戦でひとりでも練習でき、登録するとレート戦にも参加できます。スマホでもPCでも遊べ、対局の棋譜も見られます。",
+    heading: "将棋 オンライン2人対戦（無料・ブラウザ）",
+    lastModified: "2026-12-09",
     overview:
       "将棋は、9×9の盤で先手と後手が交互に駒を動かし、相手の玉を詰ませることを目指す2人用のボードゲームです。取った駒を持ち駒として使えるのが特徴です。TetraBoardではダウンロードや登録なしでブラウザから遊べ、CPUとひとりで練習することも、招待URLを送って友達とオンラインで対局することもできます。",
     rules: [
@@ -82,10 +93,7 @@ export const lobbyMetadata = {
       "ダブルスは対面同士の南・北と西・東がチームです。味方の駒は取れず、持ち駒は共有しません。味方1人の脱落でそのチームの敗北となります。",
     ],
   },
-} satisfies Record<
-  GameId,
-  { title: string; description: string; lastModified: string; overview: string; rules: string[] }
->;
+};
 
 export function lobbyGameForPath(path: string): GameId | undefined {
   return gameIds.find((game) => path === gameCatalog[game].lobbyPath);

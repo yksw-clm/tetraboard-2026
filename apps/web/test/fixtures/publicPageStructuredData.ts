@@ -22,8 +22,7 @@ export function expectPublicPageStructuredData(
   });
   const homeItem = { "@type": "ListItem", position: 1, name: "ホーム", item: `${origin}/` };
   for (const game of gameIds) {
-    expect(readJsonLd(lobbies[game])).toEqual({
-      "@context": "https://schema.org",
+    const breadcrumbs = {
       "@type": "BreadcrumbList",
       itemListElement: [
         homeItem,
@@ -34,7 +33,15 @@ export function expectPublicPageStructuredData(
           item: `${origin}${gameCatalog[game].lobbyPath}`,
         },
       ],
-    });
+    };
+    expect(readJsonLd(lobbies[game])).toEqual(
+      game === "shogi" || game === "gomoku"
+        ? {
+            "@context": "https://schema.org",
+            "@graph": [breadcrumbs, { "@type": "FAQPage", mainEntity: expect.any(Array) }],
+          }
+        : { "@context": "https://schema.org", ...breadcrumbs },
+    );
   }
   expect(readJsonLd(rules)).toEqual({
     "@context": "https://schema.org",
