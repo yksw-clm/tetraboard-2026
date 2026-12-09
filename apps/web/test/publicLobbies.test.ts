@@ -176,9 +176,9 @@ test.each([
     path: "/games/gomoku",
     html: renderPublicLobby(template, "gomoku", lobbyBoardSources),
     game: "gomoku",
-    title: "五目並べを無料でオンライン対戦｜友達と2人・CPU戦・登録不要 | TetraBoard",
+    title: "五目並べを無料で2人対戦｜オンライン・Webブラウザで友達と・登録不要 | TetraBoard",
     description:
-      "五目並べ（五目ならべ）をブラウザで無料オンライン対戦。登録・インストール不要で、招待URLを送るだけで友達と2人で遊べます。CPU戦でひとりでも練習でき、禁手ありとなしを選べます。スマホでもPCでも遊べ、対局の棋譜も見られます。",
+      "二人用の五目並べ（五目ならべ）をWebブラウザで無料オンライン対戦。登録・インストール不要で、招待URLから友達と遊べます。CPU戦でひとりでも練習でき、公開ルームでは禁手設定を選べます。スマホでもPCでも遊べ、対局の棋譜も見られます。",
   },
   {
     path: "/games/reversi",
@@ -192,9 +192,9 @@ test.each([
     path: "/games/shogi",
     html: renderPublicLobby(template, "shogi", lobbyBoardSources),
     game: "shogi",
-    title: "将棋を無料でオンライン対戦｜友達と2人・CPU戦・登録不要 | TetraBoard",
+    title: "将棋ゲームを無料で2人対戦｜オンライン・Webブラウザで友達と・登録不要 | TetraBoard",
     description:
-      "将棋をブラウザで無料オンライン対戦。ダウンロード・登録不要で、招待URLを送るだけで友達と2人で対局できます。CPU戦でひとりでも練習でき、登録するとレート戦にも参加できます。スマホでもPCでも遊べ、対局の棋譜も見られます。",
+      "二人用の将棋ゲームをWebブラウザで無料オンライン対戦。ダウンロード・登録不要で、招待URLから友達と対局できます。CPU戦でひとりでも練習でき、登録するとレート戦にも参加できます。スマホでもPCでも遊べ、対局の棋譜も見られます。",
   },
 ] as const)("$path の検索・OGP・Xのメタ情報は承認済みの文面と一致する", (page) => {
   const canonical = `https://tetraboard.net${page.path}`;
@@ -360,7 +360,9 @@ test("サイトマップは総合と6ゲームのロビー、四人将棋のル�
     ["https://tetraboard.net/", "2026-12-02"],
     [`https://tetraboard.net${fourShogiRulesPath}`, "2026-11-24"],
     ["https://tetraboard.net/how-to-play", "2026-12-09"],
-    ...gameIds.map((game) => [
+    ["https://tetraboard.net/games/shogi", "2026-12-09"],
+    ["https://tetraboard.net/games/gomoku", "2026-12-09"],
+    ...(["four-shogi", "four-reversi", "four-gomoku", "reversi"] as const).map((game) => [
       `https://tetraboard.net${gameCatalog[game].lobbyPath}`,
       game === "four-shogi" ? "2026-12-07" : lobbyMetadata[game].lastModified,
     ]),

@@ -6,7 +6,11 @@ import type { helpScreenshots } from "../src/features/help/helpScreenshots";
 import { appThemeClasses, gameThemes } from "../src/shared/ui/appTheme";
 import { Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { renderBreadcrumbJsonLd, renderWebSiteJsonLd } from "@tetraboard/protocol";
+import {
+  renderBreadcrumbJsonLd,
+  renderBreadcrumbWithFaqJsonLd,
+  renderWebSiteJsonLd,
+} from "@tetraboard/protocol";
 import {
   defaultGameId,
   fourShogiRulesPath,
@@ -30,6 +34,7 @@ import {
   publicOrigin,
   searchIndexable,
 } from "../src/seo/lobbyMetadata";
+import { lobbyQuestions } from "../src/seo/lobbyQuestions";
 
 export function escapeHtml(value: string): string {
   return value
@@ -78,16 +83,38 @@ export function renderPublicLobby(
   game: GameId,
   boardSources: LobbyBoardSources,
 ): string {
+  const { heading } = lobbyMetadata[game];
   const body = renderToStaticMarkup(
     <div className="app-theme flex min-h-dvh flex-col text-ink">
       <InitialNavigation game={game} current="lobby" boardSrc={boardSources[game]} />
       <div className={`lobby-background flex-1 text-ink ${appThemeClasses[gameThemes[game]]}`}>
         <main className="max-w-[1148px] mx-auto px-5 py-6 flex flex-col gap-5">
-          <div className="flex items-center gap-5">
-            <span className="grid size-16 shrink-0 place-items-center">
-              <LobbyBoardPreview game={game} src={boardSources[game]} compact className="!w-12" />
+          <div className={`flex items-center gap-5${heading ? " max-sm:gap-2.5" : ""}`}>
+            <span
+              className={`grid size-16 shrink-0 place-items-center${heading ? " max-sm:size-10" : ""}`}
+            >
+              <LobbyBoardPreview
+                game={game}
+                src={boardSources[game]}
+                compact
+                className={heading ? "!w-12 max-sm:!w-9" : "!w-12"}
+              />
             </span>
-            <h1 className="text-3xl font-bold">{gameCatalog[game].name}</h1>
+            <h1
+              className={
+                heading ? "text-lg font-bold break-keep sm:text-2xl" : "text-3xl font-bold"
+              }
+            >
+              {heading ? (
+                <>
+                  {heading[0]}
+                  <wbr />
+                  <span className="whitespace-nowrap">{heading[1]}</span>
+                </>
+              ) : (
+                gameCatalog[game].name
+              )}
+            </h1>
           </div>
           <GameIntroduction game={game} />
           <p role="status" data-startup-status>
@@ -107,13 +134,18 @@ export function renderPublicLobby(
     </div>,
   );
   const canonical = lobbyCanonical(game);
+  const home = `${publicOrigin}/`;
+  const page = { name: gameCatalog[game].name, url: canonical };
+  const questions = game === "shogi" || game === "gomoku" ? lobbyQuestions[game] : undefined;
   return renderPublicPage(
     template,
     lobbyMetadata[game],
     canonical,
     game,
     body,
-    renderBreadcrumbJsonLd(`${publicOrigin}/`, { name: gameCatalog[game].name, url: canonical }),
+    questions
+      ? renderBreadcrumbWithFaqJsonLd(home, page, questions)
+      : renderBreadcrumbJsonLd(home, page),
     game,
   );
 }

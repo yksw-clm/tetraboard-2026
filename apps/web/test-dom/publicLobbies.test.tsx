@@ -19,6 +19,8 @@ import { profile } from "../test/fixtures/account";
 import { AccountLayout } from "../src/features/account/AccountSession";
 import { createInitialState } from "@tetraboard/four-shogi";
 import { HowToPlayDialog } from "../src/features/lobby/HowToPlayDialog";
+import { LobbyGameTitle } from "../src/features/lobby/LobbyGameTitle";
+import { MobileLobbyHeader } from "../src/features/lobby/MobileLobbyHeader";
 
 const jsonLdSelector = 'script[type="application/ld+json"]';
 const publicPageTemplate =
@@ -178,22 +180,30 @@ test.each([
   ["reversi", "置ける場所がないときは？", "レート戦とは？"],
   ["shogi", "CPUの強さは選べる？", "引き分けになるのはどんなとき？"],
 ] as const)("%s の紹介は2人用の開始手順とFAQを表示する", (game, secondQuestion, thirdQuestion) => {
-  const template =
-    '<html><head><title>TetraBoard</title></head><body><div id="root"></div></body></html>';
+  const name = gameCatalog[game].name;
+  const inviteTwoPlayers = game !== "reversi";
+  const heading = inviteTwoPlayers ? `${name} オンライン2人対戦（無料・ブラウザ）` : name;
+  const lobbyTitle = render(<LobbyGameTitle game={game} onRules={() => {}} />);
   const view = render(<GameIntroduction game={game} />);
+  expect(lobbyTitle.querySelector("h1")?.textContent).toBe(heading);
   expect([...view.querySelectorAll("h2")].map((heading) => heading.textContent)).toEqual([
     "ゲーム概要",
     "ひとりでCPUと遊ぶ",
-    "友達とオンラインで遊ぶ",
+    inviteTwoPlayers ? `二人用の${name}をWebで遊ぶには` : "友達とオンラインで遊ぶ",
     "TetraBoardの主要ルール",
     "よくある質問",
   ]);
   const steps = view.querySelectorAll("ol");
   expect(steps).toHaveLength(2);
   expect(steps[0]!.children).toHaveLength(3);
-  expect(steps[1]!.children).toHaveLength(4);
+  expect(steps[1]!.children).toHaveLength(inviteTwoPlayers ? 3 : 4);
   expect(steps[0]!.textContent).toContain("CPU1人との練習対局が始まります。");
-  expect(steps[1]!.textContent).toContain("人間とCPUで2席を埋めます。");
+  expect(steps[1]!.children[0]?.textContent).toContain("公開ルームを作る");
+  expect(steps[1]!.children[1]?.textContent).toContain("招待URL");
+  expect(steps[1]!.lastElementChild?.textContent).toContain(
+    "「準備完了」にし、ホストが「対局開始」",
+  );
+  if (!inviteTwoPlayers) expect(steps[1]!.textContent).toContain("人間とCPUで2席を埋めます。");
   expect(view.textContent).toContain("練習対局は記録されません。");
   expect(view.textContent).not.toContain("CPU3人");
   expect(view.textContent).not.toContain("4席");
@@ -201,14 +211,46 @@ test.each([
     "友達と2人で遊ぶには？",
     secondQuestion,
     thirdQuestion,
+    ...(inviteTwoPlayers
+      ? ["ダウンロードなしで遊べますか？", "ひとりでも（CPUと）遊べますか？"]
+      : []),
   ]);
 
   const initial = document.implementation.createHTMLDocument();
-  initial.documentElement.innerHTML = renderPublicLobby(template, game, lobbyBoardSources);
-  expect(
-    initial.querySelector(`section[aria-label="${gameCatalog[game].name}の紹介"]`)!.textContent,
-  ).toBe(view.textContent);
+  initial.documentElement.innerHTML = renderPublicLobby(
+    publicPageTemplate,
+    game,
+    lobbyBoardSources,
+  );
+  expect(initial.querySelector("h1")?.textContent).toBe(heading);
+  expect(initial.querySelector(`section[aria-label="${name}の紹介"]`)?.textContent).toBe(
+    view.textContent,
+  );
+  if (inviteTwoPlayers) {
+    const data = JSON.parse(initial.head.querySelector(jsonLdSelector)!.textContent!);
+    expect(data["@graph"][1]).toEqual({
+      "@type": "FAQPage",
+      mainEntity: [...view.querySelectorAll("h3")].map((question) => ({
+        "@type": "Question",
+        name: question.textContent,
+        acceptedAnswer: { "@type": "Answer", text: question.nextElementSibling?.textContent },
+      })),
+    });
+  }
 });
+
+test.each(["shogi", "gomoku"] as const)(
+  "%s のモバイル掲示板の見出しはゲーム名を表示する",
+  (game) => {
+    const { lobbyPath, name } = gameCatalog[game];
+    const view = render(
+      <MemoryRouter initialEntries={[`${lobbyPath}/posts`]}>
+        <MobileLobbyHeader game={game} selected="posts" onRules={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(view.querySelector("h1")?.textContent).toBe(name);
+  },
+);
 
 test("四人五目並べの紹介は3項目を表示する", () => {
   const view = render(<GameIntroduction game="four-gomoku" />);
