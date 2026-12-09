@@ -1,0 +1,6028 @@
+[
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "black",
+          "white",
+          "white",
+          "white",
+          null,
+          "black",
+          "black",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          "white",
+          "black",
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          "white",
+          "black",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          "black",
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 33,
+      "lastMove": {
+        "x": 7,
+        "y": 6
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて7手で勝ってください。",
+    "explanation": "白G3で四、黒G4で止める、白F4で四、黒E5で止める、白E3で四、黒D2で止める、白I7で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 6,
+            "y": 2
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 6,
+              "y": 3
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 5,
+                "y": 3
+              }
+            },
+            "replies": [
+              {
+                "type": "placeStone",
+                "position": {
+                  "x": 4,
+                  "y": 4
+                }
+              }
+            ],
+            "next": [
+              {
+                "move": {
+                  "type": "placeStone",
+                  "position": {
+                    "x": 4,
+                    "y": 2
+                  }
+                },
+                "replies": [
+                  {
+                    "type": "placeStone",
+                    "position": {
+                      "x": 3,
+                      "y": 1
+                    }
+                  }
+                ],
+                "next": [
+                  {
+                    "move": {
+                      "type": "placeStone",
+                      "position": {
+                        "x": 8,
+                        "y": 6
+                      }
+                    },
+                    "replies": [],
+                    "next": []
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "black",
+          null,
+          "white",
+          null,
+          "black",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          "white",
+          "white",
+          "black",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          "white",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      ],
+      "moveNumber": 27,
+      "lastMove": {
+        "x": 9,
+        "y": 12
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて5手で勝ってください。",
+    "explanation": "白I8で四、黒L11で止める、白I9で四、黒I7で止める、白I11で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 8,
+            "y": 7
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 11,
+              "y": 10
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 8,
+                "y": 8
+              }
+            },
+            "replies": [
+              {
+                "type": "placeStone",
+                "position": {
+                  "x": 8,
+                  "y": 6
+                }
+              }
+            ],
+            "next": [
+              {
+                "move": {
+                  "type": "placeStone",
+                  "position": {
+                    "x": 8,
+                    "y": 10
+                  }
+                },
+                "replies": [],
+                "next": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          "white",
+          "white",
+          "white",
+          "black",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          "black",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "black",
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 27,
+      "lastMove": {
+        "x": 9,
+        "y": 1
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白F3で四、黒F2で止める、白F7で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 5,
+            "y": 2
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 5,
+              "y": 1
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 5,
+                "y": 6
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "black",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 10,
+      "lastMove": {
+        "x": 7,
+        "y": 11
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番です。四を続けて3手で勝ってください。",
+    "explanation": "黒G10で四、白G7で止める、黒G12で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 6,
+            "y": 9
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 6,
+              "y": 6
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 6,
+                "y": 11
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "black",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          "black",
+          "black",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "white",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "white",
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 20,
+      "lastMove": {
+        "x": 7,
+        "y": 2
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番です。四を続けて7手で勝ってください。",
+    "explanation": "黒I7で四、白H7で止める、黒L7で四、白M7で止める、黒K8で四、白M6で止める、黒H11で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 8,
+            "y": 6
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 7,
+              "y": 6
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 11,
+                "y": 6
+              }
+            },
+            "replies": [
+              {
+                "type": "placeStone",
+                "position": {
+                  "x": 12,
+                  "y": 6
+                }
+              }
+            ],
+            "next": [
+              {
+                "move": {
+                  "type": "placeStone",
+                  "position": {
+                    "x": 10,
+                    "y": 7
+                  }
+                },
+                "replies": [
+                  {
+                    "type": "placeStone",
+                    "position": {
+                      "x": 12,
+                      "y": 5
+                    }
+                  }
+                ],
+                "next": [
+                  {
+                    "move": {
+                      "type": "placeStone",
+                      "position": {
+                        "x": 7,
+                        "y": 10
+                      }
+                    },
+                    "replies": [],
+                    "next": []
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          null,
+          "black",
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          "white",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 17,
+      "lastMove": {
+        "x": 2,
+        "y": 8
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白J7で四、黒F7で止める、白K7で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 9,
+            "y": 6
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 5,
+              "y": 6
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 10,
+                "y": 6
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "white",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "black",
+          "black",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          "black",
+          "white",
+          "white",
+          "white",
+          "white",
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          "black",
+          "white",
+          "white",
+          "white",
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          "black",
+          "black",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 35,
+      "lastMove": {
+        "x": 1,
+        "y": 6
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白D8で四、黒D5で止める、白B6で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 3,
+            "y": 7
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 3,
+              "y": 4
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 1,
+                "y": 5
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "white",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 13,
+      "lastMove": {
+        "x": 8,
+        "y": 4
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白I10で四、黒F10で止める、白K10で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 8,
+            "y": 9
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 5,
+              "y": 9
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 10,
+                "y": 9
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "black",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          "black",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          "white",
+          "white",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          "white",
+          "white",
+          "black",
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "black",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 22,
+      "lastMove": {
+        "x": 12,
+        "y": 10
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番です。四を続けて3手で勝ってください。",
+    "explanation": "黒N12で四、白N10で止める、黒N15で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 13,
+            "y": 11
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 13,
+              "y": 9
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 13,
+                "y": 14
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "black",
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 19,
+      "lastMove": {
+        "x": 10,
+        "y": 6
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白E6で四、黒H3で止める、白C8で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 4,
+            "y": 5
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 7,
+              "y": 2
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 2,
+                "y": 7
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "black",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          "black",
+          "white",
+          "white",
+          "white",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 14,
+      "lastMove": {
+        "x": 4,
+        "y": 11
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番です。四を続けて3手で勝ってください。",
+    "explanation": "黒E14で四、白A10で止める、黒F15で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 4,
+            "y": 13
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 0,
+              "y": 9
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 5,
+                "y": 14
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          "black",
+          null,
+          "black",
+          null,
+          "white",
+          null,
+          "white"
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          "white",
+          null,
+          "white",
+          null,
+          "white",
+          null,
+          "black",
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "white",
+          "black",
+          "white",
+          null,
+          "black",
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          null,
+          "black",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 29,
+      "lastMove": {
+        "x": 11,
+        "y": 5
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白I9で四、黒F9で止める、白K9で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 8,
+            "y": 8
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 5,
+              "y": 8
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 10,
+                "y": 8
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "black",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          "white",
+          "black",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "black",
+          "white",
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          "white",
+          "white",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          "black",
+          "black",
+          "black",
+          "white",
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 22,
+      "lastMove": {
+        "x": 10,
+        "y": 3
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番です。四を続けて3手で勝ってください。",
+    "explanation": "黒F9で四、白D7で止める、黒I12で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 5,
+            "y": 8
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 3,
+              "y": 6
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 8,
+                "y": 11
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          "white",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 17,
+      "lastMove": {
+        "x": 3,
+        "y": 8
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白H10で四、黒F8で止める、白K13で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 7,
+            "y": 9
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 5,
+              "y": 7
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 10,
+                "y": 12
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "black",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          "white",
+          "black",
+          "black",
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 12,
+      "lastMove": {
+        "x": 9,
+        "y": 10
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番です。四を続けて3手で勝ってください。",
+    "explanation": "黒H8で四、白E5で止める、黒J10で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 7,
+            "y": 7
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 4,
+              "y": 4
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 9,
+                "y": 9
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          "white",
+          "black",
+          "white",
+          "white",
+          "white",
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          "white",
+          "black",
+          "white",
+          "white",
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          "white",
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 23,
+      "lastMove": {
+        "x": 3,
+        "y": 7
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白C8で四、黒C5で止める、白C10で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 2,
+            "y": 7
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 2,
+              "y": 4
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 2,
+                "y": 9
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          "black",
+          "black",
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "white",
+          "white",
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          "white",
+          "white",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          "white",
+          "black",
+          "white",
+          "black",
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "white",
+          "black",
+          "black",
+          "black",
+          "black",
+          "white"
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 27,
+      "lastMove": {
+        "x": 10,
+        "y": 7
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白K6で四、黒I6で止める、白N6で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 10,
+            "y": 5
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 8,
+              "y": 5
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 13,
+                "y": 5
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          "white",
+          "white",
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 13,
+      "lastMove": {
+        "x": 3,
+        "y": 5
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白E6で四、黒E4で止める、白E9で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 4,
+            "y": 5
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 4,
+              "y": 3
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 4,
+                "y": 8
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 9,
+      "lastMove": {
+        "x": 10,
+        "y": 9
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白M3で四、黒N2で止める、白I7で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 12,
+            "y": 2
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 13,
+              "y": 1
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 8,
+                "y": 6
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          null,
+          "black",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          "white",
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          "black",
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          "black",
+          "black",
+          "black",
+          "white",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 23,
+      "lastMove": {
+        "x": 4,
+        "y": 7
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて5手で勝ってください。",
+    "explanation": "白I6で四、黒I4で止める、白K8で四、黒H5で止める、白M10で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 8,
+            "y": 5
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 8,
+              "y": 3
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 10,
+                "y": 7
+              }
+            },
+            "replies": [
+              {
+                "type": "placeStone",
+                "position": {
+                  "x": 7,
+                  "y": 4
+                }
+              }
+            ],
+            "next": [
+              {
+                "move": {
+                  "type": "placeStone",
+                  "position": {
+                    "x": 12,
+                    "y": 9
+                  }
+                },
+                "replies": [],
+                "next": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 17,
+      "lastMove": {
+        "x": 5,
+        "y": 8
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白F4で四、黒F2で止める、白F7で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 5,
+            "y": 3
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 5,
+              "y": 1
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 5,
+                "y": 6
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          "white",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 7,
+      "lastMove": {
+        "x": 6,
+        "y": 10
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白J8で四、黒M5で止める、白H10で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 9,
+            "y": 7
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 12,
+              "y": 4
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 7,
+                "y": 9
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "black",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "black",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          "black",
+          "black",
+          "black",
+          "white",
+          null,
+          null,
+          null
+        ],
+        [
+          "white",
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          "white",
+          "black",
+          null,
+          "black",
+          "black",
+          "white",
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "black",
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          "black",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      ],
+      "moveNumber": 26,
+      "lastMove": {
+        "x": 8,
+        "y": 12
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番です。四を続けて5手で勝ってください。",
+    "explanation": "黒G10で四、白H10で止める、黒G11で四、白G8で止める、黒G13で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 6,
+            "y": 9
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 7,
+              "y": 9
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 6,
+                "y": 10
+              }
+            },
+            "replies": [
+              {
+                "type": "placeStone",
+                "position": {
+                  "x": 6,
+                  "y": 7
+                }
+              }
+            ],
+            "next": [
+              {
+                "move": {
+                  "type": "placeStone",
+                  "position": {
+                    "x": 6,
+                    "y": 12
+                  }
+                },
+                "replies": [],
+                "next": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "black",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          "black",
+          "black",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "black",
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 19,
+      "lastMove": {
+        "x": 8,
+        "y": 6
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白H7で四、黒F5で止める、白K10で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 7,
+            "y": 6
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 5,
+              "y": 4
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 10,
+                "y": 9
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          "black",
+          "white",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          "white",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          "white",
+          "white",
+          "black",
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "black",
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 27,
+      "lastMove": {
+        "x": 13,
+        "y": 11
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて5手で勝ってください。",
+    "explanation": "白L9で四、黒J9で止める、白L8で四、黒L6で止める、白L11で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 11,
+            "y": 8
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 9,
+              "y": 8
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 11,
+                "y": 7
+              }
+            },
+            "replies": [
+              {
+                "type": "placeStone",
+                "position": {
+                  "x": 11,
+                  "y": 5
+                }
+              }
+            ],
+            "next": [
+              {
+                "move": {
+                  "type": "placeStone",
+                  "position": {
+                    "x": 11,
+                    "y": 10
+                  }
+                },
+                "replies": [],
+                "next": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "white",
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "black",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          "black",
+          null,
+          "black",
+          "white",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          "white",
+          null,
+          "black",
+          "black",
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          "white",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 21,
+      "lastMove": {
+        "x": 4,
+        "y": 6
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて5手で勝ってください。",
+    "explanation": "白D3で四、黒C3で止める、白E4で四、黒C2で止める、白H7で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 3,
+            "y": 2
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 2,
+              "y": 2
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 4,
+                "y": 3
+              }
+            },
+            "replies": [
+              {
+                "type": "placeStone",
+                "position": {
+                  "x": 2,
+                  "y": 1
+                }
+              }
+            ],
+            "next": [
+              {
+                "move": {
+                  "type": "placeStone",
+                  "position": {
+                    "x": 7,
+                    "y": 6
+                  }
+                },
+                "replies": [],
+                "next": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "black",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          "black",
+          "black",
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 16,
+      "lastMove": {
+        "x": 2,
+        "y": 8
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番です。四を続けて3手で勝ってください。",
+    "explanation": "黒F9で四、白F7で止める、黒F12で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 5,
+            "y": 8
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 5,
+              "y": 6
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 5,
+                "y": 11
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          "white",
+          "white",
+          "black",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          "black",
+          "black",
+          "black",
+          "white",
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          "black",
+          null,
+          "black",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "white",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 21,
+      "lastMove": {
+        "x": 2,
+        "y": 8
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白G10で四、黒D10で止める、白I10で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 6,
+            "y": 9
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 3,
+              "y": 9
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 8,
+                "y": 9
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          "white",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "white",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "black",
+          null,
+          null,
+          "white",
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 21,
+      "lastMove": {
+        "x": 8,
+        "y": 5
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白G4で四、黒E4で止める、白J4で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 6,
+            "y": 3
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 4,
+              "y": 3
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 9,
+                "y": 3
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "game": "gomoku",
+    "initialState": {
+      "rulesVersion": 1,
+      "forbiddenRules": true,
+      "status": "playing",
+      "turn": "white",
+      "board": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          "black",
+          null,
+          "black",
+          "white",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          "white",
+          "white",
+          "white",
+          "black",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "white",
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "black",
+          null,
+          "black",
+          null,
+          "black",
+          null,
+          null,
+          null,
+          null
+        ],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "moveNumber": 21,
+      "lastMove": {
+        "x": 8,
+        "y": 10
+      },
+      "eliminatedColors": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番です。四を続けて3手で勝ってください。",
+    "explanation": "白K7で四、黒M5で止める、白H10で五。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 10,
+            "y": 6
+          }
+        },
+        "replies": [
+          {
+            "type": "placeStone",
+            "position": {
+              "x": 12,
+              "y": 4
+            }
+          }
+        ],
+        "next": [
+          {
+            "move": {
+              "type": "placeStone",
+              "position": {
+                "x": 7,
+                "y": 9
+              }
+            },
+            "replies": [],
+            "next": []
+          }
+        ]
+      }
+    ]
+  }
+]
