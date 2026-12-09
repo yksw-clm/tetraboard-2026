@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "52bf1c43-1272-4f07-a733-ed8762e10c48",
+  "id": "233e0c8a-032e-418a-9173-bb66fafb5cb0",
   "prevId": "e65aa51d-e0b7-4a02-a447-4b3e21e71f53",
   "tables": {
     "account": {
@@ -1309,7 +1309,21 @@
         }
       },
       "indexes": {},
-      "foreignKeys": {},
+      "foreignKeys": {
+        "daily_puzzle_results_account_id_user_id_fk": {
+          "name": "daily_puzzle_results_account_id_user_id_fk",
+          "tableFrom": "daily_puzzle_results",
+          "tableTo": "user",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {
         "daily_puzzle_results_account_id_number_game_pk": {
           "columns": [

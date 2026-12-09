@@ -317,7 +317,12 @@ test("連続日数は日付が連続する6問の当日完了だけを数える"
   expect(await stillActive.json()).toMatchObject({ record: { streak: 2 } });
   await db.prepare("DELETE FROM daily_puzzles WHERE number=5").run();
   expect((await request("/daily-puzzles/today")).status).toBe(404);
-  expect(await importResults([submission(4, now)])).toEqual({ record: { results: [], streak: 0 } });
+  expect(await importResults([submission(4, now)])).toEqual({ record: { results: [], streak: 2 } });
+  expect(
+    await (await request("/daily-puzzles/2", { headers: account.headers })).json(),
+  ).toMatchObject({ record: { streak: 2 } });
+  await db.prepare("DELETE FROM daily_puzzles WHERE number=4").run();
+  expect(await importResults([submission(3, now)])).toEqual({ record: { results: [], streak: 0 } });
 });
 
 test.each([null, now])(

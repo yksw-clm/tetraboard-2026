@@ -5,7 +5,8 @@ CREATE TABLE `daily_puzzle_results` (
 	`result` text NOT NULL,
 	`finished_at_ms` integer NOT NULL,
 	`on_day` integer NOT NULL,
-	PRIMARY KEY(`account_id`, `number`, `game`)
+	PRIMARY KEY(`account_id`, `number`, `game`),
+	FOREIGN KEY (`account_id`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
 CREATE TABLE `daily_puzzles` (

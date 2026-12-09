@@ -6,6 +6,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { user } from "./auth";
 
 export const dailyPuzzles = sqliteTable(
   "daily_puzzles",
@@ -27,7 +28,9 @@ export const dailyPuzzles = sqliteTable(
 export const dailyPuzzleResults = sqliteTable(
   "daily_puzzle_results",
   {
-    accountId: text("account_id").notNull(),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
     number: integer("number").notNull(),
     game: text("game").notNull(),
     result: text("result", { enum: ["cleared", "gave_up"] }).notNull(),

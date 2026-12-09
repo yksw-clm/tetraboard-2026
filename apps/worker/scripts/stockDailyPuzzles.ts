@@ -1,5 +1,4 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -94,19 +93,6 @@ async function readSources(devSamples: boolean): Promise<StockSources> {
   return sources;
 }
 
-function writeStock(env: DailyPuzzleStockOptions["env"], sql: string) {
-  const root = join(workerDir, ".wrangler");
-  mkdirSync(root, { recursive: true });
-  const directory = mkdtempSync(join(root, "daily-puzzle-stock-"));
-  const file = join(directory, "stock.sql");
-  try {
-    writeFileSync(file, sql);
-    console.log(wrangler(env, "--file", file));
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
-
 async function main() {
   const options = parseDailyPuzzleStockOptions(process.argv.slice(2).filter((arg) => arg !== "--"));
   if (options.env === "development") await import("../../../scripts/verifyDevelopmentConfig");
@@ -116,12 +102,26 @@ async function main() {
   const sources = await readSources(options.devSamples);
   const { days, missingGames } = planDailyPuzzleStock({ ...options, ...stock, sources, today });
   if (days.length) {
-    const sql = dailyPuzzleStockSql(days, nowMs);
+    const statements = dailyPuzzleStockSql(days, nowMs);
     if (options.dryRun) {
       for (const day of days) console.log(`#${day.number} ${day.date}`);
-      console.log(sql);
+      console.log(statements.join("\n"));
     } else {
-      writeStock(options.env, sql);
+      for (const [index, day] of days.entries()) {
+        try {
+          console.log(wrangler(options.env, "--command", statements[index]!));
+          console.log(`補充しました: #${day.number} ${day.date}`);
+        } catch (error) {
+          const completed =
+            days
+              .slice(0, index)
+              .map((item) => `#${item.number} ${item.date}`)
+              .join(", ") || "なし";
+          throw new Error(
+            `補充済み: ${completed}\n補充失敗: #${day.number} ${day.date}\n${String(error)}`,
+          );
+        }
+      }
     }
   }
   if (missingGames.length) console.log(`問題が足りないゲーム: ${missingGames.join(", ")}`);

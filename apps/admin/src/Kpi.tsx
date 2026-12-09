@@ -1,10 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   dailyPuzzleStockResponseSchema,
   kpiQuerySchema,
   kpiReportSchema,
   type EventKpi,
-  type DailyPuzzleStockResponse,
   type KpiQuery,
   type KpiRatio,
 } from "@tetraboard/protocol";
@@ -27,24 +26,22 @@ import {
 } from "./components/ui/table";
 
 const parseKpi = (body: unknown) => kpiReportSchema.parse(body);
+const parseDailyPuzzleStock = (body: unknown) => dailyPuzzleStockResponseSchema.parse(body);
 
 function DailyPuzzleStock() {
-  const [data, setData] = useState<DailyPuzzleStockResponse>();
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetch("/api/admin/daily-puzzles/stock", {
-      credentials: "same-origin",
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) return;
-        const stock = dailyPuzzleStockResponseSchema.safeParse(await response.json());
-        if (stock.success && !controller.signal.aborted) setData(stock.data);
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, []);
+  const { data, error, status, refresh } = useAdminData(
+    "/api/admin/daily-puzzles/stock",
+    parseDailyPuzzleStock,
+  );
+  if (error && status !== 401 && status !== 403)
+    return (
+      <div className="flex items-center gap-3 text-sm" role="alert">
+        <p>デイリーパズルの残り日数を取得できませんでした</p>
+        <Button variant="outline" onClick={refresh}>
+          再試行
+        </Button>
+      </div>
+    );
   if (!data?.enabled) return null;
   const lowStock = data.remainingDays < 7;
   return (

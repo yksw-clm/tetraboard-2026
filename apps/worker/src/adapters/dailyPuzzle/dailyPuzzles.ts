@@ -1,6 +1,7 @@
 import {
   countDailyPuzzleStreak,
   dailyPuzzleDate,
+  dailyPuzzleDayStartMs,
   dailyPuzzleGameIds,
 } from "@tetraboard/daily-puzzle";
 import type {
@@ -63,7 +64,15 @@ export async function readDailyPuzzleRecord(
     .prepare("SELECT number FROM daily_puzzles WHERE date=? LIMIT 1")
     .bind(today)
     .first<number>("number");
-  if (number === undefined && todayNumber === null) return { results: [], streak: 0 };
+  const yesterday = dailyPuzzleDate(dailyPuzzleDayStartMs(today) - 1);
+  const yesterdayNumber =
+    todayNumber === null
+      ? await db
+          .prepare("SELECT number FROM daily_puzzles WHERE date=? LIMIT 1")
+          .bind(yesterday)
+          .first<number>("number")
+      : null;
+  const streakNumber = todayNumber ?? (yesterdayNumber === null ? null : yesterdayNumber + 1);
 
   const [resultRows, finishedRows] = await db.batch([
     db
@@ -73,7 +82,7 @@ export async function readDailyPuzzleRecord(
       .prepare(`SELECT number FROM daily_puzzle_results
           WHERE account_id=? AND number<=? AND on_day=1
           GROUP BY number HAVING COUNT(*)=?`)
-      .bind(accountId, todayNumber, dailyPuzzleGameIds.length),
+      .bind(accountId, streakNumber, dailyPuzzleGameIds.length),
   ]);
   const results = resultRows.results as DailyPuzzleResultInput[];
   const finished = finishedRows.results as { number: number }[];
@@ -84,9 +93,9 @@ export async function readDailyPuzzleRecord(
       return row ? [row] : [];
     }),
     streak:
-      todayNumber === null
+      streakNumber === null
         ? 0
-        : countDailyPuzzleStreak(new Set(finished.map((row) => row.number)), todayNumber),
+        : countDailyPuzzleStreak(new Set(finished.map((row) => row.number)), streakNumber),
   };
 }
 

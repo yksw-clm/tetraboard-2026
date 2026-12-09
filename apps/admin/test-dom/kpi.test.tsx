@@ -149,17 +149,30 @@ test.each([7, 6])(
   },
 );
 
-test.each([200, 403, 503])(
-  "無効か取得失敗 (%i) の場合は残り日数を表示せずKPIを表示する",
-  async (status) => {
-    const view = render(<Kpi />);
-    stockRequest().respond({ enabled: false }, status);
-    mainRequests()[0]!.respond(report());
-    await flush();
-    expect(view.textContent).not.toContain("デイリーパズル");
-    expect(card(view, "完了対局数").textContent).toContain("1,234");
-  },
-);
+test("無効の場合は残り日数を表示せずKPIを表示する", async () => {
+  const view = render(<Kpi />);
+  stockRequest().respond({ enabled: false });
+  mainRequests()[0]!.respond(report());
+  await flush();
+  expect(view.textContent).not.toContain("デイリーパズル");
+  expect(card(view, "完了対局数").textContent).toContain("1,234");
+});
+
+test("残り日数の取得失敗を表示し、KPIを表示したまま再試行できる", async () => {
+  const view = render(<Kpi />);
+  stockRequest().respond({}, 503);
+  mainRequests()[0]!.respond(report());
+  await flush();
+  expect(view.textContent).toContain("デイリーパズルの残り日数を取得できませんでした");
+  expect(card(view, "完了対局数").textContent).toContain("1,234");
+  press(view, "再試行");
+  const retry = requests.filter(({ url }) => url === stockPath).at(-1)!;
+  expect(retry).not.toBe(stockRequest());
+  retry.respond({ enabled: true, remainingDays: 8, lastDate: "2026-12-18" });
+  await flush();
+  expect(view.textContent).toContain("デイリーパズルの残り 8 日");
+  expect(view.textContent).not.toContain("デイリーパズルの残り日数を取得できませんでした");
+});
 
 test("日本時間の今日を含む30日で取得し、実数・割合・分母0・観測中の人数と各表を表示する", async () => {
   setNow();
@@ -574,6 +587,24 @@ function openKpi() {
     </ThemeProvider>,
   );
 }
+
+test.each([401, 403])(
+  "残り日数の取得が %i のとき管理画面の認証エラーを表示する",
+  async (status) => {
+    const view = openKpi();
+    mainRequests()[0]!.respond({ name: "管理者", username: null });
+    await flush();
+    clock.advance(500);
+    await flush();
+    mainRequests()[1]!.respond(report());
+    await flush();
+    expect(card(view, "対局者数").textContent).toContain("567");
+    stockRequest().respond({ message: "ログイン状態を確認してください" }, status);
+    await flush();
+    expect(view.textContent).not.toContain("567");
+    expect(view.textContent).toContain("ログイン状態を確認してください");
+  },
+);
 
 test.each([undefined, "google_reauth_required"] as const)(
   "KPIの表示中に更新が403になったらデータを破棄し、再認証理由に応じて案内する (%s)",

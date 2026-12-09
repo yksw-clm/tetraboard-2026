@@ -25,6 +25,17 @@ export type DailyPuzzleStockOptions = {
 
 const dayMs = 86_400_000;
 
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value).sort(([left], [right]) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    );
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
 export function parseDailyPuzzleStockOptions(args: string[]): DailyPuzzleStockOptions {
   const values = new Map<string, string>();
   const flags = new Set<string>();
@@ -72,7 +83,9 @@ function candidatePuzzles(
   const keys = source.sample ? new Set() : new Set(usedKeys);
   for (const [index, puzzle] of source.puzzles.entries()) {
     const json = JSON.stringify(puzzle);
-    const key = createHash("sha256").update(json).digest("hex");
+    const { game, seat, initialState, solution } = puzzle;
+    const canonical = canonicalJson({ game, seat, initialState, solution });
+    const key = createHash("sha256").update(canonical).digest("hex");
     if (keys.has(key)) continue;
     keys.add(key);
     candidates.push({ puzzle, file: source.file, index, json, key });
@@ -151,13 +164,11 @@ function sqlString(value: string) {
 }
 
 export function dailyPuzzleStockSql(days: readonly StockDay[], createdAtMs: number) {
-  return days
-    .map(({ number, date, puzzles }) => {
-      const rows = puzzles.map(
-        ({ game, json, key }) =>
-          `  (${number}, ${sqlString(date)}, ${sqlString(game)}, ${sqlString(json)}, ${sqlString(key)}, ${createdAtMs})`,
-      );
-      return `INSERT INTO daily_puzzles (number, date, game, puzzle_json, puzzle_key, created_at_ms) VALUES\n${rows.join(",\n")};`;
-    })
-    .join("\n");
+  return days.map(({ number, date, puzzles }) => {
+    const rows = puzzles.map(
+      ({ game, json, key }) =>
+        `  (${number}, ${sqlString(date)}, ${sqlString(game)}, ${sqlString(json)}, ${sqlString(key)}, ${createdAtMs})`,
+    );
+    return `INSERT INTO daily_puzzles (number, date, game, puzzle_json, puzzle_key, created_at_ms) VALUES\n${rows.join(",\n")};`;
+  });
 }

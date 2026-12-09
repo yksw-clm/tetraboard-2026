@@ -35,6 +35,7 @@ function makeSources(count = 15): StockSources {
         puzzles: Array.from({ length: count }, (_, index) => ({
           ...samples[game],
           prompt: `問題 ${index + 1}`,
+          initialState: { ...samples[game].initialState, stockTestIndex: index },
         })),
       },
     ]),
@@ -136,12 +137,52 @@ test("生成したSQLは1文で6問を書き込み、引用符を含む問題を
     const puzzle = { ...shogiPuzzle, prompt: "What's the answer?" };
     sources.shogi = { file: "shogi.json", puzzles: [puzzle] };
     const { days } = plan({ sources, days: 1 });
-    db.exec(dailyPuzzleStockSql(days, 42));
+    const statements = dailyPuzzleStockSql(days, 42);
+    expect(statements).toHaveLength(1);
+    db.exec(statements[0]!);
     expect(db.query("SELECT COUNT(*) AS count FROM daily_puzzles").get()).toEqual({ count: 6 });
     expect(
       db.query("SELECT puzzle_json, created_at_ms FROM daily_puzzles WHERE game='shogi'").get(),
     ).toEqual({ puzzle_json: JSON.stringify(puzzle), created_at_ms: 42 });
   } finally {
     db.close();
+  }
+});
+
+test("問題文や解説とキー順だけが異なる問題は使用済みとして飛ばす", () => {
+  const sources = makeSources();
+  const first = plan({ sources, days: 1 }).days[0]!;
+  const original = sources.shogi!.puzzles[0]!;
+  const reordered = JSON.parse(JSON.stringify(original), (_key, value: unknown) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.entries(value).reverse());
+  }) as typeof original;
+  sources.shogi = {
+    file: "shogi.json",
+    puzzles: [
+      { ...original, explanation: "別の解説", prompt: "別の問題文" },
+      reordered,
+      sources.shogi!.puzzles[1]!,
+    ],
+  };
+  const result = plan({
+    sources,
+    latest: first,
+    startDate: undefined,
+    days: 2,
+    usedKeys: new Set(first.puzzles.map(({ key }) => key)),
+  });
+  expect(result.days).toHaveLength(1);
+  expect(result.days[0]!.puzzles.find(({ game }) => game === "shogi")?.json).toContain("問題 2");
+});
+
+test("複数日のSQLは日ごとに6行のINSERT文を返す", () => {
+  const { days } = plan({ days: 2 });
+  const statements = dailyPuzzleStockSql(days, 42);
+  expect(statements).toHaveLength(2);
+  for (const [index, statement] of statements.entries()) {
+    expect(statement.match(/INSERT INTO/g)).toHaveLength(1);
+    expect(statement.match(/\n  \(/g)).toHaveLength(6);
+    expect(statement).toContain(days[index]!.date);
   }
 });
