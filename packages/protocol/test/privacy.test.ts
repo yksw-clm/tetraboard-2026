@@ -29,5 +29,12 @@ test.each([...publicLegalPages])("$label の掲載文に仮記載や未確認の
   for (const forbidden of ["［", "]", "TODO", "運営統括責任者", "税込", "消費税"]) {
     expect(text).not.toContain(forbidden);
   }
-  if (kind === "commerce") expect(text).not.toContain("初回分はお申し込みのときに");
+  if (kind === "commerce") {
+    expect(text).not.toContain("初回分はお申し込みのときに");
+    expect(text).toContain("クレジットカード（Visa、Mastercard、JCB）");
+  }
+  // 本番 Dashboard で有効と確かめていないブランドは載せない。
+  for (const unconfirmed of ["American Express", "Diners", "Discover"]) {
+    expect(text).not.toContain(unconfirmed);
+  }
 });

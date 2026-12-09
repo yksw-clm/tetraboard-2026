@@ -2,7 +2,7 @@ export const supporterSaleTerms20261211 = {
   price:
     "月額480円（支払総額）。初回も更新時も480円です。12か月続けた場合の支払総額は5,760円です。",
   paymentMethod:
-    "クレジットカード（JCB）。カード情報はStripeの決済画面に入力します。カード発行会社の判断により利用できない場合があります。",
+    "クレジットカード（Visa、Mastercard、JCB）。カード情報はStripeの決済画面に入力します。カード発行会社の判断により利用できない場合があります。",
   browser: "Chrome、Safari、Edge、Firefoxの最新版で、JavaScriptとCookieを有効にしてください。",
   contractStart:
     "初回の料金は、Stripeの決済画面でお申し込みいただき、カードの決済が完了した時に決済します。その時に契約が成立します。必要な本人認証や決済が完了しない間は、契約は成立しません。",
