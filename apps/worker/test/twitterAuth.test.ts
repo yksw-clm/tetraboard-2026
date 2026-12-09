@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { responseCookies } from "../src/adapters/account/authCookies";
 import { sealToken } from "../src/adapters/account/authTokens";
 import { processDeletions } from "../src/flows/accountPurge/processDeletions";
+import { guest } from "./guestAccountsFixtures";
 import {
   authenticateDeletion,
   beginDeletionProviderReauth,
@@ -138,6 +139,27 @@ test("X はメールなしの登録と再ログインそれぞれで users/me �
   expect(await session.json()).toMatchObject({ user: { profileCompleted: false } });
   expect(issuedSession(session)).toBeTruthy();
   expect(oauth.calls.lookup).toBe(2);
+});
+
+test("ゲストが X で登録すると内部 ID と名前を保ったまま登録者になり、users/me は 1 回だけ呼ぶ", async () => {
+  const oauth = mockTwitterHTTP();
+  const anon = await guest();
+  const flow = await beginNormal("twitter", undefined, oauth.bindings, anon.cookie);
+  expectTwitterAuthorization(flow.url, "/api/auth/callback/twitter");
+  const response = await oauthReturn(flow, { code: "fixture-code" }, oauth.bindings);
+  expect(issuedSession(response)).toBeTruthy();
+  const owner = await env.APP_DB.prepare(`SELECT u.id,u.name,u.email,u.emailVerified,u.isAnonymous
+    FROM user u JOIN account a ON a.userId=u.id WHERE a.providerId='twitter' AND a.accountId=?`)
+    .bind(oauth.subject)
+    .first();
+  expect(owner).toEqual({
+    id: anon.id,
+    name: anon.user.name,
+    email: `${oauth.subject}@twitter.placeholder.invalid`,
+    emailVerified: 0,
+    isAnonymous: 0,
+  });
+  expect(oauth.calls).toEqual({ exchange: 1, lookup: 1, revoke: 0 });
 });
 
 test("X の本人情報の取得に失敗したらログインへ戻る", async () => {
