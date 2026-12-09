@@ -3,7 +3,7 @@ import type { RoomEffect } from "./effects";
 import type { RoomOperation } from "./ports";
 import { closeRoom } from "./close";
 import { closeIfNoHumanParticipants, recordDeparture } from "./participants";
-import { applyProgress } from "./progress";
+import { applyProgress, finishPlaying } from "./progress";
 import { removeWaitingPlayer } from "./removeWaitingPlayer";
 import { nextDueRoomDeadline, type DueRoomDeadline } from "./dueDeadline";
 import {
@@ -96,6 +96,13 @@ export function processDeadlines(
   if (!initial) return { room: null, changed: false, notifications: [] };
   const tournament = processTournamentDeadline(op, initial);
   let { room, changed } = tournament;
+  if (room?.status === "playing") {
+    const settled = finishPlaying(op, room, op.now);
+    if (settled !== room) {
+      room = settled ? op.state.saveRoom(settled) : null;
+      changed = true;
+    }
+  }
   if (room) {
     const idle =
       op.game(room).cpu.usesIdleDeadline(room) && room.lastActivityAtMs + roomIdleMs <= op.now;

@@ -6,6 +6,7 @@ import {
   type DeletionReauthenticationStore,
 } from "@tetraboard/context-privacy";
 import { digest } from "../../crypto";
+import { oauthCredentialProvidersSql } from "../../db/oauthCredentialProviders";
 
 export class D1DeletionConfirmation
   implements DeletionChallengeStarter, DeletionReauthenticationStore
@@ -33,7 +34,7 @@ export class D1DeletionConfirmation
   async readProvider(accountId: string) {
     const { results } = await this.db
       .prepare(
-        "SELECT providerId FROM account WHERE userId=? AND providerId IN ('google','discord') AND addedLoginProvider=0 LIMIT 2",
+        `SELECT providerId FROM account WHERE userId=? AND providerId IN (${oauthCredentialProvidersSql}) AND addedLoginProvider=0 LIMIT 2`,
       )
       .bind(accountId)
       .all<{ providerId: DeletionProvider }>();
@@ -123,7 +124,9 @@ export class D1DeletionConfirmation
 
   async readDeletionStatus(receipt: string) {
     const row = await this.db
-      .prepare("SELECT completed_at_ms FROM deleted_accounts WHERE receipt_hash=?")
+      .prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM payment_deletion_handoff p
+        WHERE p.account_id=d.id AND (p.requested_at_ms<>d.requested_at_ms OR p.requested_gen>p.completed_gen))
+        THEN NULL ELSE d.completed_at_ms END AS completed_at_ms FROM deleted_accounts d WHERE d.receipt_hash=?`)
       .bind(await digest(receipt))
       .first<{ completed_at_ms: number | null }>();
     if (!row) return null;

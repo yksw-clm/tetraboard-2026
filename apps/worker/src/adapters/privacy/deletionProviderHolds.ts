@@ -2,6 +2,7 @@ import type { AuthEnv } from "../account/auth";
 import { providerDeletionHash } from "../account/providerDeletionHold";
 import { oauthDatabaseNow } from "../account/providerAuthorizationClock";
 import { acceptedDeletionSql, type DeletionBatch } from "../../db/deletionGuard";
+import { oauthCredentialProvidersSql } from "../../db/oauthCredentialProviders";
 
 export type ProviderSubject = { provider: string; subject: string };
 
@@ -11,7 +12,7 @@ const rememberRelease = `ON CONFLICT(provider,subject_hash) DO UPDATE
 export function readDeletionSubjects(db: D1Database, accountId: string) {
   return db
     .prepare(`SELECT providerId AS provider,accountId AS subject FROM account
-    WHERE userId=? AND providerId IN ('google','discord')`)
+    WHERE userId=? AND providerId IN (${oauthCredentialProvidersSql})`)
     .bind(accountId)
     .all<ProviderSubject>();
 }
@@ -56,7 +57,7 @@ export async function restoreProviderHolds(env: AuthEnv, accountId: string) {
   const { results } =
     await env.APP_DB.prepare(`SELECT a.providerId AS provider,a.accountId AS subject
     FROM account a JOIN deleted_accounts d ON d.id=a.userId
-    WHERE d.id=?1 AND d.completed_at_ms IS NULL AND a.providerId IN ('google','discord') AND a.accountId<>''
+    WHERE d.id=?1 AND d.completed_at_ms IS NULL AND a.providerId IN (${oauthCredentialProvidersSql}) AND a.accountId<>''
       AND (EXISTS(SELECT 1 FROM deletion_revocations r WHERE r.account_id=d.id AND r.provider=a.providerId)
         OR (d.provider=a.providerId AND d.revocation_token IS NOT NULL))
       AND NOT EXISTS(SELECT 1 FROM deletion_provider_holds h WHERE h.account_id=d.id AND h.provider=a.providerId)`)

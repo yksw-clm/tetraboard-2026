@@ -1,23 +1,130 @@
 import { checkAccountPrivacy } from "./accountPrivacy";
 import { accountProfileSchema, accountSessionSchema } from "@tetraboard/protocol";
 import { readGuestRegistration } from "./guestRegistration";
-export async function accountRequest(
+import {
+  accountRequestGeneration,
+  isCurrentAccountRequest,
+  StaleAccountRequestError,
+} from "./accountRequestScope";
+import type { useAccount } from "./useAccount";
+
+export const accountCommunicationError = "通信に失敗しました。もう一度お試しください。";
+
+async function readAccountResponse(
   path: string,
   init?: RequestInit,
   options?: { requireJson?: boolean },
-): Promise<unknown> {
+) {
   const response = await fetch(path, { ...init, credentials: "same-origin", cache: "no-store" });
   const body = (await response.json().catch((error: unknown) => {
     if (response.ok && options?.requireJson) throw error;
     return null;
   })) as { message?: string } | null;
   if (response.status === 401) checkAccountPrivacy();
-  if (!response.ok)
-    throw new Error(body?.message ?? "通信に失敗しました。もう一度お試しください。");
-  return body;
+  if (!response.ok) throw new Error(body?.message ?? accountCommunicationError);
+  return { body, headers: response.headers };
+}
+export async function accountRequest(
+  path: string,
+  init?: RequestInit,
+  options?: { requireJson?: boolean },
+): Promise<unknown> {
+  return (await readAccountResponse(path, init, options)).body;
 }
 export async function readAccount(signal?: AbortSignal) {
   return accountSessionSchema.parse(await accountRequest("/api/account/session", { signal })).user;
+}
+export async function readAccountSession(signal?: AbortSignal) {
+  const { body, headers } = await readAccountResponse("/api/account/session", { signal });
+  const { user } = accountSessionSchema.parse(body);
+  const viewerRef =
+    user && !user.isGuest ? headers.get("X-Supporter-Viewer-Ref") || undefined : undefined;
+  return {
+    user,
+    viewerRef,
+    roomEntryRef: user?.isGuest ? headers.get("X-Room-Entry-Session-Ref") || undefined : viewerRef,
+  };
+}
+export type ReadRoomEntrySession = (
+  assertCurrent: () => void,
+) => ReturnType<typeof readAccountSession>;
+export type RoomEntryAccountScope = {
+  isCurrent: () => boolean;
+  pendingFocus?: () => Promise<unknown> | undefined;
+};
+
+export const accountSessionTimeoutMs = 10_000;
+
+export async function readAccountSessionWithTimeout(controller = new AbortController()) {
+  const { signal } = controller;
+  signal.throwIfAborted();
+  let abort: (() => void) | undefined;
+  const stopped = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+  });
+  const timer = setTimeout(() => controller.abort(), accountSessionTimeoutMs);
+  try {
+    return await Promise.race([readAccountSession(signal), stopped]);
+  } finally {
+    clearTimeout(timer);
+    if (abort) signal.removeEventListener("abort", abort);
+  }
+}
+function roomEntryGenerationScope(): RoomEntryAccountScope {
+  const generation = accountRequestGeneration();
+  return { isCurrent: () => isCurrentAccountRequest(generation) };
+}
+
+export function createRoomEntryScope(
+  account: ReturnType<typeof useAccount>,
+  isEntryActive: () => boolean,
+) {
+  const accountScope = account.roomEntryScope ?? roomEntryGenerationScope;
+  let identity = accountScope();
+  const isCurrent = (target: "entry" | "account" = "entry") =>
+    (target === "account" || isEntryActive()) && identity.isCurrent();
+  const assertCurrent = (target: "entry" | "account" = "entry") => {
+    if (!isCurrent(target)) throw new StaleAccountRequestError();
+  };
+  async function waitForFocus(target: "entry" | "account" = "entry") {
+    while (target === "account" || isEntryActive()) {
+      const pending = identity.pendingFocus?.();
+      if (!pending) break;
+      await pending;
+    }
+  }
+  async function waitCurrent(target: "entry" | "account" = "entry") {
+    await waitForFocus(target);
+    assertCurrent(target);
+  }
+  return {
+    isCurrent,
+    assertCurrent,
+    waitForFocus,
+    waitCurrent,
+    async confirm(readSession?: ReadRoomEntrySession) {
+      if (identity.pendingFocus?.()) await waitForFocus();
+      if (!isCurrent()) return null;
+      if (account.confirmRoomEntry) {
+        try {
+          const session = await account.confirmRoomEntry(isEntryActive, readSession);
+          if (!session || !isEntryActive()) return null;
+          identity = session;
+          await waitForFocus();
+          return isCurrent() ? session : null;
+        } catch (error) {
+          identity = accountScope();
+          throw error;
+        }
+      }
+      const user = readSession ? (await readSession(assertCurrent)).user : await readAccount();
+      if (!isCurrent()) return null;
+      account.update(user);
+      identity = accountScope();
+      return { user };
+    },
+  };
 }
 export async function saveGuestName(name: string, avatarPresetId?: string) {
   return accountProfileSchema.parse(

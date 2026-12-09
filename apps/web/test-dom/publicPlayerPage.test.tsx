@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { createMemoryRouter, NavigationType, RouterProvider } from "react-router";
 import { type GameId, gameCatalog, gameIds } from "@tetraboard/protocol/games";
 import { type MatchSummary } from "@tetraboard/protocol";
@@ -10,7 +10,16 @@ import { PublicPlayerPage } from "../src/features/players/PublicPlayerPage";
 import { startPageMetadata } from "../src/seo/pageMetadata";
 import { match } from "../test/fixtures/matchSummary";
 import { profile as signedIn } from "../test/fixtures/account";
-import { act, clock, flush, press, render, requests } from "./harness";
+import {
+  focusAfterSessionInterval,
+  receiveSessionNotice,
+  act,
+  clock,
+  flush,
+  press,
+  render,
+  requests,
+} from "./harness";
 
 const playerId = "10000000-0000-4000-8000-000000000001";
 const otherId = "20000000-0000-4000-8000-000000000002";
@@ -66,6 +75,7 @@ const session = () => requests.findLast((request) => request.url === "/api/accou
 const ratings = () =>
   requests.filter(({ url }) => url.startsWith("/api/players/") && url.endsWith("/game-ratings"));
 const winRequests = () => requests.filter(({ url }) => url.includes("/tournament-wins"));
+const badgeRequests = () => requests.filter(({ url }) => url.endsWith("/supporter-badge"));
 const games = {
   "four-reversi": { status: "rated", rating: 1620 },
   "four-shogi": { status: "placement", games: 2 },
@@ -140,6 +150,122 @@ function open(initialEntry = pagePath, sameUrlLink = false) {
 
 const backButton = (view: HTMLElement) =>
   [...view.querySelectorAll("main button")].find((button) => button.textContent === "戻る");
+
+afterEach(() => act(() => window.dispatchEvent(new Event("pagehide"))));
+
+test("公開本文のバッジをお気に入りの後ろに置き、更新と失効、別プロフィールの遅着を扱う", async () => {
+  const { view, router } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  const first = badgeRequests()[0]!;
+  expect(first.url).toBe(`/api${pagePath}/supporter-badge`);
+  expect(first.init?.credentials).toBe("omit");
+  first.respond({ months: 0 });
+  await flush();
+  const img = view.querySelector<HTMLImageElement>(
+    'img[src="/assets/badges/supporter-heart.webp"]',
+  )!;
+  expect(img.alt).toBe("");
+  expect(
+    view.querySelector('[aria-label="お気に入りゲーム"]')?.nextElementSibling?.textContent,
+  ).toContain("連続0ヶ月");
+  act(() => img.dispatchEvent(new Event("error")));
+  expect(view.textContent).toContain("連続0ヶ月");
+
+  act(() => clock.advance(50_000));
+  badgeRequests().at(-1)!.respond({ months: 1 });
+  await flush();
+  expect(view.textContent).toContain("連続1ヶ月");
+  act(() => clock.advance(50_000));
+  await flush();
+  const expired = badgeRequests().at(-1)!;
+  act(() => clock.advance(10_000));
+  await flush();
+  expect(view.textContent).not.toContain("連続1ヶ月");
+  expect(expired.init?.signal?.aborted).toBe(true);
+
+  focusAfterSessionInterval();
+  const late = badgeRequests().at(-1)!;
+  await act(async () => {
+    await router.navigate(otherUsernamePath);
+  });
+  profiles().at(-1)!.respond(player("four-reversi", otherId));
+  await flush();
+  late.respond({ months: 123 });
+  badgeRequests().at(-1)!.respond({ months: null });
+  await flush();
+  expect(view.textContent).not.toContain("連続123ヶ月");
+  expect(view.querySelector('img[src="/assets/badges/supporter-heart.webp"]')).toBeNull();
+});
+
+test("公開バッジは復帰の照会とその失敗の間も残り、非公開の応答や履歴からの復元で外れる", async () => {
+  const { view } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  badgeRequests()[0]!.respond({ months: 4 });
+  await flush();
+  const returnToPage = () => {
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    act(() => window.dispatchEvent(new Event("focus")));
+  };
+  const badge = "連続4ヶ月";
+  returnToPage();
+  expect(badgeRequests()).toHaveLength(2);
+  expect(view.textContent).toContain(badge);
+  badgeRequests()[1]!.respond({}, 503);
+  await flush();
+  expect(view.textContent).toContain(badge);
+
+  returnToPage();
+  badgeRequests()[2]!.respond({ months: null });
+  await flush();
+  expect(view.textContent).not.toContain(badge);
+
+  returnToPage();
+  badgeRequests()[3]!.respond({ months: 4 });
+  await flush();
+  expect(view.textContent).toContain(badge);
+  act(() => window.dispatchEvent(new Event("pagehide")));
+  expect(view.textContent).not.toContain(badge);
+  act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+  expect(view.textContent).not.toContain(badge);
+});
+
+test("休止中に直近の確認から60秒過ぎた公開バッジは、応答を待たず復帰時に外す", async () => {
+  const { view } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  badgeRequests()[0]!.respond({ months: 4 });
+  await flush();
+  expect(view.textContent).toContain("連続4ヶ月");
+
+  focusAfterSessionInterval();
+  expect(badgeRequests()).toHaveLength(2);
+  expect(view.textContent).not.toContain("連続4ヶ月");
+});
+
+test.each([undefined, "gold"])(
+  "公開プロフィールは応答に金色の枠がある場合だけ表示する (%s)",
+  async (avatarFrame) => {
+    const { view } = open(usernamePath);
+    session().respond({ user: null });
+    await flush();
+    profiles()[0]!.respond(player("four-reversi"));
+    await flush();
+    clock.advance(0);
+    requests.find((request) => request.url === "/api/avatar-frames")!.respond([{ avatarFrame }]);
+    await flush();
+    expect(
+      view.querySelector('[data-testid="player-avatar"]')?.getAttribute("data-avatar-frame"),
+    ).toBe(avatarFrame ?? null);
+  },
+);
 
 test("公開ゲストの大会優勝はゲーム切替後も同じ件数を使う", async () => {
   const { view } = open();
@@ -482,7 +608,7 @@ test("本人のカード内の名前リンクは再確認中でもマイペー�
   profiles()[0]!.respond(player("four-shogi"));
   await flush();
 
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   act(() => document.querySelector<HTMLAnchorElement>(`a[href^="${usernamePath}?"]`)!.click());
   await flush();
   expect(router.state.location.pathname).toBe(usernamePath);
@@ -543,7 +669,7 @@ test.each([
     histories()[0]!.respond({ matches: [reversiMatch] });
     await flush();
 
-    act(() => window.dispatchEvent(new Event("focus")));
+    focusAfterSessionInterval();
     const replayLink = `a[href="/matches/${reversiMatch.id}"]`;
     expect(view.querySelector("h1")?.textContent).toBe("公開プレイヤー");
     expect(view.querySelector(replayLink)).not.toBeNull();
@@ -555,7 +681,7 @@ test.each([
     expect(histories()).toHaveLength(1);
     expect(ratings()).toHaveLength(1);
 
-    act(() => window.dispatchEvent(new Event("focus")));
+    focusAfterSessionInterval();
     session().respond({ user: { ...signedIn, profileId: playerId } });
     await flush();
     expect(router.state.historyAction).toBe(NavigationType.Replace);
@@ -637,7 +763,10 @@ test("ゲームを切り替えてもヘッダーロゴは標準テーマで、�
   const { view } = open();
   session().respond({ user: null });
   await flush();
-  const logo = view.querySelector('header a[aria-label="TetraBoard ロビー"] .text-brand')!;
+  const logo = view.querySelector(
+    'header a[aria-label="TetraBoard ロビー"] .brand-wordmark-board',
+  )!;
+  expect(logo.classList.contains("bg-brand")).toBe(true);
   const main = view.querySelector("main")!;
   const gameTheme = '[class*="game-theme-"]';
   expect(logo.closest(gameTheme)?.className).toBeUndefined();
@@ -1058,3 +1187,255 @@ test.each(["/users/@ab", "/users/@%2Fabc", "/users/@unknown"])(
     expect(ratings()).toHaveLength(0);
   },
 );
+
+test("公開ヘッダーを再照合し、同じ版の再転送を避けて60秒で表示を止める", async () => {
+  const { view } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  const metadataPath = `/api${pagePath}/header`;
+  const imageUrl = `${metadataPath}/30000000-0000-4000-8000-000000000003`;
+  const metadata = () => requests.filter(({ url }) => url === metadataPath);
+  const files = () => requests.filter(({ url }) => url === imageUrl);
+  const header = () =>
+    view.querySelector<HTMLImageElement>('img[alt="プロフィールのヘッダー画像"]');
+  expect(view.querySelector("h1")?.textContent).toBe("公開プレイヤー");
+  expect(metadata()[0]?.init).toMatchObject({ credentials: "omit", cache: "no-store" });
+  metadata()[0]!.respond({ imageUrl });
+  await flush();
+  files()[0]!.respond("image", 200, { "Content-Type": "image/webp" });
+  await flush();
+  expect(header()?.getAttribute("src")).toStartWith("blob:");
+  expect(header()?.width).toBe(1200);
+  expect(header()?.height).toBe(300);
+
+  clock.advance(45_000);
+  metadata()[1]!.respond({ imageUrl });
+  await flush();
+  expect(header()).not.toBeNull();
+  expect(files()).toHaveLength(1);
+  clock.advance(59_999);
+  expect(header()).not.toBeNull();
+  clock.advance(1);
+  expect(header()).toBeNull();
+  expect(view.querySelector("h1")?.textContent).toBe("公開プレイヤー");
+
+  act(() => window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })));
+  act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+  expect(header()).toBeNull();
+  expect(metadata()[2]!.init.signal?.aborted).toBe(true);
+  metadata()[2]!.respond({ imageUrl });
+  session().respond({ user: null });
+  await flush();
+  metadata()[3]!.respond({}, 404);
+  await flush();
+  expect(header()).toBeNull();
+  expect(files()).toHaveLength(1);
+  expect(view.querySelector("h1")?.textContent).toBe("公開プレイヤー");
+});
+
+test("公開ヘッダーの印はタブ内に持ち、再訪時はプロフィールと公開可否を並行して確かめる", async () => {
+  const path = "/users/@header_player";
+  const owner = { ...player("four-reversi"), username: "header_player" };
+  const { view, router } = open(path);
+  const metadataUrl = `/api${pagePath}/header`;
+  const imageUrl = `${metadataUrl}/30000000-0000-4000-8000-000000000003`;
+  const metadata = () => requests.filter(({ url }) => url === metadataUrl);
+  const files = () => requests.filter(({ url }) => url === imageUrl);
+  const header = () => view.querySelector<HTMLImageElement>('[alt="プロフィールのヘッダー画像"]');
+  const frame = () =>
+    [...view.querySelectorAll('main [aria-hidden="true"]')].find((el) =>
+      el.classList.contains("aspect-[4/1]"),
+    );
+  session().respond({ user: null });
+  await flush();
+  expect(frame()).toBeUndefined();
+  expect(metadata()).toHaveLength(0);
+  profiles()[0]!.respond(owner);
+  await flush();
+  metadata()[0]!.respond({ imageUrl });
+  await flush();
+  files()[0]!.respond("image", 200, { "Content-Type": "image/webp" });
+  await flush();
+  const src = header()?.src;
+  expect(src).toStartWith("blob:");
+  act(() => header()?.dispatchEvent(new Event("load")));
+  expect(localStorage.getItem(`tetraboard:profile-header:${playerId}`)).toBeNull();
+
+  await act(async () => {
+    await router.navigate("/lobby");
+  });
+  await act(async () => {
+    await router.navigate(path);
+  });
+  expect(frame()).toBeDefined();
+  expect(header()).toBeNull();
+  expect(profiles()).toHaveLength(2);
+  expect(metadata()).toHaveLength(2);
+  profiles()[1]!.respond(owner);
+  await flush();
+  expect(header()?.src).toBe(src);
+  expect(frame()).toBeUndefined();
+  expect(files()).toHaveLength(1);
+  metadata()[1]!.respond({ imageUrl: null });
+  await flush();
+  expect(header()).toBeNull();
+  expect(frame()).toBeUndefined();
+
+  await act(async () => {
+    await router.navigate("/lobby");
+  });
+  await act(async () => {
+    await router.navigate(path);
+  });
+  expect(frame()).toBeUndefined();
+  expect(metadata()).toHaveLength(2);
+});
+
+test("再訪で同じ名前が別のプロフィールを指すときは前の画像を出さない", async () => {
+  const path = "/users/@header_player";
+  const owner = { ...player("four-reversi"), username: "header_player" };
+  const next = { ...player("four-reversi", otherId), username: "header_player" };
+  const { view, router } = open(path);
+  const metadataUrl = `/api${pagePath}/header`;
+  const imageUrl = `${metadataUrl}/30000000-0000-4000-8000-000000000003`;
+  const metadata = () => requests.filter(({ url }) => url === metadataUrl);
+  const otherMetadata = () => requests.filter(({ url }) => url === `/api${otherPath}/header`);
+  const header = () => view.querySelector<HTMLImageElement>('[alt="プロフィールのヘッダー画像"]');
+  const frame = () =>
+    [...view.querySelectorAll('main [aria-hidden="true"]')].find((el) =>
+      el.classList.contains("aspect-[4/1]"),
+    );
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(owner);
+  await flush();
+  metadata()[0]!.respond({ imageUrl });
+  await flush();
+  requests
+    .find(({ url }) => url === imageUrl)!
+    .respond("image", 200, { "Content-Type": "image/webp" });
+  await flush();
+  act(() => header()?.dispatchEvent(new Event("load")));
+
+  await act(async () => {
+    await router.navigate("/lobby");
+  });
+  await act(async () => {
+    await router.navigate(path);
+  });
+  await flush();
+  expect(frame()).toBeDefined();
+  profiles()[1]!.respond(next);
+  await flush();
+  expect(header()).toBeNull();
+  expect(frame()).toBeUndefined();
+  expect(otherMetadata()).toHaveLength(1);
+});
+
+test("公開プロフィールが切り替わると前の画像の遅着を破棄する", async () => {
+  const { view, router } = open(usernamePath);
+  session().respond({ user: null });
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  const previousMeta = `/api${pagePath}/header`;
+  const previousImage = `${previousMeta}/30000000-0000-4000-8000-000000000003`;
+  requests.find(({ url }) => url === previousMeta)!.respond({ imageUrl: previousImage });
+  await flush();
+  const oldFile = requests.find(({ url }) => url === previousImage)!;
+
+  await act(async () => {
+    await router.navigate(otherUsernamePath);
+  });
+  profiles()
+    .at(-1)!
+    .respond({ ...player("four-reversi", otherId), name: "移動先のプレイヤー" });
+  await flush();
+  expect(oldFile.init.signal?.aborted).toBe(true);
+  oldFile.respond("stale image", 200, { "Content-Type": "image/webp" });
+  requests.find(({ url }) => url === `/api${otherPath}/header`)!.respond({ imageUrl: null });
+  await flush();
+  expect(view.querySelector('img[alt="プロフィールのヘッダー画像"]')).toBeNull();
+  expect(view.querySelector("h1")?.textContent).toBe("移動先のプレイヤー");
+});
+
+test("公開プロフィールの履歴復元と別タブの知らせによる本人の再確認を区別する", async () => {
+  const { view } = open(usernamePath);
+  const user = { ...signedIn, profileId: viewerId };
+  const viewer = { "X-Supporter-Viewer-Ref": "abcdefghijklmnopqrstuv" };
+  const metadataPath = `/api${pagePath}/header`;
+  const imageUrl = `${metadataPath}/30000000-0000-4000-8000-000000000003`;
+  const metadata = () => requests.filter(({ url }) => url === metadataPath);
+  const images = () => requests.filter(({ url }) => url === imageUrl);
+  const image = () => view.querySelector<HTMLImageElement>('[alt="プロフィールのヘッダー画像"]');
+  async function confirmImage() {
+    metadata().at(-1)!.respond({ imageUrl });
+    await flush();
+    images().at(-1)!.respond("saved", 200, { "Content-Type": "image/webp" });
+    await flush();
+    expect(image()?.src).toStartWith("blob:");
+  }
+
+  session().respond({ user }, 200, viewer);
+  await flush();
+  profiles()[0]!.respond(player("four-reversi"));
+  await flush();
+  await confirmImage();
+  const original = image()?.src;
+
+  receiveSessionNotice(null);
+  expect(image()?.src).toBe(original);
+  expect(metadata()).toHaveLength(1);
+  session().respond({ user }, 200, viewer);
+  await flush();
+  metadata()[1]!.respond({ imageUrl });
+  await flush();
+  expect(images()).toHaveLength(1);
+  expect(image()?.src).toBe(original);
+
+  act(() => window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })));
+  expect(image()).toBeNull();
+  act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+  expect(image()).toBeNull();
+  expect(metadata()).toHaveLength(2);
+  session().respond({ user }, 200, viewer);
+  await flush();
+  await confirmImage();
+  expect(images()).toHaveLength(2);
+  const restored = image()?.src;
+  expect(restored).not.toBe(original);
+
+  clock.advance(11_000);
+  receiveSessionNotice(null);
+  session().respond({ user }, 200, viewer);
+  await flush();
+  metadata()[3]!.respond({ imageUrl });
+  await flush();
+  clock.advance(11_000);
+  receiveSessionNotice(null);
+  expect(image()?.src).toBe(restored);
+  expect(metadata()).toHaveLength(4);
+  session().respond({ user }, 200, { "X-Supporter-Viewer-Ref": "ABCDEFGHIJKLMNOPQRSTUV" });
+  await flush();
+  expect(image()).toBeNull();
+  await confirmImage();
+  expect(images()).toHaveLength(3);
+
+  const replacement = { "X-Supporter-Viewer-Ref": "ABCDEFGHIJKLMNOPQRSTUV" };
+  const confirmedSrc = image()?.src;
+  receiveSessionNotice(null);
+  const firstFocus = session();
+  clock.advance(5_000);
+  receiveSessionNotice(crypto.randomUUID());
+  expect(firstFocus.init.signal?.aborted).toBe(true);
+  expect(image()?.src).toBe(confirmedSrc);
+  clock.advance(5_000);
+  expect(image()).toBeNull();
+  session().respond({ user }, 200, replacement);
+  await flush();
+  expect(image()).toBeNull();
+  await confirmImage();
+  expect(images()).toHaveLength(4);
+});

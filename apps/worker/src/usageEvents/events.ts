@@ -1,4 +1,5 @@
 import type { MatchKind, RegistrationEntry } from "@tetraboard/protocol";
+import type { FunnelEventInput } from "@tetraboard/protocol/funnel-events";
 
 type Common = {
   isTest: boolean;
@@ -66,11 +67,82 @@ export type UsageEvent = Common &
       }
     | { name: "board_preview_viewed" }
     | { name: "client_error"; page: string; kind: string; message: string }
+    | FunnelEventInput
+    | { name: "guest_created" }
+    | {
+        name: "room_closed_unstarted";
+        roomInstanceId: string;
+        waitingMs: number;
+        cpus: number;
+      }
   );
 
 export type UsageDataPoint = { indexes: string[]; blobs: string[]; doubles: number[] };
 const flag = (value: boolean) => (value ? "1" : "0");
 const truncate = (value: string, length: number) => Array.from(value).slice(0, length).join("");
+
+type FunnelEvent = Extract<
+  UsageEvent,
+  { name: FunnelEventInput["name"] | "guest_created" | "room_closed_unstarted" }
+>;
+type EventFields = {
+  id?: string | null;
+  details: (string | null | undefined)[];
+  doubles: number[];
+};
+
+function toDataPoint(event: UsageEvent, { id, details, doubles }: EventFields): UsageDataPoint {
+  return {
+    indexes: [event.name],
+    blobs: [
+      event.name,
+      flag(event.isTest),
+      event.game,
+      event.browserId,
+      event.accountId,
+      id,
+      ...details,
+    ].map((value) => truncate(value ?? "", 256)),
+    doubles,
+  };
+}
+
+// 最初の1局までの段階のイベント。ブラウザ内の対局を足すときもここに並べます。
+function funnelFields(event: FunnelEvent): EventFields {
+  switch (event.name) {
+    case "page_viewed":
+      return { details: [event.page], doubles: [] };
+    case "entry_opened":
+    case "entry_submitted":
+      return { details: [event.intent], doubles: [] };
+    case "room_created":
+      return { id: event.roomInstanceId, details: [event.intent], doubles: [event.cpus] };
+    case "room_joined":
+      return { id: event.roomInstanceId, details: [event.intent], doubles: [] };
+    case "entry_failed":
+      return { details: [event.intent, event.reason], doubles: [] };
+    case "guest_created":
+      return { details: [], doubles: [] };
+    case "room_closed_unstarted":
+      return {
+        id: event.roomInstanceId,
+        details: [],
+        doubles: [event.waitingMs, event.cpus],
+      };
+    case "local_cpu_match_started":
+      return {
+        id: event.localMatchId,
+        details: [event.entry, event.mode],
+        doubles: [event.cpuLevel, event.cpus],
+      };
+    case "local_cpu_match_ended":
+      return {
+        id: event.localMatchId,
+        details: [event.result, event.reason],
+        doubles: [event.cpuLevel, event.rank ?? 0, event.moveCount, event.durationMs],
+      };
+  }
+}
 
 export function usageDataPoint(event: UsageEvent): UsageDataPoint {
   let details: (string | null | undefined)[];
@@ -117,18 +189,8 @@ export function usageDataPoint(event: UsageEvent): UsageDataPoint {
     case "client_error":
       details = [event.page, event.kind, truncate(event.message, 200)];
       break;
+    default:
+      return toDataPoint(event, funnelFields(event));
   }
-  return {
-    indexes: [event.name],
-    blobs: [
-      event.name,
-      flag(event.isTest),
-      event.game,
-      event.browserId,
-      event.accountId,
-      id,
-      ...details,
-    ].map((value) => truncate(value ?? "", 256)),
-    doubles,
-  };
+  return toDataPoint(event, { id, details, doubles });
 }

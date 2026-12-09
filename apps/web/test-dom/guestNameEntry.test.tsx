@@ -41,7 +41,6 @@ test("両ゲームの参加ダイアログで保存名を編集でき、作成�
   for (const game of games) {
     for (const entry of [
       { intent: "create" },
-      { intent: "quick" },
       { intent: "join" },
       { intent: "join", selectedRoomId: "12345" },
     ] as const) {
@@ -61,8 +60,6 @@ test("両ゲームの参加ダイアログで保存名を編集でき、作成�
             onNameChange={h.setName}
             onRoomCodeChange={h.setRoomCode}
             onModeChange={h.setMode}
-            cpuLevel={h.cpuLevel}
-            onCpuLevelChange={h.setCpuLevel}
             onSubmit={() => {}}
             onClose={() => {}}
           />
@@ -76,7 +73,7 @@ test("両ゲームの参加ダイアログで保存名を編集でき、作成�
       const roomName = [...document.querySelectorAll("input")].find(
         (input) => input.labels?.[0]?.textContent === "ルーム名",
       );
-      const editedRoomName = entry.intent === "quick" ? "" : "招待用";
+      const editedRoomName = "招待用";
       expect(input.value).toBe("保存名");
       if (entry.intent === "join") {
         expect(roomName).toBeUndefined();
@@ -131,11 +128,10 @@ test("両ゲームの招待・ルーム内参加に保存名を表示し、編�
   }
 });
 
-test("ゲストの作成・すぐ遊ぶ・番号／一覧参加の成功後だけ送信名を保存し別ゲームで復元する", async () => {
+test("ゲストの作成・番号／一覧参加の成功後だけ送信名を保存し別ゲームで復元する", async () => {
   for (const game of games) {
     for (const entry of [
       { intent: "create" },
-      { intent: "quick" },
       { intent: "join" },
       { intent: "join", selectedRoomId: "12345" },
     ] as const) {

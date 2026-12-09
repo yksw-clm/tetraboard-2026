@@ -1,9 +1,11 @@
-import { legalDocuments, legalVersion } from "@tetraboard/protocol/privacy";
+import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
+import { legalDocuments, legalDocumentSignature, legalVersion } from "@tetraboard/protocol/privacy";
 import { env } from "cloudflare:workers";
 import { expect, test } from "vitest";
-import worker from "../src/worker";
 import { accountFixture, origin } from "./accountFixtures";
 import { request } from "./privacyFixtures";
+import { assetFixture, visitMetaTag } from "./publicAssetFixtures";
+import { renderLegalDocumentHtml } from "../src/routes/legalHtml";
 
 for (const game of [
   "four-reversi",
@@ -54,35 +56,58 @@ for (const game of [
   });
 }
 
-test("ポリシーと規約は初回HTMLとHEADで未認証にも提供する", async () => {
-  const assets = {
-    fetch: async () =>
-      new Response(
-        '<html><head><title>TetraBoard</title></head><body><div id="root"></div></body></html>',
-      ),
-  } as unknown as Fetcher;
-  for (const kind of ["privacy", "terms"] as const) {
-    const response = await worker.fetch(
-      new Request(`${origin}/${kind}`),
-      { ...env, ASSETS: assets },
-      { waitUntil: () => {} } as unknown as ExecutionContext,
-    );
+test.each(publicLegalPages)(
+  "$path は未認証で文書の初回HTMLとHEADを返す",
+  async ({ kind, path }) => {
+    const assets = assetFixture();
+    const response = await assets.fetch(path, { headers: { "User-Agent": "Mozilla/5.0" } });
     expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, follow");
+    expect(response.headers.get("Set-Cookie")).toBeNull();
     const html = await response.text();
-    expect(html).toContain(`<title>${legalDocuments[kind].title} | TetraBoard</title>`);
-    for (const [title, text] of legalDocuments[kind].sections) {
-      expect(html).toContain(title);
-      expect(html).toContain(text);
-    }
-    expect(html).toContain("support@tetraboard.net");
-    expect(html).toContain(`文書版・改定日：${kind === "privacy" ? "2026-12-02" : "2026-11-26"}`);
-    const head = await worker.fetch(
-      new Request(`${origin}/${kind}`, { method: "HEAD" }),
-      { ...env, ASSETS: assets },
-      { waitUntil: () => {} } as unknown as ExecutionContext,
+    const { title, sections } = legalDocuments[kind];
+    expect(html).toContain(`<title>${title} | TetraBoard</title>`);
+    const signature = legalDocumentSignature(kind);
+    expect(html).toContain(`<h1>${title}</h1><p>${signature}</p>`);
+    expect(html).not.toContain("サポーター");
+    expect(html).not.toContain("/commerce-disclosure");
+    expect(html.match(/<section>.*?<\/section>/g)).toEqual(
+      sections.map(
+        ([heading, body, link]) =>
+          `<section><h2>${heading}</h2><p>${body}</p>${link ? `<p><a href="${link.href}">${link.label}</a></p>` : ""}</section>`,
+      ),
     );
-    expect(await head.text()).toBe("");
-  }
+    const legalLinks = publicLegalPages.map(({ path, label }) => `<a href="${path}">${label}</a>`);
+    expect(html).toContain(`<nav>${legalLinks.join(" ")} <a href="/">ロビーへ</a></nav>`);
+    expect(html).toContain(
+      '<p><a href="mailto:support@tetraboard.net">support@tetraboard.net</a></p><nav>',
+    );
+    expect(html).not.toContain(visitMetaTag);
+    const head = await assets.fetch(path, { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect([...head.headers]).toEqual([...response.headers]);
+    expect(head.body).toBeNull();
+  },
+);
+
+test("法的ページの題名・署名行・本文・リンクの特殊文字をHTMLでエスケープする", () => {
+  const html = renderLegalDocumentHtml(
+    '<html><head><title>元の題名</title></head><body><div id="root"></div></body></html>',
+    {
+      title: '題名 & < "',
+      sections: [['見出し & < "', '本文 & < "', { href: '/test?a=1&b=<"', label: 'リンク & < "' }]],
+    },
+    '署名行 & < "',
+  );
+
+  expect(html).toContain("<title>題名 &amp; &lt; &quot; | TetraBoard</title>");
+  expect(html).toContain("<h1>題名 &amp; &lt; &quot;</h1><p>署名行 &amp; &lt; &quot;</p>");
+  expect(html).toContain(
+    "<section><h2>見出し &amp; &lt; &quot;</h2><p>本文 &amp; &lt; &quot;</p>" +
+      '<p><a href="/test?a=1&amp;b=&lt;&quot;">リンク &amp; &lt; &quot;</a></p></section>',
+  );
 });
 
 test("登録者の版別同意は本人とOriginを確認し、再確認まで参加を拒否する", async () => {
@@ -119,7 +144,7 @@ test("登録者の版別同意は本人とOriginを確認し、再確認まで�
   ).toBe(400);
   for (const consent of [
     { version: "2026-11-26", accepted: false },
-    { version: "2026-12-02", accepted: true },
+    { version: legalDocuments.privacy.version, accepted: true },
   ]) {
     const response = await request("/account/legal", {
       method: "POST",

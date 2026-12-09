@@ -42,9 +42,18 @@ test("許可 ID でも Google で発行したセッションだけが管理画�
   );
   expect(discordLogin).not.toBe("");
   const google = createOAuthProfile("google");
-  const source = await beginLink("google", discordLogin);
-  const next = readNextLink(await oauth.callback(source, admin.profile), source);
-  expectLinkResult(await oauth.callback(next, google), "linked");
+  const source = await beginLink("google", discordLogin, panel.bindings);
+  expect(source.url.href).toMatch(/^https:\/\/discord\.com\/api\/oauth2\/authorize\?/);
+  const next = readNextLink(
+    await oauth.callback(source, admin.profile, { bindings: panel.bindings }),
+    source,
+  );
+  expect(next.url.href).toMatch(/^https:\/\/accounts\.google\.com\/o\/oauth2\/v2\/auth\?/);
+  expectLinkResult(
+    await oauth.callback(next, google, { bindings: panel.bindings }),
+    "linked",
+    next,
+  );
 
   for (const cookie of [admin.cookie, discordLogin]) {
     const page = await panel.get("/admin/kpi", cookie);
@@ -94,6 +103,19 @@ test("許可 ID でも Google で発行したセッションだけが管理画�
   expect(await (await panel.get("/api/admin/session", otherCookie)).json()).toEqual({
     message: "管理画面を利用する権限がありません。",
   });
+});
+
+test("管理者が Discord を追加するときは Discord の認可から始める", async () => {
+  const oauth = await mockProviderHTTP();
+  const admin = await registeredFixture("google");
+  const { bindings } = localAdmin(admin.id);
+  const flow = await beginLink("discord", admin.cookie, bindings);
+  expect(flow.url.href).toMatch(/^https:\/\/discord\.com\/api\/oauth2\/authorize\?/);
+  expectLinkResult(
+    await oauth.callback(flow, createOAuthProfile("discord"), { bindings }),
+    "linked",
+    flow,
+  );
 });
 
 test("ログイン方法の記録が D1 で失敗すると一般セッションとしてだけ使える", async () => {

@@ -8,13 +8,14 @@ import { useSocialSignIn } from "./useSocialSignIn";
 import { SocialSignInButtons } from "./SocialSignInButtons";
 import { guestStorageNotice } from "./guestStorageNotice";
 import { clearGuestRegistration, readGuestRegistration } from "./guestRegistration";
-import { clearRegistrationReturn } from "./registrationReturn";
+import { clearRegistrationReturn, readRegistrationReturn } from "./registrationReturn";
+import { consumeSupporterSetupReturn } from "./supporterCheckoutReturn";
 
 export function GuestAccountControls() {
   const signIn = useSocialSignIn("guest-account");
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted">{guestStorageNotice}</p>
+      <p className="text-sm text-muted">{guestStorageNotice()}</p>
       <SocialSignInButtons
         onSignIn={(provider) => void signIn.start(provider)}
         busy={signIn.busy}
@@ -93,7 +94,14 @@ export function GuestMergeConfirmation() {
     setBusy(true);
     setMessage(null);
     try {
+      const checking = account.waitForSession?.(account.generation);
+      if (checking && !(await checking)) return;
       await accountRequest("/api/account/guest-merge", { method: merge ? "POST" : "DELETE" });
+      const supporterSetupDeclined =
+        !merge &&
+        Boolean(consumeSupporterSetupReturn()) &&
+        readRegistrationReturn()?.path === "/supporter";
+      if (supporterSetupDeclined) clearRegistrationReturn();
       setPending(null);
       const params = new URLSearchParams(location.search);
       params.delete("guestMerge");
@@ -106,7 +114,11 @@ export function GuestMergeConfirmation() {
         clearRegistrationReturn();
         window.location.replace(path);
       } else if (merge) window.location.replace(path);
-      else await navigate(path, { replace: true });
+      else
+        await navigate(path, {
+          replace: true,
+          state: supporterSetupDeclined ? { supporterSetupDeclined } : undefined,
+        });
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "引き継ぎできませんでした。");
     } finally {

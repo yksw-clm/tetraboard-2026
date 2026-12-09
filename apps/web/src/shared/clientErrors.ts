@@ -1,27 +1,10 @@
+import { usagePageType } from "@tetraboard/protocol/funnel-events";
 const started = new WeakSet<Window>();
 const reporters = new WeakMap<Window, (kind: string, message: string) => void>();
 
 export function reportClientError(kind: string, message: string, target: Window = window): void {
   startClientErrors(target);
   reporters.get(target)?.(kind, message);
-}
-
-function pageType(path: string): string {
-  return path === "/"
-    ? "general-lobby"
-    : path.startsWith("/games/")
-      ? "lobby"
-      : path.startsWith("/rooms/")
-        ? "room"
-        : path.startsWith("/account/matches/") || path.startsWith("/matches/")
-          ? "replay"
-          : path === "/account/setup"
-            ? "setup"
-            : path === "/login"
-              ? "login"
-              : path === "/account"
-                ? "account"
-                : "other";
 }
 
 function sanitizeMessage(message: string): string {
@@ -48,7 +31,7 @@ export function startClientErrors(target: Window = window): void {
       if (sentAt.length >= 10) return;
       seen.add(key);
       sentAt.push(now);
-      const body = JSON.stringify({ page: pageType(target.location.pathname), kind, message });
+      const body = JSON.stringify({ page: usagePageType(target.location.pathname), kind, message });
       if (typeof target.navigator.sendBeacon === "function") {
         target.navigator.sendBeacon(
           "/api/client-errors",

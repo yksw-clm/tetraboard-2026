@@ -10,6 +10,7 @@ import {
   submitDeletion,
 } from "./loginProviderDeletionFixtures";
 import {
+  beginLegacyLink,
   beginLink,
   beginNormal,
   createOAuthProfile,
@@ -19,7 +20,6 @@ import {
   linkPost,
   listProviders,
   mockProviderHTTP,
-  readNextLink,
   registeredFixture,
   rowCount,
 } from "./loginProviderFixtures";
@@ -35,9 +35,8 @@ test("停止中は追加の開始と開始済みの両段階を拒否し、正�
   const oauth = await mockProviderHTTP();
   const user = await registeredFixture("google");
   const target = createOAuthProfile("discord");
-  const atOriginal = await beginLink("discord", user.cookie);
-  const begin = await beginLink("discord", user.cookie);
-  const atTarget = readNextLink(await oauth.callback(begin, user.profile), begin);
+  const atOriginal = await beginLegacyLink(user, "discord");
+  const atTarget = await beginLink("discord", user.cookie);
 
   const statesBefore = await rowCount("login_provider_links");
   const response = await linkPost({ provider: "discord" }, user.cookie, paused());
@@ -61,11 +60,7 @@ test("停止中は追加の開始と開始済みの両段階を拒否し、正�
 
   const enabled = { ...env, LOGIN_PROVIDER_LINKING_ENABLED: "true" };
   const restarted = await beginLink("discord", user.cookie, enabled);
-  const next = readNextLink(
-    await oauth.callback(restarted, user.profile, { bindings: enabled }),
-    restarted,
-  );
-  expectLinkResult(await oauth.callback(next, target, { bindings: enabled }), "linked");
+  expectLinkResult(await oauth.callback(restarted, target, { bindings: enabled }), "linked");
   expect(await credentialOwner(target)).toBe(user.id);
 });
 

@@ -39,6 +39,7 @@ export function LobbyChat({ tournament }: { tournament: TournamentChatOptions })
   const page = useLobbyChat(
     account.user?.profileId ?? account.user?.username ?? null,
     tournament.id,
+    () => account.waitForSession?.(account.generation),
   );
   const messages = page.messages;
   const needsGuest = !getRoomEntryProfile(account.user);
@@ -190,6 +191,11 @@ export function LobbyChat({ tournament }: { tournament: TournamentChatOptions })
                 >
                   <AppAvatar
                     src={message.avatarUrl}
+                    frameTarget={{
+                      source: "chat",
+                      messageId: message.id,
+                      tournamentId: tournament.id,
+                    }}
                     label={`${message.senderName}のアイコン`}
                     className="size-5 [&_svg]:size-3"
                   />

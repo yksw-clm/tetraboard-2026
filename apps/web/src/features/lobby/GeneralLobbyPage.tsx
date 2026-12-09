@@ -1,9 +1,11 @@
 import { matchmakingPath } from "../matchmaking/paths";
 
-import { useState, useSyncExternalStore } from "react";
+import { Suspense, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router";
 import type { LobbyRoomCard } from "@tetraboard/protocol/general-lobby";
 import { AppHeader } from "../../shared/ui/AppHeader";
+import { BrandMark } from "../../shared/ui/BrandMark";
+import { BrandWordmark } from "../../shared/ui/BrandWordmark";
 import { appPageWidthClasses } from "../../shared/ui/pageLayout";
 import { AccountMenu } from "../account/AccountMenu";
 import { useAccount } from "../account/useAccount";
@@ -14,7 +16,8 @@ import { AppDialog } from "../../shared/ui/AppDialog";
 import { GeneralLobbyRooms } from "./GeneralLobbyRooms";
 import { useGeneralLobbyRooms } from "./useGeneralLobbyRooms";
 import { useRoomEntry } from "./useRoomEntry";
-import { RoomEntryDialog } from "./RoomEntryDialog";
+import { RoomEntryDialog, preloadRoomEntryDialog } from "./lobbyDialogs";
+import { useIdlePreload } from "../../shared/ui/preloadableComponent";
 import { RecentMatches } from "../matches/RecentMatches";
 import { TournamentList } from "../tournaments/TournamentList";
 import { ActiveTournamentNotice } from "../tournaments/ActiveTournamentNotice";
@@ -39,6 +42,7 @@ export function GeneralLobbyPage() {
   const [selected, setSelected] = useState<LobbyRoomCard | null>(null);
   const entry = useRoomEntry(selected?.game);
   const [selectingGame, setSelectingGame] = useState(false);
+  useIdlePreload(preloadRoomEntryDialog);
   const mobile = useSyncExternalStore(subscribeToMobile, isMobile, isServerMobile);
   const ratings = useLobbyGameRatings();
   const ratingsFailed =
@@ -81,16 +85,10 @@ export function GeneralLobbyPage() {
               aria-hidden="true"
               className="grid size-14 shrink-0 place-items-center rounded-panel border border-solid border-line bg-white shadow-panel [@media(max-width:767px)]:size-11"
             >
-              <img
-                src="/favicon.ico"
-                width="42"
-                height="42"
-                alt=""
-                className="block [@media(max-width:767px)]:size-8"
-              />
+              <BrandMark size={42} className="block [@media(max-width:767px)]:size-8" />
             </span>
-            <h1 className="text-[36px] leading-[1.35] tracking-[0.02em] [@media(max-width:767px)]:text-[27px]">
-              Tetra<span className="text-brand">Board</span>
+            <h1 aria-label="TetraBoard" className="flex">
+              <BrandWordmark className="h-7 [@media(max-width:767px)]:h-[21px]" />
             </h1>
           </div>
           <p className="text-sm text-muted">
@@ -149,24 +147,31 @@ export function GeneralLobbyPage() {
         </AppDialog>
       )}
       {selected && (
-        <RoomEntryDialog
-          game={selected.game}
-          theme={gameThemes[selected.game]}
-          intent="join"
-          selectedRoomId={selected.id}
-          {...entry}
-          busy={entry.isSubmitting !== null}
-          unavailable={account.loading || Boolean(account.error)}
-          onNameChange={entry.setName}
-          onRoomCodeChange={entry.setRoomCode}
-          onModeChange={entry.setMode}
-          onCpuLevelChange={entry.setCpuLevel}
-          onTimeControlChange={entry.setTimeControl}
-          onClose={() => setSelected(null)}
-          onSubmit={(avatarPresetId) =>
-            void entry.submitRoom("join", selected.id, selected.instanceId, avatarPresetId)
+        <Suspense
+          fallback={
+            <span role="status" className="sr-only">
+              画面を読み込んでいます…
+            </span>
           }
-        />
+        >
+          <RoomEntryDialog
+            game={selected.game}
+            theme={gameThemes[selected.game]}
+            intent="join"
+            selectedRoomId={selected.id}
+            {...entry}
+            busy={entry.isSubmitting !== null}
+            unavailable={account.loading || Boolean(account.error)}
+            onNameChange={entry.setName}
+            onRoomCodeChange={entry.setRoomCode}
+            onModeChange={entry.setMode}
+            onTimeControlChange={entry.setTimeControl}
+            onClose={() => setSelected(null)}
+            onSubmit={(avatarPresetId) =>
+              void entry.submitRoom("join", selected.id, selected.instanceId, avatarPresetId)
+            }
+          />
+        </Suspense>
       )}
     </div>
   );

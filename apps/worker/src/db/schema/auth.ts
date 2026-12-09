@@ -9,6 +9,7 @@ import {
   unique,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { oauthCredentialProvidersSql } from "../oauthCredentialProviders";
 
 export const user = sqliteTable(
   "user",
@@ -77,6 +78,10 @@ export const account = sqliteTable(
     index("account_userId_idx").on(t.userId),
     uniqueIndex("account_provider_identity_idx").on(t.providerId, t.accountId),
     uniqueIndex("account_user_login_provider_idx")
+      .on(t.userId, t.providerId)
+      .where(sql.raw(`"providerId" IN (${oauthCredentialProvidersSql})`)),
+    // D1 を先に更新する間、旧 Worker の UPSERT には 0065 と同じ条件の索引が必要です。
+    uniqueIndex("account_user_login_provider_legacy_idx")
       .on(t.userId, t.providerId)
       .where(sql`"providerId" = 'google' OR "providerId" = 'discord'`),
   ],

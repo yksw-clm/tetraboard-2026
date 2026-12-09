@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { StrictMode, type ComponentType } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { createInitialState } from "@tetraboard/reversi";
@@ -20,12 +20,14 @@ import {
 import { gameCatalog } from "@tetraboard/protocol/games";
 import { legalAcknowledgement, legalVersion } from "@tetraboard/protocol/privacy";
 import { AccountContext } from "../src/features/account/useAccount";
+import { advanceAccountRequestGeneration } from "../src/features/account/accountRequestScope";
 import { FourGomokuLobbyPage } from "../src/features/lobby/FourGomokuLobbyPage";
 import { FourReversiLobbyPage } from "../src/features/lobby/FourReversiLobbyPage";
 import { FourShogiLobbyPage } from "../src/features/lobby/FourShogiLobbyPage";
 import { GomokuLobbyPage } from "../src/features/lobby/GomokuLobbyPage";
 import { ReversiLobbyPage } from "../src/features/lobby/ReversiLobbyPage";
 import { ShogiLobbyPage } from "../src/features/lobby/ShogiLobbyPage";
+import { preloadRatedGameLobbyDialogs } from "../src/features/lobby/lobbyDialogs";
 import { RoomPage } from "../src/features/room/RoomPage";
 import { roomLoader } from "../src/features/room/roomLoader";
 import { createFriendRoomIntent } from "../src/shared/friendRoomIntent";
@@ -304,6 +306,8 @@ test("手動表示・次局・利用不能・世代変更・結果消失は保�
   expect(fresh.current.visible).toBe(false);
 });
 
+// 遅延読み込みのダイアログを読み終えておき、ほかのテストファイルの実行順に依存させません。
+beforeAll(() => preloadRatedGameLobbyDialogs());
 let restoreSocket: () => void;
 beforeEach(() => {
   restoreSocket = installSocket();
@@ -791,8 +795,11 @@ for (const round of rounds()) {
         ...(game === "gomoku" ? { forbiddenRules: false } : {}),
       });
 
-      const { created, newToken } = respondWithCreatedRoom(finished);
-      await flush();
+      const { created, newToken } = await act(async () => {
+        const result = respondWithCreatedRoom(finished);
+        await import("../src/shared/BoardAppearanceProvider");
+        return result;
+      });
       expect(router.state.location.pathname).toBe(`/rooms/${created.id}`);
       expect(readRoomMembershipToken(created.id)).toBe(newToken);
       const share = document.querySelector<HTMLElement>('[role="dialog"]')!;
@@ -1003,6 +1010,29 @@ test.each(["別の画面", "同じロビーの別の履歴項目", "離れた後
       await flush();
       expect(router.state.location).toBe(location);
       expect(readRoomMembershipToken(created.id)).toBe(newToken);
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    } finally {
+      router.dispose();
+    }
+  },
+);
+
+test.each(["本人切替", "保存済みの席"])(
+  "ロビーを離れた後の作成応答は%sの資格に上書きしない",
+  async (scenario) => {
+    const { router, finished, leaveForLobby } = await openCpuResult(rounds()[0]!);
+    try {
+      await leaveForLobby();
+      accountRequests()[0]!.respond({ user: friendRoomProfile });
+      await flush();
+      await act(() => router.navigate("/other"));
+      const existing = scenario === "保存済みの席" ? token : null;
+      if (existing) saveRoomMembershipToken("54321", existing);
+      else advanceAccountRequestGeneration();
+      const { created } = respondWithCreatedRoom(finished);
+      await flush();
+      expect(readRoomMembershipToken(created.id)).toBe(existing);
+      expect(router.state.location.pathname).toBe("/other");
       expect(document.querySelector('[role="dialog"]')).toBeNull();
     } finally {
       router.dispose();

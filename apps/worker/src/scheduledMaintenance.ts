@@ -1,3 +1,6 @@
+import { maintainProfileHeaders } from "./adapters/payments/profileHeaderCleanup";
+import { maintainSupporterWithdrawals } from "./adapters/payments/supporterWithdrawal";
+import { maintainSupporterOperations } from "./adapters/payments/supporterRecovery";
 import {
   oauthDatabaseNow,
   providerAuthorizationLifetimeMs,
@@ -14,6 +17,8 @@ import { recoverTournaments } from "./adapters/tournament/recovery";
 import { matchmakingQueueKeys } from "@tetraboard/protocol";
 import { savePreviousMonthKpi } from "./kpi/monthly";
 import { runRoomIndexRetention } from "./adapters/room/roomIndexRetention";
+import { paymentConfig } from "./adapters/payments/config";
+import { maintainConfiguredPayments } from "./adapters/payments/reconciliation";
 
 const roomIndexRetentionEnabled = true;
 const roomIndexRetentionInspectionEnabled = true;
@@ -42,7 +47,8 @@ export async function runMaintenanceTasks(tasks: readonly MaintenanceTask[]): Pr
   if (failures.length) throw new Error(`Scheduled maintenance failed: ${failures.join(", ")}`);
 }
 
-export async function runScheduledMaintenance(env: Env): Promise<void> {
+export async function runScheduledMaintenance(env: Env, scheduledAt?: number): Promise<void> {
+  const payments = paymentConfig(env);
   await runMaintenanceTasks([
     { name: "account-deletions", run: () => processDeletions(env) },
     { name: "lobby-chat", run: () => cleanupLobbyChat(env.APP_DB) },
@@ -61,6 +67,7 @@ export async function runScheduledMaintenance(env: Env): Promise<void> {
     { name: "tournaments", run: () => recoverTournaments(env) },
     { name: "match-claims", run: () => retryPendingMatchClaims(env.APP_DB) },
     { name: "avatars", run: () => deleteUnusedAvatars(env) },
+    { name: "profile-headers", run: () => maintainProfileHeaders(env) },
     { name: "expired-credentials", run: () => deleteExpiredCredentials(env) },
     {
       name: "room-index-retention",
@@ -73,6 +80,22 @@ export async function runScheduledMaintenance(env: Env): Promise<void> {
         if (stats.failures) throw new Error("Room index retention failed");
       },
     },
+    ...(payments || env.PAYMENT_ACCOUNT_SETUP_ID
+      ? [
+          {
+            name: "payment-reconcile",
+            run: async () => {
+              const results = await Promise.allSettled([
+                maintainConfiguredPayments(env, payments, scheduledAt),
+                payments ? maintainSupporterOperations(env) : Promise.resolve(),
+                payments ? maintainSupporterWithdrawals(env) : Promise.resolve(),
+              ]);
+              if (results.some(({ status }) => status === "rejected"))
+                throw new Error("Payment maintenance failed");
+            },
+          },
+        ]
+      : []),
   ]);
 }
 

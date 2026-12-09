@@ -1,4 +1,6 @@
 import {
+  avatarFramesHeader,
+  tiedWinnerAvatarFrames,
   tournamentControllerResponseSchema,
   tournamentDetailSchema,
   tournamentListSchema,
@@ -7,7 +9,7 @@ import {
 } from "@tetraboard/protocol";
 import type { GameId } from "@tetraboard/protocol/games";
 import { accountRequest } from "../account/accountApi";
-import { legalVersion } from "@tetraboard/protocol/privacy";
+import { legalVersion } from "@tetraboard/protocol/legal-consent";
 import { parseTournamentData, requestSignal } from "./tournamentRequest";
 
 export const tournamentPath = (id: number) => `/api/tournaments/${id}`;
@@ -23,12 +25,16 @@ export async function readTournamentList(
   game: GameId | "all",
   cursor?: string,
   signal?: AbortSignal,
+  frameScope?: "1" | typeof tiedWinnerAvatarFrames,
 ) {
   const query = new URLSearchParams({ game });
   if (cursor) query.set("cursor", cursor);
   return parseTournamentData(
     tournamentListSchema,
-    await accountRequest(`/api/tournaments?${query}`, { signal: requestSignal(signal) }),
+    await accountRequest(`/api/tournaments?${query}`, {
+      signal: requestSignal(signal),
+      ...(frameScope ? { headers: { [avatarFramesHeader]: frameScope } } : {}),
+    }),
   );
 }
 export async function readTournamentParticipation(

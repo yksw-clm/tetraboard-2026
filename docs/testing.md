@@ -177,6 +177,8 @@ Workerのテストの期限はVitestの既定の5秒のままにします。CI�
 - 多数の対局や長い手順が前提として要るときは、確かめたい境界の付近だけを実際の経路で保存し、それより前は一括で投入します（`storedMatchFixtures.ts`、`roomPositionFixtures.ts`）。
 - 開始時刻の前後関係を確かめるテストは、`Date.now()` を何度も呼んだ差に頼りません。固定の基準時刻からの相対で作るか、`fixedTimeFixture.ts` の `fixTestTime` で時刻を固定します。
 
+CIでは、Workerのテストのプロセスにだけ `TMPDIR=/dev/shm` を渡します（`ci.yml` の `WORKER_TEST_TMPDIR`）。MiniflareはD1とDurable ObjectのSQLiteを `TMPDIR` の下に置きます。runnerのディスクに置くと、書き込みが集中したとき（iowait 20〜50%）に両方の群のテストが同時に数秒止まり、普段0.2秒のテストが5秒を超えることがありました（TB-310）。2026-12-09に今の順序のまま各10回流して比べ、通常の3倍以上かつ0.7秒以上遅れたテストはディスクで21件、`/dev/shm` で1件でした。止まったテストの多くは群の開始から30秒以内で、ほかのworkspaceのテストと同時に動いている時間です。`/dev/shm` を使っても、runnerそのものが遅い回は残ります。
+
 単体で代替可能な時計・期限の純粋関数はWorker内に残します。現状の実行コストは小さく、移管に伴う境界の変更を今回追加する効果が小さいためです。終了済みファイルの全DO Alarmを列挙して停止する案は、片付けコスト増加と終了待ちが発生したため採用しません。
 
 並列実行の失敗は子プロセスの終了コードで伝播し、開始済みの検証を回収してから失敗にします。失敗を成功へ変換しません。未発見のテスト間状態依存や、将来の群ごとの時間の偏りは残るリスクです。`bun run test:serial`（分割なし・並列数1）と通常分割で切り分けてください。
@@ -433,11 +435,13 @@ Webの `profileDetails.test.tsx` は選択上限と解除、通常テキスト�
 
 Worker の `loginProviderIdentity.test.ts` は、画面の再確認より先に別本人の有効な Cookie が使われたときの GET・POST の拒否、公開IDの欠落と旧要求、複数回の開始から戻るときの操作の印を確認します。Web の `accountSettings.test.tsx` は、focus を経ない認証の再確認と開始の再送抑止、古い Worker の応答、期限切れ・別タブ・旧形式の復帰、照合済みの一覧を取得するまで開始記録を保持することを確認します。
 
-Worker の `loginProviders.test.ts` は外部 OAuth の HTTP 応答を差し替え、Google→Discord・Discord→Google の本人確認から、ログアウト後に双方で同じ本人のプロフィール、戦績、棋譜、レート・バッジを取得するところまで確かめます。`loginProviderRaces.test.ts` は通常登録・追加同士の競合、ログアウト、保存失敗・応答喪失を扱います。`loginProviderDeletion.test.ts` は連携の前後に退会を受け付けた場合、追加側の失効・欠落による保留と再認可、両社の解除と再試行、旧形式の退会ジョブを確認します。`loginProviderPause.test.ts` は追加連携の停止中にも、連携済みの資格による通常ログイン・共有 callback での退会再認可・退会ジョブを使えることを確認します。`deletionRevocationTiming.test.ts` は期限直前と外部照会中の期限消費を、`deletionRevocationClaims.test.ts` は受付直後と定期処理の競合、実行者の停止・遅れて戻る解除応答を検証します。`oauthRevocationBoundary.test.ts` は、同一の本人・プロバイダーについて解除前の認可を持ち越せないこと、解除後に始めた新しい認可、同時刻・期限・外部での失効、旧／新台帳を検証します。配信の事前検査は `scripts/ci/test/deletionDeployment.test.ts` で、対象環境のスキーマと稼働版を切り替えて確かめます。DB の `test-bun/loginProviderMigration.test.ts` は、更新前のスキーマに Google 登録者・セッション・処理中の退会を作成し、migration 後も認証情報を引き継げることと、重複があるときに適用を止めることを確認します。
+Worker の `loginProviders.test.ts` は外部 OAuth の HTTP 応答を差し替え、Google→Discord・Discord→Google の両方向で追加先の認可から始まり、1 回の callback で `linked` になり、ログアウト後に双方で同じ本人のプロフィール、戦績、棋譜、レート・バッジを取得できることを確認します。外部 ID の競合、取消、開始回数の上限、セッション・照合 Cookie・期限・state の照合、配信前の `source` 段階からの完了も検証します。
+
+`loginProviderRaces.test.ts` は通常登録・追加同士の競合、ログアウト、保存失敗・応答喪失を扱います。`loginProviderDeletion.test.ts` は連携の前後に退会を受け付けた場合、追加側の失効・欠落による保留と再認可、両社の解除と再試行、旧形式の退会ジョブを確認します。`loginProviderPause.test.ts` は追加連携の停止中に開始と両段階の callback を拒否し、連携済みの資格による通常ログイン・共有 callback での退会再認可・退会ジョブを使えることを確認します。`deletionRevocationTiming.test.ts` は期限直前と外部照会中の期限消費を、`deletionRevocationClaims.test.ts` は受付直後と定期処理の競合、実行者の停止・遅れて戻る解除応答を検証します。`oauthRevocationBoundary.test.ts` は、同一の本人・プロバイダーについて解除前の認可を持ち越せないこと、解除後に始めた新しい認可、同時刻・期限・外部での失効、旧／新台帳を検証します。配信の事前検査は `scripts/ci/test/deletionDeployment.test.ts` で、対象環境のスキーマと稼働版を切り替えて確かめます。DB の `test-bun/loginProviderMigration.test.ts` は、更新前のスキーマに Google 登録者・セッション・処理中の退会を作成し、migration 後も認証情報を引き継げることと、重複があるときに適用を止めることを確認します。
 
 初回配信・復元時の公開条件は `oauthCutover.test.ts` で、本番と同じmigrationを適用した別のローカルD1へ、準備中の既存ログイン・新規登録、開放後に戻る通常／追加のcallbackを送って検証します。`oauthSourceSeal.test.ts` ではローカルD1を2台使い、結果が不明な間の固定拒否、固定前に届いた解除結果の継承と、最後の照合後の元DBへの書き込み拒否を検証します。切替の証跡、旧解除の排出、復元元・先の対応と有効な解除確定値の照合は、配信スクリプトを対象にローカルSQLiteで確認します。実環境での配信伝播と外部解除の反映は[初回の配信と有効化](runbooks/deploy.md#初回の配信と有効化)の手順で確認します。
 
-`loginProviderAdmin.test.ts` は同じ管理許可IDの Google・Discord・旧セッションで管理HTML、アセット、APIを取得して権限を確認します。Web の `loginPage.test.tsx` では、登録セッションが有効でも管理用のGoogle再ログインを選べることを確認します。開発環境での実認証・取消・解除とプロバイダー側の登録は[配信時の手順](runbooks/deploy.md#ログイン方法の追加連携)に従います。
+`loginProviderAdmin.test.ts` は管理者が Google を追加するときは元の方法から始まり、Discord を追加するときは追加先から始まることを確認します。同じ管理許可IDの Google・Discord・旧セッションで管理HTML、アセット、APIを取得して権限も確認します。Web の `loginPage.test.tsx` では、登録セッションが有効でも管理用のGoogle再ログインを選べることを確認します。開発環境での実認証・取消・解除とプロバイダー側の登録は[配信時の手順](runbooks/deploy.md#ログイン方法の追加連携)に従います。
 
 ## プライバシー・規約・退会の確認
 
@@ -460,7 +464,9 @@ Worker の `loginProviders.test.ts` は外部 OAuth の HTTP 応答を差し替�
 
 [privacy.test.tsx](../apps/web/test-dom/privacy.test.tsx) は全6ゲームの登録者／ゲストの事前説明、OAuth／参加の同意拒否と許可、全文・連絡先、同意文言→ボタン→別タブの文書リンクの順序、常時計測の説明、退会の在室／確認・処理中／障害／完了を確認します。[accountSession.test.tsx](../apps/web/test-dom/accountSession.test.tsx) と [roomSession.test.tsx](../apps/web/test-dom/roomSession.test.tsx) は退会による接続失効・セッション再確認と、古い本人応答の破棄を確認します。
 
-[publicLobbies.test.tsx](../apps/web/test-dom/publicLobbies.test.tsx) は `/terms`・`/privacy` の初期表示・再読み込み相当のメタ情報同期と、クエリ・ハッシュを含む画面遷移・履歴の戻りで文書名を含むtitleを確認します。ロビー・棋譜・アカウント等の既存titleと検索除外も回帰確認し、Workerの `privacy.test.ts` で初回HTMLのtitleを確認します。
+`/terms`・`/privacy`・`/commerce-disclosure` の3文書は、Workerの `privacy.test.ts` が未認証の初回HTMLとHEAD、署名行・全節・節のリンク・共通リンクの並び、訪問の目印がないことを確認し、`publicAssets.test.ts` が末尾スラッシュ付きのURLを3文書とも404にすることを確認します。Web DOMの `privacy.test.tsx` は未認証と初回設定前に、アプリのrouterで3文書を開き、protocolのデータと同じ見出し・本文・リンクと署名行を表示し、初回設定へ移さないことを確認します。同意文の近くのリンクに特定商取引法に基づく表記を含めないことも確認します。未認証と初回設定前の3文書の「ロビーへ」が `/` で、初回設定前でも総合ロビーへアプリ内で移ることも `privacy.test.tsx` が確認します。ロビーのフッターの3リンクは `announcements.test.tsx`、公開ロビー・404の生成HTMLのリンクは本番構成の `publicLobbies.test.ts` と開発構成の `developmentSeo.test.ts`、掲示板と大会の初回HTMLのリンクは `boardPages.test.ts`・`publicTournamentAssets.test.ts`、HTMLのエスケープは `privacy.test.ts` の単体テストが確認します。protocolの `test/privacy.test.ts` は同意版が `2026-11-26` のままであることと、掲載文に仮記載や未確認の項目名がないことを確認します。
+
+[publicLobbies.test.tsx](../apps/web/test-dom/publicLobbies.test.tsx) は `/terms`・`/privacy`・`/commerce-disclosure` の初期表示・再読み込み相当のメタ情報同期と、クエリ・ハッシュを含む画面遷移・履歴の戻りで文書名を含むtitleを確認します。ロビー・棋譜・アカウント等の既存titleと検索除外も回帰確認し、Workerの `privacy.test.ts` で初回HTMLのtitleを確認します。
 
 部分実行は `bun run --cwd apps/worker test test/privacy.test.ts test/discordAuth.test.ts test/matchCompatibility.test.ts test/admin.test.ts` と `bun test --cwd apps/web --preload ../../test-support/dom.ts ./test-dom/privacy.test.tsx ./test-dom/accountSession.test.tsx ./test-dom/roomSession.test.tsx` を使います。既存の同意済みゲームfixtureは `AcceptedGameRequest` で現在版の確認を表し、未確認の拒否テストは通常の `Request` を使います。DOMでは同意チェック・端末保存がなくても、説明後のボタン操作で現在版を送ることを確認します。
 
@@ -505,7 +511,7 @@ bun run --cwd packages/shogi test
 | 検証方法                   | 受入項目                                                                                                                                                                                                                                                                                        |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Bun純粋関数                | 全6ゲームのゲーム名・ハッシュタグ・4行の投稿文、同一の共有URL、改行・日本語・クエリのエンコード、参加資格トークンを含めないこと、満室／対局中の募集可否、メタ情報の生成とHTMLエスケープ                                                                                                         |
-| Bun＋happy-domの部品・hook | 作成成功直後の1回表示、失敗・CPUと遊ぶ・参加・観戦・再読み込み・再接続・戻り・他閲覧者での抑止、手動表示、対局者・観戦者の操作、コピー成功の3秒toast・失敗・手動選択用URL・再試行・連打、Xリンクの文章とURL・別タブ、満室化・対局開始・空席復帰への追従、画面内遷移でのメタ情報の除去と設定     |
+| Bun＋happy-domの部品・hook | 作成成功直後の1回表示、失敗・参加・観戦・再読み込み・再接続・戻り・他閲覧者での抑止、手動表示、対局者・観戦者の操作、コピー成功の3秒toast・失敗・手動選択用URL・再試行・連打、Xリンクの文章とURL・別タブ、満室化・対局開始・空席復帰への追従、画面内遷移でのメタ情報の除去と設定     |
 | 既存の招待・参加の回帰     | 未参加者への初回参加案内、観戦を継続して後から参加、登録からの復帰、名前・参加資格・部屋世代の照合、世代の異なる部屋へ入らないこと                                                                                                                                                              |
 | Worker統合テスト           | 共有URLへの直接GET／HEADでの全6ゲームの初期HTML・OGP・Xメタ情報、通常UAと共有クローラーへの同じ内容、世代不一致・存在しない・期限切れの共通カード、メタ情報取得失敗時の画面配信、ルーム間・環境間・条件付きリクエストのメタ情報混在防止、画像7枚の配信・Content-Type・GET／HEAD・304・欠落時404 |
 | 既存の配信・SEOの回帰      | HTMLとHTTPヘッダーのnoindex、開発環境から本番への誤転送がないこと、サイトマップの総合ロビーと6ゲーム、ロビーの初期HTMLと画面内遷移、API・WebSocket・認証Cookieの境界                                                                                                                            |
@@ -709,6 +715,23 @@ bun run --cwd apps/worker test test/testEnvironment.test.ts test/admin.test.ts t
 | OFF時の演出・タイマー解除、OFF中の送信、OFF中／過去／重複通知の再演防止、送信待ち／制限中のパネル設定、全6ゲームのルーム内入口と共通設定による演出解除               | `apps/web/test-dom/roomStamps.test.tsx`                                                                                       |
 | 全音源と予約の停止、時計音のOFF／ONと5秒境界、音声未有効化・中断・再生失敗、既存の着手・終局・復帰と通知済み記録                                                     | `apps/web/test-dom/soundPlayer.test.ts`・`clockWarning.test.tsx`・`roomSounds.test.tsx`、`apps/web/test/clockWarning.test.ts` |
 
+| 盤の外観の系統別・アカウント別保存と復元、不正値、保存失敗、別タブ同期、ゲスト・未ログインでの読み書き抑止 | `apps/web/test/boardAppearanceSettings.test.ts` |
+| 本人と資格の照合、表示中の早期失効・応答待ち上限・通知済み期限、非表示中の定期照会停止、復帰・再ログイン・再加入と遅着、選択欄の表示条件、追加セットの遅延読み込みと画像失敗時の標準表示 | `apps/web/test-dom/shogiAppearance.test.tsx` |
+| リバーシの対局・観戦・直前局・保存棋譜の盤とカード、合法手の送信、資格失効と別タブ同期、五目並べの棋譜でリバーシ用の選択欄を表示しないこと | `apps/web/test-dom/reversiAppearance.test.tsx` |
+| 駒画像の対応表、Contextなしの標準表示、セット別の盤・罫線・星・座標・強調 | `packages/shogi-ui/test-dom/shogiAppearance.test.tsx` |
+
+製品ビルドでは、6ゲームで追加外観を選び、既存ルームへの参加・CPU待機室の作成・再読み込みを行います。セッション、資格、選択した素材の応答を個別に保留し、最初に表示された盤を記録します。同一セッションの入室再照会中は選択済みの盤を維持し、再読み込みや素材の初回準備では盤と同じ寸法の読み込み表示から選択済みの盤に切り替わることを確認します。本人やセッションの切替、期限、タイムアウト、HTTP失敗、画像やCSSの取得失敗では標準への復帰と選択の保持を確認します。資格照合用のJavaScript、駒画像、外観CSSを個別に10秒以上保留した場合も、標準の盤で操作を再開できることを確認します。
+
+Mac の Chrome で別ウィンドウ・別タブから盤に戻り、本人と資格の応答を順に保留して、各描画フレームの外観と接続数を確認します。履歴復元は実際に `pageshow.persisted` が成立したケースを使い、最初のフレームから待機中の位置・寸法を元の盤と比べます。同じ本人、同じプロフィールの別セッション、失効・照会失敗・打ち切りで、最終的な外観と棋譜操作を確認します。資格や素材を10秒以上保留し、途中でフォーカスを重ねた場合も、元の期限で標準盤が操作可能になることを確かめます。履歴復元後にアプリ内で別ページを開いて戻った場合は、その復元の待機枠を再表示しないことを確認します。
+
+将棋の追加セットのJavaScriptを保留し、設定を閉じた同じロビーと入室先では必要な画像を準備し、外観を使わない画面へ移った後は画像取得を始めないことを確認します。ゲスト・登録者の入室では、本人確認の応答と入室の成功応答に通常のフォーカス確認を1回・複数回重ね、それぞれの応答順で席の保存と本人の接続が1回だけ成立することを確認します。ルーム取得や入室送信が失敗した場合は、同じセッションの確認後に再試行でき、セッション切り替え後は古い操作のエラーを表示しないことを確認します。
+
+盤の待機中に対局の接続・手番・時計が更新され、棋譜送りや回転の結果が盤に反映されることを確認します。会員向けの選択欄だけを保留した場合と404にした場合は、共通の3設定と、表示中の盤での着手・棋譜送りを確認します。
+
+将棋と四人将棋では、320〜390px幅で二文字駒と、ダーク盤の直前手・合法手を確認します。対局・観戦・保存棋譜・直前局の棋譜モードでセットを切り替え、持ち駒や盤上の駒の見え方と、盤やカード・持ち駒欄などの外寸を比較します。
+
+リバーシと四人リバーシでは、同じ局面で3セットの盤とカードの色石、合法手、直前手、ホバー、キーボードフォーカス、反転中の石を見比べます。設定の切替前後で盤・マス・カードの寸法を比較し、観戦・棋譜では盤を回して直前手の座標と着手不可を確認します。
+
 画面寸法は全6ゲーム・四人ゲームの両モードを320×640、390×844、768×1024、1279×900、1280×800で手動確認します。追加前と追加後の盤面・カード・持ち駒・状況カード・ルーム情報カードと見出し行・棋譜操作欄・タブを比較し、開閉・切替時も維持します。ネイティブ操作、実音声・消音・他アプリ併用・背景復帰、実絵文字とフェードはPC／iPhone Safari／Android Chromeで手動確認し、結果と未確認事項をPRへ記載します。ブラウザ起動型の自動テスト・設定・workflowは追加しません。
 
 ## ルームのスタンプの確認
@@ -723,6 +746,10 @@ bun run --cwd apps/worker test test/testEnvironment.test.ts test/admin.test.ts t
 画面寸法・位置・タブ位置、絵文字の実描画とフェード、実フォーカス・タッチ・ドラッグは自動テストへ追加しません。全6ゲームを320×640、390×844、768×1024、1280×800で確認し、通常将棋で投了・持将棋・入玉宣言とスタンプが並ぶ状態を重点ケースにします。実施結果と未確認事項はPR本文へ記載します。
 
 ## 四人五目並べの確認
+
+五目並べと四人五目並べの3セットは `apps/web/test-dom/gomokuAppearance.test.tsx` で盤と見本の配色、石の輪郭、五連と最終手の強調を照合します。手動確認は同じ保存棋譜の同じ局面でセットを切り替え、PC・狭幅で全席と盤の寸法、交点、回転後の表示を比較します。
+
+ビルドしたWebで、五目の選択欄のJSが404または応答待ちの状態で設定を開閉し、両ゲームで交点への着手、保存棋譜の前後送り、共通の効果音スイッチを操作できることを確認します。
 
 各色最終手の更新・入力不変・脱落時の保持・旧棋譜の復元は `packages/four-gomoku/test/replay.test.ts`、旧進行局の復元はWorkerの `fourGomokuRoom.test.ts` で確認します。Webの `fourGomoku.test.tsx` は各色の輪・最新手の点・前後操作と回転・初期局面・チーム案内の削除、`gomoku.test.tsx` は白黒とも最新1手だけの輪と点、`profileSelection.test.tsx` は四人五目並べのダブルスと選択復元を確認します。375px幅とPCでの文字・余白・輪の視認性、実タップ位置は手動確認対象です。
 
@@ -871,3 +898,25 @@ Webの `notificationCenter.test.tsx` はベルの配置と赤丸、更新アイ�
 部分実行は `bun run --cwd apps/worker test test/notifications.test.ts test/announcements.test.ts test/badgeNotifications.test.ts test/tournamentResults.test.ts` と `bun test --cwd apps/web --preload ../../test-support/dom.ts ./test-dom/notificationCenter.test.tsx ./test-dom/announcements.test.tsx ./test-dom/badgeNotifications.test.tsx` です。
 
 320px・PCでのヘッダーと大会入口、ベルの赤丸、長い本文のスクロール中もダイアログのヘッダー・戻るボタンが残ること、一覧のスクロール位置の復帰、実バッジ画像、実際のキーボード・読み上げ・フォーカス復帰は手動確認対象です。ブラウザ起動型の自動テストは追加せず、PRで手動確認の実施範囲と未確認事項を明記します。
+
+## 決済の確認
+
+サポーターバッジの連続期間は固定時刻と合成した請求明細で確認します。特に、一度予定された24時間の猶予が期間末前の解約予約で取り消され、その支払済み期限を越えてから元の猶予内に入金した場合に、以前の月数と公開許可を引き継がないことを確かめます。日本時間の月末・うるう年・応当時刻の前後、初回支払遅延、別契約、過去の起点不明、退会や別環境の再照合も対象です。
+
+公開プロフィールは未ログインで月数のみを取得できる条件と、オフ・退会後の新しい取得、開いたままの60秒の表示期限を確かめます。PCと狭幅では画像と月数が読め、狭幅の編集ボタンがお気に入りとバッジの下にあることを確認します。
+
+プロフィールのヘッダー画像は、本人の保存と公開側のメタデータ・画像本体を同じローカル D1・R2 で照合します。差し替え前の URL、資格終了中、退会後の直接取得と HEAD、再加入、資格のない本人による削除を確認します。応答消失後の再送、同じ版の同時更新、退会と遅着 PUT、回収失敗の再試行では、公開中の画像と回収後に残るオブジェクトをそれぞれ検証します。
+
+PC・スマホの実ブラウザーでは 4 対 1 のプレビューと保存後の切り抜き、未ログインでの公開範囲、編集失敗時の下書き、本人やページの切り替えを確かめます。開いたままの画面は公開可否の確認期限と復帰時の表示、旧 Worker と組み合わせた新 Web は既存プロフィールの表示を確認します。
+
+- 金色の枠は `mise exec -- bun run --cwd apps/worker test test/supporterAvatarFrame.test.ts test/publicAvatarFrames.test.ts test/roomAvatarFrames.test.ts` で、本人の設定と会員資格、退会との競合、退室後も対局が続く席、局をまたぐ発言、部屋・棋譜の参照、一覧の旧形式と公開用の一括判定を確認します。`mise exec -- bun test --cwd apps/web --preload ../../test-support/dom.ts ./test-dom/avatarFrames.test.tsx ./test-dom/roomAuxiliary.test.tsx ./test-dom/tournamentList.test.tsx ./test-dom/supporterAvatarFrame.test.tsx ./test-dom/playerProfiles.test.tsx ./test-dom/publicPlayerPage.test.tsx` で、本人のセッション照合、保存と再試行、同じ表示の同率優勝者の順序変更、他人の枠の有効期間、通信失敗・画面復帰・表示対象の切り替えを確認します。
+- `mise exec -- bun run --cwd packages/contexts/payments check` で資格の期限境界、複数契約、照合要求と再試行を確認します。
+- `mise exec -- bun run --cwd apps/worker test test/paymentWebhook.test.ts test/paymentReconciliation.test.ts test/paymentReconciliationRuns.test.ts test/paymentMemberships.test.ts test/paymentEvidence.test.ts test/paymentSubscriptionProgress.test.ts test/paymentLateInvoices.test.ts test/paymentMissingSubscriptions.test.ts test/paymentStripeAccount.test.ts test/paymentMembershipRestriction.test.ts test/paymentFullReconciliationBinding.test.ts test/paymentReconciliationBinding.test.ts` で署名と本文サイズ、設定とモード、重複受付とロールバック、順不同・占有・再照合、管理者認証、2段の全件復元と D1 全体の件数、誤った sandbox や Stripe 障害による個別・全件照合の停止と書き込み抑止、署名済み Webhook の受付と後続の再試行、定期処理と Webhook の接続先確認の回数、元の接続先での復元、定期処理の開始時刻・カーソルと書き込み競合、支払い証跡の正負例と遅延入金の全履歴照合、20秒の予算で中断した請求書・明細・アカウント候補の再開と占有失効、初回登録用 Secret の照合と設定中の停止、消失確認の認証・誤った sandbox への接続・確認済みのスキップ・再発見後の同じアカウントでの再確認、走査前の資格制限と世代・占有の競合、本人の読み取りと退会、ログに個人情報が出ないことを確認します。テスト専用 D1 と stripe-node の HTTP スタブを使います。
+- 復元時に全件照合が409または503を返した場合は、接続先の設定を直して `stripe` 段の先頭から再試行します。[復元手順](runbooks/deploy.md#d1-復元後の決済の再照合)
+- `mise exec -- bun run --cwd apps/worker test:db` で決済台帳の表と索引が schema と一致することと、Stripe の応答を根拠に書き込む入口が接続先確認を行うアダプターに限られていることを確認します。
+- `mise exec -- bun run --cwd apps/worker test test/supporterOperations.test.ts test/supporterRecovery.test.ts` で、本人確認・同一 Origin・条件確認、同じ Session の再開、送信結果不明のページ走査と後着、解約の受付と Stripe 反映、更新請求と退会の引き渡しを確認します。決済の確定と資格は上記の TB-193 の試験を合わせて確認します。
+- `apps/web` で `mise exec -- bun test --preload ../../test-support/dom.ts ./test-dom/supporterManagement.test.tsx` を実行し、解約の確定操作を行うまで送信がないこと、通信障害時の状態確認、アカウント切替後の遅い応答を確認します。
+- 購入画面と導線（TB-194）は、`mise exec -- bun run --cwd apps/worker test test/supporterOffer.test.ts test/publicAssets.test.ts` で、未ログイン・ゲスト・初回設定前の offer と受付の開閉、版ごとの表示行、`/supporter` と `/account/supporter` の配信を確認します。Web は `mise exec -- bun test --cwd apps/web --preload ../../test-support/dom.ts ./test-dom/supporterPurchase.test.tsx ./test-dom/supporterManagement.test.tsx` で、同意前・訂正・中止の送信0回、送信本文、連打、各応答と通信断、本人切替後の遅い応答、Stripe 復帰の本人照合・照合待ち・保存内容、マイページの出し分けを確認します。実際の Stripe の画面と Webhook は、開発配信後の[サンドボックス試験](runbooks/deploy.md#サポーター契約の開発サンドボックス試験)で確かめます。
+- `apps/worker` の `test/checkoutEntitlement.test.ts`、`test/paymentReviewEvidence.test.ts`、`test/supporterManagementReview.test.ts` で、最終同意を欠く支払いの保留と再照合、退会後の請求による再起票、契約終了後も残る重複調査、Stripe 障害時の初回解約受付、受付後に支払われた更新を確認します。旧価格の同意済み契約と以前からの契約を含む移行は `test-bun/paymentInvestigationMigration.test.ts` で確認します。
+- `mise exec -- bun run --cwd apps/worker test test/withdrawalPayments.test.ts test/withdrawalScheduling.test.ts test/withdrawalReviewRaces.test.ts test/withdrawalCollection.test.ts test/withdrawalInvoiceItemTracking.test.ts test/withdrawalInvoiceItemOwnership.test.ts test/withdrawalInvoiceLineReferences.test.ts test/paymentWebhookBoundary.test.ts` は、退会受付の直後の課金停止、未購入者、Checkout との競合、同秒の運営確認、部分返金と応答喪失、古い成功応答と返金失敗の競合、後付け配賦、残った請求・請求項目、現在の請求明細が未反映の場合の保留と後続ページで帰属が確定した後の再照合、復元境界での通知の再配送と受付票の再開を、テスト D1 と固定 Stripe SDK の HTTP 境界で検証します。開発配信後は[実際の sandbox での確認](runbooks/deploy.md#退会時の課金停止と返金の確認)を行います。
+- 購入開始から更新決済、失敗・猶予、マイページでの通常解約、期間末の契約終了は、開発配信後に[サンドボックス試験](runbooks/deploy.md#サポーター契約の開発サンドボックス試験)で実際の署名付き Webhook と D1 まで突き合わせます。初回配信の JavaScript は `mise exec -- bun run --cwd apps/web build:assets` のページ別 Brotli 予算で確認します。

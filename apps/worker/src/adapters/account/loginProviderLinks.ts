@@ -8,6 +8,7 @@ import {
   type LoginProviderLinkResult,
 } from "@tetraboard/context-account";
 import { accountNotDeletedSql } from "../../db/deletionGuard";
+import { oauthCredentialProvidersSql } from "../../db/oauthCredentialProviders";
 import { oauthDatabaseNow, providerAuthorizationLifetimeMs } from "./providerAuthorizationClock";
 import {
   providerAuthorizationOrderSql,
@@ -22,7 +23,8 @@ import { type OAuthStageWrite, type sealLoginCredential } from "./loginProviderO
 type LinkIdentity = { userId: string; sessionId: string };
 type SourceCredential = { id: string; providerId: LoginProvider; accountId: string };
 type TargetConflict = { owner: string | null; hasProvider: number; held: number };
-type Stage = "source" | "target" | "proving" | "finishing";
+type StartStage = "source" | "target";
+type Stage = StartStage | "proving" | "finishing";
 export type LinkFlow = {
   id: string;
   user_id: string;
@@ -70,7 +72,7 @@ export class D1LoginProviderLinks {
   async readProviders(userId: string) {
     const { results } = await this.db
       .prepare(`SELECT id, providerId, accountId, addedLoginProvider FROM account WHERE userId=?
-        AND providerId IN ('google','discord')`)
+        AND providerId IN (${oauthCredentialProvidersSql})`)
       .bind(userId)
       .all<SourceCredential & { addedLoginProvider: number }>();
     const source = results.filter((row) => row.addedLoginProvider === 0);
@@ -98,14 +100,14 @@ export class D1LoginProviderLinks {
     { userId, sessionId }: LinkIdentity,
     source: SourceCredential,
     target: LoginProvider,
-    flow: { id: string; bindingHash: string } & OAuthStageWrite,
+    flow: { id: string; bindingHash: string; stage: StartStage } & OAuthStageWrite,
     now: number,
   ) {
     const row = await this.db
       .prepare(`INSERT INTO login_provider_links(
         id,user_id,session_id,source_id,source_provider,source_subject,target_provider,
         stage,started_at_ms,expires_at_ms,binding_hash,state_hash,code_verifier,nonce)
-      SELECT ?4,?1,?2,a.id,a.providerId,a.accountId,?8,'source',${oauthDatabaseNow},${oauthDatabaseNow}+${providerAuthorizationLifetimeMs},?9,?10,?11,?12
+      SELECT ?4,?1,?2,a.id,a.providerId,a.accountId,?8,?13,${oauthDatabaseNow},${oauthDatabaseNow}+${providerAuthorizationLifetimeMs},?9,?10,?11,?12
       FROM account a WHERE a.id=?5 AND a.userId=?1 AND a.providerId=?6 AND a.accountId=?7
         AND a.addedLoginProvider=0 AND ${readySession} AND ${newOAuthWritesOpen(this.databaseId)}
         AND NOT EXISTS(SELECT 1 FROM account WHERE userId=?1 AND providerId=?8)
@@ -123,6 +125,7 @@ export class D1LoginProviderLinks {
         flow.stateHash,
         flow.codeVerifier,
         flow.nonce,
+        flow.stage,
       )
       .first();
     return Boolean(row);
@@ -190,7 +193,7 @@ export class D1LoginProviderLinks {
           id,accountId,providerId,userId,accessToken,accessTokenExpiresAt,scope,createdAt,updatedAt,addedLoginProvider,oauth_write_started_at_ms)
         SELECT ?6,?7,?5,?1,?8,?9,?10,?11,?11,1,started_at_ms FROM login_provider_links WHERE ${active} AND ${newProviderAuthorizationSql("?5", "?12", started, this.databaseId)}
         ON CONFLICT(providerId,accountId) DO NOTHING
-        ON CONFLICT(userId,providerId) WHERE "providerId" = 'google' OR "providerId" = 'discord' DO NOTHING RETURNING id`)
+        ON CONFLICT(userId,providerId) WHERE "providerId" IN (${oauthCredentialProvidersSql}) DO NOTHING RETURNING id`)
         .bind(
           flow.user_id,
           flow.session_id,

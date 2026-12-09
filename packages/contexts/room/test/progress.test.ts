@@ -229,6 +229,7 @@ test("閉鎖は予約、前局画像、利用イベント、本人席、状態�
     "closeReservations",
     "release:previous:true",
     "endUsage:abandoned",
+    "closeUsage",
     "deleteIdentity:host",
     "release:host:true",
     "clearRoom",

@@ -19,6 +19,7 @@ import "../src/features/room/FourGomokuMatchReplayView";
 import "../src/features/room/GomokuMatchReplayView";
 import "../src/features/room/ReversiMatchReplayView";
 import "../src/features/room/ShogiMatchReplayView";
+import "../src/shared/BoardAppearanceProvider";
 import { MatchReplayErrorPage, MatchReplayPage } from "../src/features/room/MatchReplayPage";
 import { SavedMatchReplayView } from "../src/features/room/SavedMatchReplayView";
 import { matchReplayLoader, publicMatchReplayLoader } from "../src/features/room/matchReplayLoader";

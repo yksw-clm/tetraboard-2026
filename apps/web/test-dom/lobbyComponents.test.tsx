@@ -44,7 +44,6 @@ test("全6ロビーの作成導線はダイアログだけを開き、再訪時�
       name: "",
       roomCode: "",
       mode: "singles" as const,
-      cpuLevel: 1 as const,
       timeControl: { mainTimeMs: 60000, byoyomiMs: 0 } as const,
       isSubmitting: null,
       message: null,
@@ -52,7 +51,6 @@ test("全6ロビーの作成導線はダイアログだけを開き、再訪時�
       onNameChange() {},
       onRoomCodeChange() {},
       onModeChange() {},
-      onCpuLevelChange() {},
       onTimeControlChange() {},
       onClearMessage() {},
     };
@@ -189,8 +187,6 @@ function lobbyProps(game: (typeof gameIds)[number]): React.ComponentProps<typeof
     onNameChange() {},
     onRoomCodeChange() {},
     onModeChange() {},
-    cpuLevel: 1 as const,
-    onCpuLevelChange() {},
     onTimeControlChange() {},
     onClearMessage() {},
   };
@@ -248,7 +244,10 @@ test.each([...gameIds])(
       expect(view.querySelector('section[aria-labelledby="lobby-post-preview-title"]')).toBeNull();
       expect(view.querySelector('section[aria-labelledby="recent-matches-title"]')).not.toBeNull();
       if (game === "four-gomoku") {
-        press(view, "遊び方");
+        await act(async () => {
+          press(view, "遊び方");
+          await import("../src/features/lobby/HowToPlayDialog");
+        });
         expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
           "四人五目並べの遊び方",
         );
@@ -311,11 +310,11 @@ test("スマホのランキングは既存の順位と切替・更新をすぐ�
   }
 });
 
-test("参加ダイアログはアカウントCPU確認条件と入力・送信ロック・取消を制御", async () => {
+test("作成ダイアログは入力・送信ロック・取消を制御", async () => {
   let sent = 0,
     closed = 0;
   const props = {
-    intent: "quick" as const,
+    intent: "create" as const,
     name: "入力",
     roomCode: "12345",
     mode: "singles" as const,
@@ -326,15 +325,13 @@ test("参加ダイアログはアカウントCPU確認条件と入力・送信�
     onNameChange() {},
     onRoomCodeChange() {},
     onModeChange() {},
-    cpuLevel: 1 as const,
-    onCpuLevelChange() {},
     onSubmit: () => sent++,
     onClose: () => closed++,
   };
   const view = render(wrap(profile)(<RoomEntryDialog {...props} />));
   await flush();
   expect(document.querySelector('[role="dialog"]')!.textContent).toContain(
-    "CPUを含んだ対局は、戦績に反映されません",
+    "対局の棋譜・結果は公開されます。",
   );
   act(() =>
     document
@@ -493,4 +490,31 @@ test("公開ルームは実アバター・CPU・空席と総数を示し、3件�
   } finally {
     Object.defineProperty(window, "Image", descriptor);
   }
+});
+
+test("公開ルームの空表示は、総合ロビーでは CPU に触れず、ゲームのロビーでは CPU と遊ぶ案内を出す", async () => {
+  const { LobbyList } = await import("../src/features/lobby/LobbyList");
+  const emptyText = (game?: "four-reversi") => {
+    const view = render(
+      wrap()(
+        <LobbyList
+          game={game}
+          rooms={[]}
+          error={null}
+          loading={false}
+          isInitialLoading={false}
+          onRefresh={() => {}}
+          onJoin={() => {}}
+          onWatch={() => {}}
+        />,
+      ),
+    );
+    return view.textContent ?? "";
+  };
+  const general = emptyText();
+  expect(general).toContain(
+    "ルームを作って友達を招待するか、ゲーム一覧から各ゲームのロビーへ進めます。",
+  );
+  expect(general).not.toContain("CPU");
+  expect(emptyText("four-reversi")).toContain("CPUと遊ぶか、ルームを作って友達を招待できます。");
 });

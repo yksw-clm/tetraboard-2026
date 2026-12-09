@@ -84,7 +84,7 @@ test("retryable=true だけを2回まで再試行し、成功すれば次ペー�
   expect(fake).toHaveBeenCalledTimes(1);
 });
 
-test("登録だけは10分前から時刻順で1点ずつ読み、他のクエリは期間内で集約する", async () => {
+test("登録とローカルCPU対局は時刻順の個別イベントを読み、それ以外は集約する", async () => {
   const calls: { query: string; params: Record<string, unknown> }[] = [];
   const now = Date.parse("2026-12-02T00:00:00Z");
   await readEventKpi(
@@ -98,17 +98,29 @@ test("登録だけは10分前から時刻順で1点ずつ読み、他のクエ�
     { from: "2026-11-01", to: "2026-11-30" },
     now,
   );
-  expect(calls).toHaveLength(7);
+  expect(calls).toHaveLength(9);
   for (const { query, params } of calls) {
     expect(query).toContain('FROM events.analyticsEngine."usage"');
     expect(query).toContain("timestamp >= $from AND timestamp < $to");
     expect(query).toContain("ORDER BY");
-    expect(query).not.toMatch(/JOIN|FORMAT|_sample_interval|quantile/i);
+    expect(query).not.toMatch(/\bJOIN\b|FORMAT|_sample_interval|quantile/i);
     if (query.includes("'registration'")) {
       expect(query).toContain("SELECT timestamp, blob2, blob4, blob5, blob6, blob7, blob8, blob3");
       expect(query).toContain("ORDER BY timestamp ASC");
       expect(query).not.toMatch(/COUNT|GROUP BY/);
       expect(params).toEqual({ from: "2026-10-31T14:50:00.000Z", to: "2026-11-30T15:00:00.000Z" });
+    } else if (query.includes("blob1 = 'local_cpu_match_started'")) {
+      expect(query).toContain(
+        "SELECT timestamp, blob3, blob2, blob4, blob5, blob6, blob7, blob8, double1",
+      );
+      expect(query).toContain("ORDER BY timestamp");
+      expect(params).toEqual({ from: "2026-10-31T15:00:00.000Z", to: "2026-11-30T15:00:00.000Z" });
+    } else if (query.includes("blob1 = 'local_cpu_match_ended'")) {
+      expect(query).toContain(
+        "SELECT timestamp, blob2, blob4, blob5, blob6, blob7, double3, double4",
+      );
+      expect(query).toContain("ORDER BY timestamp");
+      expect(params).toEqual({ from: "2026-10-31T15:00:00.000Z", to: new Date(now).toISOString() });
     } else {
       expect(query).toContain("COUNT(*)");
       expect(query).toContain("GROUP BY");

@@ -30,7 +30,6 @@ function profilePage(state?: unknown, lobbyGame?: GameId) {
                   name=""
                   roomCode=""
                   mode="doubles"
-                  cpuLevel={1}
                   timeControl={{ mainTimeMs: 300000, byoyomiMs: 30000 }}
                   isSubmitting={null}
                   message={null}
@@ -38,7 +37,6 @@ function profilePage(state?: unknown, lobbyGame?: GameId) {
                   onNameChange={() => {}}
                   onRoomCodeChange={() => {}}
                   onModeChange={() => {}}
-                  onCpuLevelChange={() => {}}
                   onTimeControlChange={() => {}}
                   onClearMessage={() => {}}
                 />

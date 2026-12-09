@@ -11,6 +11,7 @@ import { createGuestAccount, guestTokenHash, guestLifetimeMs } from "../src/rout
 import { humanFixtureRecord, fixtureRecord } from "./matchFixtures";
 import { writeMatch } from "../src/flows/matchSave/snapshot";
 import { request, guest } from "./guestAccountsFixtures";
+import { linkRequiredMessage } from "../src/routes/guestRoutes";
 import { publishedChatTournament } from "./tournamentChatFixtures";
 
 test("閲覧・観戦ではゲストを作らず、名前・Origin・同意を検証して確定時だけ作る", async () => {
@@ -57,6 +58,46 @@ test("閲覧・観戦ではゲストを作らず、名前・Origin・同意を�
     nameCustomized: true,
   });
   expect(await count()).toBe(before + 1);
+});
+
+test("セッション応答の入室参照は有効なゲスト資格ごとに安定し、会員用の参照と分ける", async () => {
+  const g = await guest();
+  const header = "X-Room-Entry-Session-Ref";
+  const read = (headers?: HeadersInit) => request("/account/session", { headers });
+  const first = await read(g.headers);
+  const reference = first.headers.get(header);
+  expect(reference).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  expect(first.headers.get("Cache-Control")).toBe("no-store");
+  expect(first.headers.has("X-Supporter-Viewer-Ref")).toBe(false);
+  expect(await first.json()).toEqual({ user: g.user });
+  expect((await read(g.headers)).headers.get(header)).toBe(reference);
+
+  const anotherToken =
+    crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "");
+  const anotherHeaders = { ...g.headers, Cookie: `tetraboard-2026.guest=${anotherToken}` };
+  const anotherHash = await guestTokenHash(new Request(origin, { headers: anotherHeaders }));
+  await env.APP_DB.prepare(
+    "INSERT INTO guest_sessions (token_hash,account_id,expires_at_ms) VALUES (?,?,?)",
+  )
+    .bind(anotherHash, g.id, Date.now() + guestLifetimeMs)
+    .run();
+  const another = await read(anotherHeaders);
+  expect(await another.json()).toEqual({ user: g.user });
+  expect(another.headers.get(header)).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  expect(another.headers.get(header)).not.toBe(reference);
+
+  await env.APP_DB.prepare("UPDATE guest_sessions SET expires_at_ms=0 WHERE token_hash=?")
+    .bind(anotherHash)
+    .run();
+  const expired = await read(anotherHeaders);
+  expect(expired.headers.has(header)).toBe(false);
+  expect(await expired.json()).toEqual({ user: null });
+  const withoutCookie = await read({ [header]: reference! });
+  expect(withoutCookie.headers.has(header)).toBe(false);
+  expect(await withoutCookie.json()).toEqual({ user: null });
+  const registered = await read((await accountFixture()).headers);
+  expect(registered.headers.has(header)).toBe(false);
+  expect(registered.headers.get("X-Supporter-Viewer-Ref")).toMatch(/^[A-Za-z0-9_-]{22}$/);
 });
 
 test("ゲストIDは同名でも一意で、登録者IDとの衝突を再試行し、名前変更でも安定する", async () => {
@@ -323,4 +364,13 @@ test("名前設定済みゲストは大会へのエントリーを確定して�
     (await request(`/tournaments/${id}/entries`, { method: "POST", headers: g.headers })).status,
   ).toBe(200);
   expect((await post()).status).toBe(200);
+});
+
+test.each([
+  [{ X_CLIENT_ID: "fixture-x", X_CLIENT_SECRET: "fixture-secret" }, "Google、XまたはDiscord"],
+  [{ X_CLIENT_ID: undefined, X_CLIENT_SECRET: undefined }, "GoogleまたはDiscord"],
+])("ゲストの連携が必要な案内は、その環境で使えるログイン方法を示す", (x, providers) => {
+  expect(linkRequiredMessage({ ...env, ...x }, "画像アップロードとID変更")).toBe(
+    `画像アップロードとID変更には${providers}との連携が必要です。`,
+  );
 });

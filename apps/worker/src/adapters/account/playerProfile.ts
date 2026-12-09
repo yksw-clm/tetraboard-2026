@@ -11,14 +11,17 @@ import { readAccountStats } from "../record/stats";
 import { resolveMatchParticipants } from "../record/matchProfiles";
 import { readPublicReversiRating } from "../rating/reversiRating";
 import { readPublicShogiRating } from "../rating/shogiRating";
+import { tryPublicAvatarFrames } from "../payments/supporterAvatarFrame";
 import { D1AccountProfiles } from "./profiles";
 import { profilePolicy, validPublicProfileInput } from "./profilePolicy";
-export function playerProfilePorts(env: Env): PlayerProfilePorts {
+export function playerProfilePorts(env: Env, readAvatarFrame = true): PlayerProfilePorts {
   return {
     profiles: new D1AccountProfiles(env.APP_DB),
     policy: profilePolicy,
     validProfile: validPublicProfileInput,
     source: (target) => readSource(env, target),
+    avatarFrame: async (accountId) =>
+      readAvatarFrame && (await tryPublicAvatarFrames(env, [accountId])).has(accountId),
     stats: (accountId, game) => readAccountStats(env.APP_DB, accountId, game),
     rating: async (accountId, game) =>
       hasProfileRating(game)
@@ -29,6 +32,7 @@ export function playerProfilePorts(env: Env): PlayerProfilePorts {
     badges: getEarnedBadges,
   };
 }
+
 async function readSource(env: Env, target: PlayerProfileAppearanceQuery): Promise<ProfileSource> {
   let player, accountId: string | null, rating: ProfileRating | undefined;
   if (target.source === "room") {

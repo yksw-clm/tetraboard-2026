@@ -8,6 +8,10 @@ export function japanDayStart(atMs: number): number {
   return Math.floor((atMs + japanOffsetMs) / dayMs) * dayMs - japanOffsetMs;
 }
 
+export function japanDate(atMs: number): string {
+  return new Date(atMs + japanOffsetMs).toISOString().slice(0, 10);
+}
+
 /** API の両端を含む日本時間の日付を、UTC の半開区間へ変換します。 */
 export function kpiPeriod(input: KpiQuery) {
   const { from, to } = kpiQuerySchema.parse(input);

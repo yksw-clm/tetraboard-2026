@@ -6,25 +6,25 @@ import {
   type LoginProviderLinkResult,
 } from "@tetraboard/context-account";
 import { Hono, type Context } from "hono";
-import { accountSessionIdentity, type AuthEnv } from "../adapters/account/auth";
+import { accountSessionIdentity, socialProviderConfigured } from "../adapters/account/auth";
 import { D1LoginProviderLinks, type LinkFlow } from "../adapters/account/loginProviderLinks";
 import {
   callbackAuthorizationCode,
   createOAuthStage,
   loginProviderLinkLifetimeMs,
-  oauthLinkConfigured,
   oauthLinkSecret,
   sealLoginCredential,
   verifyLoginCredential,
 } from "../adapters/account/loginProviderOAuth";
 import { providerDeletionHash } from "../adapters/account/providerDeletionHold";
+import { adminAccountIds, type AdminEnv } from "../admin/auth";
 import { digest } from "../crypto";
 import {
   handleDeletionProviderCallback,
   isDeletionProviderState,
 } from "./deletionProviderAuthorization";
 
-type RouteEnv = { Bindings: AuthEnv };
+type RouteEnv = { Bindings: AdminEnv };
 type RouteContext = Context<RouteEnv>;
 export const loginProviderRoutes = new Hono<RouteEnv>();
 const path = "/account/login-providers";
@@ -70,7 +70,7 @@ function readProvider(input: unknown) {
   return null;
 }
 
-function cookieName(env: AuthEnv, id: string) {
+function cookieName(env: AdminEnv, id: string) {
   const secure = new URL(env.APP_ORIGIN).protocol === "https:";
   return `${secure ? "__Host-" : ""}tetraboard-2026.provider-link.${id}`;
 }
@@ -124,19 +124,26 @@ loginProviderRoutes.post(`${path}/link`, async (c) => {
   if (c.env.LOGIN_PROVIDER_LINKING_ENABLED === "false")
     return c.json({ message: "ログイン方法を追加できません。" }, 503);
 
+  const targetConfigured = socialProviderConfigured(c.env, provider);
+  if (provider === "twitter" && !targetConfigured)
+    return c.json({ message: "Xログインは準備中です。" }, 503);
+
   const { providers, source } = await store.readProviders(identity.userId);
   if (providers.includes(provider)) return c.json({ status: "already_linked" });
-  if (
-    !source ||
-    !oauthLinkConfigured(c.env, source.providerId) ||
-    !oauthLinkConfigured(c.env, provider)
-  )
+  if (!source || !socialProviderConfigured(c.env, source.providerId) || !targetConfigured)
     return c.json({ message: "ログイン方法を追加できません。" }, 503);
 
   const now = Date.now();
   if (!(await store.allowStart(identity.userId, now, loginProviderLinkLifetimeMs)))
     return c.json({ message: "時間をおいてもう一度お試しください。" }, 503);
-  const { url, write } = await createOAuthStage(c.env, source.providerId);
+  const stage =
+    provider === "google" && adminAccountIds(c.env)?.includes(identity.userId)
+      ? "source"
+      : "target";
+  const { url, write } = await createOAuthStage(
+    c.env,
+    stage === "source" ? source.providerId : provider,
+  );
   const binding = oauthLinkSecret();
   const id = crypto.randomUUID();
   const started = await store.start(
@@ -147,6 +154,7 @@ loginProviderRoutes.post(`${path}/link`, async (c) => {
       ...write,
       id,
       bindingHash: await digest(binding),
+      stage,
     },
     Date.now(),
   );
@@ -179,6 +187,7 @@ async function handleLinkCallback(c: RouteContext, provider: string) {
   const state = params.get("state");
   if (
     !isLoginProvider(provider) ||
+    (provider === "twitter" && params.has("iss")) ||
     !state ||
     !secretPattern.test(state) ||
     params.getAll("state").length !== 1
@@ -241,8 +250,8 @@ async function completeClaimedStage(
   );
   if (!credential) return "unavailable";
   if (flow.stage === "target") {
-    if (!credential.verifiedEmail) return "unavailable";
-    // Discord はコード交換後の同じアクセストークンで既に本人情報を取得しています。
+    if (provider !== "twitter" && !credential.verifiedEmail) return "unavailable";
+    // Discord と X はコード交換で得たアクセストークンで既に本人情報を取得しています。
     if (provider === "google" && !(await matchesGoogleAccessToken(credential))) return "restart";
     return returnResult(
       c,

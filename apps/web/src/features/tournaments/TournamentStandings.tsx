@@ -6,6 +6,8 @@ import { AppCard } from "../../shared/ui/AppCard";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppAvatar } from "../../shared/ui/AppAvatar";
 import { AppIcon } from "../../shared/ui/AppIcon";
+import { keepFetchedValue } from "../../shared/fetchStore";
+import { useStableState } from "../../shared/useStableState";
 import { PlayerProfileTrigger } from "../players/PlayerProfileTrigger";
 import { tournamentPoints } from "./tournamentPresentation";
 import { readTournamentStandings } from "./tournamentApi";
@@ -32,6 +34,11 @@ export function TournamentPlayer({
       <span className="flex items-center gap-1.5 [@media(max-width:400px)]:gap-1">
         <AppAvatar
           src={row.avatarUrl}
+          frameTarget={
+            row.profileId && !row.isGuest
+              ? { source: "profile", profileId: row.profileId }
+              : undefined
+          }
           className={large ? "size-11" : "size-6 [@media(max-width:400px)]:size-5"}
         />
         <span className="inline-block shrink-0 font-semibold whitespace-nowrap">{row.name}</span>
@@ -127,12 +134,12 @@ function StandingRow({ row, game }: { row: TournamentStanding; game: TournamentS
 export function TournamentStandings({ detail }: { detail: TournamentDetail }) {
   const game = getTournamentSettings(detail.tournament).game;
   const [showAll, setShowAll] = useState(false);
-  const [all, setAll] = useState<{
+  const [all, setAll] = useStableState<{
     rows: TournamentStanding[];
     nextCursor: string | null;
     self: TournamentStanding | null;
   } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useStableState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [revision, setRevision] = useState(0);
   const pageCount = useRef(1);
@@ -160,7 +167,9 @@ export function TournamentStandings({ detail }: { detail: TournamentDetail }) {
           rows.push(...page.standings);
         }
         if (!disposed) {
-          setAll({ rows, nextCursor: page.nextCursor, self: page.self });
+          setAll((previous) =>
+            keepFetchedValue(previous, { rows, nextCursor: page.nextCursor, self: page.self }),
+          );
           setError(null);
         }
       } catch {
@@ -183,7 +192,7 @@ export function TournamentStandings({ detail }: { detail: TournamentDetail }) {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", visibleRefresh);
     };
-  }, [showAll, revision, detail.tournament.id]);
+  }, [showAll, revision, detail.tournament.id, setAll, setError]);
   async function more() {
     if (!all?.nextCursor || request.current || loading) return;
     const controller = new AbortController();

@@ -24,6 +24,31 @@ const jsonLdSelector = 'script[type="application/ld+json"]';
 const publicPageTemplate =
   '<html><head><title>TetraBoard</title></head><body><div id="root"></div></body></html>';
 
+test("初期HTMLのロゴは共通のSVGで、ゲームのテーマは本文にだけ当たる", () => {
+  const initial = document.implementation.createHTMLDocument();
+  const pages = [
+    [renderGeneralLobby(publicPageTemplate, lobbyBoardSources), false],
+    [renderPublicLobby(publicPageTemplate, "four-shogi", lobbyBoardSources), true],
+    [renderFourShogiRules(publicPageTemplate, lobbyBoardSources, resolveRulesDiagramAsset), true],
+    [renderHowToPlay(publicPageTemplate, lobbyBoardSources, helpScreenshots), false],
+  ] as const;
+  for (const [html, themedMain] of pages) {
+    initial.documentElement.innerHTML = html;
+    const logo = initial.querySelector('header a[href="/"][aria-label="TetraBoard"]')!;
+    expect(logo.closest('[class*="game-theme-"]')).toBeNull();
+    expect(
+      logo.querySelector('img[src="/assets/brand/tetraboard-mark.svg"][alt=""]'),
+    ).not.toBeNull();
+    expect(logo.querySelector('[role="img"][aria-label="TetraBoard"]')).not.toBeNull();
+    expect(logo.querySelector(".brand-wordmark-tetra.bg-ink")).not.toBeNull();
+    expect(logo.querySelector(".brand-wordmark-board.bg-brand")).not.toBeNull();
+    expect(initial.querySelector('img[src="/favicon.ico"]')).toBeNull();
+    expect(Boolean(initial.querySelector("main")!.closest(".game-theme-four-shogi"))).toBe(
+      themedMain,
+    );
+  }
+});
+
 test("画面内遷移で利用ガイドを開くと初期HTMLと同じメタ情報を設定する", async () => {
   const initial = document.implementation.createHTMLDocument();
   initial.documentElement.innerHTML = renderHowToPlay(
@@ -126,14 +151,15 @@ test("四人将棋・四人リバーシの開始手順とFAQは初期HTMLと通�
     expect(steps).toHaveLength(2);
     expect(steps[0]!.children).toHaveLength(3);
     expect(steps[1]!.children).toHaveLength(4);
-    expect(steps[0]!.textContent).toContain("CPU3人との待機室");
+    expect(steps[0]!.textContent).toContain("CPU3人との練習対局");
     expect(steps[1]!.textContent).toContain("準備完了");
     expect(steps[1]!.textContent).toContain("対局開始");
     expect(view.textContent).toContain("招待URLを共有した部屋も公開ルーム一覧に掲載");
     expect(view.textContent).toContain("自動では始まりません");
     expect(view.textContent).toContain("シングルス");
     expect(view.textContent).toContain("ダブルス");
-    expect(view.textContent).toContain("ユーザー登録は不要");
+    expect(view.textContent).toContain("ユーザー登録なしで練習できます");
+    expect(view.textContent).toContain("練習対局は記録されません。");
     expect(view.querySelectorAll("h3")).toHaveLength(3);
     expect(view.querySelector('[role="dialog"]')).toBeNull();
     expect(view.querySelector("details")).toBeNull();
@@ -166,12 +192,9 @@ test.each([
   expect(steps).toHaveLength(2);
   expect(steps[0]!.children).toHaveLength(3);
   expect(steps[1]!.children).toHaveLength(4);
-  expect(steps[0]!.textContent).toContain(
-    "名前・時間設定などを選ぶと、CPU1人との待機室へ進みます。",
-  );
+  expect(steps[0]!.textContent).toContain("CPU1人との練習対局が始まります。");
   expect(steps[1]!.textContent).toContain("人間とCPUで2席を埋めます。");
-  expect(view.textContent).toContain("人間が2人集まらなくても");
-  expect(view.textContent).not.toContain("人間が4人集まらなくても");
+  expect(view.textContent).toContain("練習対局は記録されません。");
   expect(view.textContent).not.toContain("CPU3人");
   expect(view.textContent).not.toContain("4席");
   expect([...view.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual([
@@ -441,6 +464,33 @@ test("ロビーとルールを往復すると先頭へ戻り、共通ナビと�
     document.head.innerHTML = previousHead;
   }
 });
+
+test.each([...gameIds])(
+  "%s のロビーから練習対局へ移ると canonical を消し、戻るとロビーの検索向け情報を復元する",
+  (game) => {
+    const path = gameCatalog[game].lobbyPath;
+    const previousHead = document.head.innerHTML;
+    const readMetadata = () => ({
+      title: document.title,
+      description: document.head.querySelector('meta[name="description"]')?.getAttribute("content"),
+      canonical: document.head.querySelector('link[rel="canonical"]')?.getAttribute("href"),
+    });
+    try {
+      updatePageMetadata(path);
+      const lobby = readMetadata();
+      expect(lobby.canonical).toBe(`https://tetraboard.net${path}`);
+      updatePageMetadata(`${path}/practice`);
+      expect(document.head.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
+        "noindex,follow",
+      );
+      expect(readMetadata().canonical).toBeUndefined();
+      updatePageMetadata(path);
+      expect(readMetadata()).toEqual(lobby);
+    } finally {
+      document.head.innerHTML = previousHead;
+    }
+  },
+);
 
 test("全公開ロビーの初期HTMLと画面内遷移は同じtitle・description・OGPを持つ", async () => {
   const previousHead = document.head.innerHTML;

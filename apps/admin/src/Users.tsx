@@ -12,6 +12,7 @@ import {
   TableRow,
 } from "./components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
+import { useAdminAvatarFramePage } from "./adminAvatarFramePage";
 import { useAdminData } from "./useAdminData";
 
 const tabs = [
@@ -57,11 +58,10 @@ function UserList({ status }: { status: AdminUserStatus }) {
   const cursor = cursors.at(-1);
   const query = new URLSearchParams({ status });
   if (cursor) query.set("cursor", cursor);
-  const { data, loading, error, refresh } = useAdminData(
-    `${adminUsersContract.path}?${query}`,
-    parseUsers,
-  );
-  const nextCursor = data?.nextCursor;
+  const url = `${adminUsersContract.path}?${query}`;
+  const { data, loading, error, refresh } = useAdminData(url, parseUsers, true);
+  const { page, showFrames } = useAdminAvatarFramePage(url, data, parseUsers);
+  const nextCursor = page?.nextCursor;
   return (
     <div className="space-y-4">
       {loading ? (
@@ -73,8 +73,8 @@ function UserList({ status }: { status: AdminUserStatus }) {
             再試行
           </Button>
         </div>
-      ) : data?.users.length ? (
-        <UsersTable users={data.users} />
+      ) : page?.users.length ? (
+        <UsersTable users={page.users} showFrames={showFrames} />
       ) : (
         <p role="status">このページに表示するユーザーはいません。</p>
       )}
@@ -105,7 +105,7 @@ function UserList({ status }: { status: AdminUserStatus }) {
   );
 }
 
-function UsersTable({ users }: { users: AdminUser[] }) {
+function UsersTable({ users, showFrames }: { users: AdminUser[]; showFrames: boolean }) {
   return (
     <Table
       containerProps={{
@@ -129,7 +129,7 @@ function UsersTable({ users }: { users: AdminUser[] }) {
           <TableRow key={user.username ?? user.profileId ?? index}>
             <TableCell>
               <div className="flex min-w-28 items-center gap-2 whitespace-normal wrap-anywhere">
-                <Avatar aria-hidden="true">
+                <Avatar aria-hidden="true" frame={showFrames ? user.avatarFrame : undefined}>
                   <AvatarImage src={user.avatarUrl} alt="" />
                   <AvatarFallback>
                     <UserIcon className="size-4" />

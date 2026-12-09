@@ -6,6 +6,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "USAGE_EVENTS_DATASET": "tetraboard_usage_events_local",
+    "SUPPORTER_CHECKOUT_ENABLED": "false",
     "APP_ORIGIN": "http://localhost:5173",
     "OAUTH_WRITE_DB_ID": "00000000-0000-4000-8000-000000000001",
     "MATCHMAKING_ENABLED": "false",
@@ -86,7 +87,8 @@
         "FOUR_SHOGI_DIAGNOSTICS": "true",
         "AI_WARMUP_ENABLED": "true",
         "AI_SERVICE_TIMEOUT_MS": "5000",
-        "AI_FOUR_REVERSI_TIMEOUT_MS": "10000"
+        "AI_FOUR_REVERSI_TIMEOUT_MS": "10000",
+        "STRIPE_PRICE_ID": "price_1TciVm1W5Zk7yaeUgoJA1NcV"
       },
       "services": [{ "binding": "AI_GATEWAY", "service": "tetraboard-ai-prod" }],
       "routes": [
@@ -161,6 +163,7 @@
       ],
       "vars": {
         "USAGE_EVENTS_DATASET": "tetraboard_usage_events_dev",
+        "SUPPORTER_CHECKOUT_ENABLED": "false",
         "APP_ORIGIN": "https://tetraboard-dev.chaossi-lab.workers.dev",
         "OAUTH_WRITE_DB_ID": "7b32f756-ba1c-4247-a544-e91cfe64b9d3",
         "MATCHMAKING_ENABLED": "true",
@@ -173,7 +176,8 @@
         "AI_WARMUP_ENABLED": "true",
         "AI_SERVICE_TIMEOUT_MS": "5000",
         "AI_FOUR_REVERSI_TIMEOUT_MS": "10000",
-        "AI_RATED_ONLY": "false"
+        "AI_RATED_ONLY": "false",
+        "STRIPE_PRICE_ID": "price_1TbVrKGbboKpoPj5kwsjx69j"
       },
       "services": [{ "binding": "AI_GATEWAY", "service": "tetraboard-ai-dev" }],
       "routes": [],

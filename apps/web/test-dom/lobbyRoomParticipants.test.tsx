@@ -5,6 +5,7 @@ import { LobbyRoomCard } from "../src/features/lobby/LobbyRoomCard";
 import { PlayerProfileProvider } from "../src/features/players/PlayerProfileProvider";
 import { act, clock, flush, render, rerender, requests } from "./harness";
 
+const profileRequests = () => requests.filter(({ url }) => url.startsWith("/api/player-profile?"));
 const instanceId = "11111111-1111-4111-8111-111111111111";
 const firstPlayerId = "22222222-2222-4222-8222-222222222222";
 const secondPlayerId = "33333333-3333-4333-8333-333333333333";
@@ -69,20 +70,20 @@ for (const gameLink of [false, true]) {
     expect(group.querySelectorAll("button")).toHaveLength(3);
     expect(first!.getAttribute("aria-label")).toBe("ルーム12345の参加者1のプレイヤー情報");
     expect(second!.getAttribute("aria-label")).toBe("ルーム12345の参加者2のプレイヤー情報");
-    expect(requests).toHaveLength(0);
+    expect(profileRequests()).toHaveLength(0);
     enter(first!);
     clock.advance(299);
-    expect(requests).toHaveLength(0);
+    expect(profileRequests()).toHaveLength(0);
     clock.advance(1);
     await flush();
-    expect(requests).toHaveLength(1);
-    const firstQuery = new URL(requests[0]!.url, "https://tetraboard.test").searchParams;
+    expect(profileRequests()).toHaveLength(1);
+    const firstQuery = new URL(profileRequests()[0]!.url, "https://tetraboard.test").searchParams;
     expect(firstQuery.get("source")).toBe("room");
     expect(firstQuery.get("roomId")).toBe(room.id);
     expect(firstQuery.get("instanceId")).toBe(instanceId);
     expect(firstQuery.get("playerId")).toBe(firstPlayerId);
     expect(firstQuery.get("game")).toBe("four-shogi");
-    requests[0]!.respond(profile);
+    profileRequests()[0]!.respond(profile);
     await flush();
     expect(region()?.textContent).toContain("first_player");
     expect(region()?.textContent).toContain("ダブルス");
@@ -91,18 +92,19 @@ for (const gameLink of [false, true]) {
     enter(second!);
     clock.advance(300);
     await flush();
-    expect(requests).toHaveLength(2);
-    expect(new URL(requests[1]!.url, "https://tetraboard.test").searchParams.get("playerId")).toBe(
-      secondPlayerId,
-    );
-    requests[1]!.respond({ kind: "guest", name: "同じ名前", avatarUrl: null });
+    expect(profileRequests()).toHaveLength(2);
+    expect(
+      new URL(profileRequests()[1]!.url, "https://tetraboard.test").searchParams.get("playerId"),
+    ).toBe(secondPlayerId);
+    profileRequests()[1]!.respond({ kind: "guest", name: "同じ名前", avatarUrl: null });
     await flush();
-    expect(region()?.textContent).toContain("ゲスト／ID・戦績なし");
+    expect(region()?.querySelector("p")?.textContent).toBe("同じ名前ゲスト");
+    expect(region()?.textContent).toContain("ID・戦績なし");
     leave(second!);
     enter(cpu!);
     clock.advance(300);
     await flush();
-    expect(requests).toHaveLength(2);
+    expect(profileRequests()).toHaveLength(2);
     expect(region()?.textContent).toContain("CPU Lv2");
     expect(region()?.textContent).toContain("戦績集計対象外");
   });
@@ -115,7 +117,7 @@ test("退会した席と空席は操作対象にせず、開いていた参加�
   )!;
   act(() => first.click());
   await flush();
-  requests[0]!.respond(profile);
+  profileRequests()[0]!.respond(profile);
   await flush();
   expect(region()?.textContent).toContain("first_player");
   rerender(
@@ -140,7 +142,7 @@ test("退会した席と空席は操作対象にせず、開いていた参加�
   enter(emptySeat as HTMLElement);
   clock.advance(300);
   await flush();
-  expect(requests).toHaveLength(1);
+  expect(profileRequests()).toHaveLength(1);
   expect(region()).toBeNull();
 });
 
@@ -203,13 +205,13 @@ for (const gameLink of [false, true]) {
 
     enter(second!);
     clock.advance(299);
-    expect(requests).toHaveLength(0);
+    expect(profileRequests()).toHaveLength(0);
     clock.advance(1);
     await flush();
-    expect(requests).toHaveLength(1);
-    expect(new URL(requests[0]!.url, "https://tetraboard.test").searchParams.get("playerId")).toBe(
-      secondPlayerId,
-    );
+    expect(profileRequests()).toHaveLength(1);
+    expect(
+      new URL(profileRequests()[0]!.url, "https://tetraboard.test").searchParams.get("playerId"),
+    ).toBe(secondPlayerId);
   });
 
   test(`${lobby}ロビーで大会・レート戦、種別不明・未指定、ホストを特定できない通常ルームには王冠を付けない`, () => {

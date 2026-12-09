@@ -7,6 +7,7 @@ import {
 import { gameCatalog, gameIds, isGameId, type GameId } from "@tetraboard/protocol/games";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { createUuid } from "../../shared/createUuid";
+import { useOwnAvatarFrame } from "../account/useSupporterAvatarFrame";
 import { AppAvatar } from "../../shared/ui/AppAvatar";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
@@ -57,6 +58,7 @@ export function BoardComposer({
   onSubmit,
 }: Props) {
   const account = useAccount();
+  const frame = useOwnAvatarFrame();
   const description = useId();
   const [text, setText] = useState(initialText);
   const [linkDestination, setLinkDestination] = useState<RegistrationDestination | null>(null);
@@ -207,7 +209,7 @@ export function BoardComposer({
           </div>
         )}
         <div className="flex min-w-0 items-start gap-2">
-          {account.user && <AppAvatar src={account.user.avatarUrl} />}
+          {account.user && <AppAvatar src={account.user.avatarUrl} frame={frame} />}
           <textarea
             rows={3}
             className="min-w-0 flex-1 resize-y rounded-control border border-solid border-line bg-white p-3 text-base text-ink wrap-anywhere focus-visible:outline-[3px] focus-visible:outline-focus"

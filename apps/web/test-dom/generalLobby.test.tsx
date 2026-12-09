@@ -5,6 +5,7 @@ import { GeneralLobbyRooms } from "../src/features/lobby/GeneralLobbyRooms";
 import { clock, flush, requests, renderHook, act, render, wrap, press } from "./harness";
 import { gameCatalog, gameIds } from "@tetraboard/protocol/games";
 import { useLocation } from "react-router";
+import { Profiler } from "react";
 const room = {
   id: "12345",
   instanceId: "11111111-1111-4111-8111-111111111111",
@@ -28,6 +29,39 @@ function visibility(value: string) {
   Object.defineProperty(document, "visibilityState", { configurable: true, value });
   act(() => document.dispatchEvent(new Event("visibilitychange")));
 }
+test("公開ルームは10秒ごとと復帰時に読み直し、同じ一覧では描画しない", async () => {
+  function Rooms() {
+    return <GeneralLobbyRooms page={useGeneralLobbyRooms()} onRoomAction={() => {}} />;
+  }
+  let commits = 0;
+  const view = render(
+    wrap()(
+      <Profiler id="rooms" onRender={() => commits++}>
+        <Rooms />
+      </Profiler>,
+    ),
+  );
+  const rooms = { rooms: [room], nextCursor: null, totalCount: 1 };
+  clock.advance(0);
+  requests[0]!.respond(rooms);
+  await flush();
+  const initialCommits = commits;
+  clock.advance(9999);
+  expect(requests).toHaveLength(1);
+  clock.advance(1);
+  expect(requests).toHaveLength(2);
+  requests[1]!.respond(rooms);
+  await flush();
+  expect(commits).toBe(initialCommits);
+
+  visibility("hidden");
+  visibility("visible");
+  expect(requests).toHaveLength(3);
+  requests[2]!.respond({ ...rooms, rooms: [{ ...room, hostName: "新しい募集者" }] });
+  await flush();
+  expect(view.textContent).toContain("新しい募集者");
+});
+
 test("自動更新中は空表示とカードを保持し、手動更新だけ一覧のスピナーを表示", async () => {
   visibility("visible");
   function Page() {
@@ -100,7 +134,14 @@ test("ホームの通常選択とルーム作成のゲーム選択は同じロ�
   const view = render(wrap()(<Page />));
   const gameList = view.querySelector('section[aria-labelledby="game-list-title"]')!;
   expect(gameList.querySelectorAll('a[href^="/games/"]')).toHaveLength(gameIds.length);
-  expect(view.querySelector("h1")!.textContent).toBe("TetraBoard");
+  expect(view.querySelector("h1")!.getAttribute("aria-label")).toBe("TetraBoard");
+  expect(view.querySelector('h1 [role="img"]')?.getAttribute("aria-label")).toBe("TetraBoard");
+  const mark = 'img[src="/assets/brand/tetraboard-mark.svg"][alt=""]';
+  expect(view.querySelector("h1")?.parentElement?.querySelector(mark)).not.toBeNull();
+  const headerLogo = view.querySelector('header a[aria-label="TetraBoard 総合ロビー"]')!;
+  expect(headerLogo.querySelector(mark)).not.toBeNull();
+  expect(headerLogo.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("TetraBoard");
+  expect(view.querySelector('img[src="/favicon.ico"]')).toBeNull();
   const heading = gameList.querySelector("h2")!;
   const guide = heading.parentElement!.querySelector<HTMLAnchorElement>('a[href="/how-to-play"]')!;
   expect(guide.textContent).toBe("遊び方ガイド");

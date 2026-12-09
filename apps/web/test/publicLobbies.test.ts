@@ -9,6 +9,7 @@ import { fourShogiRulesPath, gameCatalog, gameIds } from "@tetraboard/protocol/g
 import { lobbyMetadata } from "../src/seo/lobbyMetadata";
 import { lobbyBoardSources, resolveRulesDiagramAsset } from "./fixtures/lobbyBoardSources";
 import { expectPublicPageSocialTags } from "./fixtures/publicPageSocialTags";
+import { expectPublicLegalLinks } from "./fixtures/publicPageLegalLinks";
 import { expectPublicPageStructuredData, readJsonLd } from "./fixtures/publicPageStructuredData";
 import { lobbyBoardSourcesFromManifest } from "../build/lobbyBoardAssets";
 import { helpScreenshotsFromManifest } from "../build/helpScreenshotAssets";
@@ -42,6 +43,9 @@ test("トップ・6ロビー・四人将棋のルールのheadに構造化デー
 
 test.each([...gameIds])("公開後のHTML検証は%sの生成済みナビゲーションを受け付ける", (game) => {
   const html = renderPublicLobby(template, game, lobbyBoardSources);
+  if (game === "reversi")
+    expect(html).toContain("Google、XまたはDiscordと連携した登録者向けの対局です。");
+  expectPublicLegalLinks(html);
   expect(() =>
     validateDeploymentLobbyHtml(html, game, {
       publicOrigin: "https://tetraboard.net",
@@ -164,9 +168,9 @@ test.each([
     path: "/games/four-shogi",
     html: renderPublicLobby(template, "four-shogi", lobbyBoardSources),
     game: "four-shogi",
-    title: "四人将棋（4人将棋）を無料でオンライン対戦｜登録不要・毎週大会 | TetraBoard",
+    title: "四人将棋（4人将棋）をブラウザで無料対戦｜登録不要 | TetraBoard",
     description:
-      "四人将棋（4人将棋）をブラウザで無料対戦。登録・インストール不要で、CPU戦も友達との対局もすぐ遊べます。シングルス・ダブルスに対応。毎週土曜の夜に大会を開いていて、対局の棋譜も見られます。",
+      "9×9の盤を4人で囲む将棋、四人将棋（4人将棋）。ルールを図で確かめて、そのままブラウザで遊べます。無料・登録不要で、CPU戦も友達との対局もすぐ始められ、シングルス・ダブルスに対応。毎週土曜の夜には大会を開いています。",
   },
   {
     path: "/games/gomoku",
@@ -214,7 +218,7 @@ test("四人ゲームの初期HTMLは固有本文・正規URL・描画資産と�
     expect(html).toContain('name="description"');
     expect(html).toContain('content="index,follow"');
     expect(html).toContain(detail);
-    expect(html).toContain("CPU3人との待機室");
+    expect(html).toContain("練習対局が始まります");
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain(`href="${gameCatalog[game].lobbyPath}"`);
     expect(html).toContain('href="/posts"');
@@ -313,6 +317,8 @@ test("利用ガイドの初期HTMLに8章・実在する11枚の画像・検索�
     expect(html).toContain('href="/posts"');
     expect(html).not.toContain('href="/how-to-play" aria-current="page"');
     expect(html).toMatch(/<h1\b[^>]*>TetraBoardの使い方<\/h1>/);
+    expect(html).toContain("Google、XまたはDiscordで登録すると、");
+    expect(html).toContain("Xはログイン方法に表示されている場合に使えます。");
     expect(
       [...html.matchAll(/<section\b[^>]*>[\s\S]*?<h2\b[^>]*>([^<]+)<\/h2>/g)].map(
         ([, heading]) => heading,
@@ -353,10 +359,10 @@ test("サイトマップは総合と6ゲームのロビー、四人将棋のル�
   for (const [url, lastModified] of [
     ["https://tetraboard.net/", "2026-12-02"],
     [`https://tetraboard.net${fourShogiRulesPath}`, "2026-11-24"],
-    ["https://tetraboard.net/how-to-play", "2026-12-02"],
+    ["https://tetraboard.net/how-to-play", "2026-12-09"],
     ...gameIds.map((game) => [
       `https://tetraboard.net${gameCatalog[game].lobbyPath}`,
-      game === "four-shogi" ? "2026-11-24" : lobbyMetadata[game].lastModified,
+      game === "four-shogi" ? "2026-12-07" : lobbyMetadata[game].lastModified,
     ]),
   ]) {
     expect(lastModified!).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -364,12 +370,14 @@ test("サイトマップは総合と6ゲームのロビー、四人将棋のル�
     expect(xml).toContain(`<url><loc>${url}</loc><lastmod>${lastModified}</lastmod></url>`);
   }
   expect(xml).toContain("https://tetraboard.net/games/four-shogi</loc>");
+  expect(xml).not.toContain("/practice");
   expect(xml).toContain("https://tetraboard.net/games/four-reversi</loc>");
   expect(xml).not.toContain("https://tetraboard.net/posts</loc>");
   expect(robotsText).toBe(
     "User-agent: *\nAllow: /\nSitemap: https://tetraboard.net/sitemap.xml\nSitemap: https://tetraboard.net/sitemap-posts.xml\n",
   );
   const html = renderNotFound(template);
+  expectPublicLegalLinks(html);
   expect(html).toContain("ページが見つかりません。");
   expect(html).toContain('content="noindex,follow"');
   expect(html).toContain('href="/games/four-shogi"');
@@ -384,9 +392,12 @@ test("メタ情報の特殊文字をエスケープし、不正な生成テン�
 
 test("総合ロビーの初期HTMLは全ゲームへの入口と正規URLを持つ", () => {
   const html = renderGeneralLobby(template, lobbyBoardSources);
+  expectPublicLegalLinks(html);
   expect(html).toContain('data-public-lobby="all"');
   expect(html).toContain('href="https://tetraboard.net/"');
   expect(html).toContain("<h1>総合ロビー</h1>");
+  expect(html).not.toContain("今すぐCPUと1局");
+  expect(html).not.toContain('href="/games/four-shogi/practice');
   expect(html).toMatch(
     /<nav[^>]*aria-label="メインナビゲーション"[\s\S]*?href="\/posts"[\s\S]*?掲示板<\/a>/,
   );

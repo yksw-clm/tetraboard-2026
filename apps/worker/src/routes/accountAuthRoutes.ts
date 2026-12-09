@@ -7,7 +7,7 @@ import {
 import type { RegistrationAnalyticsInput } from "@tetraboard/protocol";
 import { prepareGuestLink, rememberGuestLink } from "../flows/guestRegistration/guestLink";
 import { completeGuestLink } from "./guestLinkOAuth";
-import { GuestLinkError } from "@tetraboard/context-account";
+import { GuestLinkError, isLoginProvider, type LoginProvider } from "@tetraboard/context-account";
 import { clearGuestSession } from "../routes/guestSession";
 import { D1LegalConsent } from "../adapters/privacy/consent";
 import { completeLegalAuthentication } from "../adapters/privacy/oauthConsent";
@@ -30,6 +30,7 @@ import { recordOAuthLastLogin } from "./recordOAuthLastLogin";
 import {
   accountIdentity,
   createAuth,
+  socialProviderConfigured,
   type AuthEnv,
   type OAuthCallback,
   type StoredProfile,
@@ -37,7 +38,7 @@ import {
 
 type AuthRouteEnv = { Bindings: AuthEnv };
 type SocialSignIn = {
-  provider: "google" | "discord";
+  provider: LoginProvider;
   adminLogin: boolean;
   analytics: RegistrationAnalyticsInput | undefined;
   registration: RegistrationFlow | undefined;
@@ -46,6 +47,12 @@ type SocialSignIn = {
 
 export const accountAuthRoutes = new Hono<AuthRouteEnv>();
 const error = (message: string) => ({ message });
+const providerNames: Record<LoginProvider, string> = {
+  google: "Google",
+  discord: "Discord",
+  twitter: "X",
+};
+const callbackPath = "/auth/callback/";
 
 async function handleOAuthCallback(c: Context<AuthRouteEnv>, path: string) {
   const callback: OAuthCallback = { createdAccounts: new Set() };
@@ -86,9 +93,8 @@ async function prepareSocialSignIn(c: Context<AuthRouteEnv>): Promise<SocialSign
   if (!input || typeof input !== "object" || Array.isArray(input))
     return c.json(error("認証方法の指定が正しくありません。"), 400);
   const data = input as Record<string, unknown>;
-  if (data.provider !== undefined && data.provider !== "google" && data.provider !== "discord")
-    return c.json(error("認証方法の指定が正しくありません。"), 400);
-  const provider = data.provider === "discord" ? "discord" : "google";
+  const provider = data.provider === undefined ? "google" : data.provider;
+  if (!isLoginProvider(provider)) return c.json(error("認証方法の指定が正しくありません。"), 400);
   if (
     data.destination !== "admin" &&
     !isCurrentLegalVersion(data.consentVersion, legalVersion) &&
@@ -107,15 +113,8 @@ async function prepareSocialSignIn(c: Context<AuthRouteEnv>): Promise<SocialSign
     throw new GuestLinkError("連携を始めたゲスト本人でお試しください。");
   if (adminLogin && provider !== "google")
     return c.json(error("管理画面にはGoogleでログインしてください。"), 400);
-  const configured =
-    provider === "google"
-      ? c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET
-      : c.env.DISCORD_CLIENT_ID && c.env.DISCORD_CLIENT_SECRET;
-  if (!configured)
-    return c.json(
-      error(`${provider === "google" ? "Google" : "Discord"}ログインは準備中です。`),
-      503,
-    );
+  if (!socialProviderConfigured(c.env, provider))
+    return c.json(error(`${providerNames[provider]}ログインは準備中です。`), 503);
   return { provider, adminLogin, analytics, registration, guest };
 }
 
@@ -177,8 +176,14 @@ async function handleSignOut(c: Context<AuthRouteEnv>, path: string) {
 
 accountAuthRoutes.on(["GET", "POST"], "/auth/*", async (c) => {
   const path = new URL(c.req.url).pathname.replace(/^\/api/, "");
-  if (c.req.method === "GET" && ["/auth/callback/google", "/auth/callback/discord"].includes(path))
-    return handleOAuthCallback(c, path);
+  if (c.req.method === "GET" && path.startsWith(callbackPath)) {
+    const provider = path.slice(callbackPath.length);
+    if (
+      isLoginProvider(provider) &&
+      (provider !== "twitter" || socialProviderConfigured(c.env, provider))
+    )
+      return handleOAuthCallback(c, path);
+  }
   if (c.req.method !== "POST" || !["/auth/sign-in/social", "/auth/sign-out"].includes(path))
     return c.json(error("見つかりません。"), 404);
   if (c.req.header("Origin") !== c.env.APP_ORIGIN)

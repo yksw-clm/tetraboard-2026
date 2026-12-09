@@ -1,5 +1,7 @@
 import { Hono } from "hono";
 import { gameIds } from "@tetraboard/protocol/games";
+import { findPublicLegalPage } from "@tetraboard/protocol/legal-pages";
+import { usagePageType } from "@tetraboard/protocol/funnel-events";
 import { visitContract } from "@tetraboard/protocol/visits";
 import { visitInputSchema } from "@tetraboard/protocol/visit-schema";
 import { normalizePublicAssetPath } from "../publicAssetPath";
@@ -12,27 +14,11 @@ export function isBrowserUserAgent(userAgent: string | null): boolean {
   return !!userAgent?.includes("Mozilla/") && !/bot|crawler|spider|headless/i.test(userAgent);
 }
 
-function pageType(path: string): string {
-  return path === "/"
-    ? "general-lobby"
-    : path.startsWith("/games/")
-      ? "lobby"
-      : path.startsWith("/rooms/")
-        ? "room"
-        : path.startsWith("/account/matches/") || path.startsWith("/matches/")
-          ? "replay"
-          : path === "/account/setup"
-            ? "setup"
-            : path === "/login"
-              ? "login"
-              : path === "/account"
-                ? "account"
-                : "other";
-}
-
 function isExcludedVisitPath(path: string): boolean {
   return (
-    ["/privacy", "/terms", "/admin", "/api"].includes(path) ||
+    Boolean(findPublicLegalPage(path)) ||
+    path === "/admin" ||
+    path === "/api" ||
     path.startsWith("/admin/") ||
     path.startsWith("/api/")
   );
@@ -62,7 +48,7 @@ visitRoutes.on(visitContract.method, visitContract.path, async (c) => {
     isTest: false,
     browserId,
     accountId: "",
-    page: pageType(assetPath),
+    page: usagePageType(assetPath),
     game: gameIds.find((id) => pathSegments.includes(id)) ?? null,
     referrerClass: referrer.category ?? "",
     referrerHost: referrer.host,

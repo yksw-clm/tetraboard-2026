@@ -1,3 +1,4 @@
+import { ShogiRoomAppearance } from "./ShogiRoomAppearance";
 import { playerAppearance } from "./roomCommonPresentation";
 import type { ReplayFourShogiMatch } from "@tetraboard/protocol";
 import { useState, type ReactNode } from "react";
@@ -94,7 +95,7 @@ export default function FourShogiMatchReplayView({
     })),
     eventCount: match.replay.eventCount,
   };
-  return (
+  const view = (
     <SavedMatchReplayView
       match={match}
       board={board}
@@ -109,4 +110,5 @@ export default function FourShogiMatchReplayView({
       }
     />
   );
+  return <ShogiRoomAppearance>{view}</ShogiRoomAppearance>;
 }

@@ -20,6 +20,7 @@ import {
   tournamentListPath,
 } from "@tetraboard/protocol/tournament-pages";
 import { openGraphTags } from "@tetraboard/protocol/room-sharing";
+import { legalPageLinksHtml } from "./routes/legalHtml";
 import {
   publicFinalStandings,
   publicSummary,
@@ -168,7 +169,7 @@ function rewriteTournamentHtml(response: Response, page: TournamentPage, indexab
             <p role="status" data-startup-status>大会画面を読み込んでいます…</p>
             <a data-startup-reload href="${escapeShareHtml(page.canonical)}">再読み込み</a>
             <nav aria-label="規約とプライバシー">
-              <a href="/terms">利用規約</a> <a href="/privacy">プライバシーポリシー</a>
+              ${legalPageLinksHtml()}
             </nav>
           </main>`,
           { html: true },

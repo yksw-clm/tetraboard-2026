@@ -1,10 +1,13 @@
 import { isLoginProvider } from "@tetraboard/context-account";
 import type { Context } from "hono";
-import { accountSessionIdentity, type AuthEnv } from "../adapters/account/auth";
+import {
+  accountSessionIdentity,
+  socialProviderConfigured,
+  type AuthEnv,
+} from "../adapters/account/auth";
 import {
   callbackAuthorizationCode,
   createOAuthStage,
-  oauthLinkConfigured,
   sealLoginCredential,
   verifyLoginCredential,
 } from "../adapters/account/loginProviderOAuth";
@@ -32,7 +35,7 @@ export async function startDeletionProviderAuthorization(c: AuthContext) {
   const { invalidOriginal, additional } = await checkDeletionCredentials(c.env, proof);
   if (invalidOriginal) return c.json({ message: "登録した方法で再認証してください。" }, 403);
   if (!additional) return c.json({ message: "削除画面で認証状態を確認してください。" }, 409);
-  if (!oauthLinkConfigured(c.env, additional.provider))
+  if (!socialProviderConfigured(c.env, additional.provider))
     return c.json({ message: "再認可を開始できませんでした。" }, 503);
 
   const { url, write } = await createOAuthStage(c.env, additional.provider, "deletion");

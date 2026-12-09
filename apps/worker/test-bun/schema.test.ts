@@ -54,9 +54,18 @@ const uniqueNames = new Set(
     .filter((name) => name !== undefined),
 );
 
-test("全 migration の 81 テーブルを適用します", () => {
-  expect(tableNames(migrated)).toHaveLength(81);
-  expect(tableNames(defined)).toEqual(tableNames(migrated));
+test("全 migration の 110 テーブルを適用します", () => {
+  const tables = tableNames(migrated);
+  expect(tables).toHaveLength(110);
+  expect(tables).toEqual(
+    expect.arrayContaining([
+      "payment_badge_history",
+      "payment_badge_periods",
+      "payment_badge_rollout",
+      "supporter_badge_visibility",
+    ]),
+  );
+  expect(tableNames(defined)).toEqual(tables);
 });
 
 test("掲示板の投稿受付は migration の適用直後に停止しています", () => {

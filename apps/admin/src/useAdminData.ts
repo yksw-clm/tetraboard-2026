@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AdminApiError, adminRequest, adminAccessDeniedEvent } from "./api";
-export function useAdminData<T>(url: string | null, parse: (body: unknown) => T) {
+import { AdminApiError, adminAccessDeniedEvent } from "./api";
+import { readAdminPage } from "./adminAvatarFramePage";
+export function useAdminData<T>(
+  url: string | null,
+  parse: (body: unknown) => T,
+  avatarFrames = false,
+) {
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<{
     url: string | null;
@@ -44,8 +49,7 @@ export function useAdminData<T>(url: string | null, parse: (body: unknown) => T)
       loading: true,
       error: null,
     }));
-    void adminRequest(url, controller.signal)
-      .then(parse)
+    void readAdminPage(url, parse, controller.signal, avatarFrames)
       .then((data) => {
         if (!controller.signal.aborted) setState({ url, data, loading: false, error: null });
       })
@@ -62,7 +66,7 @@ export function useAdminData<T>(url: string | null, parse: (body: unknown) => T)
           }));
       });
     return () => controller.abort();
-  }, [url, parse, revision]);
+  }, [url, parse, revision, avatarFrames]);
   return {
     ...(url !== null && state.url === url
       ? state

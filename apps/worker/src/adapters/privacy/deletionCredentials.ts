@@ -1,4 +1,5 @@
 import type { LoginProvider } from "@tetraboard/context-account";
+import { oauthCredentialProvidersSql } from "../../db/oauthCredentialProviders";
 import type { AuthEnv } from "../account/auth";
 import { unsealToken } from "../account/authTokens";
 import { sessionExpiryMsSql } from "../account/sessionExpiry";
@@ -21,28 +22,32 @@ export async function checkDeletionCredentials(env: AuthEnv, proof: DeletionVeri
   const { results: credentials } = await env.APP_DB.prepare(`SELECT id,providerId AS provider,
     accountId AS subject,addedLoginProvider AS added,accessToken AS token,
     accessTokenExpiresAt AS expires,${sessionExpiryMsSql("accessTokenExpiresAt")} AS expiresMs
-    FROM account WHERE userId=? AND providerId IN ('google','discord')`)
+    FROM account WHERE userId=? AND providerId IN (${oauthCredentialProvidersSql})`)
     .bind(proof.accountId)
     .all<DeletionCredential>();
-  const added = credentials.find((item) => item.added === 1);
-  if (!added) return { credentials, strict: false, invalidOriginal: false, additional: null };
+  const added = credentials.filter((item) => item.added === 1);
+  if (!added.length)
+    return { credentials, strict: false, invalidOriginal: false, additional: null };
 
   const original = credentials.find((item) => item.added === 0);
-  const pending = await new D1DeletionProviderAuthorization(env.APP_DB).hasPending(
-    proof,
-    added,
-    Date.now(),
+  const authorization = new D1DeletionProviderAuthorization(env.APP_DB);
+  const pending = await Promise.all(
+    added.map((credential) => authorization.hasPending(proof, credential, Date.now())),
   );
-  const [originalValid, addedValid] = await Promise.all([
+  const [originalValid, ...addedValid] = await Promise.all([
     original ? providerTokenIsValid(env, original) : false,
-    pending ? false : providerTokenIsValid(env, added),
+    ...added.map((credential, index) => !pending[index] && providerTokenIsValid(env, credential)),
   ]);
   const checkedAt = Date.now();
   return {
     credentials,
     strict: true,
     invalidOriginal: !originalValid || !hasRevocationLifetime(original?.expiresMs, checkedAt),
-    additional: addedValid && hasRevocationLifetime(added.expiresMs, checkedAt) ? null : added,
+    additional:
+      added.find(
+        (credential, index) =>
+          !addedValid[index] || !hasRevocationLifetime(credential.expiresMs, checkedAt),
+      ) ?? null,
   };
 }
 

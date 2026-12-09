@@ -133,8 +133,8 @@ export function useAtomicOAuthRegistration<Options extends BetterAuthOptions>(
 
 async function checkNewCredential(env: AuthEnv, account: Account) {
   if (!isLoginProvider(account.providerId) || !account.accessToken) return false;
-  // Discord の通常 callback は既に同じアクセストークンで本人情報を取得しています。
-  if (account.providerId === "discord") return true;
+  // Discord と X は通常 callback で同じアクセストークンによる本人確認を済ませています。
+  if (account.providerId !== "google") return true;
   const token = await unsealToken(env, account.accessToken);
   return (await providerAccessSubject("google", token)) === account.accountId;
 }

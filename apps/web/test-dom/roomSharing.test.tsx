@@ -61,6 +61,7 @@ describe("招待リンクからのルーム参加", () => {
       import("../src/features/room/GomokuRoomDetail"),
       import("../src/features/room/FourGomokuRoomDetail"),
       import("../src/features/room/ShogiRoomDetail"),
+      import("../src/shared/BoardAppearanceProvider"),
     ]);
   });
   let restoreSocket: () => void;
@@ -102,8 +103,7 @@ describe("招待リンクからのルーム参加", () => {
         <RouterProvider router={router} />
       </AccountContext.Provider>,
     );
-    requests[0]!.respond(snapshot(room));
-    await flush();
+    await act(async () => requests[0]!.respond(snapshot(room)));
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialog?.textContent ?? view.textContent).toContain(`ルーム ${room.id} に参加`);
     press(dialog, "参加する");
@@ -147,31 +147,27 @@ describe("招待リンクからのルーム参加", () => {
   });
 });
 
-test("全6ゲームの通常作成だけが作成者・世代を照合する共有意図を渡す", async () => {
+test("全6ゲームの通常作成が作成者・世代を照合する共有意図を渡す", async () => {
   for (const game of gameIds) {
-    for (const intent of ["create", "quick"] as const) {
-      requests.length = 0;
-      const h = renderHook(
-        () => ({ entry: useRoomEntry(game), location: useLocation() }),
-        undefined,
-        wrap(),
-      );
-      act(() => h.current.entry.setName("ホスト"));
-      act(() => void h.current.entry.submitRoom(intent));
-      const room = fixture(game);
-      const submitted = await completeGuestAccount("ホスト", 0);
-      submitted.respond(
-        { room: roomForEntryResponse(room), membership: { ...membership, token } },
-        201,
-      );
-      await flush();
-      expect(h.current.location.pathname).toBe(`/rooms/${room.id}`);
-      expect(canOpenCreatedRoomShare(h.current.location.state, room, membership)).toBe(
-        intent === "create",
-      );
-      consumeRoomShareIntent(h.current.location.state);
-      h.unmount();
-    }
+    requests.length = 0;
+    const h = renderHook(
+      () => ({ entry: useRoomEntry(game), location: useLocation() }),
+      undefined,
+      wrap(),
+    );
+    act(() => h.current.entry.setName("ホスト"));
+    act(() => void h.current.entry.submitRoom("create"));
+    const room = fixture(game);
+    const submitted = await completeGuestAccount("ホスト", 0);
+    submitted.respond(
+      { room: roomForEntryResponse(room), membership: { ...membership, token } },
+      201,
+    );
+    await flush();
+    expect(h.current.location.pathname).toBe(`/rooms/${room.id}`);
+    expect(canOpenCreatedRoomShare(h.current.location.state, room, membership)).toBe(true);
+    consumeRoomShareIntent(h.current.location.state);
+    h.unmount();
   }
 });
 

@@ -1,4 +1,4 @@
-import { publicRecordNotice } from "@tetraboard/protocol/privacy";
+import { publicRecordNotice } from "@tetraboard/protocol/legal-consent";
 import { LegalNotice } from "../privacy/LegalNotice";
 import { PrivacyLinks } from "../privacy/PrivacyLinks";
 import { RoomIdentityFields } from "../account/RoomIdentityFields";

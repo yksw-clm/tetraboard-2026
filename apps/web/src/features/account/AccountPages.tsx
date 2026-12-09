@@ -1,13 +1,33 @@
+import { ProfileHeaderImage } from "../profileHeader/ProfileHeaderImage";
+import { useProfileHeader, useProfileHeaderSession } from "../profileHeader/useProfileHeader";
+import { SupporterBadge } from "../supporter/SupporterBadge";
+import { useOwnSupporterBadge } from "../supporter/supporterBadges";
+import { SupporterBadgeVisibilitySetting } from "../supporter/SupporterBadgeVisibilitySetting";
+import { SupporterCheckoutStatus, SupporterNavigation } from "./ProfileSupporter";
+import { useProfileSupporter } from "./useProfileSupporter";
+import { SupporterFrameContext } from "./useSupporterAvatarFrame";
+import {
+  useSupporterCheckoutReturn,
+  type SupporterCheckoutReturn,
+} from "./useSupporterCheckoutReturn";
 import { GuestAccountControls } from "./GuestAccountControls";
-import { PrivacyLinks } from "../privacy/PrivacyLinks";
+import { AccountPageShell } from "./AccountPageShell";
 import { RegistrationBenefits } from "./RegistrationBenefits";
 import { SocialSignInButtons } from "./SocialSignInButtons";
-import { gameCatalog, defaultGameId, type GameId } from "@tetraboard/protocol/games";
+import { gameCatalog } from "@tetraboard/protocol/games";
 import { MatchHistory } from "./MatchHistory";
 import { AccountStats } from "./AccountStats";
-import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useContext,
+  useEffect,
+  useId,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { Navigate, useSearchParams, useLocation } from "react-router";
-import { AppHeader } from "../../shared/ui/AppHeader";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppAvatar } from "../../shared/ui/AppAvatar";
@@ -17,10 +37,8 @@ import { cn } from "@heroui/react";
 import { ProfileGameButtons } from "../players/ProfileGameButtons";
 import { useLobbyGameRatings } from "../lobby/useLobbyGameRatings";
 import { AppTabs } from "../../shared/ui/AppTabs";
-import { appThemeClasses, gameThemes } from "../../shared/ui/appTheme";
+import { gameThemes } from "../../shared/ui/appTheme";
 import { useAccountSelection } from "./useAccountSelection";
-import { appPageWidthClasses } from "../../shared/ui/pageLayout";
-import { AccountMenu } from "./AccountMenu";
 import { useAccount } from "./useAccount";
 import { ProfileForm } from "./ProfileForm";
 import { ProfileDetails } from "../players/ProfileDetails";
@@ -28,78 +46,22 @@ import { TournamentChampionTitle } from "../players/TournamentChampionTitle";
 import { readGuestRegistration } from "./guestRegistration";
 import { GuestRegistrationCompletion } from "./GuestRegistrationCompletion";
 import { useSocialSignIn } from "./useSocialSignIn";
+import { hasRecentXSignIn, rememberXSignIn } from "./socialProviders";
 import {
   clearRegistrationReturn,
   readRegistrationReturn,
   saveRegistrationReturn,
 } from "./registrationReturn";
 import { useNavigate } from "react-router";
-export function AccountPageShell({
-  children,
-  layout = "form",
-  game = defaultGameId,
-  profile,
-  navigation,
-}: {
-  children: ReactNode;
-  layout?: "form" | "profile" | "login";
-  game?: GameId;
-  profile?: ReactNode;
-  navigation?: ReactNode;
-}) {
-  const profileLayout = layout === "profile";
-  const loginLayout = layout === "login";
-  return (
-    <div
-      className={cn(
-        "app-theme min-h-dvh text-ink",
-        !profileLayout && "lobby-background",
-        loginLayout && "flex flex-col",
-      )}
-    >
-      <AppHeader homeTo="/" homeLabel="TetraBoard ロビー" theme={gameThemes[game]}>
-        <AccountMenu />
-      </AppHeader>
-      <div
-        className={
-          profileLayout
-            ? cn(
-                "lobby-background text-ink min-h-[calc(100dvh-69px)] [@media(max-width:650px)]:min-h-[calc(100dvh-61px)]",
-                appThemeClasses[gameThemes[game]],
-              )
-            : "contents"
-        }
-      >
-        <main
-          className={cn(
-            "flex flex-col gap-5 py-8",
-            profileLayout
-              ? appPageWidthClasses
-              : loginLayout
-                ? "mx-auto w-full max-w-[600px] flex-1 justify-center px-5"
-                : "mx-auto max-w-[600px] px-5",
-          )}
-        >
-          {profileLayout && (
-            <>
-              {profile}
-              {navigation}
-            </>
-          )}
-          {children}
-          <PrivacyLinks />
-          {!profileLayout && (
-            <div className={loginLayout ? "text-center" : undefined}>
-              <AppButtonLink to={gameCatalog[defaultGameId].lobbyPath} appearance="quiet">
-                ロビーへ
-              </AppButtonLink>
-            </div>
-          )}
-        </main>
-      </div>
-    </div>
-  );
-}
+const ProfileHeaderEditor = lazy<
+  typeof import("../profileHeader/ProfileHeaderEditor").ProfileHeaderEditor
+>(async () => {
+  const editor = await import("../profileHeader/ProfileHeaderEditor").catch(() => null);
+  return { default: editor?.ProfileHeaderEditor ?? (() => null) };
+});
+
+export { AccountPageShell } from "./AccountPageShell";
+
 export function AccountStatus() {
   const { error, loading, pendingSource, refresh } = useAccount();
   return error ? (
@@ -124,6 +86,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [destination] = useState(readRegistrationReturn);
   const [handoff] = useState(readGuestRegistration);
+  const [fromX] = useState(hasRecentXSignIn);
   const adminDestination = params.get("destination") === "admin";
   const needsGoogle = adminDestination && params.get("reauth") === "google";
   const signIn = useSocialSignIn(
@@ -131,6 +94,9 @@ export function LoginPage() {
     null,
     !loading && !error && !adminDestination && !handoff && (!user || Boolean(user.isGuest)),
   );
+  useEffect(() => {
+    rememberXSignIn(false);
+  }, []);
   useEffect(() => {
     if (params.has("error") && destination && !adminDestination)
       saveRegistrationReturn(destination, false);
@@ -147,8 +113,12 @@ export function LoginPage() {
     )
       window.location.replace("/admin");
   }, [loading, error, user, adminDestination, needsGoogle, params]);
+  const xError =
+    fromX && !adminDestination && params.get("error") === "unable_to_get_user_info"
+      ? "Xから本人の情報を受け取れませんでした。時間をおいてもう一度お試しください。GoogleまたはDiscordを連携済みの場合は、そちらでもログインできます。"
+      : null;
   if (handoff && !adminDestination && (!user || params.has("error") || handoff.linkGuest))
-    return <GuestRegistrationCompletion flow={handoff} />;
+    return <GuestRegistrationCompletion flow={handoff} signInError={xError} />;
   if (!loading && !error && user && !user.isGuest && !needsGoogle && !params.has("error")) {
     if (adminDestination) return <p role="status">管理画面へ移動しています…</p>;
     return <Navigate to={user.profileCompleted ? "/account" : "/account/setup"} replace />;
@@ -177,6 +147,7 @@ export function LoginPage() {
             {(signIn.message || params.has("error")) && (
               <p role="alert" className="text-sm text-danger">
                 {signIn.message ??
+                  xError ??
                   (params.get("error") === "email_not_found"
                     ? "Discordからメールアドレスを取得できませんでした。メールを設定したDiscordアカウントか、Googleで続けてください。"
                     : params.get("error") === "account_not_linked"
@@ -220,10 +191,11 @@ export function LoginPage() {
 }
 export function ProfilePage({ setup = false }: { setup?: boolean }) {
   const { user, loading, error, sessionLost } = useAccount();
+  const checkoutReturned = useSupporterCheckoutReturn(!setup);
   const selection = useAccountSelection();
   const { game, setGame } = selection;
   // ファイル選択からの復帰による再確認では、編集中のフォームを取り外しません。
-  if (!user && (loading || error))
+  if ((!user && (loading || error)) || (!user?.profileCompleted && checkoutReturned === undefined))
     return (
       <AccountPageShell
         layout={setup ? "form" : "profile"}
@@ -251,6 +223,7 @@ export function ProfilePage({ setup = false }: { setup?: boolean }) {
         user={user}
         selection={selection}
         error={error}
+        checkoutReturned={checkoutReturned}
       />
     );
   return (
@@ -282,17 +255,43 @@ function AccountProfilePage({
   user,
   selection: { game, mode, setGame, setMode },
   error,
+  checkoutReturned,
 }: {
   user: AccountProfile;
   selection: ReturnType<typeof useAccountSelection>;
   error: string | null;
+  checkoutReturned: SupporterCheckoutReturn | null | undefined;
 }) {
+  const supporter = useProfileSupporter(checkoutReturned);
+  const session = useAccount();
+  const viewer = session.sessionViewerRef;
+  const badgeScope =
+    !user.isGuest &&
+    viewer &&
+    !session.loading &&
+    !session.error &&
+    session.isConfirmedSession?.(user) &&
+    user.profileId
+      ? `${user.profileId}:${session.identityGeneration}:${session.generation}:${viewer}`
+      : null;
+  const badge = useOwnSupporterBadge(badgeScope, viewer);
+  const headerSession = useProfileHeaderSession();
+  const headerOwner = session.profileReconnectPending ? undefined : headerSession.session;
+  const headerViewer = headerOwner?.viewerRef;
+  const headerScope = `${headerViewer ?? ""}:${headerSession.revision}`;
+  const header = useProfileHeader(
+    headerOwner?.profileId ?? null,
+    headerScope,
+    headerSession.checking,
+  );
+  const avatarFrame = useContext(SupporterFrameContext);
   const showGameRatings = !user.isGuest;
   const ratings = useLobbyGameRatings(showGameRatings);
   const panelId = useId();
   const mobile = useSyncExternalStore(subscribeAccountMobile, isAccountMobile, () => false);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [headerBusy, setHeaderBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const editButton = (
     <AppButton
@@ -312,7 +311,27 @@ function AccountProfilePage({
         layout="profile"
         game={game}
         profile={
-          <AccountProfileCard user={user} notice={notice} editButton={editButton} mobile={mobile} />
+          <>
+            {supporter.checkoutStatus && (
+              <SupporterCheckoutStatus {...supporter} checkoutStatus={supporter.checkoutStatus} />
+            )}
+            <AccountProfileCard
+              user={user}
+              notice={notice}
+              editButton={editButton}
+              mobile={mobile}
+              frame={avatarFrame?.frame}
+              headerImage={
+                <ProfileHeaderImage
+                  src={header.src}
+                  reserve={header.reserve}
+                  onLoad={header.onLoad}
+                  onError={header.onError}
+                />
+              }
+              badgeMonths={badge.months}
+            />
+          </>
         }
         navigation={
           <>
@@ -323,6 +342,14 @@ function AccountProfilePage({
               >
                 アカウント設定
               </AppButtonLink>
+            )}
+            <SupporterNavigation offer={supporter.offer} membership={supporter.membership} />
+            {badgeScope && viewer && (
+              <SupporterBadgeVisibilitySetting
+                key={badgeScope}
+                value={badge.value}
+                refresh={badge.refresh}
+              />
             )}
             <ProfileGameButtons
               game={game}
@@ -393,14 +420,28 @@ function AccountProfilePage({
         <AppDialog
           title="プロフィールを編集"
           theme={gameThemes[game]}
-          busy={busy}
+          busy={busy || headerBusy}
           onClose={() => setEditing(false)}
         >
+          {headerViewer && header.available && (
+            <Suspense fallback={null}>
+              <ProfileHeaderEditor
+                key={headerScope}
+                viewerRef={headerViewer}
+                currentImage={header.src}
+                disabled={busy}
+                retaining={headerSession.checking}
+                onBusyChange={setHeaderBusy}
+                onChange={header.refresh}
+              />
+            </Suspense>
+          )}
           <ProfileForm
             user={user}
             setup={false}
             theme={gameThemes[game]}
             onBusyChange={setBusy}
+            locked={headerBusy}
             onSaved={() => {
               setEditing(false);
               setNotice("プロフィールを保存しました。");
@@ -417,17 +458,25 @@ function AccountProfileCard({
   notice,
   editButton,
   mobile,
+  frame,
+  headerImage,
+  badgeMonths,
 }: {
   user: AccountProfile;
   notice: string | null;
   editButton: ReactNode;
   mobile: boolean;
+  frame?: "gold";
+  headerImage: ReactNode;
+  badgeMonths?: number | null;
 }) {
   const { refresh } = useAccount();
   return (
     <AppCard data-testid="account-profile-card">
+      {headerImage}
       <div className="grid grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-x-4 [@media(max-width:650px)]:grid-cols-[64px_minmax(0,1fr)]">
         <AppAvatar
+          frame={frame}
           src={user.avatarUrl}
           label="プロフィールアイコン"
           className="col-start-1 row-start-1 size-16 [&_svg]:size-7"
@@ -451,6 +500,7 @@ function AccountProfileCard({
       {!user.isGuest && (
         <ProfileDetails profileMessage={user.profileMessage} favoriteGames={user.favoriteGames} />
       )}
+      {badgeMonths != null && <SupporterBadge months={badgeMonths} />}
       {mobile && editButton}
       {notice && (
         <p role="status" className="text-sm text-brand">

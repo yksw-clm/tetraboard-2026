@@ -57,6 +57,7 @@ export async function deleteAccountData(env: AuthEnv, accountId: string) {
       "account_match_history",
       "legal_consents",
       "privacy_room_accounts",
+      "supporter_avatar_frames",
     ].map((t) => env.APP_DB.prepare(`DELETE FROM ${t} WHERE account_id=?`).bind(accountId)),
     env.APP_DB.prepare("UPDATE privacy_room_players SET avatar_key=NULL WHERE account_id=?").bind(
       accountId,

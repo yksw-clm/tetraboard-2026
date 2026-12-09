@@ -1,8 +1,14 @@
 import { formatClock } from "./roomCommonPresentation";
 import type { GomokuLastRound } from "@tetraboard/protocol";
-import { PlayerAvatar } from "./PlayerAvatar";
+import { ResultAvatar } from "./ResultAvatar";
 import { Stone } from "./Stone";
-export function GomokuResult({ lastRound }: { lastRound: GomokuLastRound }) {
+export function GomokuResult({
+  lastRound,
+  showTimeControl = true,
+}: {
+  lastRound: GomokuLastRound;
+  showTimeControl?: boolean;
+}) {
   const { game, players } = lastRound;
   const winner = game.result.winner;
   const lastAction = lastRound.replay.steps.at(-1)?.action;
@@ -16,9 +22,13 @@ export function GomokuResult({ lastRound }: { lastRound: GomokuLastRound }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-muted">
-        禁手ルール：{lastRound.settings.forbiddenRules ? "ON" : "OFF"}・持ち時間：
-        {formatClock(lastRound.settings.timeControl.mainTimeMs)}・秒読み：
-        {formatClock(lastRound.settings.timeControl.byoyomiMs)}
+        禁手ルール：{lastRound.settings.forbiddenRules ? "ON" : "OFF"}
+        {showTimeControl && (
+          <>
+            ・持ち時間：{formatClock(lastRound.settings.timeControl.mainTimeMs)}・秒読み：
+            {formatClock(lastRound.settings.timeControl.byoyomiMs)}
+          </>
+        )}
       </p>
       <p className="text-sm text-muted">
         {
@@ -39,7 +49,7 @@ export function GomokuResult({ lastRound }: { lastRound: GomokuLastRound }) {
           <span className="min-w-10 text-sm tabular-nums">
             {game.result.stoneCounts[p.color]}個
           </span>
-          <PlayerAvatar appearance={p.appearance ?? null} className="size-7" />
+          <ResultAvatar playerId={p.id} appearance={p.appearance ?? null} className="size-7" />
           <span className="text-sm font-semibold wrap-anywhere">{p.name}</span>
         </div>
       ))}

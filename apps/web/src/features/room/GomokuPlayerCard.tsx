@@ -11,13 +11,17 @@ export function GomokuPlayerCard({
   connected,
   room,
   game,
-  now = 0,
+  now,
   profileTarget,
+  showPlayerProfile = true,
+  showReadyBadge = true,
 }: {
   player: GomokuRoom["players"][number] | ReplayGomokuMatch["participants"][number] | null;
   position: "top" | "bottom";
   self: boolean;
   host: boolean;
+  showPlayerProfile?: boolean;
+  showReadyBadge?: boolean;
   connected?: boolean;
   room?: GomokuRoom;
   game?: GomokuState;
@@ -26,14 +30,16 @@ export function GomokuPlayerCard({
 }) {
   const color = room?.status === "waiting" ? null : player?.color;
   const state = game ?? (room?.status === "playing" ? room.game : null);
-  const clock = room ? reversiPlayerClock(room, color ?? null, now) : null;
+  const clock = room && now !== undefined ? reversiPlayerClock(room, color ?? null, now) : null;
   return (
     <PlayerCardView
       game="gomoku"
       profileTarget={
-        room && player
+        room && player && showPlayerProfile
           ? { source: "room", roomId: room.id, instanceId: room.instanceId, playerId: player.id }
-          : profileTarget
+          : showPlayerProfile
+            ? profileTarget
+            : null
       }
       player={player}
       position={position}
@@ -45,7 +51,7 @@ export function GomokuPlayerCard({
       clock={clock}
       score={
         room?.status === "waiting"
-          ? player && "ready" in player && player.ready && <PlayerReadyBadge />
+          ? showReadyBadge && player && "ready" in player && player.ready && <PlayerReadyBadge />
           : color &&
             state && (
               <PlayerStoneCount

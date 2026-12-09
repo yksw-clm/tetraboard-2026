@@ -2,9 +2,15 @@ import type { FourGomokuLastRound } from "@tetraboard/protocol";
 import { teamForColor } from "@tetraboard/four-gomoku";
 import { formatClock } from "./roomCommonPresentation";
 import { standingReasons } from "./fourGomokuPresentation";
-import { PlayerAvatar } from "./PlayerAvatar";
+import { ResultAvatar } from "./ResultAvatar";
 import { Stone } from "./Stone";
-export function FourGomokuResult({ lastRound }: { lastRound: FourGomokuLastRound }) {
+export function FourGomokuResult({
+  lastRound,
+  showTimeControl = true,
+}: {
+  lastRound: FourGomokuLastRound;
+  showTimeControl?: boolean;
+}) {
   const { game, players, settings } = lastRound;
   const result = game.result;
   const lastAction = lastRound.replay.steps.at(-1)?.action;
@@ -19,9 +25,13 @@ export function FourGomokuResult({ lastRound }: { lastRound: FourGomokuLastRound
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs text-muted">
-        {settings.mode === "singles" ? "シングルス" : "ダブルス"}・持ち時間：
-        {formatClock(settings.timeControl.mainTimeMs)}・秒読み：
-        {formatClock(settings.timeControl.byoyomiMs)}
+        {settings.mode === "singles" ? "シングルス" : "ダブルス"}
+        {showTimeControl && (
+          <>
+            ・持ち時間：{formatClock(settings.timeControl.mainTimeMs)}・秒読み：
+            {formatClock(settings.timeControl.byoyomiMs)}
+          </>
+        )}
       </p>
       {result.mode === "doubles" && (
         <p className="text-sm text-muted">
@@ -50,7 +60,7 @@ export function FourGomokuResult({ lastRound }: { lastRound: FourGomokuLastRound
                     : "敗北"}
             </strong>
             <Stone color={p.color} className="size-5 shrink-0" />
-            <PlayerAvatar appearance={p.appearance ?? null} className="size-7" />
+            <ResultAvatar playerId={p.id} appearance={p.appearance ?? null} className="size-7" />
             <span className="text-sm font-semibold wrap-anywhere">{p.name}</span>
             {standing && (
               <span className="text-xs text-muted">{standingReasons[standing.reason]}</span>

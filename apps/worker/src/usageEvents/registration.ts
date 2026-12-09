@@ -74,7 +74,7 @@ export async function writeRegistrationCompletionUsage(
   try {
     const url = new URL(request.url);
     if (
-      !/\/callback\/(google|discord)$/.test(url.pathname) ||
+      !/\/callback\/(google|discord|twitter)$/.test(url.pathname) ||
       !url.searchParams.get("state") ||
       url.searchParams.has("error") ||
       response.status >= 400 ||

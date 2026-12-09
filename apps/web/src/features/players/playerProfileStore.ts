@@ -1,4 +1,5 @@
 import {
+  avatarFramesHeaders,
   getPlayerProfileContract,
   type PlayerProfile,
   type PlayerProfileTarget,
@@ -50,6 +51,7 @@ export class PlayerProfileStore {
     try {
       const response = await fetch(playerProfileApiUrl(target, game), {
         cache: "no-store",
+        headers: avatarFramesHeaders,
         signal: controller.signal,
       });
       if (!response.ok)

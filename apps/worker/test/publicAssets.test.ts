@@ -1,11 +1,62 @@
 import { expect, test } from "vitest";
-import { gameIds } from "@tetraboard/protocol/games";
+import { gameIds, practicePath } from "@tetraboard/protocol/games";
+import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
 import { formationCatalog } from "@tetraboard/four-shogi/formation-catalog";
 import { assetFixture, visitMetaTag } from "./publicAssetFixtures";
 import { recordUsageEvents } from "./usageEventsRecorder";
 
 const analyticsCookie = "tetraboard-2026.analytics";
 const conditionalHeaders = { "User-Agent": "Mozilla/5.0", "If-None-Match": '"fixture"' };
+const loginMetaTag = '<meta name="tetraboard-login-providers" content="google twitter discord">';
+
+test("X の ID と secret がそろうと公開・SPA の HTML にログイン方法を渡す", async () => {
+  const assets = assetFixture({ X_CLIENT_ID: "fixture-x", X_CLIENT_SECRET: "fixture-secret" });
+  for (const path of [
+    "/",
+    "/games/four-shogi",
+    "/posts",
+    "/login",
+    "/account/settings",
+    "/rooms/12345",
+  ]) {
+    const response = await assets.fetch(path);
+    const html = await response.text();
+    expect(response.status).toBe(200);
+    expect(html.match(/<head>([\s\S]*?)<\/head>/)?.[1]).toContain(loginMetaTag);
+    expect(html).toContain(visitMetaTag);
+  }
+  const script = await assets.fetch("/assets/app.js");
+  expect(await script.text()).toBe("export {};");
+  expect(script.headers.get("ETag")).toBe('"fixture"');
+});
+
+test("X の設定を変更すると、ブラウザに残る前の HTML を再利用しない", async () => {
+  const path = "/login";
+  const enabled = assetFixture({ X_CLIENT_ID: "fixture-x", X_CLIENT_SECRET: "fixture-secret" });
+  const conditional = (etag: string) => ({ headers: { "If-None-Match": etag } });
+  const fresh = await enabled.fetch(path, conditional('"fixture"'));
+  expect(fresh.status).toBe(200);
+  expect(await fresh.text()).toContain(loginMetaTag);
+  const etag = fresh.headers.get("ETag")!;
+  const head = await enabled.fetch(path, { method: "HEAD" });
+  expect(head.headers.get("ETag")).toBe(etag);
+  expect(head.body).toBeNull();
+  const cached = await enabled.fetch(path, conditional(etag));
+  expect(cached.status).toBe(304);
+  expect(cached.headers.get("ETag")).toBe(etag);
+  expect(cached.body).toBeNull();
+
+  for (const bindings of [
+    { X_CLIENT_ID: undefined, X_CLIENT_SECRET: undefined },
+    { X_CLIENT_ID: "fixture-x", X_CLIENT_SECRET: undefined },
+    { X_CLIENT_ID: undefined, X_CLIENT_SECRET: "fixture-secret" },
+  ]) {
+    const disabled = await assetFixture(bindings).fetch(path, conditional(etag));
+    expect(disabled.status).toBe(200);
+    expect(disabled.headers.get("ETag")).toBe('"fixture"');
+    expect(await disabled.text()).not.toContain("tetraboard-login-providers");
+  }
+});
 
 test.each([true, false])(
   "Cookieのないブラウザへの304で計測用Cookieを発行する（Content-Typeあり: %s）",
@@ -156,12 +207,14 @@ test("既知SPA画面はnoindexで配信し、未知画面と欠落資産は本�
     "/updates/",
     "/updates/feedback",
     "/updates/feedback/",
+    ...gameIds.flatMap((game) => [practicePath(game), `${practicePath(game)}/`]),
   ]) {
     const response = await assets.fetch(path);
     expect(response.status).toBe(200);
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex, follow");
     const body = await response.text();
     expect(body).toContain('content="noindex,follow"');
+    if (path.includes("/practice")) expect(body).not.toContain('rel="canonical"');
     expect(body).toContain(`${visitMetaTag}</head>`);
     const head = await assets.fetch(path, { method: "HEAD" });
     expect(head.status).toBe(200);
@@ -172,12 +225,20 @@ test("既知SPA画面はnoindexで配信し、未知画面と欠落資産は本�
     expect(conditional.headers.get("X-Robots-Tag")).toBe("noindex, follow");
   }
   for (const path of [
+    // Premium の凍結中（ADR 0025）は閉じる。
+    "/account/supporter",
+    "/account/supporter/",
+    "/supporter",
+    "/supporter/",
+    "/commerce-disclosure",
     "/404.html",
     "/unknown",
     "/updates/feedback/unknown",
     "/games/unknown",
     "/games/four-shogi/rules/unknown",
     "/games/shogi/rules",
+    "/games/unknown/practice",
+    "/games/shogi/practice/extra",
     "/assets/missing.js",
     "/four-shogi/formations/missing.jpg",
     "/four-shogi/unknown",
@@ -195,11 +256,14 @@ test("既知SPA画面はnoindexで配信し、未知画面と欠落資産は本�
   }
 });
 
-test.each(["/privacy", "/terms"])("%s のHTMLには訪問の目印を付けない", async (path) => {
-  const response = await assetFixture().fetch(path, { headers: { "User-Agent": "Mozilla/5.0" } });
-  expect(response.status).toBe(200);
-  expect(response.headers.get("Content-Type")).toContain("text/html");
-  expect(await response.text()).not.toContain(visitMetaTag);
+test.each(publicLegalPages)("$path は末尾スラッシュ付きの場合に404を返す", async ({ path }) => {
+  const assets = assetFixture();
+  const response = await assets.fetch(`${path}/`);
+  expect(response.status).toBe(404);
+  expect(await response.text()).toContain("ページが見つかりません。");
+  const head = await assets.fetch(`${path}/`, { method: "HEAD" });
+  expect(head.status).toBe(404);
+  expect(await head.text()).toBe("");
 });
 
 test("robots・sitemap・資産のContent-Typeを保持し、画面のPOST・WebSocketを拒否", async () => {

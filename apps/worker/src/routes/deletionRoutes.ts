@@ -5,11 +5,17 @@ import {
   validDeletionReceipt,
 } from "@tetraboard/context-privacy";
 import { Hono } from "hono";
-import { accountIdentity, createAuth, type AuthEnv } from "../adapters/account/auth";
+import {
+  accountIdentity,
+  createAuth,
+  socialProviderConfigured,
+  type AuthEnv,
+} from "../adapters/account/auth";
 import { startDeletionAuthentication } from "../adapters/privacy/deletionAuthentication";
 import { checkDeletionCredentials } from "../adapters/privacy/deletionCredentials";
 import { D1DeletionConfirmation } from "../adapters/privacy/deletionConfirmation";
 import { challengeCookie, cookieValue, flowCookie } from "../adapters/privacy/deletionCookies";
+import { startSupporterWithdrawal } from "../adapters/payments/supporterWithdrawal";
 import { processDeletions } from "../flows/accountPurge/processDeletions";
 import { confirmAccountDeletion } from "../flows/accountPurge/confirmDeletion";
 import { startDeletionProviderAuthorization } from "./deletionProviderAuthorization";
@@ -47,6 +53,8 @@ deletionRoutes.post("/account/deletion/reauth", async (c) => {
   if (result.status === "no_provider")
     return c.json({ message: "登録に使用した認証方法を確認できません。" }, 409);
   const { challengeId, flowId, provider } = result;
+  if (provider === "twitter" && !socialProviderConfigured(c.env, provider))
+    return c.json({ message: "Xログインは準備中です。" }, 503);
   const response = await startDeletionAuthentication(c.req.raw, c.env, provider);
   const data = (await response.clone().json()) as { url?: string };
   if (!response.ok || !data.url) return response;
@@ -134,6 +142,7 @@ deletionRoutes.post("/account/deletion/confirm", async (c) => {
   if (result.status === "credentials_changed")
     return c.json({ message: "認証状態が変わりました。削除画面で再確認してください。" }, 409);
   c.executionCtx.waitUntil(processDeletions(c.env, user.id));
+  c.executionCtx.waitUntil(startSupporterWithdrawal(c.env, user.id));
   const secure = new URL(c.env.APP_ORIGIN).protocol === "https:";
   for (const name of [
     flowCookie,

@@ -25,7 +25,6 @@ import {
   credentialOwner,
   expectLinkResult,
   issuedSession,
-  readNextLink,
   registeredFixture,
 } from "./loginProviderFixtures";
 
@@ -53,8 +52,7 @@ test.each(["google", "discord"] as const)(
         ]);
         const normal = await beginNormal(provider);
         const staleAfterReregistration = await beginNormal(provider);
-        const original = await beginLink(provider, other.cookie);
-        const link = readNextLink(await oauth.callback(original, other.profile), original);
+        const link = await beginLink(provider, other.cookie);
         return { normal, link, staleAfterReregistration };
       } finally {
         release.resolve();
@@ -102,9 +100,8 @@ test.each([
         }),
       ]);
       const normal = await beginNormal(provider);
-      const start = await beginLink(provider, other.cookie);
-      const linked = readNextLink(await oauth.callback(start, other.profile), start);
-      pending = oauth.callback(path === "normal" ? normal : linked, user.profile, {
+      const link = await beginLink(provider, other.cookie);
+      pending = oauth.callback(path === "normal" ? normal : link, user.profile, {
         bindings: { ...env, APP_DB: write.database },
       });
       await Promise.race([
@@ -121,8 +118,7 @@ test.each([
       else expectLinkResult(response, "restart");
       expect(await credentialOwner(user.profile)).toBeNull();
       if (path === "link") {
-        const fresh = await beginLink(provider, other.cookie);
-        const target = readNextLink(await oauth.callback(fresh, other.profile), fresh);
+        const target = await beginLink(provider, other.cookie);
         expectLinkResult(await oauth.callback(target, user.profile), "linked");
         expect(await credentialOwner(user.profile)).toBe(other.id);
       }
@@ -153,8 +149,7 @@ test.each(["mismatch", "revoked", "unknown"] as const)(
     oauth.beforeProviderChecks.set("google", calls);
     expect(issuedSession(await oauth.callback(await beginNormal("google"), profile))).toBe("");
     expect(await credentialOwner(profile)).toBeNull();
-    const link = await beginLink("google", other.cookie);
-    const target = readNextLink(await oauth.callback(link, other.profile), link);
+    const target = await beginLink("google", other.cookie);
     expectLinkResult(await oauth.callback(target, profile), "restart");
     expect(await credentialOwner(profile)).toBeNull();
     expect(calls).toHaveBeenCalledTimes(2);
@@ -173,8 +168,7 @@ test("Discordの本人情報APIが失効を返した新規資格は保存せず�
   const check = vi.fn();
   oauth.beforeProviderChecks.set("discord", check);
   expect(issuedSession(await oauth.callback(await beginNormal("discord"), profile))).toBe("");
-  const first = await beginLink("discord", original.cookie);
-  const target = readNextLink(await oauth.callback(first, original.profile), first);
+  const target = await beginLink("discord", original.cookie);
   expectLinkResult(await oauth.callback(target, profile), "unavailable");
   expect(await credentialOwner(profile)).toBeNull();
   expect(check).toHaveBeenCalledTimes(2);
@@ -212,8 +206,7 @@ test("同じミリ秒は拒否し、プロバイダー又は主体が異なる�
   )
     .bind(row, hash)
     .run();
-  const sameTime = readNextLink(await oauth.callback(initial, original.profile), initial);
-  expectLinkResult(await oauth.callback(sameTime, profile), "restart");
+  expectLinkResult(await oauth.callback(initial, profile), "restart");
   const next = await beginLink("google", original.cookie);
   const differentStart = (await env.APP_DB.prepare(
     "SELECT started_at_ms FROM login_provider_links WHERE user_id=?",
@@ -230,8 +223,7 @@ test("同じミリ秒は拒否し、プロバイダー又は主体が異なる�
   await env.APP_DB.prepare("INSERT INTO deletion_provider_releases VALUES (?,?,?)")
     .bind("discord", otherHash, differentStart)
     .run();
-  const target = readNextLink(await oauth.callback(next, original.profile), next);
-  expectLinkResult(await oauth.callback(target, other), "linked");
+  expectLinkResult(await oauth.callback(next, other), "linked");
   expect(await credentialOwner(other)).toBe(original.id);
 });
 

@@ -37,7 +37,7 @@ test("通常リバーシの初期HTMLはCPU1人と2人ルール、検索メタ�
     "<title>リバーシを無料でオンライン対戦｜友達と2人・CPU戦・登録不要 | TetraBoard</title>",
   );
   expect(html).toContain("https://tetraboard.net/games/reversi");
-  expect(html).toContain("CPU1人との待機室");
+  expect(html).toContain("CPU1人との練習対局");
   expect(html).toContain('href="/games/reversi"');
   expect(html).not.toContain("シングルス");
   expect(html).toContain("人間とCPUで2席を埋め");

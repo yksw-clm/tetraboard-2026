@@ -1,5 +1,7 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import {
+  avatarFramesHeader,
+  tiedWinnerAvatarFrames,
   tournamentIdSchema,
   tournamentLobbySectionsQuerySchema,
   tournamentLobbySectionsSchema,
@@ -8,6 +10,7 @@ import {
   tournamentListSchema,
 } from "@tetraboard/protocol";
 import { accountIdentity } from "../adapters/account/auth";
+import { tryPublicAvatarFrames } from "../adapters/payments/supporterAvatarFrame";
 import {
   readLobbyTournament,
   readNextTournament,
@@ -61,9 +64,19 @@ async function recoverLobbyOverdue(
 tournamentRoutes.get("/tournaments", async (c) => {
   const query = tournamentListQuerySchema.safeParse(c.req.query());
   if (!query.success) return c.json({ message: "取得条件が正しくありません。" }, 400);
+  const frameScope = c.req.header(avatarFramesHeader);
   return c.json(
     tournamentListSchema.parse(
-      await publicTournamentList(c.env.APP_DB, query.data.game, query.data.cursor, Date.now()),
+      await publicTournamentList(
+        c.env.APP_DB,
+        query.data.game,
+        query.data.cursor,
+        Date.now(),
+        frameScope === "1" || frameScope === tiedWinnerAvatarFrames
+          ? (ids) => tryPublicAvatarFrames(c.env, ids)
+          : undefined,
+        frameScope === tiedWinnerAvatarFrames,
+      ),
     ),
   );
 });

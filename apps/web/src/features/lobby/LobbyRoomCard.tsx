@@ -1,3 +1,4 @@
+import { frameTarget } from "../../shared/avatarFrames";
 import { Link } from "react-router";
 import type { ReactNode } from "react";
 import type { LobbyRoomCard as RoomCardData } from "@tetraboard/protocol/general-lobby";
@@ -121,7 +122,15 @@ export function LobbyRoomCard({
                       : `ルーム${room.id}の参加者${index + 1}${isHost ? "（ホスト）" : ""}`
                   }
                 >
-                  <PlayerAvatar appearance={appearance} className="size-7 [&_svg]:size-4" />
+                  <PlayerAvatar
+                    appearance={appearance}
+                    frameTarget={
+                      appearance.kind === "human"
+                        ? frameTarget(appearance.profileTarget)
+                        : undefined
+                    }
+                    className="size-7 [&_svg]:size-4"
+                  />
                   {isHost && (
                     <AppIcon
                       name="crown"

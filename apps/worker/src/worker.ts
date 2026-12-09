@@ -1,3 +1,4 @@
+import { publicProfileHeaderRoutes } from "./routes/profileHeaderRoutes";
 import { adminGoogleReauthCode, adminGoogleReauthPath } from "@tetraboard/protocol";
 import { registrationEntryRoutes } from "./usageEvents/registrationRoutes";
 import { matchmakingRoutes } from "./routes/matchmaking";
@@ -19,13 +20,18 @@ import { adminIdentity, type AdminEnv } from "./admin/auth";
 import { clientErrorRoutes } from "./usageEvents/clientErrors";
 import { boardPreviewViewRoutes } from "./usageEvents/boardPreviewViews";
 import { visitRoutes } from "./usageEvents/visit";
+import { funnelEventRoutes } from "./usageEvents/funnelEvents";
 import { healthzContract } from "@tetraboard/protocol";
+import { paymentWebhookRoutes } from "./routes/paymentWebhookRoutes";
+import { paymentAdminRoutes } from "./routes/paymentAdminRoutes";
+import { paymentAccountRoutes } from "./routes/paymentAccountRoutes";
 import { accountRoutes } from "./routes/accountRoutes";
 import { withAccountSessionCookies } from "./adapters/account/auth";
 import { registrationRoutes } from "./routes/registrationRoutes";
 import { publicMatchRoutes } from "./routes/publicMatchRoutes";
 import { matchRoutes } from "./routes/matchRoutes";
 import { playerProfileRoutes } from "./routes/playerProfileRoutes";
+import { avatarFrameRoutes } from "./routes/avatarFrameRoutes";
 import { statsRoutes } from "./routes/statsRoutes";
 import { badgeNotificationRoutes } from "./routes/badgeNotificationRoutes";
 import { formationStatsRoutes } from "./routes/formationStatsRoutes";
@@ -68,6 +74,7 @@ api.route("/", registrationEntryRoutes);
 api.route("/", clientErrorRoutes);
 api.route("/", visitRoutes);
 api.route("/", boardPreviewViewRoutes);
+api.route("/", funnelEventRoutes);
 api.route("/", matchRoutes);
 api.route("/", publicMatchRoutes);
 api.route("/", statsRoutes);
@@ -75,12 +82,17 @@ api.route("/", badgeNotificationRoutes);
 api.route("/", notificationRoutes);
 api.route("/", formationStatsRoutes);
 api.route("/", playerProfileRoutes);
+api.route("/", publicProfileHeaderRoutes);
+api.route("/", avatarFrameRoutes);
 api.route("/", rankingRoutes);
 api.route("/", deletionRoutes);
 api.route("/", legalRoutes);
 api.route("/", registrationRoutes);
 api.route("/", guestRoutes);
 api.route("/", guestLinkRoutes);
+api.route("/", paymentWebhookRoutes);
+api.route("/", paymentAdminRoutes);
+api.route("/", paymentAccountRoutes);
 api.route("/", accountRoutes);
 api.route("/", roomRoutes);
 
@@ -142,8 +154,8 @@ const worker = {
     }
     return app.fetch(request, env, context);
   },
-  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
-    await runScheduledMaintenance(env);
+  async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+    await runScheduledMaintenance(env, controller.scheduledTime);
   },
 };
 

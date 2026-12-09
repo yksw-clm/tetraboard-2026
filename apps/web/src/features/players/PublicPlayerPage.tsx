@@ -1,5 +1,11 @@
+import { ProfileHeaderImage } from "../profileHeader/ProfileHeaderImage";
+import { rememberedPublicHeader } from "../profileHeader/profileHeaderCache";
+import { useProfileHeader, useProfileHeaderSession } from "../profileHeader/useProfileHeader";
+import { SupporterBadge } from "../supporter/SupporterBadge";
+import { usePublicSupporterBadge } from "../supporter/supporterBadges";
 import {
   getPlayerGameRatingsContract,
+  avatarFramesHeaders,
   getPlayerProfileContract,
   listPlayerMatchesContract,
   playerProfileReferenceSchema,
@@ -162,12 +168,13 @@ function PublicPlayerContent({
   onModeChange: (mode: RoomMode) => void;
   onUnavailable: () => void;
 }) {
-  const { user } = useAccount();
+  const { user, loading, error, identityGeneration, sessionViewerRef, generation } = useAccount();
   const location = useLocation();
   const profile = usePublicPlayerRequest(
     playerProfileApiUrl(target, game, { includeRating: false }),
     getPlayerProfileContract.response,
     onUnavailable,
+    avatarFramesHeaders,
   );
   const account = profile.result.status === "ready" && profile.result.data;
   const resolvedPlayer =
@@ -201,6 +208,29 @@ function PublicPlayerContent({
   const historyProfileId = player?.profileId ?? legacyProfileId;
   const ratingsRequestId = ratingProfileId ?? legacyProfileId;
   const leaving = ownProfile || redirectToCanonical;
+  const headerSession = useProfileHeaderSession();
+  const waitingForViewer =
+    headerSession.historyPending ||
+    (user && !user.isGuest && (loading || error) && !headerSession.checking);
+  const rememberedHeaderId =
+    profile.result.status === "loading" ? rememberedPublicHeader(location.pathname) : undefined;
+  const canUseRememberedHeader =
+    rememberedHeaderId &&
+    rememberedHeaderId !== user?.profileId &&
+    (!expectedProfileId || expectedProfileId === rememberedHeaderId);
+  // 再訪時は公開プロフィールの照会と並行し、同じプロフィールと分かってから画像を出します。
+  const header = useProfileHeader(
+    leaving || waitingForViewer
+      ? null
+      : (playerProfileId ?? (canUseRememberedHeader ? rememberedHeaderId : null)),
+    `${identityGeneration ?? ""}:${headerSession.session?.viewerRef ?? sessionViewerRef ?? ""}:${headerSession.revision}`,
+    headerSession.session ? headerSession.checking : undefined,
+    location.pathname,
+  );
+  const badgeMonths = usePublicSupporterBadge(
+    leaving ? null : playerProfileId,
+    `${location.pathname}:${generation ?? ""}:${identityGeneration ?? ""}:${sessionViewerRef ?? ""}`,
+  );
   const history = usePublicPlayerRequest(
     historyProfileId && !leaving
       ? `/api${listPlayerMatchesContract.path.replace(":profileId", historyProfileId)}?${playerGameQuery(game, mode)}`
@@ -246,12 +276,19 @@ function PublicPlayerContent({
     <>
       {!checkingOwnProfile && backButton}
       <AppCard>
+        <ProfileHeaderImage
+          src={playerProfileId ? header.src : undefined}
+          reserve={header.reserve || Boolean(!playerProfileId && header.src)}
+          onLoad={header.onLoad}
+          onError={header.onError}
+        />
         <PlayerIdentity
           profile={player}
           winsProfileId={player?.profileId ?? confirmedWinsProfileId}
           retryProfile={profile.retry}
           recheckProfile={profile.recheck}
           loading={profile.result.status === "loading"}
+          badgeMonths={badgeMonths}
         />
       </AppCard>
       <div className="flex flex-col gap-3">
@@ -332,12 +369,14 @@ function PlayerIdentity({
   retryProfile,
   recheckProfile,
   loading,
+  badgeMonths,
 }: {
   profile: PublicAccountProfile | null;
   winsProfileId?: string;
   retryProfile: () => void;
   recheckProfile: () => void;
   loading: boolean;
+  badgeMonths?: number | null;
 }) {
   return (
     <>
@@ -346,6 +385,9 @@ function PlayerIdentity({
           <PlayerAvatar
             appearance={{ kind: "human", avatarUrl: profile.avatarUrl }}
             className="size-14"
+            frameTarget={
+              profile.isGuest ? undefined : { source: "profile", profileId: profile.profileId }
+            }
           />
           <div className="min-w-0">
             <h1 className="m-0 text-xl font-bold wrap-anywhere">{profile.name}</h1>
@@ -372,6 +414,7 @@ function PlayerIdentity({
           favoriteGames={profile.favoriteGames}
         />
       )}
+      {profile && badgeMonths != null && <SupporterBadge months={badgeMonths} />}
     </>
   );
 }

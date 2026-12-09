@@ -4,13 +4,14 @@ import type { AccountProfile } from "@tetraboard/protocol";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AccountPageShell, AccountStatus } from "./AccountPages";
+import { linkResult, linkResultMessages, type LinkResult } from "./loginProviders";
+import { SocialProviderButton } from "./SocialProviderButton";
 import {
-  linkResult,
-  linkResultMessages,
   loginProviderNames,
-  loginProviders,
-  type LinkResult,
-} from "./loginProviders";
+  providersWithX,
+  standardProviders,
+  xLoginEnabled,
+} from "./socialProviders";
 import { useAccount } from "./useAccount";
 import { useLoginProviders } from "./useLoginProviders";
 
@@ -74,6 +75,8 @@ function RegisteredAccountSettings({
     attemptId,
     leaving,
   );
+  const showX = xLoginEnabled();
+  const providers = showX ? providersWithX : standardProviders;
   if (!loading && !error && !leaving) {
     if (list?.status === "blocked") {
       if (list.destination === "/account/setup" && user.profileCompleted)
@@ -95,7 +98,7 @@ function RegisteredAccountSettings({
         <AccountStatus />
       ) : (
         <>
-          <AppCard>
+          <AppCard className="@container">
             <h2 className="text-xl font-bold">ログイン方法</h2>
             {!list ? (
               <p role="status">ログイン方法を読み込んでいます…</p>
@@ -103,30 +106,33 @@ function RegisteredAccountSettings({
               <p role="alert">ログイン方法を確認できませんでした。</p>
             ) : list.status === "ready" ? (
               <>
-                {list.providers.length === 1 && (
+                {providers.some((provider) => !list.providers.includes(provider)) && (
                   <p className="text-sm text-muted">
-                    今のログイン方法で本人確認した後、追加するサービスで認証します。連携すると、どちらの方法でも同じアカウントにログインできます。
+                    連携すると、どの方法でも同じアカウントにログインできます。
                   </p>
                 )}
-                <ul role="list" className="m-0 list-none divide-y divide-line p-0">
-                  {loginProviders.map((provider) => {
+                {showX && list.providers.length === 1 && list.providers[0] === "twitter" && (
+                  <p className="text-sm text-muted">
+                    Xが使えないときに備えて、GoogleやDiscordも連携できます。
+                  </p>
+                )}
+                <ul
+                  role="list"
+                  className={`m-0 grid list-none grid-cols-1 gap-2 p-0 ${showX ? "@min-[560px]:grid-cols-3" : "@min-[480px]:grid-cols-2"}`}
+                >
+                  {providers.map((provider) => {
                     const name = loginProviderNames[provider];
                     const linked = list.providers.includes(provider);
                     return (
-                      <li key={provider} className="flex flex-wrap items-center gap-3 py-3">
-                        <div className="flex-1">
-                          <p className="font-bold">{name}</p>
-                          <p className="text-sm text-muted">{linked ? "連携済み" : "未連携"}</p>
-                        </div>
-                        {!linked && (
-                          <AppButton
-                            isDisabled={pending !== null || leaving}
-                            isPending={pending === provider}
-                            onPress={() => void start(provider)}
-                          >
-                            {name} を連携する
-                          </AppButton>
-                        )}
+                      <li key={provider}>
+                        <SocialProviderButton
+                          provider={provider}
+                          isDisabled={linked || pending !== null || leaving}
+                          isPending={pending === provider}
+                          onPress={() => void start(provider)}
+                        >
+                          {`${name}${linked ? "で連携済み" : "を連携する"}`}
+                        </SocialProviderButton>
                       </li>
                     );
                   })}

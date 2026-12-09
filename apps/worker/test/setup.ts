@@ -1,10 +1,12 @@
 import { applyD1Migrations, env } from "cloudflare:test";
 import { beforeAll, beforeEach } from "vitest";
 import { trackDurableObjects } from "./durableObjectCleanup";
+import { rememberEarlierRooms } from "./earlierRoomCodes";
 import { cleanupSharedDatabase } from "./sharedDatabaseCleanup";
 import { trackWorkerExecutions } from "./workerExecutionCleanup";
 
-beforeEach(({ task }) => {
+beforeEach(async ({ task }) => {
+  await rememberEarlierRooms();
   const finishWorker = trackWorkerExecutions();
   const dispose = trackDurableObjects(`${task.file.filepath} > ${task.name}`);
   return async () => {

@@ -1,13 +1,23 @@
 import { expect, test } from "bun:test";
 import { useState } from "react";
-import { MemoryRouter } from "react-router";
+import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { ratedMatchmakingGameIds, type AccountProfile } from "@tetraboard/protocol";
 import type { LobbyGameRatings } from "@tetraboard/protocol/general-lobby";
 import { AccountContext } from "../src/features/account/useAccount";
+import { AccountLayout } from "../src/features/account/AccountSession";
 import { GeneralLobbyPage } from "../src/features/lobby/GeneralLobbyPage";
 import { profile } from "../test/fixtures/account";
 import { guestProfile } from "./guestAccountFixtures";
-import { act, clock, flush, press, render, requests, wrap } from "./harness";
+import {
+  focusAfterSessionInterval,
+  act,
+  clock,
+  flush,
+  press,
+  render,
+  requests,
+  wrap,
+} from "./harness";
 
 const user = { ...profile, profileId: "11111111-1111-4111-8111-111111111111" };
 const path = "/api/lobby/game-ratings";
@@ -73,6 +83,13 @@ test("総合ロビーはゲーム名、本人レート、受付状態の順に�
   expect(localStorage.getItem("tetraboard:rated-launch:seen")).toBeNull();
   visibility("hidden");
   visibility("visible");
+  expect(requests.filter(({ url }) => url === path)).toHaveLength(1);
+  clock.advance(30000);
+  visibility("hidden");
+  visibility("visible");
+  expect(requests.filter(({ url }) => url === path)).toHaveLength(2);
+  expect(card(view, "shogi").textContent).toContain("1542");
+  expect(section(view).textContent).not.toContain("レート情報を読み込んでいます");
   const refreshed = result();
   refreshed.games.shogi.summary = { status: "rated", rating: 1558 };
   refreshed.games["four-shogi"].summary = { status: "rated", rating: 1634 };
@@ -100,6 +117,55 @@ test.each([null, guestProfile()])(
     expect(section(view).textContent).not.toContain("1542");
   },
 );
+
+test("レートの復帰更新は60秒まで待ち、失敗しても以前の表示を保ち、ログアウトで外す", async () => {
+  visibility("visible");
+  const sessions = () => requests.filter(({ url }) => url === "/api/account/session");
+  const ratings = () => requests.filter(({ url }) => url === path);
+  const view = render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route path="/" element={<GeneralLobbyPage />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  sessions()[0]!.respond({ user });
+  await flush();
+  clock.advance(0);
+  latest().respond(result());
+  await flush();
+  expect(card(view, "shogi").textContent).toContain("1542");
+
+  clock.elapseWallTime(59_999);
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(sessions()).toHaveLength(1);
+  expect(ratings()).toHaveLength(1);
+  clock.elapseWallTime(1);
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(ratings()).toHaveLength(2);
+  expect(view.textContent).not.toContain("確認中…");
+  expect(card(view, "shogi").textContent).toContain("1542");
+  sessions()[1]!.respond({ user });
+  ratings()[1]!.respond({}, 503);
+  await flush();
+  clock.advance(0);
+  expect(ratings()).toHaveLength(2);
+  expect(card(view, "shogi").textContent).toContain("1542");
+  expect(section(view).textContent).not.toContain("取得できませんでした");
+
+  focusAfterSessionInterval();
+  const stale = latest();
+  sessions()[2]!.respond({ user: null });
+  await flush();
+  clock.advance(0);
+  expect(ratings()).toHaveLength(4);
+  stale.respond(result());
+  await flush();
+  expect(card(view, "shogi").textContent).not.toContain("1542");
+  expect(view.textContent).toContain("登録・ログイン");
+});
 
 test("取得失敗を認定前や受付停止にせず、再取得でゲーム別の失敗からも回復する", async () => {
   visibility("visible");
@@ -152,6 +218,7 @@ test("アカウント切替では直前のレートと遅れて返った応答�
   clock.advance(0);
   latest().respond(result());
   await flush();
+  clock.elapseWallTime(60_000);
   visibility("hidden");
   visibility("visible");
   const stale = latest();
@@ -166,4 +233,47 @@ test("アカウント切替では直前のレートと遅れて返った応答�
   latest().respond(fresh);
   await flush();
   expect(card(view, "shogi").textContent).toContain("1800");
+});
+
+test("同じタブで総合ロビーに戻ると、前のレートを先に出して裏で取り直す", async () => {
+  visibility("visible");
+  const view = render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<AccountLayout />}>
+          <Route
+            path="/"
+            element={
+              <>
+                <Link to="/outside">別画面</Link>
+                <GeneralLobbyPage />
+              </>
+            }
+          />
+          <Route path="/outside" element={<Link to="/">総合ロビーに戻る</Link>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  requests.find(({ url }) => url === "/api/account/session")!.respond({ user });
+  await flush();
+  clock.advance(0);
+  latest().respond(result());
+  await flush();
+  act(() => view.querySelector<HTMLAnchorElement>('a[href="/outside"]')!.click());
+  act(() => view.querySelector<HTMLAnchorElement>('a[href="/"]')!.click());
+  expect(card(view, "shogi").textContent).toContain("1542");
+  expect(section(view).textContent).not.toContain("レート情報を読み込んでいます");
+  clock.advance(0);
+  expect(requests.filter(({ url }) => url === path)).toHaveLength(2);
+  const pending = latest();
+  act(() => view.querySelector<HTMLAnchorElement>('a[href="/outside"]')!.click());
+  act(() => view.querySelector<HTMLAnchorElement>('a[href="/"]')!.click());
+  clock.advance(0);
+  expect(latest()).toBe(pending);
+  const refreshed = result();
+  refreshed.games.shogi.summary = { status: "rated", rating: 1558 };
+  latest().respond(refreshed);
+  await flush();
+  expect(card(view, "shogi").textContent).toContain("1558");
 });

@@ -81,7 +81,15 @@ function PersonalStanding({
   return (
     <AppCard className="@container gap-4 border-lobby-play-line bg-[#fffdf7]">
       <h2 className="flex items-center gap-2 text-sm font-bold">
-        <AppAvatar src={row.avatarUrl} className="size-7" />
+        <AppAvatar
+          src={row.avatarUrl}
+          frameTarget={
+            row.profileId && !row.isGuest
+              ? { source: "profile", profileId: row.profileId }
+              : undefined
+          }
+          className="size-7"
+        />
         {row.name}さんの{finished ? "最終成績" : "大会成績"}
       </h2>
       <dl className="grid grid-cols-2 gap-4 @min-[480px]:grid-cols-4">

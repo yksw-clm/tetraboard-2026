@@ -8,7 +8,7 @@ import { readKpi } from "../src/kpi/report";
 import { savePreviousMonthKpi } from "../src/kpi/monthly";
 import { readBusinessKpi } from "../src/kpi/business";
 import { accountFixture, markGoogleSession, origin } from "./accountFixtures";
-import { eventRow, fixedUsageQuery, visit } from "./kpiFixtures";
+import { eventRow, fakeEventRows, fixedUsageQuery } from "./kpiFixtures";
 import { kpiPeriod } from "../src/kpi/period";
 import type { UsageEvent } from "../src/usageEvents/events";
 
@@ -99,62 +99,7 @@ async function completed(endedAt: number, ids: string[], cpuCount = 0) {
 }
 
 function fakeEvents(registeredAccountId = "registered-account") {
-  return fixedUsageQuery([
-    visit("visitor"),
-    visit("visitor"),
-    visit("other"),
-    eventRow({
-      name: "match_participant",
-      isTest: false,
-      browserId: "visitor",
-      matchId: "match",
-      isGuest: true,
-    }),
-    eventRow({
-      name: "match_started",
-      isTest: false,
-      matchId: "match",
-      mode: "singles",
-      matchKind: "normal",
-      humans: 2,
-      cpus: 0,
-    }),
-    eventRow({
-      name: "match_ended",
-      isTest: false,
-      matchId: "match",
-      result: "completed",
-      reason: "done",
-      durationMs: 10,
-    }),
-    eventRow({
-      name: "registration",
-      isTest: false,
-      flowId: "flow",
-      stage: "entry",
-      entry: "login-page",
-    }),
-    ...["visitor", "other"].map((browserId) =>
-      eventRow({
-        name: "registration",
-        isTest: false,
-        browserId,
-        accountId: registeredAccountId,
-        flowId: "flow",
-        stage: "registered",
-        entry: "login-page",
-      }),
-    ),
-    eventRow({
-      name: "matchmaking",
-      isTest: false,
-      operationId: "operation",
-      stage: "matched",
-      reason: null,
-      rated: true,
-      waitingMs: 1000,
-    }),
-  ]);
+  return fixedUsageQuery(fakeEventRows(registeredAccountId));
 }
 
 test("/apiあり・なしの管理APIは管理者だけが読め、実D1と偽物のイベントをスキーマどおり返す", async () => {
@@ -455,6 +400,37 @@ test("月次は日本時間の前月を一度だけ保存し、ID・表・週次
       .results,
   ).toEqual(first.results);
 });
+
+test.each(["started", "ended"])(
+  "練習対局の %s クエリが失敗しても、通常のKPIを返して月次に保存する",
+  async (event) => {
+    const usageQuery = fakeEvents();
+    const expected = await readKpi(env, period, now, usageQuery);
+    vi.spyOn(queries, "createUsageEventQuery").mockReturnValue({
+      async rows(sql, params) {
+        if (sql.includes(`blob1 = 'local_cpu_match_${event}'`))
+          throw new Error("practice query failed");
+        return usageQuery.rows(sql, params);
+      },
+    });
+
+    const result = await readKpi(env, period, now);
+    expect(result.eventsUnavailableReason).toBeNull();
+    expect(result.newRegistrations).toBe(1);
+    expect(result.events).toEqual({
+      ...expected.events,
+      matchStartRateIncludingLocalCpu: null,
+      localCpuMatches: null,
+    });
+    await savePreviousMonthKpi(env, now);
+    const { results } = await db
+      .prepare("SELECT metric, value FROM kpi_monthly WHERE month='1981-01'")
+      .all();
+    expect(results).toContainEqual({ metric: "newRegistrations", value: 1 });
+    expect(results).toContainEqual({ metric: "visitingBrowsers", value: 2 });
+    expect(results.some(({ metric }) => String(metric).includes("LocalCpu"))).toBe(false);
+  },
+);
 
 test("月次の問い合わせ失敗・保存途中の失敗では1行も残らず、次回に再試行できる", async () => {
   const factory = vi.spyOn(queries, "createUsageEventQuery").mockReturnValue({

@@ -1,4 +1,4 @@
-/* 背景と石の陰影。配置・サイズ・状態は部品のTailwindクラスで指定します。 */
+/* 背景と装飾の陰影。配置・サイズ・状態は部品のTailwindクラスで指定します。 */
 .lobby-background {
   background-color: var(--lobby-background);
   background-image:
@@ -25,6 +25,7 @@
 .game-theme-four-shogi.room-background {
   background: radial-gradient(ellipse at 48% 24%, #fffdf2, #fff1cf);
 }
+
 .stone-black {
   background: var(--stone-black);
 }

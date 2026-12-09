@@ -3,6 +3,7 @@ import { gameCatalog, defaultGameId, type GameId } from "@tetraboard/protocol/ga
 import { Dropdown } from "@heroui/react";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { useOwnAvatarFrame } from "./useSupporterAvatarFrame";
 import { AppAvatar } from "../../shared/ui/AppAvatar";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppPendingIndicator, pendingButtonClasses } from "../../shared/ui/AppPendingIndicator";
@@ -10,13 +11,25 @@ import { AppIcon } from "../../shared/ui/AppIcon";
 import { useAccount } from "./useAccount";
 import { accountRequest } from "./accountApi";
 import { createAccountSelection } from "./useAccountSelection";
+import { clearSupporterCheckoutReturn, clearSupporterSetupReturn } from "./supporterCheckoutReturn";
 import {
   clearRegistrationReturn,
   registrationPath,
   saveRegistrationReturn,
 } from "./registrationReturn";
 export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
-  const { user, loading, error, pendingSource, refresh, update } = useAccount();
+  const frame = useOwnAvatarFrame();
+  const {
+    user,
+    loading,
+    error,
+    pendingSource,
+    refresh,
+    update,
+    beginSignOut,
+    generation,
+    waitForSession,
+  } = useAccount();
   const navigate = useNavigate();
   const location = useLocation();
   const [busy, setBusy] = useState(false);
@@ -26,7 +39,14 @@ export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
     if (busy || user?.isGuest) return;
     setBusy(true);
     setMessage(null);
+    let restoreSession: (() => void) | undefined;
     try {
+      const checking = waitForSession?.(generation);
+      if (checking && !(await checking)) {
+        setBusy(false);
+        return;
+      }
+      restoreSession = beginSignOut?.();
       await accountRequest("/api/auth/sign-out", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -35,8 +55,11 @@ export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
       // Cookie失効後の画面と認証状態を同じページ読み込みで確定します。
       update(null);
       clearRegistrationReturn();
+      clearSupporterCheckoutReturn();
+      clearSupporterSetupReturn();
       window.location.replace(gameCatalog[defaultGameId].lobbyPath);
     } catch (err) {
+      restoreSession?.();
       setMessage(err instanceof Error ? err.message : "ログアウトできませんでした。");
       setBusy(false);
     }
@@ -87,7 +110,7 @@ export function AccountMenu({ lobbyGame }: { lobbyGame?: GameId }) {
           isDisabled={busy}
           className="flex min-h-12 max-w-[290px] items-center gap-3 rounded-full border border-solid border-line bg-white p-1.5 pr-3 text-ink cursor-pointer [@media(max-width:650px)]:gap-1.5 [@media(max-width:650px)]:pr-2"
         >
-          <AppAvatar src={user.avatarUrl} />
+          <AppAvatar src={user.avatarUrl} frame={frame} />
           <span className="min-w-0 text-left [@media(max-width:1023px)]:hidden">
             <span className="block truncate text-[15px] font-bold leading-tight">
               {user.name || "プロフィール未設定"}

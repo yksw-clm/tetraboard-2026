@@ -206,6 +206,9 @@ test("検索対象の投稿はヘッド、全文、リンク、公開中の返�
   expect(response.headers.get("X-Robots-Tag")).toBeNull();
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   const html = await response.text();
+  const legalNav = html.match(/<nav aria-label="規約とプライバシー">[\s\S]*?<\/nav>/)?.[0];
+  expect(legalNav).toContain('<a href="/privacy">プライバシーポリシー</a>');
+  expect(legalNav).not.toContain("/commerce-disclosure");
   const head = html.match(/<head>([\s\S]*)<\/head>/)?.[1];
   expect(head).toContain('<meta name="robots" content="index,follow">');
   expect(head).not.toContain("noindex");

@@ -11,22 +11,16 @@ import { useMobileLobbyTournaments } from "../tournaments/useMobileLobbyTourname
 import { LobbyPostPreview } from "./LobbyPostPreview";
 import { AppButton } from "../../shared/ui/AppButton";
 
-import {
-  type RoomTimeControl,
-  type RoomMode,
-  type CpuLevel,
-  type AvatarPresetId,
-} from "@tetraboard/protocol";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { type RoomTimeControl, type RoomMode, type AvatarPresetId } from "@tetraboard/protocol";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AccountMenu } from "../account/AccountMenu";
 import { AppHeader } from "../../shared/ui/AppHeader";
 import { appPageWidthClasses } from "../../shared/ui/pageLayout";
 import { isRatedMatchmakingGame } from "@tetraboard/protocol";
-import { gameCatalog, type GameId } from "@tetraboard/protocol/games";
+import { gameCatalog, practicePath, type GameId } from "@tetraboard/protocol/games";
 import { appThemeClasses, gameThemes } from "../../shared/ui/appTheme";
-import { HowToPlayDialog } from "./HowToPlayDialog";
 import { AppIcon } from "../../shared/ui/AppIcon";
-import { RoomEntryDialog, type RoomNameDraft } from "./RoomEntryDialog";
+import type { RoomNameDraft } from "./RoomEntryDialog";
 import { RoomEntryMessage } from "./RoomEntryMessage";
 import { type RoomEntryIntent } from "./useRoomEntry";
 import type { RegistrationEntryDraft } from "../account/registrationReturn";
@@ -34,6 +28,20 @@ import { FeedbackEntry } from "../feedback/FeedbackEntry";
 import { useLocation, useNavigate } from "react-router";
 import { LobbyAnnouncement } from "./LobbyAnnouncement";
 import { GameIntroduction } from "../../seo/GameIntroduction";
+import type { LobbyPracticeEntry } from "../practice/practicePreferences";
+import { preloadPracticeView } from "../practice/practiceViews";
+import {
+  HowToPlayDialog,
+  PracticeLevelDialog,
+  RatedMatchmakingDialog,
+  RoomEntryDialog,
+  preloadGameLobbyDialogs,
+  preloadPracticeLevelDialog,
+  preloadRatedGameLobbyDialogs,
+  preloadRatedMatchmakingDialog,
+  preloadRoomEntryDialog,
+} from "./lobbyDialogs";
+import { useIdlePreload } from "../../shared/ui/preloadableComponent";
 
 type Props = {
   showRatedMatchmaking?: boolean;
@@ -43,8 +51,6 @@ type Props = {
   roomNameDraft?: RoomNameDraft;
   roomCode: string;
   mode: RoomMode;
-  cpuLevel: CpuLevel;
-  onCpuLevelChange: (level: CpuLevel) => void;
   timeControl: RoomTimeControl;
   threePlayerAttackProhibited?: boolean;
   forbiddenRules?: boolean;
@@ -79,6 +85,7 @@ type ActiveDialog =
       instanceId?: string;
     }
   | { type: "rules" }
+  | { type: "practice" }
   | null;
 
 export function LobbyView(props: Props) {
@@ -131,7 +138,9 @@ export function LobbyView(props: Props) {
     title: gameCatalog[props.game].name,
     theme: gameThemes[props.game],
   };
-  const ratedMatch = isRatedMatchmakingGame(props.game) && props.showRatedMatchmaking !== false;
+  const ratedGame = isRatedMatchmakingGame(props.game) ? props.game : null;
+  const ratedMatch = ratedGame !== null && props.showRatedMatchmaking !== false;
+  useIdlePreload(ratedMatch ? preloadRatedGameLobbyDialogs : preloadGameLobbyDialogs);
   const creatingFromResult = props.entryFromResult && props.isSubmitting === "create";
 
   function openMatchmaking(): void {
@@ -193,7 +202,14 @@ export function LobbyView(props: Props) {
                 >
                   <AppButton
                     className="w-full min-w-0 min-h-12 gap-2 px-3 whitespace-normal"
-                    onPress={() => openEntry("quick")}
+                    aria-haspopup="dialog"
+                    onHoverStart={preloadPracticeLevelDialog}
+                    onFocus={preloadPracticeLevelDialog}
+                    onPress={() => {
+                      preloadPracticeView(props.game);
+                      props.onClearMessage();
+                      setDialog({ type: "practice" });
+                    }}
                   >
                     <AppIcon name="robot" />
                     CPUと遊ぶ
@@ -202,13 +218,20 @@ export function LobbyView(props: Props) {
                     className="w-full min-w-0 min-h-12 gap-2 px-3 whitespace-normal"
                     appearance="secondary"
                     isPending={creatingFromResult}
+                    onHoverStart={preloadRoomEntryDialog}
+                    onFocus={preloadRoomEntryDialog}
                     onPress={() => openEntry("create")}
                   >
                     <AppIcon name="plus" />
                     公開ルームを作る
                   </AppButton>
                   {ratedMatch && (
-                    <AppButton className="col-span-full w-full min-h-12" onPress={openMatchmaking}>
+                    <AppButton
+                      className="col-span-full w-full min-h-12"
+                      onHoverStart={preloadRatedMatchmakingDialog}
+                      onFocus={preloadRatedMatchmakingDialog}
+                      onPress={openMatchmaking}
+                    >
                       <AppIcon name="shuffle" />
                       レート戦
                     </AppButton>
@@ -262,42 +285,70 @@ export function LobbyView(props: Props) {
           </div>
         </main>
       </div>
-      {dialog?.type === "entry" && (
-        <RoomEntryDialog
-          game={props.game}
-          intent={dialog.intent}
-          theme={game.theme}
-          forbiddenRules={props.forbiddenRules}
-          onForbiddenRulesChange={props.onForbiddenRulesChange}
-          threePlayerAttackProhibited={props.threePlayerAttackProhibited}
-          selectedRoomId={dialog.roomId}
-          name={props.name}
-          roomNameDraft={props.roomNameDraft}
-          roomCode={props.roomCode}
-          mode={props.mode}
-          cpuLevel={props.cpuLevel}
-          onCpuLevelChange={props.onCpuLevelChange}
-          timeControl={props.timeControl}
-          onTimeControlChange={props.onTimeControlChange}
-          busy={props.isSubmitting !== null}
-          message={props.message}
-          onNameChange={props.onNameChange}
-          onRoomCodeChange={props.onRoomCodeChange}
-          onModeChange={props.onModeChange}
-          onThreePlayerAttackChange={props.onThreePlayerAttackChange}
-          onSubmit={(avatarPresetId, roomName) =>
-            props.onSubmitRoom?.(
-              dialog.intent,
-              dialog.roomId,
-              dialog.instanceId,
-              avatarPresetId,
-              roomName,
-            )
+      <Suspense
+        fallback={
+          <span role="status" className="sr-only">
+            画面を読み込んでいます…
+          </span>
+        }
+      >
+        {dialog?.type === "entry" && (
+          <RoomEntryDialog
+            game={props.game}
+            intent={dialog.intent}
+            theme={game.theme}
+            forbiddenRules={props.forbiddenRules}
+            onForbiddenRulesChange={props.onForbiddenRulesChange}
+            threePlayerAttackProhibited={props.threePlayerAttackProhibited}
+            selectedRoomId={dialog.roomId}
+            name={props.name}
+            roomNameDraft={props.roomNameDraft}
+            roomCode={props.roomCode}
+            mode={props.mode}
+            timeControl={props.timeControl}
+            onTimeControlChange={props.onTimeControlChange}
+            busy={props.isSubmitting !== null}
+            message={props.message}
+            onNameChange={props.onNameChange}
+            onRoomCodeChange={props.onRoomCodeChange}
+            onModeChange={props.onModeChange}
+            onThreePlayerAttackChange={props.onThreePlayerAttackChange}
+            onSubmit={(avatarPresetId, roomName) =>
+              props.onSubmitRoom?.(
+                dialog.intent,
+                dialog.roomId,
+                dialog.instanceId,
+                avatarPresetId,
+                roomName,
+              )
+            }
+            onClose={closeDialog}
+          />
+        )}
+        {dialog?.type === "practice" && (
+          <PracticeLevelDialog
+            key={props.game}
+            game={props.game}
+            onClose={() => setDialog(null)}
+            onStart={(options) => {
+              const state: LobbyPracticeEntry = { ...options, entry: "lobby" };
+              void navigate(practicePath(props.game), { state });
+            }}
+          />
+        )}
+        {dialog?.type === "rules" && <HowToPlayDialog game={props.game} onClose={closeDialog} />}
+      </Suspense>
+      {ratedGame && new URLSearchParams(location.search).get("matchmaking") === "1" && (
+        <Suspense
+          fallback={
+            <span role="status" className="sr-only">
+              マッチングを読み込んでいます…
+            </span>
           }
-          onClose={closeDialog}
-        />
+        >
+          <RatedMatchmakingDialog game={ratedGame} />
+        </Suspense>
       )}
-      {dialog?.type === "rules" && <HowToPlayDialog game={props.game} onClose={closeDialog} />}
     </div>
   );
 }

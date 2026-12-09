@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { expect, test, vi } from "vitest";
 import { gameIds } from "@tetraboard/protocol/games";
+import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
 import worker from "../src/worker";
 import { recordUsageEvents } from "./usageEventsRecorder";
 import { visitMetaTag } from "./publicAssetFixtures";
@@ -157,6 +158,7 @@ test.each(browserUserAgents)("$browser のHTML取得だけではCookieを発行�
 test.each([
   { path: "/", page: "general-lobby", game: null },
   ...gameIds.map((game) => ({ path: `/games/${game}`, page: "lobby", game })),
+  ...gameIds.map((game) => ({ path: `/games/${game}/practice`, page: "practice", game })),
   { path: "/rooms/12345", page: "room", game: null },
   { path: "/matches/example", page: "replay", game: null },
   { path: "/account/matches/example", page: "replay", game: null },
@@ -343,8 +345,7 @@ test.each([
 });
 
 test.each([
-  { path: "/privacy" },
-  { path: "/terms" },
+  ...publicLegalPages.map(({ path }) => ({ path })),
   { path: "/admin" },
   { path: "/admin/settings" },
   { path: "/api/missing" },
@@ -429,8 +430,7 @@ test.each<{ path?: string; headers?: Record<string, string | null> }>([
   { headers: { Cookie: null } },
   { headers: { Cookie: `${cookieName}=not-a-uuid` } },
   ...[
-    "/privacy",
-    "/terms",
+    ...publicLegalPages.map(({ path }) => path),
     "/admin",
     "/admin/settings",
     "/api",

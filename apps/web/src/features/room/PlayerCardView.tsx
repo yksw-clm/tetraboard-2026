@@ -1,3 +1,4 @@
+import { frameTarget } from "../../shared/avatarFrames";
 import { usePlayerStamp } from "./roomStampContext";
 import { cpuPlayerAppearance, roomStamps } from "@tetraboard/protocol";
 import { gameThemes } from "../../shared/ui/appTheme";
@@ -59,7 +60,7 @@ export function PlayerCardView({
   rank: { rank: number; label: string } | null;
   clock: RoomClockPresentation | null;
   shogi?: boolean;
-  profileTarget?: PlayerProfileTarget;
+  profileTarget?: PlayerProfileTarget | null;
   profileMode?: RoomMode;
   game?: GameId;
 }) {
@@ -152,7 +153,11 @@ export function PlayerCardView({
       >
         {player ? (
           <PlayerProfileTrigger {...preview} label={name} className="relative block size-full">
-            <PlayerAvatar appearance={playerAppearance(player)} className="size-full" />
+            <PlayerAvatar
+              appearance={playerAppearance(player)}
+              frameTarget={frameTarget(preview.target)}
+              className="size-full"
+            />
             {stamp && (
               <span
                 key={stamp.id}

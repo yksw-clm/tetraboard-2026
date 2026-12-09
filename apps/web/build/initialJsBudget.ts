@@ -11,7 +11,9 @@ const budgets = {
   GomokuLobbyPage: 335,
   FourGomokuLobbyPage: 335,
   RoomPage: 240,
+  PracticePage: 240,
   MatchReplayPage: 240,
+  SupporterPage: 240,
 };
 const bytesPerKiB = 1024;
 

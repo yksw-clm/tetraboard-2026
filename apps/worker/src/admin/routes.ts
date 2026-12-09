@@ -4,6 +4,8 @@ import { adminIdentity, type AdminEnv } from "./auth";
 import { adminUsersContract, kpiQuerySchema, kpiReportSchema } from "@tetraboard/protocol";
 import { readKpi } from "../kpi/report";
 import { readAdminUsers } from "./users";
+import { avatarFramesHeader } from "@tetraboard/protocol";
+import { tryPublicAvatarFrames } from "../adapters/payments/supporterAvatarFrame";
 const usersPath = adminUsersContract.path.slice("/api".length);
 export const adminRoutes = new Hono<{ Bindings: AdminEnv; Variables: { admin: StoredProfile } }>();
 for (const path of ["/admin/session", "/admin/kpi", usersPath]) {
@@ -32,5 +34,11 @@ adminRoutes.get(usersPath, async (c) => {
   const query = adminUsersContract.query.safeParse(c.req.query());
   if (!query.success || Object.values(c.req.queries()).some((values) => values.length > 1))
     return c.json({ message: "ユーザー一覧の取得条件が正しくありません。" }, 400);
-  return c.json(adminUsersContract.response.parse(await readAdminUsers(c.env.APP_DB, query.data)));
+  const readFrames =
+    c.req.header(avatarFramesHeader) === "1"
+      ? (ids: readonly string[]) => tryPublicAvatarFrames(c.env, ids)
+      : undefined;
+  return c.json(
+    adminUsersContract.response.parse(await readAdminUsers(c.env.APP_DB, query.data, readFrames)),
+  );
 });

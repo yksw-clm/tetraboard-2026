@@ -260,11 +260,12 @@ test("導入前の進行局は開始メタデータを推測して恒久保存�
   ).toBe(0);
 });
 
-test("将棋の保存失敗中も再戦・未決着の打ち切り・番号再利用をまたいで棋譜を保持し、5秒再送で復旧する", async () => {
+test("将棋の保存失敗中も再戦・人間不在での終局・番号再利用をまたいで棋譜を保持し、5秒再送で復旧する", async () => {
   fixTestTime();
   const prepared = await start();
   const stub = env.GAME_ROOM.getByName(prepared.id);
   const ids: string[] = [];
+  let noHumansRoundId: string | undefined;
   await env.APP_DB.exec("ALTER TABLE matches RENAME TO matches_unavailable");
   try {
     let room: FourShogiRoom = prepared.room;
@@ -313,8 +314,10 @@ test("将棋の保存失敗中も再戦・未決着の打ち切り・番号再�
     prepared.clients[0].send({ type: "room.ready.set", ready: true });
     await prepared.clients[0].room((room) => room.players.every((player) => player.ready));
     prepared.clients[0].send({ type: "room.game.start" });
-    const interrupted = await prepared.clients[0].room((room) => room.status === "playing");
-    if (interrupted.status !== "playing") throw new Error("Not playing");
+    const cpuMatch = await prepared.clients[0].room((room) => room.status === "playing");
+    if (cpuMatch.status !== "playing") throw new Error("Not playing");
+    noHumansRoundId = cpuMatch.roundId;
+    ids.push(noHumansRoundId);
     expect(
       (
         await request(`/rooms/${prepared.id}/leave`, {
@@ -329,7 +332,7 @@ test("将棋の保存失敗中も再戦・未決着の打ち切り・番号再�
         stub,
         (_, state) => new Map(state.storage.kv.list({ prefix: pendingShogiMatchPrefix })).size,
       ),
-    ).toBe(2);
+    ).toBe(3);
     expect(
       await runInDurableObject(stub, (_instance, state) => ({
         archives: state.storage.sql
@@ -337,7 +340,7 @@ test("将棋の保存失敗中も再戦・未決着の打ち切り・番号再�
           .toArray(),
         events: state.storage.sql.exec("SELECT COUNT(*) AS n FROM shogi_events").one(),
       })),
-    ).toEqual({ archives: [...ids].sort().map((round_id) => ({ round_id })), events: { n: 6 } });
+    ).toEqual({ archives: [...ids].sort().map((round_id) => ({ round_id })), events: { n: 7 } });
     const replacement = fourShogiRoomSchema.parse({
       ...waiting,
       instanceId: crypto.randomUUID(),
@@ -349,7 +352,7 @@ test("将棋の保存失敗中も再戦・未決着の打ち切り・番号再�
   } finally {
     await env.APP_DB.exec("ALTER TABLE matches_unavailable RENAME TO matches");
   }
-  for (let pass = 0; pass < 4; pass++) {
+  for (let pass = 0; pass < 6; pass++) {
     await runInDurableObject(stub, async (_instance, state) => {
       for (const [key, job] of state.storage.kv.list<PendingShogiMatch>({
         prefix: pendingShogiMatchPrefix,
@@ -364,7 +367,9 @@ test("将棋の保存失敗中も再戦・未決着の打ち切り・番号再�
       const row = await env.APP_DB.prepare("SELECT record_json FROM matches WHERE id = ?")
         .bind(id)
         .first<{ record_json: string }>();
-      expect(readShogiMatchRecord(row!.record_json).knockouts).toEqual({
+      const saved = readShogiMatchRecord(row!.record_json);
+      expect(saved.game.result.reason).toBe(id === noHumansRoundId ? "no_humans" : "last_player");
+      expect(saved.knockouts).toEqual({
         south: 0,
         west: 0,
         north: 0,
@@ -376,7 +381,7 @@ test("将棋の保存失敗中も再戦・未決着の打ち切り・番号再�
         )
           .bind(id)
           .first(),
-      ).toEqual({ n: 3 });
+      ).toEqual({ n: id === noHumansRoundId ? 1 : 3 });
     }
     expect(
       await runInDurableObject(stub, (_instance, state) => ({

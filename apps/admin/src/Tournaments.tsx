@@ -11,6 +11,7 @@ import {
   TableHead,
   TableCell,
 } from "./components/ui/table";
+import { UserIcon } from "lucide-react";
 import { gameCatalog } from "@tetraboard/protocol/games";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -641,6 +642,7 @@ function EntryResults({
   const result = useAdminPages(
     `/api/admin/tournaments/${tournamentKey}/entries?${new URLSearchParams({ search })}`,
     parseEntries,
+    true,
   );
   useEffect(() => {
     if (result.denied) onDenied(result.error ?? "権限がありません。", result.status!);
@@ -681,32 +683,12 @@ function EntryResults({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {entries.map((entry) => (
-                <TableRow
-                  key={`${entry.username}:${entry.enteredAtMs}`}
-                  className="border-t border-border"
-                >
-                  <TableCell className="p-3">
-                    <div className="flex items-center gap-3">
-                      <Avatar className="size-9 shrink-0">
-                        <AvatarImage src={entry.avatarUrl ?? undefined} alt="" />
-                        <AvatarFallback>{entry.name.slice(0, 1)}</AvatarFallback>
-                      </Avatar>
-                      <span className="whitespace-nowrap">{entry.name}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap p-3">
-                    {entry.isGuest ? "ゲスト" : `@${entry.username}`}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap p-3">
-                    {dateTime(entry.enteredAtMs)}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap p-3">
-                    {entryStatusLabels[entry.status]}
-                  </TableCell>
-                  <TableCell className="p-3">{entry.games}</TableCell>
-                  <TableCell className="p-3">{formatTournamentPoints(entry.pointsUnits)}</TableCell>
-                </TableRow>
+              {result.pages.map((page, index) => (
+                <EntryRows
+                  key={index}
+                  entries={page.entries}
+                  showFrames={result.showFrames(page)}
+                />
               ))}
             </TableBody>
           </Table>
@@ -719,4 +701,35 @@ function EntryResults({
       )}
     </Card>
   );
+}
+
+function EntryRows({
+  entries,
+  showFrames,
+}: {
+  entries: ReturnType<typeof parseEntries>["entries"];
+  showFrames: boolean;
+}) {
+  return entries.map((entry) => (
+    <TableRow key={`${entry.username}:${entry.enteredAtMs}`} className="border-t border-border">
+      <TableCell className="p-3">
+        <div className="flex items-center gap-3">
+          <Avatar className="size-9 shrink-0" frame={showFrames ? entry.avatarFrame : undefined}>
+            <AvatarImage src={entry.avatarUrl ?? undefined} alt="" />
+            <AvatarFallback>
+              {entry.name.slice(0, 1) || <UserIcon className="size-4" />}
+            </AvatarFallback>
+          </Avatar>
+          <span className="whitespace-nowrap">{entry.name}</span>
+        </div>
+      </TableCell>
+      <TableCell className="whitespace-nowrap p-3">
+        {entry.isGuest ? "ゲスト" : `@${entry.username}`}
+      </TableCell>
+      <TableCell className="whitespace-nowrap p-3">{dateTime(entry.enteredAtMs)}</TableCell>
+      <TableCell className="whitespace-nowrap p-3">{entryStatusLabels[entry.status]}</TableCell>
+      <TableCell className="p-3">{entry.games}</TableCell>
+      <TableCell className="p-3">{formatTournamentPoints(entry.pointsUnits)}</TableCell>
+    </TableRow>
+  ));
 }

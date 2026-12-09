@@ -12,6 +12,7 @@ import {
   retireLinkedCredentials,
   saveDeletionReceiptStatement,
 } from "../../adapters/privacy/deletionRequest";
+import { captureSupporterDeletion } from "../../adapters/payments/supporterHandoff";
 import { digest } from "../../crypto";
 import { deletionCascadeStatements } from "./deletionCascade";
 import { feedbackAccountHash } from "./feedbackAccountHash";
@@ -35,7 +36,8 @@ export async function requestDeletion(
     captureProviderRevocations(db, deletion, checked?.strict ?? false),
     ...holds,
     ...(checked ? [consumeSeatedChallenge(db, checked.proof, now)] : []),
-    ...deletionCascadeStatements(db, deletion, reporterHash),
+    ...(await deletionCascadeStatements(env, deletion, reporterHash)),
+    ...captureSupporterDeletion(db, deletion, now),
     ...(checked?.strict ? retireLinkedCredentials(db, deletion) : []),
     ...queueDeletionStatements(db, deletion),
     ...[

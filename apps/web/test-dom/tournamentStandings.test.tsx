@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
+import { Profiler } from "react";
 import type { TournamentDetail, TournamentStanding } from "@tetraboard/protocol";
 import { TournamentStandings } from "../src/features/tournaments/TournamentStandings";
 import { PlayerProfileProvider } from "../src/features/players/PlayerProfileProvider";
-import { act, clock, flush, render, rerender, requests, wrap } from "./harness";
+import { act, clock, flush, press, render, rerender, requests, wrap } from "./harness";
 
 const profileId = "10000000-0000-4000-8000-000000000001";
 function row(rank: number | null, name = "あいうえおかきくけこ"): TournamentStanding {
@@ -55,6 +56,39 @@ function page(rows: TournamentStanding[]) {
     ),
   );
 }
+
+test("大会の全順位は5秒ごとと復帰時に読み直し、同じ順位では描画しない", async () => {
+  let commits = 0;
+  const view = render(
+    wrap()(
+      <PlayerProfileProvider>
+        <Profiler id="tournament-standings" onRender={() => commits++}>
+          <TournamentStandings detail={detail([row(1)])} />
+        </Profiler>
+      </PlayerProfileProvider>,
+    ),
+  );
+  const standings = { standings: [row(1)], nextCursor: null, self: null };
+  press(view, "全員を見る");
+  clock.advance(0);
+  requests[0]!.respond(standings);
+  await flush();
+  const initialCommits = commits;
+
+  clock.advance(4999);
+  expect(requests).toHaveLength(1);
+  clock.advance(1);
+  expect(requests).toHaveLength(2);
+  requests[1]!.respond(standings);
+  await flush();
+  expect(commits).toBe(initialCommits);
+
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect(requests).toHaveLength(3);
+  requests[2]!.respond({ ...standings, standings: [row(1, "最新の一位")] });
+  await flush();
+  expect(view.textContent).toContain("最新の一位");
+});
 
 test("大会順位表のプレイヤー情報は公開レートを取得しても表示しない", async () => {
   const view = page([{ ...row(1, "大会参加者"), profileId }]);

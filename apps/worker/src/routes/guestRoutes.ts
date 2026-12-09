@@ -5,8 +5,14 @@ import { changeGuestName, allowGuestCreation } from "@tetraboard/context-account
 import { D1GuestAccounts } from "../adapters/account/guestAccounts";
 import { authSecret } from "../adapters/account/authTokens";
 import { readLimitedBody } from "./readLimitedBody";
-import { accountIdentity, publicProfile } from "../adapters/account/auth";
+import {
+  accountIdentity,
+  publicProfile,
+  socialProviderConfigured,
+  type AuthEnv,
+} from "../adapters/account/auth";
 import { createGuestAccount } from "./guestSession";
+import { writeGuestCreated } from "../usageEvents/funnelEvents";
 async function guestInput(request: Request): Promise<{
   name?: unknown;
   avatarPresetId?: unknown;
@@ -45,10 +51,7 @@ guestRoutes.post("/account/guest", async (c) => {
     return c.json({ message: "規約と年齢条件を確認してください。" }, 403);
   const data = await guestInput(c.req.raw);
   if (data && ("profileMessage" in data || "favoriteGames" in data))
-    return c.json(
-      { message: "ひとこと・お気に入りゲームの設定にはGoogleまたはDiscordとの連携が必要です。" },
-      403,
-    );
+    return c.json({ message: linkRequiredMessage(c.env, "ひとこと・お気に入りゲームの設定") }, 403);
   const name = profileInputSchema.shape.name.safeParse(data?.name);
   if (!name.success) return c.json({ message: "名前は1〜10文字で入力してください。" }, 400);
   if (data?.avatarPresetId !== undefined && !isAvatarPresetId(data.avatarPresetId))
@@ -58,10 +61,7 @@ guestRoutes.post("/account/guest", async (c) => {
     data?.avatarAction !== undefined ||
     data?.avatar !== undefined
   )
-    return c.json(
-      { message: "画像アップロードとID変更にはGoogleまたはDiscordとの連携が必要です。" },
-      403,
-    );
+    return c.json({ message: linkRequiredMessage(c.env, "画像アップロードとID変更") }, 403);
   const avatarPresetId = isAvatarPresetId(data?.avatarPresetId) ? data.avatarPresetId : undefined;
   const existing = await accountIdentity(c.req.raw, c.env);
   if (existing) {
@@ -88,10 +88,9 @@ guestRoutes.post("/account/guest", async (c) => {
     now = Date.now();
   if (!(await allowGuestCreation(new D1GuestAccounts(c.env.APP_DB), key, now)))
     return c.json({ message: "作成が多すぎます。1分ほど待ってください。" }, 429);
-  return c.json(
-    publicProfile(await createGuestAccount(c.req.raw, c.env, name.data, avatarPresetId)),
-    201,
-  );
+  const guest = await createGuestAccount(c.req.raw, c.env, name.data, avatarPresetId);
+  writeGuestCreated(c.req.raw, c.env, guest.id);
+  return c.json(publicProfile(guest), 201);
 });
 guestRoutes.patch("/account/guest/name", async (c) => {
   if (c.req.header("Origin") !== c.env.APP_ORIGIN)
@@ -108,8 +107,10 @@ guestRoutes.patch("/account/guest/name", async (c) => {
   )
     return c.json(
       {
-        message:
-          "画像アップロード・ID変更・ひとこと・お気に入りゲームの設定にはGoogleまたはDiscordとの連携が必要です。",
+        message: linkRequiredMessage(
+          c.env,
+          "画像アップロード・ID変更・ひとこと・お気に入りゲームの設定",
+        ),
       },
       403,
     );
@@ -139,4 +140,11 @@ async function guestRateKey(request: Request, env: Env) {
     ),
   );
   return `guest:${Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+export function linkRequiredMessage(env: AuthEnv, feature: string) {
+  const providers = socialProviderConfigured(env, "twitter")
+    ? "Google、XまたはDiscord"
+    : "GoogleまたはDiscord";
+  return `${feature}には${providers}との連携が必要です。`;
 }

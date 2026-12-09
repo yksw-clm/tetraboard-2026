@@ -1,3 +1,4 @@
+import { oauthDatabaseNow } from "../account/providerAuthorizationClock";
 import { deletionWritesAvailable } from "../account/oauthWriteBoundary";
 import { minimumRevocationLifetimeMs } from "./revocationTiming";
 import { sessionExpiryMsSql } from "../account/sessionExpiry";
@@ -14,6 +15,7 @@ import {
   type DeletionBatch,
   type DeletionScope,
 } from "../../db/deletionGuard";
+import { oauthCredentialProvidersSql } from "../../db/oauthCredentialProviders";
 
 export type CheckedDeletion = {
   proof: DeletionVerification;
@@ -21,7 +23,7 @@ export type CheckedDeletion = {
   strict: boolean;
 };
 
-const supportedProviders = "providerId IN ('google','discord')";
+const supportedProviders = `providerId IN (${oauthCredentialProvidersSql})`;
 const canInsertDeletion = `u.id=?1 AND NOT EXISTS(SELECT 1 FROM account_room_seats s WHERE s.account_id=u.id)
   AND NOT EXISTS(SELECT 1 FROM deleted_accounts d WHERE d.id=u.id)`;
 
@@ -65,7 +67,7 @@ export function insertDeletionStatement(
     : [accountId, null, null, null, now, batchReceipt];
   return db
     .prepare(`INSERT INTO deleted_accounts(id,requested_at_ms,receipt_hash,avatar_key)
-    SELECT u.id,?5,?6,u.avatarKey FROM user u WHERE ${canInsertDeletion} AND ${verification} AND ${deletionWritesAvailable(databaseId)}
+    SELECT u.id,COALESCE(${oauthDatabaseNow},?5),?6,u.avatarKey FROM user u WHERE ${canInsertDeletion} AND ${verification} AND ${deletionWritesAvailable(databaseId)}
     RETURNING id`)
     .bind(...values);
 }
@@ -136,6 +138,9 @@ export function queueDeletionStatements(
       .bind(accountId, batchReceipt),
     db
       .prepare(`DELETE FROM deletion_challenges WHERE account_id=?1 AND ${acceptedDeletionSql}`)
+      .bind(accountId, batchReceipt),
+    db
+      .prepare(`DELETE FROM supporter_avatar_frames WHERE account_id=?1 AND ${acceptedDeletionSql}`)
       .bind(accountId, batchReceipt),
   ];
 }

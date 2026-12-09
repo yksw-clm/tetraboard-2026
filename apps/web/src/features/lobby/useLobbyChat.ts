@@ -17,7 +17,11 @@ const empty: ReturnType<typeof tournamentChatSchema.parse> = {
   entered: false,
   closesAtMs: null,
 };
-export function useLobbyChat(identity: string | null, tournamentId: number) {
+export function useLobbyChat(
+  identity: string | null,
+  tournamentId: number,
+  waitForSession?: () => Promise<boolean> | undefined,
+) {
   const path = `/tournaments/${tournamentId}/chat`;
   const [state, setState] = useState({
     ...empty,
@@ -121,6 +125,9 @@ export function useLobbyChat(identity: string | null, tournamentId: number) {
         : { id: createUuid(), text, identity };
     retry.current = operation;
     try {
+      const checking = waitForSession?.();
+      if (checking && !(await checking)) return false;
+      if (current !== generation.current) return false;
       const result = await lobbyRequest(path, lobbyPostResultSchema, undefined, {
         requestId: operation.id,
         text,
@@ -150,6 +157,9 @@ export function useLobbyChat(identity: string | null, tournamentId: number) {
     reporting.current = true;
     setState((s) => ({ ...s, reporting: true }));
     try {
+      const checking = waitForSession?.();
+      if (checking && !(await checking)) return false;
+      if (current !== generation.current) return false;
       await lobbyRequest(`${path}/reports`, lobbyOperationResultSchema, undefined, {
         messageId: id,
       });

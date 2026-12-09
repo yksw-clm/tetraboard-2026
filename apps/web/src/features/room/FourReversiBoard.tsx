@@ -5,6 +5,11 @@ import type { FourReversiState, Position } from "@tetraboard/four-reversi";
 import { colorNames } from "./stonePresentation";
 import { useBoardMotion } from "./useBoardMotion";
 import type { BoardMotionContext } from "./boardMotion";
+import {
+  useBoardAppearancePending,
+  useBoardAppearanceSelection,
+} from "../../shared/useBoardAppearanceSettings";
+import { BoardAppearancePlaceholder } from "./BoardAppearancePlaceholder";
 
 export function FourReversiBoard({
   game,
@@ -23,6 +28,8 @@ export function FourReversiBoard({
   canPlay: boolean;
   onPlaceStone: (position: Position) => void;
 }) {
+  const appearance = useBoardAppearanceSelection();
+  const pending = useBoardAppearancePending();
   const boardRef = useBoardMotion({
     context: motion,
     orientation: rotation,
@@ -30,10 +37,16 @@ export function FourReversiBoard({
     destination: game.lastMove,
     flip: true,
   });
+  if (pending) {
+    return (
+      <BoardAppearancePlaceholder className="[grid-area:board] w-[var(--board-size)] aspect-square place-self-center" />
+    );
+  }
   return (
     <div
       ref={boardRef}
-      className="[grid-area:board] w-[var(--board-size)] aspect-square place-self-center grid grid-cols-8 grid-rows-8 bg-[#238657] border-2 border-solid border-[#175c3d] rounded-[3px] shadow-[0_10px_25px_#19402a20] overflow-hidden"
+      className="reversi-board [grid-area:board] w-[var(--board-size)] aspect-square place-self-center grid grid-cols-8 grid-rows-8 bg-[#238657] border-2 border-solid border-[#175c3d] rounded-[3px] shadow-[0_10px_25px_#19402a20] overflow-hidden"
+      data-reversi-appearance={appearance}
       role="group"
       aria-label={label}
     >
@@ -47,7 +60,7 @@ export function FourReversiBoard({
             <Button
               key={`${x}-${y}`}
               isIconOnly
-              className={`relative grid place-items-center w-full h-full min-w-0 min-h-0 p-0 border-0 border-r border-b border-solid border-[#185c407a] rounded-none bg-transparent text-white transform-none [&:nth-child(8n)]:border-r-0 [&:nth-last-child(-n+8)]:border-b-0 disabled:opacity-100 enabled:cursor-pointer enabled:hover:bg-[#aee5aa35] focus-visible:outline-offset-[-4px] focus-visible:outline-[#fff4a8] focus-visible:z-[1]${lastMove ? " after:content-[''] after:absolute after:inset-0 after:border-[3px] after:border-solid after:border-[#ffad32] after:pointer-events-none" : ""}`}
+              className={`reversi-square relative grid place-items-center w-full h-full min-w-0 min-h-0 p-0 border-0 border-r border-b border-solid border-[#185c407a] rounded-none bg-transparent text-white transform-none [&:nth-child(8n)]:border-r-0 [&:nth-last-child(-n+8)]:border-b-0 disabled:opacity-100 enabled:cursor-pointer enabled:hover:bg-[#aee5aa35] focus-visible:z-[1]${lastMove ? " after:content-[''] after:absolute after:inset-0 after:border-[3px] after:border-solid after:border-[#ffad32] after:pointer-events-none" : ""}`}
               aria-label={`${"ABCDEFGH"[x]}${y + 1}：${cell ? colorNames[cell] : "空き"}${legal ? "、置けます" : ""}${lastMove ? "、直前の手" : ""}`}
               isDisabled={!legal}
               onPress={() => onPlaceStone({ x, y })}
@@ -55,7 +68,7 @@ export function FourReversiBoard({
               {cell && <Stone color={cell} square={`${x},${y}`} className="absolute inset-[12%]" />}
               {legal && (
                 <span
-                  className="absolute block w-[17%] aspect-square rounded-full bg-[#daf1d4a3]"
+                  className="reversi-legal-move absolute block w-[17%] aspect-square rounded-full bg-[#daf1d4a3]"
                   aria-hidden="true"
                 />
               )}

@@ -1,4 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
 import { act, render, rerender, wrap, flush, requests, press, clock, renderHook } from "./harness";
 import { SocialSignInButtons } from "../src/features/account/SocialSignInButtons";
 import { RoomEntryDialog } from "../src/features/lobby/RoomEntryDialog";
@@ -7,12 +9,13 @@ import { DeletionPage } from "../src/features/privacy/DeletionPage";
 import {
   legalAcknowledgement,
   legalDocuments,
+  legalDocumentSignature,
+  legalVersion,
   publicRecordNotice,
 } from "@tetraboard/protocol/privacy";
 import { RegistrationPrompt } from "../src/features/account/RegistrationPrompt";
 import { useSocialSignIn } from "../src/features/account/useSocialSignIn";
 import { RoomInvitationDialogs } from "../src/features/room/RoomInvitationDialogs";
-import { legalVersion } from "@tetraboard/protocol/privacy";
 import type { useRoomInvitation } from "../src/features/room/useRoomInvitation";
 import { profile } from "../test/fixtures/account";
 
@@ -34,6 +37,9 @@ test("同意文言・認証ボタン・文書リンクを順に表示し、チ�
   expect(node.children[1]!.querySelectorAll("button")).toHaveLength(2);
   expect(node.children[2]!.tagName).toBe("NAV");
   expect(view.querySelector('input[type="checkbox"]')).toBeNull();
+  expect(
+    [...node.children[2]!.querySelectorAll("a")].map((link) => link.getAttribute("href")),
+  ).toEqual(["/terms", "/privacy"]);
   for (const a of view.querySelectorAll("a")) {
     expect(a.getAttribute("target")).toBe("_blank");
     expect(a.getAttribute("rel")).toContain("noopener");
@@ -52,7 +58,7 @@ test("全6ゲーム・ゲストと登録者の参加ダイアログで公開説�
     "gomoku",
     "four-gomoku",
   ] as const) {
-    for (const intent of ["quick", "create", "join"] as const)
+    for (const intent of ["create", "join"] as const)
       for (const user of [null, profile]) {
         let submitted = 0;
         const view = render(
@@ -63,14 +69,12 @@ test("全6ゲーム・ゲストと登録者の参加ダイアログで公開説�
               name="ゲスト名"
               roomCode=""
               mode="singles"
-              cpuLevel={1}
               timeControl={{ mainTimeMs: 300000, byoyomiMs: 30000 }}
               busy={false}
               message={null}
               onNameChange={() => {}}
               onRoomCodeChange={() => {}}
               onModeChange={() => {}}
-              onCpuLevelChange={() => {}}
               onTimeControlChange={() => {}}
               onSubmit={() => submitted++}
               onClose={() => {}}
@@ -93,18 +97,57 @@ test("全6ゲーム・ゲストと登録者の参加ダイアログで公開説�
   }
 });
 
-test("設定前・未認証で規約全文と連絡先を読め、常時計測の目的と保存期間を読む", async () => {
-  for (const kind of ["privacy", "terms"] as const) {
-    const view = render(wrap({ ...profile, profileCompleted: false })(<LegalPage kind={kind} />));
+test.each([
+  { status: "未認証", user: null },
+  { status: "初回設定前", user: { ...profile, profileCompleted: false } },
+])("$status で2つの法的ページを開き、全文と連絡先を読める", async ({ user }) => {
+  const { router: appRouter } = await import("../src/app/router");
+  const initialPath = "/terms";
+  const router = createMemoryRouter(appRouter.routes, { initialEntries: [initialPath] });
+  try {
+    await router.navigate(initialPath);
+    const view = render(<RouterProvider router={router} />);
+    requests.find((request) => request.url === "/api/account/session")!.respond({ user });
     await flush();
-    for (const [title, text] of legalDocuments[kind].sections) {
-      expect(view.textContent).toContain(title);
-      expect(view.textContent).toContain(text);
+    expect(router.state.location.pathname).toBe(initialPath);
+    expect(view.querySelector("h1")?.textContent).toBe("利用規約");
+
+    for (const { kind, path, label } of publicLegalPages) {
+      await act(async () => router.navigate(path));
+      expect(router.state.location.pathname).toBe(path);
+      expect(view.querySelector("main h1")?.textContent).toBe(label);
+      expect(view.querySelector("main h1 + p")?.textContent).toBe(legalDocumentSignature(kind));
+      expect(
+        [...view.querySelectorAll("main section")].map((section) => {
+          const link = section.querySelector("p + p a");
+          return [
+            section.querySelector("h2")?.textContent,
+            section.querySelector("h2 + p")?.textContent,
+            ...(link ? [{ href: link.getAttribute("href"), label: link.textContent }] : []),
+          ];
+        }),
+      ).toEqual(legalDocuments[kind].sections.map((section) => [...section]));
+      expect(view.querySelector('main a[href="mailto:support@tetraboard.net"]')).not.toBeNull();
+      expect(
+        [...view.querySelectorAll('main nav[aria-label="規約とプライバシー"] a')].map((link) => ({
+          path: link.getAttribute("href"),
+          label: link.textContent,
+        })),
+      ).toEqual(publicLegalPages.map(({ path, label }) => ({ path, label })));
+      const lobbyLink = [...view.querySelectorAll<HTMLAnchorElement>("main a")].find(
+        (link) => link.textContent === "ロビーへ",
+      );
+      expect(lobbyLink?.getAttribute("href")).toBe("/");
+      if (user) {
+        await act(async () => lobbyLink!.click());
+        await flush();
+        expect(router.state.location.pathname).toBe("/");
+        expect(view.querySelector("main #game-list-title")?.textContent).toBe("ゲーム一覧");
+      }
     }
-    expect(view.querySelector('a[href="mailto:support@tetraboard.net"]')).not.toBeNull();
-    expect(view.querySelectorAll('a[href="/terms"]')).toHaveLength(1);
-    expect(view.querySelectorAll('a[href="/privacy"]')).toHaveLength(1);
     rerender(view, null);
+  } finally {
+    router.dispose();
   }
 });
 
@@ -117,9 +160,7 @@ test("プライバシーポリシーと利用規約に掲示板の説明と現�
     const boardBody = board?.closest("section")?.querySelector("p")?.textContent;
     expect(boardBody).toContain("検索エンジン");
     expect(boardBody).toContain("期限を設けず");
-    expect(view.textContent).toContain(
-      `改定日・文書版：${kind === "privacy" ? "2026-12-02" : "2026-11-26"}`,
-    );
+    expect(view.textContent).toContain(legalDocumentSignature(kind));
     if (kind === "privacy")
       expect(headings.some((heading) => heading.textContent === "最終ログイン日時")).toBe(true);
     if (kind === "terms") {
@@ -158,7 +199,7 @@ test("退会は確認なしに送信せず、受付・失敗・完了を区別�
   const check = requests.find((r) => r.url.endsWith("/status"))!;
   check.reject(new Error("一時障害"));
   await flush();
-  expect(view.textContent).toContain("削除を受け付けました");
+  expect(view.textContent).toContain("退会手続きは処理中です");
   expect(view.textContent).not.toContain("削除が完了");
   expect(view.textContent).toContain("一時障害");
   clock.advance(10000);
@@ -170,6 +211,21 @@ test("退会は確認なしに送信せず、受付・失敗・完了を区別�
   await flush();
   expect(view.textContent).toContain("削除が完了しました");
   expect(view.textContent).not.toContain("一時障害");
+  clock.advance(10000);
+  await flush();
+  const reopened = requests.filter((r) => r.url.endsWith("/status")).at(-1)!;
+  expect(JSON.parse(String(reopened.init.body))).toEqual({ receipt: "test-receipt" });
+  reopened.respond({ status: "processing" });
+  await flush();
+  expect(view.querySelector('[role="status"]')?.textContent).toBe("退会手続きは処理中です。");
+  clock.advance(10000);
+  await flush();
+  requests
+    .filter((r) => r.url.endsWith("/status"))
+    .at(-1)!
+    .respond({ status: "complete" });
+  await flush();
+  expect(view.textContent).toContain("削除が完了しました");
   press(view, "確認を閉じる");
   expect(sessionStorage.getItem("tetraboard:deletion-receipt")).toBeNull();
 });
@@ -288,38 +344,44 @@ test("招待・観戦からのゲスト参加も説明を示し、同意チェ�
   rerender(view, null);
 });
 
-test("追加側の再認可が必要な退会では、専用の開始からOAuthへ進み、復帰後に確認できる", async () => {
-  const go = spyOn(window.location, "assign").mockImplementation(() => {});
-  try {
-    const view = render(wrap(profile, "/account/deletion")(<DeletionPage />));
-    const confirmation = () =>
-      requests.filter((request) => request.url.endsWith("/confirmation")).at(-1)!;
-    confirmation().respond({ verified: true, seated: false, additionalProvider: "discord" });
-    await flush();
+test.each([
+  { provider: "discord", name: "Discord", endpoint: "https://discord.com/api/oauth2/authorize" },
+  { provider: "twitter", name: "X", endpoint: "https://x.com/i/oauth2/authorize" },
+])(
+  "追加した $name の再認可が必要な退会では、専用のOAuthから復帰後に確認できる",
+  async ({ provider, name, endpoint }) => {
+    const go = spyOn(window.location, "assign").mockImplementation(() => {});
+    try {
+      const view = render(wrap(profile, "/account/deletion")(<DeletionPage />));
+      const confirmation = () =>
+        requests.filter((request) => request.url.endsWith("/confirmation")).at(-1)!;
+      confirmation().respond({ verified: true, seated: false, additionalProvider: provider });
+      await flush();
 
-    expect(view.querySelector('input[type="checkbox"]')).toBeNull();
-    press(view, "追加したDiscordで再認可");
-    const request = requests.find((item) => item.url.endsWith("/reauth-provider"))!;
-    expect(request.init.method).toBe("POST");
-    const url = "https://discord.com/api/oauth2/authorize?state=deletion.fixture";
-    request.respond({ url });
-    await flush();
-    expect(go).toHaveBeenCalledWith(url);
-    expect(requests.some((item) => item.url.endsWith("/confirm"))).toBe(false);
+      expect(view.querySelector('input[type="checkbox"]')).toBeNull();
+      press(view, `追加した${name}で再認可`);
+      const request = requests.find((item) => item.url.endsWith("/reauth-provider"))!;
+      expect(request.init.method).toBe("POST");
+      const url = `${endpoint}?state=deletion.fixture`;
+      request.respond({ url });
+      await flush();
+      expect(go).toHaveBeenCalledWith(url);
+      expect(requests.some((item) => item.url.endsWith("/confirm"))).toBe(false);
 
-    rerender(view, null);
-    const returned = render(wrap(profile, "/account/deletion")(<DeletionPage />));
-    confirmation().respond({ verified: true, seated: false });
-    await flush();
-    const checkbox = returned.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    toggle(checkbox);
-    press(returned, "アカウントを削除");
-    const submitted = requests.find((item) => item.url.endsWith("/confirm"))!;
-    expect(JSON.parse(String(submitted.init.body))).toEqual({ confirm: true });
-  } finally {
-    go.mockRestore();
-  }
-});
+      rerender(view, null);
+      const returned = render(wrap(profile, "/account/deletion")(<DeletionPage />));
+      confirmation().respond({ verified: true, seated: false });
+      await flush();
+      const checkbox = returned.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+      toggle(checkbox);
+      press(returned, "アカウントを削除");
+      const submitted = requests.find((item) => item.url.endsWith("/confirm"))!;
+      expect(JSON.parse(String(submitted.init.body))).toEqual({ confirm: true });
+    } finally {
+      go.mockRestore();
+    }
+  },
+);
 
 test("追加側の認可を取り消して戻ったら、再認可と削除手続きの中止を選べる", async () => {
   const view = render(

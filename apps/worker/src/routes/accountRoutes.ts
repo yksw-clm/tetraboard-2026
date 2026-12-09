@@ -12,10 +12,14 @@ import {
 } from "../flows/guestRegistration/account";
 import {
   accountIdentity,
+  accountIdentityWithSession,
   publicProfile,
   type AuthEnv,
   type StoredProfile,
 } from "../adapters/account/auth";
+import { supporterViewerRef } from "../adapters/payments/supporterViewerRef";
+import { accountSessionRef } from "../adapters/account/authTokens";
+import { guestTokenHash } from "./guestSession";
 import { D1ProfileWriter } from "../adapters/account/profileWrites";
 import { avatarRoutes, deleteUnusedAvatars } from "./accountAvatars";
 import { loginProviderRoutes } from "./loginProviderRoutes";
@@ -41,7 +45,22 @@ accountRoutes.onError((err, c) => {
   return c.json(error("処理できませんでした。時間をおいてもう一度お試しください。"), 503);
 });
 accountRoutes.get("/account/session", async (c) => {
-  const user = await accountIdentity(c.req.raw, c.env);
+  const identity = await accountIdentityWithSession(c.req.raw, c.env);
+  const user = identity?.user;
+  if (identity && !identity.user.isAnonymous && identity.sessionId) {
+    c.header(
+      "X-Supporter-Viewer-Ref",
+      await supporterViewerRef(c.env, identity.user.id, identity.sessionId),
+    );
+  }
+  if (identity?.sessionId === null && identity.user.isAnonymous) {
+    const hash = await guestTokenHash(c.req.raw);
+    if (hash)
+      c.header(
+        "X-Room-Entry-Session-Ref",
+        await accountSessionRef(c.env, "room-entry-guest", identity.user.id, hash),
+      );
+  }
   return c.json(accountSessionSchema.parse({ user: user ? publicProfile(user) : null }));
 });
 accountRoutes.route("/", avatarRoutes);

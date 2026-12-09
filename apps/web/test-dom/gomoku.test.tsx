@@ -153,12 +153,37 @@ test("保存棋譜の回転と固定座標、巻戻し時に未来の勝利を�
     view.querySelector<HTMLButtonElement>('[aria-label="盤面を時計回りに180度回転"]')!.click(),
   );
   expect(board.querySelector("button")?.getAttribute("aria-label")).toStartWith("O15");
+  expect(board.querySelectorAll("button:enabled")).toHaveLength(0);
   expect(view.textContent).toContain("禁手ルール：ON");
   const earlier = render(
     <GomokuBoard game={frames[3].game} canPlay={false} onPlaceStone={() => {}} />,
   );
   expect(earlier.querySelectorAll('[stroke="#7c3aed"]')).toHaveLength(0);
   expect(board.querySelectorAll('[stroke="#7c3aed"]')).toHaveLength(5);
+});
+test.each([
+  ["classic", "#e7c48c"],
+  ["celadon", "#c7ded1"],
+  ["indigo", "#20364c"],
+])("%s の盤は180度回転後の左上に O15 を表示し、元の座標で着手する", (appearance, face) => {
+  let move: unknown;
+  const view = render(
+    <GomokuBoard
+      game={createInitialState()}
+      appearance={appearance}
+      rotation={2}
+      canPlay
+      onPlaceStone={(position) => {
+        move = position;
+      }}
+    />,
+  );
+  expect(view.querySelector("svg rect")?.getAttribute("fill")).toBe(face);
+  expect(view.querySelectorAll("button")).toHaveLength(225);
+  const point = view.querySelector<HTMLButtonElement>("button")!;
+  expect(point.getAttribute("aria-label")).toBe("O15 空点");
+  act(() => point.click());
+  expect(move).toEqual({ x: 14, y: 14 });
 });
 test("遊び方は禁手拒否・合法手なし・CPU1人を案内する", () => {
   render(wrap()(<HowToPlayDialog game="gomoku" onClose={() => {}} />));

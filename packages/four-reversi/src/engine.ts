@@ -109,7 +109,7 @@ function boardIsFull(board: FourReversiState["board"]): boolean {
   return board.every((row) => row.every((cell) => cell !== null));
 }
 
-function teamForColor(color: Color): Team {
+export function teamForColor(color: Color): Team {
   return color === "black" || color === "red" ? "black-red" : "white-blue";
 }
 

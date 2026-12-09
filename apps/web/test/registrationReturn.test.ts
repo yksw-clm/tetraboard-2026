@@ -15,10 +15,17 @@ const value = {
     roomCode: "12",
     mode: "doubles",
     threePlayerAttackProhibited: false,
-    cpuLevel: 2,
   },
 };
 describe("登録後の復帰情報", () => {
+  test("サポーターの申込みには完全一致のパスだけを許可する", () => {
+    expect(registrationPath("/supporter")).toBe("/supporter");
+    expect(
+      parseRegistrationReturn({ ...value, path: "/supporter", entry: undefined }, now)?.path,
+    ).toBe("/supporter");
+    for (const path of ["/supporter?offer=1", "/supporter#terms", "/supporter/x", "/supporter/"])
+      expect(registrationPath(path)).toBeNull();
+  });
   test.each(["shogi", "reversi", "four-shogi", "four-reversi"])(
     "レート戦への復帰は固定のダイアログURLだけを許可する %s",
     (game) => {
@@ -101,7 +108,7 @@ describe("登録後の復帰情報", () => {
       { ...value, oauthStarted: "true" },
       { ...value, entry: { ...value.entry, mode: "other" } },
       { ...value, entry: { ...value.entry, selectedRoomId: 12345 } },
-      ...[0, 3, "2", null].map((cpuLevel) => ({ ...value, entry: { ...value.entry, cpuLevel } })),
+      { ...value, entry: { ...value.entry, intent: "quick", cpuLevel: 2 } },
     ])
       expect(parseRegistrationReturn(record, now)).toBeNull();
   });

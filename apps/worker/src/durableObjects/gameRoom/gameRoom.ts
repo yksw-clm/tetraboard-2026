@@ -50,6 +50,7 @@ import { issueViewerToken } from "./viewerTokens";
 import { createRoomAlarms, createRoomRuntime } from "./createRuntime";
 import * as queries from "./queries";
 import * as profiles from "./profiles";
+import { avatarFrameSubjects } from "./avatarFrameSubjects";
 import * as admissions from "./admissions";
 
 export class GameRoom extends DurableObject<Env> {
@@ -203,6 +204,10 @@ export class GameRoom extends DurableObject<Env> {
 
   async resolvePlayerProfile(instanceId: string, playerId: string) {
     return profiles.resolvePlayerProfile(this.runtime, instanceId, playerId);
+  }
+
+  async readAvatarFrameSubjects(instanceId: string, roundIds: string[], messageIds: string[] = []) {
+    return avatarFrameSubjects(this.runtime, instanceId, roundIds, messageIds);
   }
 
   async refreshLobbyIndex(expectedInstanceId: string | null, expectedRevision: number) {

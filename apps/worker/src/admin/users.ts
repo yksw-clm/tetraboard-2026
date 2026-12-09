@@ -6,6 +6,7 @@ import {
   type AdminUsersQuery,
 } from "@tetraboard/protocol";
 import { accountAvatarUrl, validPublicProfileInput } from "../adapters/account/profilePolicy";
+import { oauthCredentialProvidersSql } from "../db/oauthCredentialProviders";
 import {
   adminAccountTimestampColumns,
   adminAccountVisibleSql,
@@ -24,8 +25,7 @@ type AdminUserRow = AdminAccountTimestamps & {
   isAnonymous: number | null;
 };
 
-const linkedProviderLookup =
-  "SELECT 1 FROM account a WHERE a.userId=u.id AND a.providerId IN ('google','discord')";
+const linkedProviderLookup = `SELECT 1 FROM account a WHERE a.userId=u.id AND a.providerId IN (${oauthCredentialProvidersSql})`;
 
 function adminUsersPageSql(linked: boolean, continuing: boolean) {
   const createdAtMs = accountCreatedAtMsSql("u.createdAt");
@@ -58,7 +58,11 @@ function adminUsersPageSql(linked: boolean, continuing: boolean) {
   ORDER BY page.createdAtMs DESC, page.rowId DESC`;
 }
 
-export async function readAdminUsers(db: D1Database, { status, cursor }: AdminUsersQuery) {
+export async function readAdminUsers(
+  db: D1Database,
+  { status, cursor }: AdminUsersQuery,
+  readAvatarFrames?: (accounts: readonly string[]) => Promise<ReadonlySet<string>>,
+) {
   const linked = status === "linked";
   const anonymous = linked ? 0 : 1;
   const statement = db.prepare(adminUsersPageSql(linked, cursor !== null));
@@ -70,8 +74,12 @@ export async function readAdminUsers(db: D1Database, { status, cursor }: AdminUs
   ).all<AdminUserRow>();
   const page = results.slice(0, adminUsersPageSize);
   const boundary = results.length > adminUsersPageSize ? page.at(-1) : undefined;
+  const frames = await readAvatarFrames?.(page.map(({ id }) => id));
   return {
-    users: page.map(toAdminUser),
+    users: page.map((row) => ({
+      ...toAdminUser(row),
+      ...(frames?.has(row.id) ? { avatarFrame: "gold" as const } : {}),
+    })),
     nextCursor: boundary ? `${status}:${boundary.createdAtMs}:${boundary.rowId}` : null,
   };
 }

@@ -1,3 +1,4 @@
+import { ResultAvatarSource } from "./gameResultPresentation";
 import { gameCatalog, gameNameWithAlias } from "@tetraboard/protocol/games";
 import type { ReplayMatch } from "@tetraboard/protocol";
 import { useState, type ReactNode } from "react";
@@ -103,6 +104,7 @@ export function SavedMatchReplayView({
       </section>
       <RoomLayout
         statusBelowBoard
+        recheckBoardMembership
         desktop={desktop}
         tab={tab}
         onTabChange={setTab}
@@ -120,7 +122,9 @@ export function SavedMatchReplayView({
       />
       {results && (
         <AppDialog size="compact" title="対局結果" onClose={() => setResults(false)} theme={theme}>
-          {result}
+          <ResultAvatarSource.Provider value={{ source: "match", matchId: match.id }}>
+            {result}
+          </ResultAvatarSource.Provider>
         </AppDialog>
       )}
     </main>

@@ -117,8 +117,10 @@ test("切断中のログイン者が時間切れでも元の復帰期限を延�
   });
   await runDurableObjectAlarm(env.GAME_ROOM.getByName(id));
   const timedOut = await get(id);
+  expect(timedOut.status).toBe("waiting");
   expect(timedOut.players[0].reconnectDeadline).toBe(deadline);
-  expect(timedOut.game?.eliminations[0]).toMatchObject({ reason: "timeout" });
+  expect(timedOut.lastRound?.game.result.reason).toBe("no_humans");
+  expect(timedOut.lastRound?.game.eliminations[0]).toMatchObject({ reason: "timeout", rank: 4 });
   expect((await createAccount()).status).toBe(409);
   await runInDurableObject(env.GAME_ROOM.getByName(id), (_instance, state) => {
     const room = fourShogiRoomSchema.parse(state.storage.kv.get("room"));

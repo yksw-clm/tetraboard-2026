@@ -14,6 +14,7 @@ import {
   readWithinDeadline,
 } from "./htmlAssets";
 import { sitemapEntry } from "./sitemap";
+import { legalPageLinksHtml } from "./routes/legalHtml";
 
 type BoardDetail = NonNullable<Awaited<ReturnType<D1BoardReader["detail"]>>>;
 
@@ -72,7 +73,7 @@ function renderDetail({ post, replies }: BoardDetail, origin: string, canonical:
     <p role="status" data-startup-status>投稿を読み込んでいます…</p>
     <a data-startup-reload href="${escapeShareHtml(canonical)}">再読み込み</a>
     <nav aria-label="規約とプライバシー">
-      <a href="/terms">利用規約</a> <a href="/privacy">プライバシーポリシー</a>
+      ${legalPageLinksHtml()}
     </nav>
   </main>`;
 }

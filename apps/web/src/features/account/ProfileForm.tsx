@@ -8,6 +8,8 @@ import {
   gameIds,
   type AccountProfile,
 } from "@tetraboard/protocol";
+import { SupporterFrameContext } from "./useSupporterAvatarFrame";
+import { SupporterAvatarFrameSetting } from "./ProfileSupporter";
 import { AppAvatar } from "../../shared/ui/AppAvatar";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppTextField } from "../../shared/ui/AppTextField";
@@ -16,22 +18,26 @@ import { useProfileDraft } from "./useProfileDraft";
 import { cn } from "@heroui/react";
 import { LobbyBoardPreview } from "../lobby/LobbyBoardPreview";
 import { gameAccentClasses, type AppTheme } from "../../shared/ui/appTheme";
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useContext, useEffect, useState, type KeyboardEvent } from "react";
 import { beginRegistrationEntry } from "./registrationAnalytics";
 import { AccountLinkDialog } from "./AccountLinkDialog";
+import { loginProviderChoices } from "./socialProviders";
 export function ProfileForm({
   user,
   setup,
   onSaved,
   onBusyChange,
+  locked = false,
   theme = "default",
 }: {
   user: AccountProfile;
   setup: boolean;
   onSaved?: (profile: AccountProfile) => void;
   onBusyChange?: (busy: boolean) => void;
+  locked?: boolean;
   theme?: AppTheme;
 }) {
+  const avatarFrame = useContext(SupporterFrameContext);
   const [linkFeature, setLinkFeature] = useState<string | null>(null);
   const [linkBusy, setLinkBusy] = useState(false);
   const {
@@ -61,11 +67,12 @@ export function ProfileForm({
     canRemoveImage,
     saveBeforeLink,
   } = useProfileDraft({ user, setup, onSaved });
-  const busy = draftBusy || linkBusy;
+  const formBusy = draftBusy || linkBusy;
+  const busy = formBusy || locked;
   useEffect(() => {
-    onBusyChange?.(busy);
+    onBusyChange?.(formBusy);
     return () => onBusyChange?.(false);
-  }, [busy, onBusyChange]);
+  }, [formBusy, onBusyChange]);
   function requireLink(feature: string) {
     if (!busy && user.isGuest) {
       beginRegistrationEntry("profile-edit");
@@ -82,7 +89,7 @@ export function ProfileForm({
     <>
       <form
         onSubmit={(e) => {
-          if (linkBusy) e.preventDefault();
+          if (linkBusy || locked) e.preventDefault();
           else void submit(e);
         }}
         noValidate
@@ -92,6 +99,7 @@ export function ProfileForm({
           <div className="relative size-24">
             <AppAvatar
               src={image}
+              frame={!user.isGuest && !saving && !error ? avatarFrame?.frame : undefined}
               label="アイコンのプレビュー"
               className="size-24 [&_svg]:size-10"
             />
@@ -170,6 +178,9 @@ export function ProfileForm({
             <br />
             変更・削除はプロフィールの保存で反映されます。
           </p>
+          {!setup && !user.isGuest && avatarFrame && (
+            <SupporterAvatarFrameSetting {...avatarFrame} />
+          )}
           {processing && (
             <p role="status" className="text-sm text-muted">
               画像を読み込んでいます…
@@ -214,7 +225,7 @@ export function ProfileForm({
           />
           <AppTextField.Description>
             {user.isGuest
-              ? "画像アップロード・ID変更・ひとこと・お気に入りゲームの設定には、GoogleまたはDiscordとの連携が必要です。"
+              ? `画像アップロード・ID変更・ひとこと・お気に入りゲームの設定には、${loginProviderChoices()}との連携が必要です。`
               : "英数字・_の3〜20文字。大文字は小文字になり、@を付けて表示します。他の人と同じIDは使えません。"}
           </AppTextField.Description>
           <AppTextField.Error>IDは英数字・_の3〜20文字で入力してください。</AppTextField.Error>
@@ -240,7 +251,7 @@ export function ProfileForm({
           />
           <AppTextField.Description>
             プロフィールカードに公開されます。改行なし・30文字以内。
-            {user.isGuest && " GoogleまたはDiscordとの連携で設定できます。"}
+            {user.isGuest && ` ${loginProviderChoices()}との連携で設定できます。`}
             <span className="mt-1 block tabular-nums">
               {countCharacters(profileMessage.trim())} / 30文字
             </span>
@@ -293,7 +304,7 @@ export function ProfileForm({
           </div>
           <p className="text-xs text-muted">
             3つまで選べます。プロフィールカードに公開されます。
-            {user.isGuest && " GoogleまたはDiscordとの連携で設定できます。"}
+            {user.isGuest && ` ${loginProviderChoices()}との連携で設定できます。`}
           </p>
         </fieldset>
         {setup && <LegalNotice />}

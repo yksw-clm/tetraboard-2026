@@ -36,10 +36,14 @@ if (mode === "test" || mode === "check") {
   if (workspaces.includes("apps/worker")) {
     tasks.push({ name: "Worker DB schema", command: command("apps/worker", "test:db") });
     const groups = serial ? [[]] : [["--shard=1/2"], ["--shard=2/2"]];
+    // MiniflareはD1・DOのSQLiteをTMPDIRの下に置きます。CIではメモリ上に置き、
+    // runnerのディスクの書き込み待ちで両方の群が数秒止まるのを避けます（TB-310）。
+    const tmpdir = process.env.WORKER_TEST_TMPDIR;
     for (const [index, group] of groups.entries())
       tasks.push({
         name: `Worker ${index + 1}-${groups.length}`,
         command: command("apps/worker", "test", group),
+        ...(tmpdir ? { env: { TMPDIR: tmpdir } } : {}),
       });
   }
   const priority = ["packages/four-shogi", "apps/web"];

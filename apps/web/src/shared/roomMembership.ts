@@ -62,6 +62,7 @@ async function readMembershipBody(response: Response): Promise<unknown> {
 export async function fetchRoomMembership(
   roomId: string,
   signal?: AbortSignal,
+  scope?: { waitCurrent: () => Promise<void>; assertCurrent: () => void },
 ): Promise<RoomMembership | null> {
   const token = readRoomMembershipToken(roomId);
   if (token === null) return null;
@@ -79,8 +80,11 @@ export async function fetchRoomMembership(
     throw new Response("本人確認に失敗しました。", { status: 503 });
   }
 
+  const responseBody = await readMembershipBody(response);
+  if (scope) await scope.waitCurrent();
+  scope?.assertCurrent();
   if (response.status === 401) {
-    const body = getRoomMembershipContract.error.safeParse(await readMembershipBody(response));
+    const body = getRoomMembershipContract.error.safeParse(responseBody);
     if (!body.success || body.data.error !== "unauthorized") {
       throw new Response("本人確認の応答が不正です。", { status: 503 });
     }
@@ -91,7 +95,7 @@ export async function fetchRoomMembership(
   }
 
   if (!response.ok) {
-    if (!getRoomMembershipContract.error.safeParse(await readMembershipBody(response)).success) {
+    if (!getRoomMembershipContract.error.safeParse(responseBody).success) {
       throw new Response("本人確認の応答が不正です。", { status: 503 });
     }
     throw new Response(null, { status: response.status });
@@ -99,7 +103,7 @@ export async function fetchRoomMembership(
 
   return parseRoomResponse(
     getRoomMembershipContract.response,
-    await readMembershipBody(response),
+    responseBody,
     "room.membership",
     roomId,
     signal,

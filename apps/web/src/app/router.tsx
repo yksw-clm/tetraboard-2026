@@ -11,6 +11,7 @@ import { AppRouteErrorPage } from "../shared/ui/AppErrorPage";
 import { gameThemes } from "../shared/ui/appTheme";
 import { allBoardPath } from "../shared/siteNavigation";
 import {
+  practiceRoutePath,
   fourShogiRulesPath,
   gameIds,
   gameCatalog,
@@ -18,6 +19,8 @@ import {
   type GameId,
 } from "@tetraboard/protocol/games";
 import type { ComponentType } from "react";
+import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
+import { supporterPagesPublished, supporterServiceName } from "@tetraboard/protocol";
 export const lobbyRoutes = {
   "four-gomoku": {
     path: gameCatalog["four-gomoku"].lobbyPath,
@@ -95,6 +98,12 @@ export const router = createBrowserRouter([
     ),
     children: [
       {
+        path: practiceRoutePath,
+        caseSensitive: true,
+        lazy: () => import("../features/practice/PracticePage"),
+        hydrateFallbackElement: <AppPageLoading message="練習対局を読み込んでいます…" />,
+      },
+      {
         path: fourShogiRulesPath,
         lazy: () => import("../features/lobby/fourShogiRulesRoute"),
         hydrateFallbackElement: (
@@ -108,24 +117,14 @@ export const router = createBrowserRouter([
         }),
         hydrateFallbackElement: <AppPageLoading message="遊び方を読み込んでいます…" />,
       },
-      {
-        path: "/privacy",
+      ...publicLegalPages.map(({ kind, path, label }) => ({
+        path,
         lazy: async () => {
           const { LegalPage } = await import("../features/privacy/LegalPage");
-          return { element: <LegalPage kind="privacy" /> };
+          return { element: <LegalPage kind={kind} /> };
         },
-        hydrateFallbackElement: (
-          <AppPageLoading message="プライバシーポリシーを読み込んでいます…" />
-        ),
-      },
-      {
-        path: "/terms",
-        lazy: async () => {
-          const { LegalPage } = await import("../features/privacy/LegalPage");
-          return { element: <LegalPage kind="terms" /> };
-        },
-        hydrateFallbackElement: <AppPageLoading message="利用規約を読み込んでいます…" />,
-      },
+        hydrateFallbackElement: <AppPageLoading message={`${label}を読み込んでいます…`} />,
+      })),
       {
         path: "/feedback",
         lazy: async () => ({
@@ -223,6 +222,28 @@ export const router = createBrowserRouter([
         }),
         hydrateFallbackElement: <AppPageLoading message="アカウント設定を読み込んでいます…" />,
       },
+      // Premium の凍結中（ADR 0025）は登録せず、404 の画面にする。
+      ...(supporterPagesPublished
+        ? [
+            {
+              path: "/supporter",
+              lazy: async () => ({
+                Component: (await import("../features/supporter/SupporterPage")).SupporterPage,
+              }),
+              hydrateFallbackElement: (
+                <AppPageLoading message={`${supporterServiceName}の案内を読み込んでいます…`} />
+              ),
+            },
+            {
+              path: "/account/supporter",
+              lazy: async () => ({
+                Component: (await import("../features/account/SupporterManagementPage"))
+                  .SupporterManagementPage,
+              }),
+              hydrateFallbackElement: <AppPageLoading message="契約情報を読み込んでいます…" />,
+            },
+          ]
+        : []),
       {
         path: "/account/deletion",
         lazy: async () => ({

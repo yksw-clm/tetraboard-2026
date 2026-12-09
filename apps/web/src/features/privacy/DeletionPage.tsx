@@ -5,12 +5,17 @@ import { accountRequest } from "../account/accountApi";
 import { AccountPageShell } from "../account/AccountPages";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
+import {
+  isXAuthorizationUrl,
+  loginProviderNames,
+  type SocialProvider,
+} from "../account/socialProviders";
 const receiptKey = "tetraboard:deletion-receipt";
 type DeletionState = {
   verified: boolean;
   seated: boolean;
   changedAccount?: boolean;
-  additionalProvider?: "google" | "discord";
+  additionalProvider?: SocialProvider;
 };
 
 function oauthError(params: URLSearchParams) {
@@ -41,7 +46,10 @@ export function DeletionPage() {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let canceled = false;
+    let fetching = false;
     const refresh = async () => {
+      if (fetching) return;
+      fetching = true;
       try {
         if (receipt) {
           const result = (await accountRequest("/api/account/deletion/status", {
@@ -61,6 +69,8 @@ export function DeletionPage() {
         }
       } catch (e) {
         if (!canceled) setError(e instanceof Error ? e.message : "確認できませんでした。");
+      } finally {
+        fetching = false;
       }
     };
     void refresh();
@@ -79,7 +89,10 @@ export function DeletionPage() {
         : "/api/account/deletion/reauth";
       const result = (await accountRequest(path, { method: "POST" })) as { url: string };
       const url = new URL(result.url);
-      if (!["https://accounts.google.com", "https://discord.com"].includes(url.origin))
+      if (
+        !["https://accounts.google.com", "https://discord.com"].includes(url.origin) &&
+        !isXAuthorizationUrl(url)
+      )
         throw new Error("再認証を開始できません。");
       window.location.assign(url.href);
     } catch (e) {
@@ -123,7 +136,7 @@ export function DeletionPage() {
             <p role="status">
               {status === "complete"
                 ? "アカウントの削除が完了しました。"
-                : "削除を受け付けました。情報の削除と連携解除を処理しています。"}
+                : "退会手続きは処理中です。"}
             </p>
             <p>
               棋譜・結果は「退会したプレイヤー」の表記で残ります。このタブから削除状況を確認できます。
@@ -170,7 +183,7 @@ export function DeletionPage() {
                   削除を受け付ける前に、追加したログイン方法の連携解除に必要な認可を確認します。
                 </p>
                 <AppButton isDisabled={busy} isPending={busy} onPress={() => void reauth(true)}>
-                  追加した{state.additionalProvider === "google" ? "Google" : "Discord"}で再認可
+                  追加した{loginProviderNames[state.additionalProvider]}で再認可
                 </AppButton>
               </>
             ) : state?.verified ? (

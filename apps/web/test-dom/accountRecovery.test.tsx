@@ -14,7 +14,17 @@ import { MatchReplayErrorPage } from "../src/features/room/MatchReplayPage";
 import { matchReplayLoader } from "../src/features/room/matchReplayLoader";
 import { profile } from "../test/fixtures/account";
 import { match } from "../test/fixtures/matchSummary";
-import { act, clock, enter, flush, press, render, requests, rerender } from "./harness";
+import {
+  focusAfterSessionInterval,
+  act,
+  clock,
+  enter,
+  flush,
+  press,
+  render,
+  requests,
+  rerender,
+} from "./harness";
 
 import * as accountApi from "../src/features/account/accountApi";
 
@@ -114,8 +124,11 @@ function mount({
     unmount: () => rerender(view, null),
   };
 }
+function respondSession(user = profile, request = sessions().at(-1)!) {
+  request.respond({ user }, 200, { "X-Supporter-Viewer-Ref": user.profileId ?? "test-viewer" });
+}
 async function signIn(m: ReturnType<typeof mount>) {
-  sessions().at(-1)!.respond({ user: profile });
+  respondSession();
   await flush();
   clock.advance(0);
   expect(m.account.user).toEqual(profile);
@@ -160,7 +173,7 @@ test("同じアカウントで有効なら各取得を一度だけ再取得し�
   statsRequests()[0]!.respond({}, 401);
   historyRequests()[0]!.respond({}, 401);
   await flush();
-  sessions()[1]!.respond({ user: profile });
+  respondSession(profile, sessions()[1]!);
   await flush();
   expect(statsRequests()).toHaveLength(2);
   expect(historyRequests()).toHaveLength(2);
@@ -185,7 +198,7 @@ test("追加履歴の401は同じcursorで再取得し、一覧と重複排除�
   const more = historyRequests().at(-1)!;
   more.respond({}, 401);
   await flush();
-  sessions()[1]!.respond({ user: profile });
+  respondSession(profile, sessions()[1]!);
   await flush();
   expect(historyRequests().at(-1)!.url).toBe(more.url);
   historyRequests()
@@ -243,7 +256,7 @@ test("戦法別戦績の401は同じ認証確認を利用し、有効なら再�
     requests.filter((r) => r.url === "/api/account/four-shogi/formation-stats");
   formations()[0]!.respond({}, 401);
   await flush();
-  sessions()[1]!.respond({ user: profile });
+  respondSession(profile, sessions()[1]!);
   await flush();
   formations()[1]!.respond([]);
   await flush();
@@ -353,7 +366,9 @@ test.each([200, 401])(
     oldHistory.respond(status === 200 ? { matches: [match(1)], nextCursor: null } : {}, status);
     await flush();
     expect(m.account.user).toEqual(other);
-    expect(sessions()).toHaveLength(1);
+    expect(sessions()).toHaveLength(2);
+    respondSession(other);
+    await flush();
     expect(m.view.textContent).not.toContain("対局数12");
     expect(m.view.querySelector(`a[href="/account/matches/${match(1).id}"]`)).toBeNull();
   },
@@ -362,7 +377,7 @@ test.each([200, 401])(
 test("進行中の通常確認を共有し、認証更新後の古い確認応答を破棄", async () => {
   const m = mount();
   await signIn(m);
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   statsRequests()[0]!.respond({}, 401);
   await flush();
   expect(sessions()).toHaveLength(2);
@@ -456,6 +471,9 @@ test("マイページのアカウント交代時に取得済みレートと遅�
   expect(previous.init.signal?.aborted).toBe(true);
   previous.respond(gameRatings());
   await flush();
+  respondSession(other);
+  await flush();
+  clock.advance(0);
   expect(gameButtons(m.view).every((button) => !button.querySelector("strong"))).toBe(true);
   const next = gameRatings(other);
   next.games["four-reversi"].summary = { status: "rated", rating: 1580 };
@@ -471,8 +489,8 @@ test("正常な再確認後の旧401は再確認を起動せず、未取得デ�
   const m = mount();
   await signIn(m);
   const old = statsRequests()[0]!;
-  act(() => window.dispatchEvent(new Event("focus")));
-  sessions()[1]!.respond({ user: profile });
+  act(() => void m.account.refresh());
+  respondSession(profile, sessions()[1]!);
   await flush();
   old.respond({}, 401);
   await flush();
@@ -491,8 +509,8 @@ test("初回失敗後の更新が認証世代変更で古くなっても、空�
   await flush();
   press(statsSection(m.view), "更新");
   const old = statsRequests()[1]!;
-  act(() => window.dispatchEvent(new Event("focus")));
-  sessions()[1]!.respond({ user: profile });
+  act(() => void m.account.refresh());
+  respondSession(profile, sessions()[1]!);
   await flush();
   old.respond(stats);
   await flush();
@@ -514,7 +532,7 @@ test("画面離脱後の401と認証確認中のunmountは新しい画面へ影�
   old.respond({}, 401);
   await flush();
   expect(sessions()).toHaveLength(1);
-  act(() => window.dispatchEvent(new Event("focus")));
+  focusAfterSessionInterval();
   const pending = sessions()[1]!;
   m.unmount();
   expect(pending.init.signal?.aborted).toBe(true);
@@ -540,7 +558,7 @@ test("本人棋譜の確認503は失効扱いせず、手動再試行で取得�
   expect(m.view.textContent).toContain("ログイン状態を確認できません。");
   press(m.view, "再試行");
   await flush();
-  sessions()[2]!.respond({ user: profile });
+  respondSession(profile, sessions()[2]!);
   await flush();
   replayRequests()[1]!.respond({ match: detail });
   await flush();
@@ -588,7 +606,7 @@ test("本人棋譜は有効なら一度再検証し、再401でもループせ�
   await flush();
   replayRequests()[0]!.respond({}, 401);
   await flush();
-  sessions()[1]!.respond({ user: profile });
+  respondSession(profile, sessions()[1]!);
   await flush();
   replayRequests()[1]!.respond({}, 401);
   await flush();

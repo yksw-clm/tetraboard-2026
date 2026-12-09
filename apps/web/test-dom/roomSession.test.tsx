@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { applyAction, eliminateSide } from "@tetraboard/four-shogi";
 import {
   applyAction as placeStone,
@@ -25,7 +25,9 @@ import {
 } from "../test/fixtures/fourShogiFixtures";
 import { saveRoomMembershipToken } from "../src/shared/roomMembership";
 import { browserSettings } from "../src/shared/browserSettings";
-import { act, clock, flush, render, renderHook, requests, wrap } from "./harness";
+import { preloadRecovery } from "../src/shared/preloadRecovery";
+import * as settingsContentImport from "../src/shared/ui/importBrowserSettingsDialogContent";
+import { act, clock, flush, press, render, renderHook, requests, wrap } from "./harness";
 import { installSocket, Socket } from "./socket";
 import type { Room } from "@tetraboard/protocol";
 
@@ -98,6 +100,57 @@ test("開始・準備・設定は認証とhost権限が必要で、同期的な�
   socket.receive({ type: "room.authenticated", membership: { ...membership, role: "player" } });
   act(() => h.current.addCpu(2));
   expect(socket.sent.filter((m) => m.type === "room.cpu.add")).toHaveLength(0);
+});
+
+test("表示・サウンド設定の取得失敗をダイアログ内で案内し、閉じるとオンライン対局を続けられる", async () => {
+  const load =
+    Promise.withResolvers<
+      Awaited<ReturnType<typeof settingsContentImport.importBrowserSettingsDialogContent>>
+    >();
+  const importSettings = spyOn(
+    settingsContentImport,
+    "importBrowserSettingsDialogContent",
+  ).mockReturnValue(load.promise);
+  const cachedSettings = spyOn(
+    settingsContentImport,
+    "getBrowserSettingsDialogContent",
+  ).mockReturnValue(undefined);
+  const reload = spyOn(preloadRecovery, "reload").mockImplementation(() => {});
+  try {
+    const room = playingRoom();
+    const view = render(wrap()(<FourReversiRoomDetail {...options(room)} invited={false} />));
+    const socket = connected(room);
+    const board = view.querySelector('[aria-label="四人リバーシの盤面"]')!;
+    act(() => view.querySelector<HTMLButtonElement>('[role="tab"][id$="-room"]')!.click());
+    act(() => view.querySelector<HTMLButtonElement>('[aria-label="表示・サウンド設定"]')!.click());
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.querySelector('[role="status"]')?.textContent).toContain(
+      "設定を読み込んでいます",
+    );
+
+    await act(async () => load.reject(new TypeError("Missing settings chunk")));
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
+      "設定を読み込めませんでした",
+    );
+    expect(view.querySelector('[aria-label="四人リバーシの盤面"]')).toBe(board);
+    expect(socket.readyState).toBe(Socket.OPEN);
+    expect(reload).not.toHaveBeenCalled();
+    press(dialog, "再読み込み");
+    expect(reload).toHaveBeenCalledTimes(1);
+    act(() =>
+      dialog.querySelector<HTMLButtonElement>('[data-slot="modal-close-trigger"]')!.click(),
+    );
+    act(() => view.querySelector<HTMLButtonElement>('[role="tab"][id$="-board"]')!.click());
+    await flush();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    const square = board.querySelector<HTMLButtonElement>('button[aria-label*="置けます"]')!;
+    act(() => square.click());
+    expect(socket.sent.at(-1)).toMatchObject({ type: "room.game.action", roundId: room.roundId });
+  } finally {
+    cachedSettings.mockRestore();
+    importSettings.mockRestore();
+    reload.mockRestore();
+  }
 });
 
 test("四人リバーシは表示中の局面で着手し、手番外の脱落による更新と拒否を表示に反映する", async () => {

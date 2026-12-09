@@ -34,8 +34,12 @@ export function tournamentListDate(startsAtMs: number, endsAtMs: number, now = D
   return `${startDate} ${timeFormatter.format(startsAtMs)}〜${startDate === endDate ? "" : `${endDate} `}${timeFormatter.format(endsAtMs)}`;
 }
 
+export function tournamentRemainingMinutes(tournament: TournamentPublic, now: number) {
+  return Math.max(0, Math.ceil((tournament.endsAtMs - now) / 60_000));
+}
+
 export function tournamentRemaining(tournament: TournamentPublic, now = Date.now()) {
-  const minutes = Math.max(0, Math.ceil((tournament.endsAtMs - now) / 60_000));
+  const minutes = tournamentRemainingMinutes(tournament, now);
   const remaining =
     minutes < 60
       ? `${minutes}分`

@@ -55,6 +55,7 @@ import "../src/features/board/boardMediaRequests";
 import "../src/features/room/fourShogiMatchReplay";
 import "../src/features/room/replayFrames";
 import {
+  focusAfterSessionInterval,
   act,
   clock,
   denyStorage,
@@ -210,6 +211,9 @@ const latest = () => requests.at(-1)!;
 const articles = (view: HTMLElement) => [...view.querySelectorAll("article")];
 const input = (view: HTMLElement) => view.querySelector("textarea")!;
 const postingGame = (view: HTMLElement) => view.querySelector<HTMLSelectElement>("form select")!;
+function restorePage() {
+  act(() => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+}
 function selectPostingGame(view: HTMLElement, game: GameId) {
   const select = postingGame(view);
   act(() => {
@@ -242,20 +246,21 @@ test.each([
       .respond(path === allBoardPath ? timeline([]) : thread(post(1, "返信先")));
     await flush();
     enter(input(view), "照合前の下書き");
+    clock.elapseWallTime(60_000);
     act(() => {
       window.dispatchEvent(new Event("focus"));
       input(view).form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
     expect(boardWrites()).toHaveLength(0);
-    expect(input(view)).toBeNull();
-    expect(view.querySelector('form button[type="submit"]')).toBeNull();
-    expect(view.textContent).toContain("ログイン状態を確認しています");
+    expect(input(view).value).toBe("照合前の下書き");
+    expect(view.textContent).not.toContain("ログイン状態を確認しています");
 
     session().respond(null, 503);
     await flush();
     expect(boardWrites()).toHaveLength(0);
-    expect(view.textContent).toContain("ログイン状態を確認できません");
-    press(view.querySelector("main")!, "再試行");
+    expect(view.textContent).not.toContain("ログイン状態を確認できません");
+    expect(document.body.textContent).toContain("通信に失敗しました。もう一度お試しください。");
+    act(() => window.dispatchEvent(new Event("focus")));
     session().respond({ user: { ...user, name: "同じアカウントの表示名" } });
     await flush();
     expect(input(view).value).toBe("照合前の下書き");
@@ -289,7 +294,7 @@ test.each(["投稿する", "いいね"])(
     if (label === "いいね") act(() => like(view).click());
     else press(view, label);
     expectBoardLinkDialog(label === "投稿する");
-    act(() => window.dispatchEvent(new Event("focus")));
+    restorePage();
     expect(dialog()).toBeNull();
     expect(like(view).getAttribute("aria-disabled")).toBe("true");
     expect(signInRequest()).toBeUndefined();
@@ -300,7 +305,7 @@ test.each(["投稿する", "いいね"])(
     press(opened, "Googleで続ける");
     await flush();
     const signIn = signInRequest()!;
-    act(() => window.dispatchEvent(new Event("focus")));
+    restorePage();
     try {
       expect(dialog()).toBeNull();
       expect(input(view)).toBeNull();
@@ -397,9 +402,9 @@ test.each([
     expect(banner.textContent).not.toContain("4人の遊びを、もっと気軽に。");
     expect(banner.querySelector('a[href="/login"]')?.textContent).toBe("登録・ログイン");
 
-    const logo = banner.querySelector('a[aria-label="総合ロビーへ"] .text-brand')!;
+    const logo = banner.querySelector('a[aria-label="総合ロビーへ"] .brand-wordmark-board')!;
     const themeSelector = `.${appThemeClasses["four-shogi"]}`;
-    expect(logo.textContent).toBe("Board");
+    expect(logo.classList.contains("bg-brand")).toBe(true);
     expect(logo.closest(themeSelector)).toBeNull();
     expect(view.querySelector("main")!.parentElement!.closest(themeSelector)).not.toBeNull();
   },
@@ -1701,7 +1706,7 @@ test.each(["同じ閲覧者の詳細", "別の閲覧者の詳細", "同じ閲覧
       await respond(null, 204);
       const oldCheck = detail();
       expect(latest()).toBe(oldCheck);
-      act(() => window.dispatchEvent(new Event("focus")));
+      restorePage();
       const sameViewer = destination !== "別の閲覧者の詳細";
       const history = destination === "同じ閲覧者の一覧履歴";
       session().respond({ user: sameViewer ? user : { ...user, username: "other_viewer" } });
@@ -2214,9 +2219,9 @@ test.each(["同じ本人", "別人"])(
       readDetail().respond(thread(parent));
       await flush();
 
-      act(() => window.dispatchEvent(new Event("focus")));
+      restorePage();
       const olderCheck = session();
-      act(() => window.dispatchEvent(new Event("focus")));
+      restorePage();
       const latestCheck = session();
       const previousMatch = matchRead();
       await act(async () => router.navigate(-1));
@@ -2244,7 +2249,7 @@ test.each(["同じ本人", "別人"])(
       await flush();
       expect(input(view).value).toBe("");
       const previous = readBoard();
-      act(() => window.dispatchEvent(new Event("focus")));
+      focusAfterSessionInterval();
       session().respond({ user: viewer });
       await flush();
       expect(readBoard()).not.toBe(previous);
@@ -2969,11 +2974,17 @@ test("タイムラインの返信数、いいね、通報は独立した操作�
   expect(latest().url).toBe(postUrl + "/like");
   expect(latest().init.method).toBe("PUT");
   await respond({ liked: true, likeCount: 3 });
-  await act(async () => {
-    report.click();
-    await import("../src/features/board/BoardReportDialog");
+
+  const enabledReport = await waitForElement(view, () => {
+    const currentCard = articles(view)[0];
+    const trigger = currentCard && reportButton(currentCard);
+    return trigger && !trigger.disabled && trigger.getAttribute("aria-disabled") !== "true"
+      ? trigger
+      : null;
   });
-  expect(dialog().textContent).toContain("投稿を通報");
+  const opened = waitForElement(view, dialog);
+  act(() => enabledReport.click());
+  expect((await opened).textContent).toContain("投稿を通報");
   expect(view.querySelector("h1")?.textContent).toBe("四人将棋の掲示板");
   expect(requests).toHaveLength(2);
 });
@@ -3286,7 +3297,7 @@ test("ログイン状態の取得失敗時には連携を案内せず、入力�
   enter(input(view), "入力中");
   press(view, "投稿する");
   expectBoardLinkDialog(true);
-  act(() => window.dispatchEvent(new Event("focus")));
+  restorePage();
   session().respond({}, 503);
   await flush();
   expect(input(view)).toBeNull();
@@ -3721,6 +3732,21 @@ test("ログイン後の戻り先は6ゲームの掲示板と正の安全整数�
 const reportButton = (scope: HTMLElement, label = "通報") =>
   [...scope.querySelectorAll("button")].find((button) => button.textContent === label);
 
+// 通報ダイアログは React.lazy で読み込みます。読み込み中に開くと代替表示のまま act を抜けるため、
+// import の完了ではなく、ダイアログが DOM に出るまで待ちます。
+function waitForElement(view: HTMLElement, find: () => HTMLElement | null | undefined) {
+  return new Promise<HTMLElement>((resolve) => {
+    const check = () => {
+      const element = find();
+      if (element || !view.isConnected) observer.disconnect();
+      if (element) resolve(element);
+    };
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+    check();
+  });
+}
+
 test("通報ボタンは本人以外の公開中の投稿に出て、未ログイン時は案内を出す", async () => {
   const view = show(timelinePath, null);
   await respond(
@@ -3749,11 +3775,9 @@ test("ゲストが詳細の投稿・返信を通報でき、失敗時は選ん�
   await respond(thread(parent, [other, reply(3, "自分の返信", { own: true })]));
   const [root, target, own] = articles(view);
   expect(reportButton(own!)).toBeUndefined();
-  await act(async () => {
-    reportButton(root!)!.click();
-    await import("../src/features/board/BoardReportDialog");
-  });
-  expect(dialog().textContent).toContain("投稿を通報");
+  const opened = waitForElement(view, dialog);
+  act(() => reportButton(root!)!.click());
+  expect((await opened).textContent).toContain("投稿を通報");
   expect(dialog().textContent).toContain("この投稿を運営に通報しますか？理由を1つ選んでください。");
   press(dialog(), "キャンセル");
   expect(requests).toHaveLength(1);

@@ -1,3 +1,4 @@
+import { frameTarget } from "../../shared/avatarFrames";
 import { useEffect, useSyncExternalStore, type CSSProperties } from "react";
 import type { PlayerProfileTarget, Room } from "@tetraboard/protocol";
 import { isRatedMatchmakingGame, matchmakingQueues } from "@tetraboard/protocol";
@@ -170,6 +171,7 @@ function IntroPlayer({
       <div className="rated-match-intro-player-grid">
         <PlayerAvatar
           appearance={retired ? { kind: "human", avatarUrl: null } : playerAppearance(player)}
+          frameTarget={retired ? undefined : frameTarget(roomTarget(room, player.id))}
           className="rated-match-intro-avatar size-9 sm:size-11"
         />
         <h2

@@ -1,10 +1,10 @@
 import { prepareRoomGuest } from "../account/guestAccount";
-import { legalVersion } from "@tetraboard/protocol/privacy";
+import { legalVersion } from "@tetraboard/protocol/legal-consent";
 import { createRoomRequests } from "./createRoomRequests";
 import { defaultGameId, type GameId } from "@tetraboard/protocol/games";
 import { useAccount } from "../account/useAccount";
 import { getRoomEntryProfile } from "../account/roomEntryProfile";
-import { readAccount } from "../account/accountApi";
+import { createRoomEntryScope } from "../account/accountApi";
 import {
   createRoomContract,
   roomTimeControl,
@@ -15,12 +15,15 @@ import {
   type AccountProfile,
   type RoomError,
   type RoomMode,
-  type CpuLevel,
   type AvatarPresetId,
 } from "@tetraboard/protocol";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { canStoreRoomMembership, saveRoomMembershipToken } from "../../shared/roomMembership";
+import {
+  canStoreRoomMembership,
+  readRoomMembershipToken,
+  saveRoomMembershipToken,
+} from "../../shared/roomMembership";
 import { saveRoomEntryHandoff, splitRoomEntryResponse } from "../../shared/roomEntryHandoff";
 import { useFriendRoomEntry, type FriendRoomSubmission } from "./useFriendRoomEntry";
 
@@ -29,8 +32,21 @@ import { useRegistrationRestore } from "../account/useRegistrationRestore";
 import { roomSounds, useSoundEffects } from "../../shared/soundEffects";
 import { readGuestName, saveGuestName } from "../../shared/guestName";
 import { createRoomShareIntent, consumeRoomShareIntent } from "../room/roomShareIntent";
+import { useRoomEntryVisit } from "../../shared/useRoomEntryVisit";
+import { sendFunnelEvent } from "../../shared/funnelEvents";
+import type {
+  EntryFailureReason,
+  RoomEntryIntent as FunnelRoomEntryIntent,
+} from "@tetraboard/protocol/funnel-events";
 
-export type RoomEntryIntent = "create" | "quick" | "join";
+function entryFailureReason(error: unknown): EntryFailureReason {
+  if (error instanceof RoomEntryError) return error.reason;
+  if (error instanceof Response && error.status === 404) return "not_found";
+  if (error instanceof Response && error.status === 410) return "room_changed";
+  return "unknown";
+}
+
+export type RoomEntryIntent = Exclude<FunnelRoomEntryIntent, "quick">;
 
 function defaultRoomName(user: AccountProfile | null, nickname: string): string {
   const hostName = (getRoomEntryProfile(user)?.name ?? nickname).trim();
@@ -71,6 +87,7 @@ function entryErrorMessage(error: RoomError, intent: RoomEntryIntent): string {
 export function useRoomEntry(game: GameId = defaultGameId) {
   useSoundEffects();
   const navigate = useNavigate();
+  const visit = useRoomEntryVisit();
   const account = useAccount();
   const restored = useRegistrationRestore();
   const [name, setName] = useState(() => restored?.entry?.name ?? readGuestName());
@@ -81,7 +98,6 @@ export function useRoomEntry(game: GameId = defaultGameId) {
   );
   const [mode, setMode] = useState<RoomMode>(restored?.entry?.mode ?? "singles");
   const [forbiddenRules, setForbiddenRules] = useState(restored?.entry?.forbiddenRules ?? true);
-  const [cpuLevel, setCpuLevel] = useState<CpuLevel>(restored?.entry?.cpuLevel ?? 1);
   const [threePlayerAttackProhibited, setThreePlayerAttackProhibited] = useState(
     restored?.entry?.threePlayerAttackProhibited ?? true,
   );
@@ -98,7 +114,8 @@ export function useRoomEntry(game: GameId = defaultGameId) {
     roomName?: string,
     friendRoom?: FriendRoomSubmission,
   ): Promise<void> {
-    if (submitting.current || account.loading || account.error) return;
+    const entryVisit = visit.current;
+    if (!entryVisit || submitting.current || account.loading || account.error) return;
     if (
       friendRoom &&
       (!friendRoom.profileId || friendRoom.legalVersion !== legalVersion || !friendRoom.isCurrent())
@@ -108,28 +125,40 @@ export function useRoomEntry(game: GameId = defaultGameId) {
 
     setMessage(null);
     setEntryFromResult(friendRoom !== undefined);
+    // 結果画面の「友達と遊ぶ」は入室ダイアログを通らないため、段階の計測に含めません。
+    const recordEntry = friendRoom === undefined;
+    const entryFailed = (reason: EntryFailureReason) => {
+      if (recordEntry) sendFunnelEvent({ name: "entry_failed", intent, game, reason });
+    };
+    if (recordEntry) sendFunnelEvent({ name: "entry_submitted", intent, game });
 
     if (intent === "join" && !roomCodeSchema.safeParse(selectedRoomCode).success) {
       setMessage("部屋番号は5桁の数字で入力してください。");
+      entryFailed("invalid_room_code");
       return;
     }
 
     if (!canStoreRoomMembership()) {
       setMessage("このタブでは参加情報を保存できません。ブラウザの設定を確認してください。");
+      entryFailed("storage_unavailable");
       return;
     }
 
     submitting.current = true;
     setIsSubmitting(intent);
+    const scope = createRoomEntryScope(
+      account,
+      () => visit.current === entryVisit && (friendRoom?.isCurrent() ?? true),
+    );
 
     try {
       // 空文字もダイアログの入力値。ルーム名欄を経由しない作成では undefined を渡す。
       const checkDefaultRoomName = editedRoomName === null && roomName !== undefined;
       let user = account.user;
       if (friendRoom) {
-        user = await readAccount();
-        if (!friendRoom.isCurrent()) return;
-        account.update(user);
+        const session = await scope.confirm();
+        if (!session) return;
+        user = session.user;
         if (user?.profileId !== friendRoom.profileId) return;
       } else if (
         intent === "join" ||
@@ -137,26 +166,42 @@ export function useRoomEntry(game: GameId = defaultGameId) {
         user !== null ||
         !profileInputSchema.shape.name.safeParse(name).success
       ) {
-        user = await readAccount();
-        account.update(user);
+        const session = await scope.confirm();
+        if (!session) return;
+        user = session.user;
         if (account.user && !user)
           throw new RoomEntryError(
             "ログインの有効期限が切れました。ログインするか、ニックネームを入力して参加してください。",
+            "session_expired",
           );
       }
       if (user && !user.profileCompleted) return;
       if (intent === "join") {
         const entryName = user ? undefined : name;
-        const result = await joinRoom(selectedRoomCode, entryName, instanceId, async () => {
-          try {
-            user = await prepareRoomGuest(name, user, avatarPresetId, account.update);
-          } catch (error) {
-            throw new RoomEntryError(
-              error instanceof Error ? error.message : "ゲスト情報を保存できませんでした。",
-            );
-          }
+        const result = await joinRoom(selectedRoomCode, entryName, instanceId, {
+          scope,
+          beforeJoin: async () => {
+            try {
+              user = await prepareRoomGuest(name, user, avatarPresetId, scope);
+            } catch (error) {
+              throw new RoomEntryError(
+                error instanceof Error ? error.message : "ゲスト情報を保存できませんでした。",
+                "guest_failed",
+              );
+            }
+          },
         });
-        if (result.joined) roomSounds.playJoin(result.room.instanceId, result.membership.playerId);
+        await scope.waitCurrent();
+        scope.assertCurrent();
+        if (result.joined) {
+          sendFunnelEvent({
+            name: "room_joined",
+            intent: "join",
+            game,
+            roomInstanceId: result.room.instanceId,
+          });
+          roomSounds.playJoin(result.room.instanceId, result.membership.playerId);
+        }
         await navigate(getRoomContract.pathFor(selectedRoomCode));
         return;
       }
@@ -167,9 +212,8 @@ export function useRoomEntry(game: GameId = defaultGameId) {
       const request = contract.request.safeParse(
         createRoomRequests[game]({
           name: user ? undefined : name,
-          quickPlay: intent === "quick",
+          quickPlay: false,
           ...(roomName ? { roomName } : {}),
-          ...(intent === "quick" ? { cpuLevel } : {}),
           mode: friendRoomSettings?.mode ?? mode,
           timeControl: friendRoomSettings?.timeControl ?? timeControl,
           threePlayerAttackProhibited:
@@ -184,19 +228,23 @@ export function useRoomEntry(game: GameId = defaultGameId) {
       );
       if (!request.success) {
         setMessage("ニックネームを1〜10文字で入力してください。");
+        entryFailed("invalid_name");
         return;
       }
 
       if (!friendRoom) {
         try {
-          user = await prepareRoomGuest(name, user, avatarPresetId, account.update);
+          user = await prepareRoomGuest(name, user, avatarPresetId, scope);
         } catch (error) {
           throw new RoomEntryError(
             error instanceof Error ? error.message : "ゲスト情報を保存できませんでした。",
+            "guest_failed",
           );
         }
       }
-      if (!user?.profileCompleted || (friendRoom && !friendRoom.isCurrent())) return;
+      if (!user?.profileCompleted) return;
+      await scope.waitCurrent();
+      scope.assertCurrent();
       const entryName = user.isGuest ? request.data.name : undefined;
 
       const response = await fetch(`/api${contract.path}?snapshot=1`, {
@@ -208,9 +256,13 @@ export function useRoomEntry(game: GameId = defaultGameId) {
         body: JSON.stringify({ ...request.data, name: entryName }),
       });
       const body: unknown = await response.json();
+      const receivedAt = performance.now();
+      // 「友達と遊ぶ」で作成済みの席は、ロビーを離れても同じ本人に保持します。
+      const target = friendRoom && response.status === 201 ? "account" : "entry";
+      await scope.waitCurrent(target);
+      scope.assertCurrent(target);
 
       if (response.status === 201) {
-        const receivedAt = performance.now();
         const { entry, initial } = splitRoomEntryResponse(body);
         const result = contract.response.parse(entry);
         if (
@@ -220,15 +272,24 @@ export function useRoomEntry(game: GameId = defaultGameId) {
         ) {
           throw new Error("Membership does not match room");
         }
+        const currentVisit = scope.isCurrent();
+        if (!currentVisit && readRoomMembershipToken(result.room.id) !== null) return;
         if (!saveRoomMembershipToken(result.room.id, result.membership.token)) {
           throw new Error("Failed to store membership");
         }
+        if (!currentVisit) return;
+        if (recordEntry)
+          sendFunnelEvent({
+            name: "room_created",
+            intent,
+            game,
+            roomInstanceId: result.room.instanceId,
+            cpus: result.room.players.filter((player) => player.kind === "cpu").length,
+          });
         saveGuestName(entryName);
         roomSounds.playJoin(result.room.instanceId, result.membership.playerId);
         saveRoomEntryHandoff(result, initial, receivedAt);
-        if (friendRoom && !friendRoom.isCurrent()) return;
-        const state =
-          intent === "create" ? createRoomShareIntent(result.room, result.membership) : undefined;
+        const state = createRoomShareIntent(result.room, result.membership);
         try {
           await navigate(getRoomContract.pathFor(result.room.id), { state });
         } catch (error) {
@@ -238,8 +299,12 @@ export function useRoomEntry(game: GameId = defaultGameId) {
       } else {
         const error = contract.error.parse(body);
         setMessage(entryErrorMessage(error, intent));
+        entryFailed(error.error);
       }
     } catch (error) {
+      await scope.waitForFocus();
+      if (!scope.isCurrent()) return;
+      entryFailed(entryFailureReason(error));
       setMessage(
         error instanceof RoomEntryError
           ? error.message
@@ -275,8 +340,6 @@ export function useRoomEntry(game: GameId = defaultGameId) {
     setRoomCode,
     mode,
     setMode,
-    cpuLevel,
-    setCpuLevel,
     timeControl,
     setTimeControl,
     threePlayerAttackProhibited,

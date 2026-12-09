@@ -3,15 +3,14 @@ import { roomBoardMotion } from "./boardMotion";
 import { AppToastRegion } from "../../shared/ui/AppToastRegion";
 import { useState } from "react";
 import type { QuarterTurn } from "./boardRotation";
-import { GomokuBoard } from "./GomokuBoard";
-import { ReversiBoardLayout } from "./ReversiBoardLayout";
-import { GomokuPlayerCard } from "./GomokuPlayerCard";
 import { GomokuResult } from "./GomokuResult";
 import { useGomokuReplay } from "./gomokuReplay";
 import { ReplayCard } from "./ReplayCard";
 import { RoomViewShell } from "./RoomViewShell";
 import type { useGomokuSession } from "./useGomokuSession";
 import type { useRoomChat } from "./useRoomChat";
+import { GomokuRoomBoard } from "./GomokuRoomBoard";
+
 export function GomokuRoomView({
   session,
   chat,
@@ -25,33 +24,20 @@ export function GomokuRoomView({
   const [rotation, setRotation] = useState<QuarterTurn>(0);
   const displayRotation = membership ? 0 : rotation;
   const replay = useGomokuReplay(room.status === "waiting" ? room.lastRound : null);
-  const anchor =
-    room.players.find((p) => p.id === membership?.playerId) ??
-    (room.status === "playing" ? room.players.find((p) => p.color === "black") : room.players[0]);
-  const seats = [anchor ?? null, room.players.find((p) => p.id !== anchor?.id) ?? null];
   const board = (
-    <ReversiBoardLayout>
-      {seats.map((p, i) => (
-        <GomokuPlayerCard
-          key={p?.id ?? i}
-          player={p}
-          position={(i === 0) === (displayRotation === 0) ? "bottom" : "top"}
-          self={!!p && p.id === membership?.playerId}
-          host={p?.id === presence.hostPlayerId}
-          connected={p ? presence.connectedPlayerIds.includes(p.id) : undefined}
-          room={room}
-          now={session.serverNowMs}
-        />
-      ))}
-      <GomokuBoard
-        motion={roomBoardMotion(session, replay)}
-        label="五目並べの盤面"
-        game={replay.frame?.game ?? session.displayGame}
-        rotation={displayRotation}
-        canPlay={session.canPlay}
-        onPlaceStone={session.handlePlaceStone}
-      />
-    </ReversiBoardLayout>
+    <GomokuRoomBoard
+      room={room}
+      selfPlayerId={membership?.playerId}
+      viewerRotation={displayRotation}
+      replay={replay}
+      presence={presence}
+      clockTimeMs={session.serverNowMs}
+      showPlayerProfiles
+      motion={roomBoardMotion(session, replay)}
+      game={session.displayGame}
+      canPlay={session.canPlay}
+      onPlaceStone={session.handlePlaceStone}
+    />
   );
   return (
     <RoomViewShell

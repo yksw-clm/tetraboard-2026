@@ -78,7 +78,8 @@ mise exec -- bun run --cwd apps/worker db:generate -- <名前>
 | 変更対象                                 | 仕様の正本                                                                                                                                                        | 開発文書の該当節と主な実装                                                                                                                                                                                                                                                                    | テストの入口                                                                                                                                                                                           |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 終局後の登録・対局引き継ぎ               | [共通仕様](../README.md#終局後の登録と継続再戦)                                                                                                                   | [実装と完了条件](#任意登録の案内と画面復帰)、[構成](architecture.md#終局後の登録フローと記録の帰属)、[registrationRoutes.ts](../apps/worker/src/routes/registrationRoutes.ts)、[matchClaims.ts](../packages/contexts/record/src/use-cases/matchClaims.ts)                                                 | [受入検証](testing.md#終局後の登録引き継ぎ)                                                                                                                                                            |
-| 認証・プロフィール・参加資格             | [認証とプロフィール](../README.md#googlediscord認証とプロフィール)、[参加](specs/room.md#対局部屋と参加)                                                           | [認証と移行](#google認証とアカウント移行)、[アカウント参加](#アカウントでのルーム参加)、[auth.ts](../apps/worker/src/adapters/account/auth.ts)、[AccountSession.tsx](../apps/web/src/features/account/AccountSession.tsx)                                                                             | [accounts.test.ts](../apps/worker/test/accounts.test.ts)、[accountSession.test.tsx](../apps/web/test-dom/accountSession.test.tsx)                                                                      |
+| 認証・プロフィール・参加資格             | [認証とプロフィール](../README.md#認証とプロフィール)、[参加](specs/room.md#対局部屋と参加)                                                           | [認証と移行](#google認証とアカウント移行)、[アカウント参加](#アカウントでのルーム参加)、[auth.ts](../apps/worker/src/adapters/account/auth.ts)、[AccountSession.tsx](../apps/web/src/features/account/AccountSession.tsx)                                                                             | [accounts.test.ts](../apps/worker/test/accounts.test.ts)、[accountSession.test.tsx](../apps/web/test-dom/accountSession.test.tsx)                                                                      |
+| 決済・サポーターの会員資格 | [仕様](specs/payments.md) | [決済の入口](#決済の入口) | [決済の確認](testing.md#決済の確認) |
 | プライバシー・規約・退会・計測期限       | [仕様](specs/privacy.md)                                                                                                       | [入口](#プライバシーの入口)、認証・棋譜・ルーム・計測・フィードバックの既存入口                                                                                                                                                                                               | [検証と公開前の確認](testing.md#プライバシー規約退会の確認)                                                                                                                                            |
 | 時計・接続・ルーム進行                   | [投了、通信切れと持ち時間](specs/room.md#投了通信切れと持ち時間)                                                                                                   | [共有transport](#共有transportとゲーム別session)、[ルームの実装の入口](#ルームの実装の入口)、[clockCore.ts](../packages/contexts/room/src/domain/clockCore.ts)、[useRoomTransport.ts](../apps/web/src/features/room/useRoomTransport.ts) | [timeControl.test.ts](../apps/worker/test/timeControl.test.ts)、[roomTransportLifecycle.test.tsx](../apps/web/test-dom/roomTransportLifecycle.test.tsx)                                                |
 | 終局保存・棋譜・互換性                   | [終局保存](../README.md#終局データの保存対局履歴)、[保存棋譜](../README.md#保存済み棋譜の閲覧)、対象ゲームの正本                                                  | [終局保存](#終局保存と本人の対局履歴)、[棋譜互換](#保存データの契約と棋譜互換)、[matchStore.ts](../apps/worker/src/adapters/record/matchStore.ts)、[shogiMatchStore.ts](../apps/worker/src/adapters/record/shogiMatchStore.ts)、[fetchEventReplay.ts](../apps/web/src/features/room/fetchEventReplay.ts)          | [matchCompatibility.test.ts](../apps/worker/test/matchCompatibility.test.ts)、[savedReplay.test.tsx](../apps/web/test-dom/savedReplay.test.tsx)                                                        |
@@ -263,6 +264,7 @@ Done Whenは全駒・禁止手・詰み・千日手・持将棋・入玉・500�
 - 着手通信は `placeGomokuStone` と0〜14の座標、必須の `roundId`・`positionRevision` を使います。既存リバーシの `placeStone` と0〜7の契約を維持します。禁手設定は待機中のホストだけが変更でき、対局開始時の設定はゲーム状態・対局記録・直前局に保持します。
 - [gomokuMatchStore.ts](../apps/worker/src/adapters/record/gomokuMatchStore.ts) と [gomokuMatchData.ts](../apps/worker/src/adapters/record/gomokuMatchData.ts) が保存・読取り・公開／本人棋譜・集計を接続します。D1の既存テーブルと再送処理を使い、新しいマイグレーションはありません。規則版1の局面列は [replay.ts](../packages/gomoku/src/replay.ts) で全着手を再実行し、途中・最終局面を照合します。
 - [GomokuLobbyPage](../apps/web/src/features/lobby/GomokuLobbyPage.tsx)、[GomokuRoomDetail](../apps/web/src/features/room/GomokuRoomDetail.tsx)、[GomokuMatchReplayView](../apps/web/src/features/room/GomokuMatchReplayView.tsx) を登録します。SVGの15路盤・上下カード・紫テーマ・座標表記を専用の画面で扱い、接続・設定・チャット・スタンプ・棋譜操作を共用します。禁手はクライアントとサーバーで検査し、本人の3秒toastへ接続します。
+- 二人・四人の盤と設定の見本は `shared/gomokuPalettes.ts` の配色と `shared/ui/GomokuBoardSvg.tsx` の盤・石の描画を共用します。対局・棋譜用の `GomokuBoard` は入力・回転・最終手を扱い、配色・SVGと同じチャンクに出力します。設定の見本とラジオはダイアログを開いたときに読み込みます。
 - 固定棋譜と境界の確認は[テスト文書](testing.md#五目並べの確認)にまとめています。実機の入力・寸法・音声は自動検証の対象外とし、PRで実施結果または未確認事項を報告します。
 
 ## 四人五目並べの実装
@@ -330,7 +332,13 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 着手アニメーションは同じストアの `boardAnimationsEnabled` を `useBoardMotion` が購読します。OFFで再生中の演出を破棄し、OFF中も表示局面を記録するため、ONへ戻しても見送った着手を再演しません。旧保存値にこの項目がない場合はONで補います。
 
-`shared/ui/BrowserSettings.tsx` の設定ボタン・スイッチ・保存補足をヘッダー、ルーム情報、保存棋譜、スタンプパネルで共用します。ルームは `RoomViewShell` の既存ダイアログ状態に設定を追加し、結果自動表示・スタンプパネルとの競合を抑止します。`RoomInfoCard` の見出し行では、部屋番号と24pxの設定ボタンを右側にまとめ、PCライブの見出しを残りの幅で折り返します。パネルの幅は244pxを基本とし、6種類の選択を3列2行で中央に残し、その下へ表示設定を置きます。送信制限とパネルを開く操作を分離し、送信待ち・制限中でも設定を変更できます。
+`shared/ui/BrowserSettings.tsx` の設定ボタンをヘッダー、ルーム情報、保存棋譜で共用します。共通の3スイッチとブラウザ保存の案内は、設定を開いた時点で操作・確認できます。会員向けの選択欄は別に読み込みます。スタンプ表示スイッチと保存時の補足はスタンプパネルでも使います。ルームは `RoomViewShell` の既存ダイアログ状態に設定を追加し、結果自動表示・スタンプパネルとの競合を抑止します。`RoomInfoCard` の見出し行では、部屋番号と24pxの設定ボタンを右側にまとめ、PCライブの見出しを残りの幅で折り返します。パネルの幅は244pxを基本とし、6種類の選択を3列2行で中央に残し、その下へ表示設定を置きます。送信制限とパネルを開く操作を分離し、送信待ち・制限中でも設定を変更できます。
+
+入室時の本人確認では、ロビーと招待画面が共通の確認処理を呼びます。`AccountSession` はセッション応答のプロフィールと照合用の参照を組で確定します。登録者は既存の `viewerRef`、ゲストは有効なゲスト資格からWorkerが導出する入室照合専用の `X-Room-Entry-Session-Ref` を使います。ゲストの参照はタブのメモリ内で入室の継続判断だけに使います。本人と参照が一致したときだけ確認済みセッションを引き継ぎます。`features/supporter/useActiveSupporterMembership.ts` はセッションごとにタブのメモリで資格を共有します。入室の応答を使う前に、操作を始めた画面からの遷移と本人の切り替わりを確認します。通常のフォーカス確認と重なった場合は、本人とセッションが一致すれば同じ入室を完了します。定期照会の間隔と応答待ちの上限は経過時間で測り、サーバーが返した資格期限は絶対時刻で判定します。
+
+外観の保存値は `shared/boardAppearanceSettings.ts` でアカウント別・系統別に読みます。`shared/BoardAppearanceProvider.tsx` が照合結果と素材の準備状態を各盤へ渡し、最初の盤を待つ間は盤の描画領域に読み込み表示を置きます。通常のフォーカス確認中は、このページで適用済みの外観と準備済み素材を盤の描画だけに使います。履歴復元では本人と資格を新しく照合し、確認が終わるまで盤の描画領域を読み込み表示にします。接続や局面、時計、棋譜の手順は既存のビューが管理します。`shared/ui/BoardAppearanceSetting.tsx` は資格を確認してから、3 系統の選択欄と見本をまとめて動的に読み込み、画面に対応する系統を表示します。見本とラジオの並びは `BoardAppearanceRadioGroup` で共用します。
+
+`shared/boardAppearanceAssets.ts` は設定画面と盤で素材の準備結果を共有します。リバーシは追加セットのCSS、将棋は `shogiImageStore` で二人用・四人用それぞれに必要な駒の画像を準備します。盤の色・強調・駒の表示寸法は `packages/shogi-ui/src/shogiAppearance.ts` で調整します。素材の出典は [将棋の盤と駒の素材](../packages/shogi-ui/assets/sets/PROVENANCE.md)、確認方法は[表示・サウンド設定の確認](testing.md#表示サウンド設定の確認)を参照してください。
 
 音声はストアの初期値・購読を既存 `SoundPlayer.setEnabled` へつなぎ、OFF中はAudioContextの有効化も行いません。スタンプは表示を即時に空へ切り替え、共有ストアの購読でタイマーと演出を破棄します。受信時には最新の設定を参照し、transportの通知ID消費・重複抑止を継続します。
 
@@ -483,6 +491,50 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 - ゲストの統合と昇格: 文脈の `domain/guestLink.ts`（前提の判定）、`use-cases/guestMerge.ts`、`guestLink.ts`、`guestLinkChecks.ts`。D1 の実装は `adapters/account/guestLinks.ts`、`guestLinkWrites.ts` です。統合では、account の use-case が前提の検査と account の書き込みを返し、`flows/guestRegistration/guestLink.ts` がほかの文脈の付け替え（保持した席、フィードバック、棋譜、チャット、通知、大会、プライバシーの索引、バッジ。各文脈の adapter の `guestMergeWrites.ts`）を決まった順に挟んで、1 回の D1 の batch で確定します。通知はバッジより先に付け替えます（逆にすると通知が作り直され、中身からバッジが落ちます。`guestAccounts.test.ts` の回帰テストが確かめます）。統合、昇格、ルームの引き継ぎの確定、登録の流れのフェンスは、条件つきの書き込みです（`adapters/account/guestLinkFences.ts`、`registrationFence.ts`、TB-136）。拒まれたときは、同じ batch の中で `db/fenceAbort.ts` がわざと SQLite のエラーを起こし、batch 全体（ほかの文脈の付け替えを含む）を取り消します。エラーの文面に拒否の符号（`guest_merge_conflict` など）が入るので、ルートはそれで応答を決めます。以前は D1 のトリガー 10 個が同じことを守っていましたが、TB-138 で消しました。トリガーがないので、この条件とテストが唯一の守りです。挿入の場所が決めたファイルの外に増えていないことと、条件が外せない形で付いていることは `test-bun/guestFenceBoundaries.test.ts` が確かめます。
 - `apps/worker/src/routes/`: `accountRoutes.ts`、`accountAuthRoutes.ts`、`playerProfileRoutes.ts`、`guestRoutes.ts`、`registrationRoutes.ts`、`guestLinkRoutes.ts`、`guestLinkOAuth.ts` など HTTP の入口。better-auth と Cookie は殻に残ります（`accounts/auth.ts`）。
 
+## 決済の入口
+
+`packages/contexts/payments` に会員資格・イベントの振り分け・照合を置きます。Worker の `adapters/payments` が D1 と Stripe SDK を接続します。D1 は `db/schema/payments.ts` と migration `0073_payments.sql` から `0076_checkout_consent_and_renewal_evidence.sql` にあります。
+
+- Stripe API の応答を根拠にした決済状態の書き込みは、同じ実行で `checkStripeAccountBinding` が一致を返した後に行います。照合器の作成と消失確認の保存には、一致を示す型が必要です。 Stripe の読み取り値から所有関係・同意・支払いの状態を更新するときは、固定 SDK が返した HTTP ステータスと判定に使う項目の形を確認します。取得失敗は照合待ちに残します。 請求明細は `parent.type` で生成元を区別します。単発明細では Stripe が未使用の定期明細欄を省略する場合があります。同じ請求の対象契約・価格に一致する定期明細だけが支払い済み期間の根拠です。[固定 API 版の明細応答例](https://docs.stripe.com/api/invoice-line-item/retrieve?api-version=2026-11-18.endive)
+- `POST /api/payments/stripe/webhook` は設定、鍵と環境の一致、1 MiB の上限と生本文の署名、イベントのモードを確認します。初回登録を有効にしている間は D1 にアクセスせず503を返します。アカウント未記録または記録と環境のモードが異なるときも、受付を書き込まず503を返します。本番は `APP_ORIGIN` が `https://tetraboard.net` の環境です。署名を検証した受付は、Stripe の API を呼ばずにイベント ID の登録と要求世代の更新を同じ D1 batch で行い、200を返します。受付成功後の `waitUntil` で接続先を1回確認し、一致した場合に照合します。不一致や確認不能のときは受付の世代を照合待ちに残し、接続先を直した後の定期処理が拾います。
+- 契約の照合では60秒の占有と20秒の作業予算を使います。Stripe の各リクエストのタイムアウトは10秒と残り予算のうち短い方です。支払い済み期間は、[会員資格の仕様](specs/payments.md#サポーターの会員資格) に合う請求書と明細を累積して、最長の期限と最初の開始を求めます。
+- 世代ごとに支払い済み請求書を作成日時の新しい順に全件走査します。`payment_subscriptions.reconciliation_progress` に請求書一覧のカーソル、明細を走査中の請求書 ID・明細カーソル・途中集計、アカウント候補の位置を保存します。候補はアカウント ID 順に1回最大2,000件です。中断時は再試行が可能になる時刻を保存し、占有を外します。保存の条件は占有トークン・期限・要求世代の一致です。走査の前に契約状態による資格の制限を保存し、資格の付与・延長と支払い済み期間は走査の完了時に確定します。新しい要求が入った場合は資格・状態と確定世代を保ったまま、古い結果と再開点を破棄し、次の世代で先頭から照合します。
+- 毎時の `payment-reconcile` は、失敗・期限到達・照合が古い契約を合計25件まで処理し、受信から30日を過ぎたイベントを削除します。日本時間3時台に全件照合を開始し、Stripe の対象価格の一覧を `stripe` 段、D1 に残る契約 ID 順の一覧を `known` 段で照合します。各実行は1段を100件または5分で区切り、次の実行で続きます。`known` 段は消失確認済みで照合待ちでない行を `skipped` に数えます。`stripe` 段で再発見した場合や Webhook の通知を受けた場合は、照合を要求します。対象があれば、個別照合と全件照合に先立って Stripe の接続先と価格を1回確認し、その結果を両方に使います。不一致や確認不能のときは、要求・確定世代、資格、失敗情報、開始時刻とカーソルの書き込みを行わず、ジョブを失敗として扱います。照合要求を保存できた契約まで進み、段・カーソル・開始時刻が一致するときだけ進捗を更新します。接続先の確認後に照合が失敗した場合は、件数を記録し、進捗と再試行情報を保存してからジョブを失敗として扱います。アカウントの記録を確認できないときは照合せず、未初期化の件数をログに出します。
+- `POST /api/admin/payments/reconcile` は同一 Origin と管理者認証を確認し、毎回 `GET /v1/account` の ID と設定済み価格のモードを D1 の記録・環境と照合してから、同じ全件照合を実行します。不一致は409、接続先を確認できないときは503で、集計やカーソルを返しません。接続先の設定を直して最初の呼び出しからやり直します。JSON 本文は `{ phase, after }` で、省略時は `stripe` 段の先頭です。`nextCursor` は次の本文にそのまま使え、`known` 段を終えると `null` です。応答の `summary` は D1 全体の `pending`、`unmatched`、`unmatchedOpen`、`wrongPrice`、`wrongPriceOpen`、`missing` です。`pending` は要求世代が確定世代を超えている数です。`Open` の付く集計は未終了の数です。カーソルの契約 ID はログに出しません。[復元手順](runbooks/deploy.md#d1-復元後の決済の再照合)
+- `POST /api/admin/payments/pending` は照合待ちを契約 ID 順に100件まで返します。続きは `nextCursor` を JSON 本文の `after` に指定します。`last_error` は契約取得の `404 resource_missing` が `missing`、`401`・`403` が `auth`、ほかが `other` です。照合が失敗した契約は定期処理で再試行します。
+- `POST /api/admin/payments/stripe-account` は JSON 本文の `accountId` と `confirm: true` を受けます。初回登録は `PAYMENT_ACCOUNT_SETUP_ID` が未設定なら無効です。有効にしたときは、決済データがまだない D1 で、入力と Secret と `GET /v1/account` の ID、価格のモードが一致する場合に `payment_stripe_accounts` に1行だけ記録します。Secret を削除するまで Webhook、定期照合、管理 API の全件照合・照合待ち一覧・消失確認を停止します。
+- `POST /api/admin/payments/subscriptions/missing` は JSON 本文の `subscriptionId` と `confirm: true` を受けます。同じ鍵で契約の `404 resource_missing` を再確認し、取得したアカウント ID と価格のモードを D1 の記録および環境と照合します。占有を取得し、その時点の世代を確定します。受付や照合が先に進んでいた場合は拒みます。会員資格を無効にし、契約行と確認時刻・世代・アカウント ID を残します。後の要求は再び照合待ちになり、消失が続く場合は管理 API でその世代の消失を確認します。初期化以外の管理照合はアカウントの記録を確認できないときに409を返します。
+- `readD1SupporterMemberships(db, accountIds, nowMs)` は D1 の退会台帳と現在のアカウントを読み、文脈の `readSupporterMemberships` で判定します。`GET /api/account/supporter` は本人に同じ `active`、`until`、`cancelAtPeriodEnd`、`firstPaidAt` を返します。時刻は文脈で Unix ミリ秒、API で ISO 8601、値がなければ `null` です。期限と詳細は最も長い資格の契約から取ります。
+- Stripe の契約 metadata の `tb_ref` が相関子です。環境ごとの Secret は `STRIPE_SECRET_KEY`、`STRIPE_WEBHOOK_SECRET`、`PAYMENT_CORRELATION_SECRET`、価格の var は `STRIPE_PRICE_ID` です。4つの設定と Stripe アカウントの記録がそろい、初回登録用 Secret を外した環境で決済照合を有効にします。アカウントの初期化は署名用秘密の登録前に行えます。秘密と相関子、Stripe アカウント ID、顧客 ID、イベント本文、Stripe の例外本文はログに含めません。
+
+### 申込と契約管理
+
+画面の正式名称は protocol の `supporterServiceName` を参照します。申込内容の最終確認には、Worker が提示版に固定した `offer.service` と条件を使います。名称や参照文書の版を変えるときは `supporterOfferVersions.ts` に新しい提示版を追加します。以前の版を参照する申込と、Stripe へ送った条件を照合できるようにするためです。開発での版の指定は[サンドボックス試験の手順](runbooks/deploy.md#サポーター契約の開発サンドボックス試験)に従います。
+
+- 購入画面は `GET /api/account/supporter/offer` の `action`、確認文、文書の版、必要な別同意を使います。`confirm` と `resume` では確認後に同じ Origin から `POST /api/account/supporter/checkout` へ版・本人セッション用の確認値・同意を送ります。価格、Customer、契約 ID、戻り先をブラウザから指定できません。成功時の `url` は短命で、保管しません。202では `Retry-After` に従って状態を取得し直します。復帰先の `/account?supporter=return` または `cancel` のクエリから資格を決めず、本人 API で確認します。応答の型は `packages/protocol/src/supporter.ts` にあります。
+- 購入画面は `features/supporter/SupporterPage.tsx` の `/supporter` です。offer の `summary`（版ごとの表示行）と `benefits` を表示し、`action` だけで分岐します。サンドボックスでは未ログイン・ゲストにも `link` を返しますが、版・条件・確認値は返しません。`finish_registration` は、その本人に版が提示されるときだけ返ります。確認の段階は同じルートの中で切り替え、URL・履歴・保存領域に確認値を残しません。offer、`GET /api/account/supporter`、Checkout の POST（401 以外）、契約管理の GET と POST は、登録者のセッションに `viewerRef` を返します。これは `authSecret` で本人とセッション ID を HMAC した照合用の値で、認証には使えません。`GET /api/account/session` は、同じ認証呼び出しで確定した本人とセッションの値を、`X-Supporter-Viewer-Ref` ヘッダーで返します。本文の形は変えていません。`AccountLayout` はこの値を、本人と同じ単位で Context の `sessionViewerRef` に保存します。資格・契約管理・購入案内は、各応答の `viewerRef` が `sessionViewerRef` と一致したときだけ描画します。Checkout の POST の結果も、照合が取れてから理由ごとの案内・待機・Stripe への遷移に進みます。値がないときや一致しないときは描画を保留し、本人確認を1回だけやり直します。Checkout へ移る直前に、`sessionStorage` の `tetraboard:supporter-checkout` へ公開プロフィール ID、`viewerRef`、開始時刻だけを保存します。マイページは復帰クエリを消します。記録の本人が一致し、ページの読み込みが通常の移動のときだけ、`viewerRef` が一致する資格と offer の応答を状態の欄に出します。取消の後はすぐに offer を読みます。`/supporter` から設定や引き継ぎに進むときは、`tetraboard:supporter-setup-return` に `viewerRef` と開始時刻を保存し、OAuth の復帰がない場合に限って、`viewerRef` が一致したら `/supporter` へ戻します。`RegistrationCompletion` は復帰クエリのある `/account` を別の画面へ移しません。
+- Worker は `/supporter` と `/account/supporter` を SPA として noindex で配信します（`publicAssets.ts`）。
+- マイページの契約管理リンクから `/account/supporter` を開きます。`GET /api/account/supporter/cancel` と確認後の同一 Origin の POST が、本人の受付、Stripe の予約反映と支払い済みの期限を返します。カード変更は `POST /api/account/supporter/portal` の本文に空オブジェクト、`X-Supporter-Confirmation` ヘッダーに管理画面の `cardUpdateToken` を送り、発行時に検証した専用 Stripe Portal へ遷移します。通常解約は販売の設定から独立しています。
+- 金色の枠の本人 API は [paymentAccountRoutes.ts](../apps/worker/src/routes/paymentAccountRoutes.ts)、画面は [useSupporterAvatarFrame.ts](../apps/web/src/features/account/useSupporterAvatarFrame.ts) が入口です。保存時は取得時の `viewerRef` を Cookie のセッションと照合します。不一致の409では画面の設定を消し、本人を確認し直します。書き込みの SQL でも資格の期限、退会、セッション失効、ゲスト統合を確認します。[本人 API](../apps/worker/src/adapters/payments/paymentMemberships.ts) と公開用の一括判定は、決済環境と登録済み接続先の一致、退会・ゲストの除外、照合済み契約に有効期限が残っていることを同じ規則で確認します。
+- ヘッダー画像の本人操作は `/api/account/supporter/profile-header`、公開メタデータは `/api/players/:profileId/header`、画像はその下の現行世代で取得します。元のプロフィールと別の要求なので、読み込みに失敗しても名前・戦績を表示できます。画像 URL を返すときと画像を配信するときの両方で、共通の資格判定と現行版・退会状態を照合します。
+- 画像の保存では D1 で本人・セッション・期待版を照合して予約し、非公開 R2 に作った仮オブジェクトの ETag を使う[条件付き書き込み](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/#conditional-operations)で画像を保存し、現在も有効な予約だけを公開します。回収済みの仮オブジェクトを待っていた PUT は条件を満たせず、退会後に画素を復活させません。編集画面は本人 API のサーバー時刻に基づく操作 ID を再送に使います。10分を過ぎた未確定の操作は新規予約できず、確定済みの現行版は応答消失後も照合できます。毎時の処理は古い版・期限切れの予約・孤立した仮オブジェクトを回収します。退会時の再試行と障害復元では、[ヘッダー画像の引き継ぎ](runbooks/privacy.md#プロフィールのヘッダー画像を引き継ぐ)も確認します。
+- 他人のアイコンに枠を付けるときは、[公開用の一括判定](../apps/worker/src/adapters/payments/supporterAvatarFrame.ts) を使います。Web は表示中のプロフィール・部屋世代と席・棋譜と参加者・チャット投稿の参照を [avatarFrames.ts](../apps/web/src/shared/avatarFrames.ts) でまとめて照会します。退会・匿名化後の参加者や、参照を解決できない発言は枠を省きます。大会一覧の優勝者と管理画面の行は、枠を要求したクライアントの一覧応答に表示結果を添えます。いずれも棋譜・ルーム・投稿に当時の枠を保存しません。
+- 退室後も対局中の席が表示される場合は、同じ部屋世代・局の開始時参加者と席の本人を照合します。退室で失効した操作権には使いません。ルームの発言はサーバーに残る発言 ID と送信者を確認し、退室者は対応する局の期間内と確かめられる発言だけを対象にします。開始・終局の境界や局を特定できない退室者の発言は枠を省きます。室内発言は専用のバッチにまとめ、旧 Worker が新しい参照を受理できなくても、席やプロフィールの照合は続けます。
+- 同率優勝者の並びは公開 ID の編集で変わります。大会一覧の通常更新でも、同率の枠はその応答に載った行に限って使います。単独優勝者の枠とは別に、同率のあるページだけ一括で照会します。
+- `SUPPORTER_CHECKOUT_ENABLED` の既定は `false` です。サンドボックスでは `SUPPORTER_SANDBOX_ACCOUNT_ID` の登録済み本人だけに試験用の条件を提示します。本番では登録済みの承認版と `SUPPORTER_CHECKOUT_OFFER_VERSION` の一致も必要です。本番の `SUPPORTER_CHECKOUT_ENABLED` は `vars` に置かず Secret で切り替えるので、未設定なら受付を止め、配信しても受付の状態は変わりません。本番で `SUPPORTER_LIVE_ACCOUNT_ID` が設定されている間は、その内部 user.id の本人だけに本番の提示版を出し、ほかの本人と未ログインの訪問者には受付停止として示します。カード変更には専用の `SUPPORTER_PORTAL_CONFIGURATION_ID` と `SUPPORTER_PORTAL_PAYMENT_METHOD_CONFIGURATION_ID` を設定します。構成・契約固有の支払方法などを検証できなければ Portal を発行しません。
+- 申込と退会受付は同じ APP_DB で排他します。送信を許可した操作は、応答を失った後も `payment_operation_dispatches` と元の申込・解約受付に残ります。退会後の外部結果は `payment_deletion_handoff` の要求世代を進め、停止担当が同じ本人の全操作と支払を見直せるようにします。Stripe の Session 全件と既知 ID の復元照合は[運営手順](runbooks/deploy.md#d1-復元後の決済の再照合)に従います。
+
+- 新規申込の保留は契約や受付枠の終了後にも残します。保留中は `offer.action` が `review` になり、同時に `managementAvailable` が真のときはマイページから契約管理に進めます。重複を確認したときと運営が是正を確認したときの世代を照合する手順は[配信の手順](runbooks/deploy.md#重複した申込支払いの個別是正)にあります。
+- 支払履歴で退会済み本人の対象請求を初めて確認したら、請求を `payment_withdrawal_invoices` に保存し、同じ D1 batch で `payment_deletion_handoff.requested_gen` を進めます。TB-269 は元の退会受付・環境・請求 ID から実際の支払いを再照合し、開始時の要求世代と一致する場合に限りその世代を完了できます。通常解約の受付後に支払われた定期更新は、定期・管理の支払履歴照合でも `payment_cancellation_renewals` に取り込みます。同じ請求を再取得しても調査は1件です。退会受付後の決済を返金する処理は次の退会照合に集約します。
+- `supporterWithdrawal` は退会の受付直後、定期処理、復元先の照合から起動します。対象の Session・契約・Invoice・実際の支払いを順に発見し、占有・元受付・世代・Stripe 接続先・D1 の書込み境界を照合して処理します。`payment_withdrawal_work` は対象と走査位置、`payment_withdrawal_refunds` は元決済に対する送信とその結果、`payment_withdrawal_reviews` は同秒の個別判定を保持します。取得した支払い・Charge と返金の一覧で全額の成功を確認するまで停止台帳の当該世代は未完です。
+- 受付票の状態は削除台帳の完了時刻と同じ退会受付の停止台帳から読みます。決済側の再開に伴って OAuth の解除を再実行する必要はありません。署名付き通知の受領と再照合要求は同じ D1 トランザクションで復元境界を確認します。返金の通知は元受付の要求世代を進め、定期処理は完了済みの対象も再確認します。確定順序の保留と未収請求には[運営の確認手順](runbooks/privacy.md#サポーターの退会が処理中の場合)を使います。
+
+### サポーターバッジの連続期間と公開
+
+`first_paid_at_ms` は従来の契約表示で利用する、支払済み明細の最初の対象期間開始です。バッジは `scanSubscriptionInvoices` で合格した個々の明細と支払確定時刻、照合で適用した資格の制限・猶予から `payment_badge_history` の連続区間を求めます。既存の支払済み期限と起点の最小・最大だけでは未払いの空白を識別できません。過去分の走査やDB復元で起点が証明できなければ、月数を保留します。
+
+`GET /api/account/supporter` は確認できた場合だけ `supporterBadgeMonths` を加えます。公開許可は本人の `/api/account/supporter/badge-visibility` が、その時点の連続区間と設定の版に対して読み書きします。公開本文だけが `GET /api/players/:profileId/supporter-badge` で `{ months: 整数 | null }` を取得します。退会・オプトアウト・中断の反映を遅らせないため、他画面のプロフィールキャッシュには格納しません。[表示の仕様](specs/payments.md#プロフィールのサポーターバッジ)
+
 ## コミュニティの入口
 
 お知らせ、通知、フィードバック、ルームのチャットの通報は、ADR 0010 の形に分かれています（TB-143）。
@@ -570,7 +622,9 @@ Workerは既存の期限処理後に世代・人間の在室資格・種類・�
 
 `GeneralLobbyRooms` は取得済みデータと空表示を自動更新中も保ち、`pendingSource === "refresh"` のときだけ一覧に共通スピナーを重ねます。ゲーム選択後は履歴stateの `roomEntryIntent: "create"` を渡し、共通の `LobbyView` が既存ダイアログを初期表示します。stateの作成意図だけを履歴置換で消費し、他のstateを残して再訪時の自動再表示を防ぎます。
 
-総合ロビーのレート表示は `useLobbyGameRatings.ts` が本人と認証世代を照合して取得し、`LobbyGameGrid` が本人レートまたは認定進捗と、ゲームごとの受付状態を別々に描画します。作成ダイアログはレート情報を渡さず使います。`GET /api/lobby/game-ratings` は対応ゲームの全件について受付状態を返し、登録者には既存の `ratedMatchmakingPolicy.readSummary` から得た本人の数値・進捗をまとめます。待機列の操作は行いません。1ゲームの読み取り失敗はそのゲームのエラーとして返します。応答は `no-store` とし、公開プロフィールID・ユーザー名を使って取得中の本人切替を照合します。認定中の内部値・ランク・内部アカウントIDを返しません。
+公開ルーム一覧と大会の案内・一覧・詳細・順位は、既存の取得間隔で読み直し、表示に使う値が同じなら描画を更新しません。大会案内の時計は取得結果と独立に進め、優勝者の枠は同じ値の再確認でも表示を保ったまま期限を更新します。[画面に戻ったときの読み直しの仕様](specs/refresh-on-return.md)に従います。
+
+総合ロビーのレート表示は `useLobbyGameRatings.ts` が本人を照合して取得し、`LobbyGameGrid` が本人レートまたは認定進捗と、ゲームごとの受付状態を別々に描画します。取得ストアは `AccountLayout` で本人と確認済みセッションごとに保持するため、ロビーへ戻ると取得済みの値を先に表示できます。作成ダイアログはレート情報を渡さず使います。`GET /api/lobby/game-ratings` は対応ゲームの全件について受付状態を返し、登録者には既存の `ratedMatchmakingPolicy.readSummary` から得た本人の数値・進捗をまとめます。待機列の操作は行いません。1ゲームの読み取り失敗はそのゲームのエラーとして返します。応答は `no-store` とし、公開プロフィールID・ユーザー名を使って取得中の本人切替を照合します。認定中の内部値・ランク・内部アカウントIDを返しません。
 
 通信契約は `@tetraboard/protocol/general-lobby` です。新UIは総合・ゲーム別とも `/lobby/rooms?view=cards` を使い、`game`・`capacity` 条件で20件ずつ最後まで取得します。APIの任意の `mode`・`joinable` 条件と条件適用後の `totalCount` は維持し、Webはモード・参加可能条件を取得済み全件へ適用します。各roomの席順の `participants` は既存appearanceに、人間だけ公開用の `profileTarget` を追加します。通常は部屋番号・世代・席の公開参照、退会者はnullで、CPUの形は変更しません。内部アカウントID・参加資格情報は公開しません。ホスト用公開プロフィール参照も維持します。公開ルームカードの `roomName` は、`includeRoomName=1` で要求した場合だけ返します。
 
@@ -591,6 +645,10 @@ D1 migration `0017_general_lobby.sql` はチャット・送信者・再送台帳
 トップの初期紹介HTMLは `renderGeneralLobby` で生成します。通常のSPA用の空root・noindexを持つ `app.html` を別に生成し、ログイン・ルーム共有・規約にはこちらを配信します。`index.html` の直接アクセスはトップへクエリを保持して308、トップ自体は200です。サイトマップの静的URLはトップ、6ゲームロビー、四人将棋のルール、サイトの利用ガイドです。開発は検索対象外です。
 
 ## 共通ロビーと四人将棋UI
+
+練習対局の仕様は [練習対局](specs/local-cpu-match.md) にあります。`features/practice/PracticePage.tsx` からゲーム別の画面を遅延読み込みし、`usePractice` がブラウザ内の対局を進めます。`PracticeRoomShell` はレイアウト・盤・結果・棋譜をオンラインルームと共用します。盤は本人確認より先に表示し、着手の演出と効果音はブラウザ設定を使います。CPU Worker とメインスレッド用のフォールバックはゲームごとに分け、画面の初回JSに含めないことをビルドで検査します。
+
+`localMatch` はモードをゲームの初期設定に渡し、ダブルスの勝敗はゲームエンジンの結果を使います。四人ゲームの保存は版 3 でモードを記録し、版 2 の四人将棋はシングルスとして復元します。
 
 四人将棋の盤上駒と持ち駒は、PC・スマートフォンとも `shogiPieceDirection(side, viewerSide)` で同じ向きを求めます。`FourShogiBoardLayout` はスマートフォン用の `FourShogiHand` に上2席は `reverseOrder=true`、下2席は `false` を指定して、向きと駒種の並び順を分けます。PCと通常将棋は方向から求めた既定の並び順を使います。対局・観戦・ルーム内棋譜・保存済み棋譜は同じ部品を共用します。表示仕様の正本は [README](../README.md#四人将棋のルーム画面) です。
 
@@ -620,7 +678,7 @@ D1 migration `0017_general_lobby.sql` はチャット・送信者・再送台帳
 
 利用者向けの正本は[README](../README.md#サイトの利用ガイド)です。[HowToPlayPage.tsx](../apps/web/src/features/help/HowToPlayPage.tsx) が「TetraBoardの使い方」の見出し、目次、ゲーム選択・CPU・友達の招待・公開参加と観戦・対局画面・棋譜と記録・大会・アカウントと設定の8章を表示します。スマートフォンを中心にPCの配置を補足し、既存の共通ナビゲーションと未認証での閲覧を維持します。ゲーム固有のルール説明は既存ダイアログへ案内します。
 
-画像はローカル環境の実UIを通常の操作で開いて撮影し、四人リバーシを基本例、大会は四人将棋を使います。撮影時のviewportはスマートフォン390×844・DPR2を9枚、PC1280×900を2枚とします。PNG原本と一時撮影スクリプトは `/tmp` に置き、採用するWebP11枚を `apps/web/src/assets/help/` に保存します。[helpScreenshots.ts](../apps/web/src/features/help/helpScreenshots.ts) に画像importと `{ src, width, height }` をまとめ、寸法は変換後の画像に合わせます。ページでは代替テキスト・説明とともに縦横比を保って表示し、PC例は「PCの画面例」を開いて確認できる形にします。先頭画像は通常読込み、ほかの画像は遅延読込みにします。
+画像はローカル環境の実UIを通常の操作で開いて撮影し、四人リバーシを基本例、大会は四人将棋を使います。撮影時のviewportはスマートフォン390×844を基本とし、練習対局のダイアログはCSSピクセルで撮影します。PCは1280×900を2枚とします。PNG原本と一時撮影スクリプトは `/tmp` に置き、採用するWebP11枚を `apps/web/src/assets/help/` に保存します。[helpScreenshots.ts](../apps/web/src/features/help/helpScreenshots.ts) に画像importと `{ src, width, height }` をまとめ、寸法は変換後の画像に合わせます。ページでは代替テキスト・説明とともに縦横比を保って表示し、PC例は「PCの画面例」を開いて確認できる形にします。先頭画像は通常読込み、ほかの画像は遅延読込みにします。
 
 初期HTMLは `HowToPlayPage` のヘッダーを `InitialNavigation` に差し替えて生成します。スクリーンショットの配信URLはViteのmanifestから解決し、ビルド時に実ファイルの存在を確認します。初期HTMLと画面内遷移で `src/seo/howToPlayMetadata.ts` のメタ情報を共用し、本番のサイトマップに更新日付きで掲載します。
 
@@ -695,7 +753,7 @@ CPUの待ち時間と計時は [ルームの仕様](specs/room.md#投了通信�
 
 `useShogiPromotion` は未確定の移動元・移動先と部屋世代・本人・局ID・局面revision・陣営を `sessionStorage` に保存します。接続待ちで削除せず、認証と最新合法手の確認後、成り・不成の両方が合法な場合だけ復元します。確定・取消・局面更新・次局開始・脱落・資格変更、破損値、保存失敗と同じタブの再読み込みをBun＋happy-domのhookテストで検証します。
 
-直前手は移動元の暗い茶色の背景と移動先の枠を描き分けます。マス装飾はマスボタンの内側に描き、1 CSS pxの罫線と4つの目印を上に重ねます。装飾と駒はポインター入力を透過します。ドラッグ終了時はポインター直下にある現在の盤のボタンを取得し、クリックと同じ基準座標のマスに着手します。
+直前手の背景と枠は[将棋の盤と駒の仕様](specs/room.md#将棋の盤と駒サポーター)に従い、共通の外観定義を使って描き分けます。マス装飾はマスボタンの内側に描き、1 CSS pxの罫線と4つの目印を上に重ねます。装飾と駒はポインター入力を透過します。ドラッグ終了時はポインター直下にある現在の盤のボタンを取得し、クリックと同じ基準座標のマスに着手します。
 
 767px以下の `FourShogiBoardLayout` は、盤面タブのコンテナ幅と高さから盤幅を決めます。四人将棋ではカード2段（各48px）・持ち駒2段の固定余白・4つの2px間隔を差し引き、正方形の盤と持ち駒2段の駒画像の比率で残り高さを割ります。持ち駒の上下paddingは1px、ボタンの高さは駒画像＋2pxで、枠線を合わせた固定分は1段6pxです。横幅が十分でも高さが足りなければ盤だけ中央で縮小し、カードと持ち駒領域の幅は維持します。通常ルームと保存棋譜の両方にこの配置を使います。
 
@@ -871,6 +929,8 @@ CSSを追加できる範囲は `shared/theme.css` の共通テーマ／最小リ
 
 ロビーなどのページはルート単位で遅延読み込みします。ルームと棋譜は静的に登録したloaderを実行しながら、画面とエラー境界を遅延読み込みします。ビルドでは[初回JSの検査プラグイン](../apps/web/build/initialJsBudget.ts)が、ロビー・ルーム・棋譜ごとにBrotli圧縮後のサイズと上限を照合します。
 
+ロビーのルーム作成・参加、遊び方、練習対局の選択、レート戦の各ダイアログは初回JSから外し、初回表示後のアイドル時と、操作対象のホバーまたはフォーカスで先読みします。読み込み待ちが出るとReactが代替表示を300ms以上保つため、開く前に読み終えておきます。先読みに失敗した場合は、開くときに読み込み直します。通知ダイアログは一覧データと並行して先読みします。
+
 ダイアログのフォーカス制御・Esc・スクロール抑止はHeroUIのModalに任せ、送信中は閉鎖を無効にします。背景全体のぼかしだけを共通CSSに残し、閉じるボタンの寸法・位置、Visual Viewport内のスクロールは共通部品のクラスで指定します。
 
 - ルート定義と部屋の存在確認：`apps/web/src/app/router.tsx`、`apps/web/src/features/room/roomLoader.ts`
@@ -904,7 +964,7 @@ CSSを追加できる範囲は `shared/theme.css` の共通テーマ／最小リ
 
 ## ルームの共通操作と接続通知
 
-`AppRadio` はHeroUIの共通ラジオ部品です。`Content` 内に `Control` と文字を置き、丸・文字・余白が同じクリック領域に入るようにします。未選択の丸は白背景と `text-muted` と同じテーマ色の1px枠線を使い、選択色・フォーカス・無効化はHeroUIに従います。作成・CPUと遊ぶ・待機ルームの対局形式と三人攻撃禁止に適用します。設定payload・送信待ちのロックと解除は部品・hookのDOMテストで確認します。
+`AppRadio` はHeroUIの共通ラジオ部品です。`Content` 内に `Control` と文字を置き、丸・文字・余白が同じクリック領域に入るようにします。未選択の丸は白背景と `text-muted` と同じテーマ色の1px枠線を使い、選択色・フォーカス・無効化はHeroUIに従います。通常ルームの作成・待機中の設定と練習対局のダイアログで使います。設定payload・送信待ちのロックと解除は部品・hookのDOMテストで確認します。
 
 `RoomViewShell` を配置基準にし、接続中・再接続中と同じ帯に出る操作エラーを絶対配置します。安全領域から8px、ルーム中央、最大幅480px・左右8px以上の余白とし、長文は帯内で折り返します。通知は `pointer-events: none` と `z-index: 10` を使い、ダイアログ・Select候補より下に重ねます。既存の `role=status`、文言、表示条件、再接続hookは保持します。接続・再接続・操作エラーの状態遷移と文言はDOMテストで確認し、矩形差や中央配置の実ブラウザ検証は自動検証から外します。
 
@@ -966,12 +1026,12 @@ PCでは棋譜表示の有無で盤面と全プレイヤーカードの座標・
 
 ### 保存する情報と退会の扱い
 
-公開文書の本文・版は [privacy.ts](../packages/protocol/src/privacy.ts)、画面は [privacy/](../apps/web/src/features/privacy/)、初回HTMLは [legalHtml.ts](../apps/worker/src/routes/legalHtml.ts) にあります。OAuth開始と成功したコールバックの同意を結び、登録者はD1に版・日時を保存します。登録・参加・初回設定の操作時に現在版を送信し、同意チェックや端末の同意保存に依存しません。参加APIも現在版の確認を要求します。説明は `LegalNotice`、リンクは `PrivacyLinks`、登録ボタン群は `SocialSignInButtons` で共用し、文書リンクは別タブで開きます。プロフィール設定前でも規約と退会ページを読めます。
+公開文書（利用規約、プライバシーポリシー、特定商取引法に基づく表記）の本文・版・上部の署名行は [privacy.ts](../packages/protocol/src/privacy.ts)、画面は [privacy/](../apps/web/src/features/privacy/)、初回HTMLは [legalHtml.ts](../apps/worker/src/routes/legalHtml.ts) にあります。3文書のパスと名前は [legalPages.ts](../packages/protocol/src/legalPages.ts)、同意版と同意文は [legalConsent.ts](../packages/protocol/src/legalConsent.ts) に分けています。Webの共通経路（router、メタ情報、プロフィール未設定時の例外、`PrivacyLinks`）とWorkerの配信・訪問計測の除外は `legalPages.ts` だけを読み、本文は遅延読み込みの `LegalPage` と `legalHtml.ts` だけが読みます。本文を共通経路から読むと、初期JSの上限（`apps/web/build/initialJsBudget.ts`）を超えます。上限は `bun run check` では確かめないので、`build:assets` で確認します。同じ日に文書を再改訂するときは、改定日（`revisedOn`）を保ち、文書版を区別して公開ページと新しい購入提示版から参照します。再同意を求めない改定では登録時の同意版（`legalVersion`）を保ちます。`PrivacyLinks` はロビーのフッターとアカウント画面では3文書へのリンクを出し、同意文の近く（`newTab`）では同意の対象である規約とポリシーだけを出します。OAuth開始と成功したコールバックの同意を結び、登録者はD1に版・日時を保存します。登録・参加・初回設定の操作時に現在版を送信し、同意チェックや端末の同意保存に依存しません。参加APIも現在版の確認を要求します。説明は `LegalNotice`、リンクは `PrivacyLinks`、登録ボタン群は `SocialSignInButtons` で共用し、文書リンクは別タブで開きます。プロフィール設定前でも規約と退会ページを読めます。
 
 | 情報・取得元                                                       | 目的・保存先・公開範囲                                                                       | 保存上限・退会・再送元                                                                                                                   |
 | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Google／Discordの識別子、メール・確認状態                          | 本人確認。D1 `user`・`account`、非公開                                                       | 利用中。受付時に利用停止、外部解除後に物理削除。再登録は新しいID                                                                         |
-| プロバイダーの名前・画像、IDトークン                               | OAuthコールバック内の基本プロフィール確認                                                    | 名前・画像を公開プロフィールに転記せず、IDトークンとrefresh tokenを保存しない。旧トークンもmigrationで除去                               |
+| Google／X／Discordの識別子、Google／Discordのメール・確認状態                          | 本人確認。D1 `user`・`account`、非公開                                                       | 利用中。受付時に利用停止、外部解除後に物理削除。再登録は新しいID                                                                         |
+| Google／Discordの名前・画像・IDトークン、Xの名前・ユーザー名                               | OAuthコールバック内の基本プロフィール確認                                                    | 名前・画像を公開プロフィールに転記せず、IDトークンとrefresh tokenを保存しない。旧トークンもmigrationで除去                               |
 | access token、scope・有効期限                                      | 連携解除。Better Authの暗号化を使いD1 `account` に保存                                       | 現在のトークンだけを保存。退会中の解除用コピーも暗号化のまま、解除後に削除。秘密鍵は既存 `BETTER_AUTH_SECRET`                            |
 | Cookie、セッションID・IP・user agent                               | 認証・不正対策。D1 `session`、HttpOnly Cookie                                                | セッション7日、更新1日。期限切れを毎時回収、退会受付で全セッション削除。Cookieキャッシュからも旧本人を採用しない                         |
 | OAuth state／PKCE・同意state・再認証challenge                      | 認証と同意／削除操作の対応。D1 `verification`・`oauth_legal_consents`・`deletion_challenges` | 同意stateとchallengeは10分で無効、削除対象を固定するflowは最大1日。期限切れを毎時削除。通常ログインを削除確認に流用しない                |
@@ -1009,9 +1069,15 @@ migration 0021はゲストセッション、OAuth対応、統合済み内部ID�
 
 ## Google認証とアカウント移行
 
+### Worker の X 認証
+
+Web には、X のクライアント ID と secret の両方がそろう場合にだけ `tetraboard-login-providers` の HTML meta で X を伝えます。設定の切り替えが HTML の再検証にも反映されるよう、X が有効な HTML には別の ETag を使います。
+
+`X_CLIENT_ID` と `X_CLIENT_SECRET` がそろう環境では、通常の OAuth コールバックと退会の再認証で `twitter` を受け付けます。`twitterOAuth.ts` は `users/me` の 1 回の応答から外部 ID を取り出します。初回登録に使う仮のメールは ID から組み立てます。`twitterAuth.test.ts` は取得回数、設定不足、退会時の再認証・再認可と取り消しの再試行をモックで確かめます。[X でのログインの仕様](specs/x-login.md)
+
 ### 管理一覧のアカウント日時
 
-管理者認証を通した一覧の D1 クエリは、`user u` を基点に `admin/accountTimestamps.ts` の `adminAccountTimestampColumns` を選択し、`adminAccountVisibleSql` で退会受付済みと統合元を除きます。`createdAtMs` はユーザー作成時の UTC Unix ミリ秒、`lastLoginAtMs` は直近に記録できた OAuth ログイン成功時刻の同単位の整数または `null` です。どちらのログイン方法でも、元の登録方法（Google・Discord のうち `addedLoginProvider=0` の唯一の行）の `account.last_login_at_ms` を更新します。ゲストの昇格時にはこの行が元のゲスト ID に移り、作成日はゲスト作成時の値を保ちます。日本時間への変換は表示側で行います。収集対象と保持期間は[プライバシー仕様](specs/privacy.md#管理用の最終ログイン日時)に従います。
+管理者認証を通した一覧の D1 クエリは、`user u` を基点に `admin/accountTimestamps.ts` の `adminAccountTimestampColumns` を選択し、`adminAccountVisibleSql` で退会受付済みと統合元を除きます。`createdAtMs` はユーザー作成時の UTC Unix ミリ秒、`lastLoginAtMs` は直近に記録できた OAuth ログイン成功時刻の同単位の整数または `null` です。ログイン方法を問わず、元の登録方法（`addedLoginProvider=0` の唯一の OAuth 資格）の `account.last_login_at_ms` を更新します。ゲストの昇格時にはこの行が元のゲスト ID に移り、作成日はゲスト作成時の値を保ちます。日本時間への変換は表示側で行います。収集対象と保持期間は[プライバシー仕様](specs/privacy.md#管理用の最終ログイン日時)に従います。
 
 ### 認証時のDB読み取り
 
@@ -1040,7 +1106,7 @@ migration 0021はゲストセッション、OAuth対応、統合済み内部ID�
 
 登録者の初回設定・プロフィール更新multipartは `profileMessage` とJSON配列文字列の `favoriteGames` を受け付けます。全入力を画像アップロード前に検証し、既存項目と一緒にD1 batchで保存します。省略項目はSQLの `COALESCE` でDBの現在値を保持し、空文字・空配列は削除に使います。保存応答には更新後の値を返します。本人応答の追加項目は省略可能で、旧応答ではフォームが空欄で初期化します。
 
-公開カードは `includeDetails=1` の場合だけ登録者の現在値を返し、指定しない旧Webへの応答形状を維持します。ゲスト・CPU・退会者には返しません。`ProfileDetails` をホバーカード・公開プロフィール・マイページで共有します。ホバーカードの `PlayerProfileCard` は、取得済みの `rating` の表示を `ProfileDetails` の吹き出しとゲームのタグの間へ渡します。タグには20px、選択ボタンには24pxの `LobbyBoardPreview` を影・回転なしで使います。`gameAccentClasses` が共通パレットの識別色を指定し、親のゲームテーマへ依存しない淡い背景・文字色を表示します。選択画面は2列（359px以下は1列）で、ゲーム色の枠とチェック・`aria-pressed` を組み合わせます。編集の保存・破棄・下書き保持・本人キャッシュ無効化は既存の共有フォームの仕組みを使います。公開項目の説明は規約・ポリシーにも追記し、既存の同意方式と版を維持します。
+公開カードは `includeDetails=1` の場合だけ登録者の現在値を返し、指定しない旧Webへの応答形状を維持します。ゲスト・CPU・退会者には返しません。ひとことの吹き出しとお気に入りの札は、ホバーカード・公開プロフィール・マイページで共有します。`PlayerProfileCard` は、ひとことの下に表示元のゲーム名・レート・戦績・バッジを一つの枠にまとめ、その下にお気に入りを表示します。公開プロフィールには `PlayerProfileId` と `PublicPlayerStats` を使います。ゲームの枠には16px、お気に入りの札には20px、選択ボタンには24pxの `LobbyBoardPreview` を影・回転なしで使います。`gameAccentClasses` が共通パレットの識別色を指定し、親のゲームテーマへ依存しない淡い背景・文字色を表示します。選択画面は2列（359px以下は1列）で、ゲーム色の枠とチェック・`aria-pressed` を組み合わせます。編集の保存・破棄・下書き保持・本人キャッシュ無効化は既存の共有フォームの仕組みを使います。公開項目の説明は規約・ポリシーにも追記し、既存の同意方式と版を維持します。
 
 ### 共通のアカウント連携ダイアログ
 
@@ -1072,15 +1138,17 @@ WorkerのAPI、Cookie、保存形式、protocol契約は変更しません。DOM
 
 ### 登録者のログイン方法を追加するAPI
 
-本人用の `GET /api/account/login-providers` は、セッション応答で確認した公開プロフィールIDを `X-Account-Profile-Id` で受け取ります。`POST /api/account/login-providers/link` は同一 Origin から `{"provider":"google","profileId":"…"}` または `{"provider":"discord","profileId":"…"}` を受け取ります。Worker は Cookie で本人とセッションを決め、既存の公開IDと画面の期待値が一致してから一覧の照会や認可の開始に進みます。GET は照合済みの `profileId` と、連携済みの値だけを Google、Discord の順に並べた `providers` を返します。どちらの応答も cache を禁止します。未認証・無効なセッション・ID不一致は、同じ401で本人の再確認に戻します。GET は同じ本人で確認できたときだけ一度再取得し、POST は本人の操作で再試行します。
+本人用の `GET /api/account/login-providers` は、セッション応答で確認した公開プロフィールIDを `X-Account-Profile-Id` で受け取ります。`POST /api/account/login-providers/link` は同一 Origin から `{"provider":"google","profileId":"…"}` の形で受け取り、`provider` に `google`、`twitter`、`discord` を指定できます。Worker は Cookie で本人とセッションを決め、既存の公開IDと画面の期待値が一致してから一覧の照会や認可の開始に進みます。GET は照合済みの `profileId` と、連携済みの値だけを Google、X、Discord の順に並べた `providers` を返します。どちらの応答も cache を禁止します。未認証・無効なセッション・ID不一致は、同じ401で本人の再確認に戻します。GET は同じ本人で確認できたときだけ一度再取得し、POST は本人の操作で再試行します。
 
 初回設定前など画面に公開IDがない場合は GET で `none`、POST で `null` を指定します。Cookie 側にも公開IDがないときは初回設定・引き継ぎの案内に進めます。両方のIDが欠落している場合も、一覧や認可を使うには有効な公開IDが必要です。409 は引き継ぎを優先して `guest_merge_pending` を返し、初回設定には `profile_setup_required` を返します。新形式の409本文は `{"code":"…","profileId":…}` で、旧形式の要求は `code` だけの409または401を受け取ります。プロフィール設定済みの旧データに公開IDが欠落している場合も401です。旧 Worker の公開IDを含まないGET応答・409は新しい画面では採用せず、新しいPOST本文は追加のキーを許さない旧Workerが受け付けません。
 
-開始済みの認可に遷移するときは `200 {"status":"redirect","url":"…","attemptId":"…"}`、すでに連携済みなら `200 {"status":"already_linked"}` です。操作の印 `attemptId` は追加先を固定した既存の手続きIDです。認可の開始から最大10分間有効です。最初の認可先は元の登録方法の絶対 HTTPS URL で、Google は `https://accounts.google.com/o/oauth2/v2/auth`、Discord は `https://discord.com/api/oauth2/authorize` に認可パラメーターが付きます。Worker は元の本人確認を終えてから追加先に進めます。Discord の認可・トークン交換の URL と PKCE S256 対応は [Discord の OAuth メタデータ](https://discord.com/.well-known/oauth-authorization-server)で確認できます。
+認可を開始できるときは `200 {"status":"redirect","url":"…","attemptId":"…"}`、すでに連携済みなら `200 {"status":"already_linked"}` です。操作の印 `attemptId` は追加先を固定した手続きIDです。開始は本人ごとに10分で5回までで、各手続きは開始から最大10分間有効です。開始応答は追加先の認可 URL を返し、手続きは `target` 段階で作成します。Google は `https://accounts.google.com/o/oauth2/v2/auth`、Discord は `https://discord.com/api/oauth2/authorize` に認可パラメーターが付きます。Discord の認可・トークン交換の URL と PKCE S256 対応は [Discord の OAuth メタデータ](https://discord.com/.well-known/oauth-authorization-server)で確認できます。X は `X_CLIENT_ID` と `X_CLIENT_SECRET` がそろえば `https://x.com/i/oauth2/authorize` へ進み、設定が欠けていれば503を返します。
 
-通常の新規登録と追加連携では、同じプロバイダー・同じ外部本人について、以前の退会の解除確定より後に開始した認可だけを保存します。初回切替・障害復元では、環境の新規書き込みを再開した時刻より後に開始したことも必要です。準備中は既に登録されている本人の通常ログインを継続します。サーバーが記録した認可の開始と、鍵付きハッシュで照合する解除の確定を、資格を保存する D1 の処理で比較します。確定直前にアクセストークンを使ってプロバイダーの本人情報を取得します。一致・利用可否を確かめられた時点以降の、プロバイダー内での伝播時刻は未確認です。
+`ADMIN_ACCOUNT_IDS` に含まれるアカウントが Google を追加する場合は、元の登録方法の認可 URL を返し、`source` 段階から始めます。この段階の callback は元の登録方法の外部 ID が一致したら、state と照合用 Cookie を作り直して追加先へ進めます。配信前に始まった `source` 段階の手続きも同じ経路で完了します。Google と Discord の間で直接開始した `target` 段階は旧 Worker の callback でも処理できます。
 
-追加連携の callback は `/api/account/login-providers/callback/{google|discord}` です。ブラウザーの最終復帰先は `/account?linkResult=<結果>`（303）で、結果は `linked`、`already_linked`、`in_use`、`cancelled`、`restart`、`unavailable` のいずれかです。Cookie の本人・セッション、認可の段階、state と照合用Cookieを確認し、期限内に処理を確保できた場合だけ、DB上の操作の印を `linkAttempt` として付けます。操作の印の用途は結果表示の照合です。
+通常の新規登録と追加連携では、同じプロバイダー・同じ外部本人について、以前の退会の解除確定より後に開始した認可だけを保存します。初回切替・障害復元では、環境の新規書き込みを再開した時刻より後に開始したことも必要です。準備中は既に登録されている本人の通常ログインを継続します。追加連携の開始時刻は、手続きの行を作成した時点の D1 時刻です。資格を保存する D1 の処理で、記録した認可の開始と、鍵付きハッシュで照合する解除の確定を比較します。確定直前にアクセストークンを使ってプロバイダーの本人情報を取得します。一致・利用可否を確かめられた時点以降の、プロバイダー内での伝播時刻は未確認です。
+
+追加連携の callback は `/api/account/login-providers/callback/{google|twitter|discord}` です。X の callback は `iss` があれば拒否し、コード交換で得たアクセストークンを使って `users/me` を一度だけ呼びます。確認済みメールは Google と Discord を追加するときに求めます。ブラウザーの最終復帰先は `/account?linkResult=<結果>`（303）で、結果は `linked`、`already_linked`、`in_use`、`cancelled`、`restart`、`unavailable` のいずれかです。Cookie の本人・セッション、認可の段階、state と照合用Cookieを確認し、期限内に処理を確保できた場合だけ、DB上の操作の印を `linkAttempt` として付けます。操作の印の用途は結果表示の照合です。
 
 Webは復帰クエリを履歴置換で除去します。画面が照合済みの最新GETを受け取り、タブに保存した公開ID・操作の印が一致する期限内の開始記録を消費できたときだけ、その記録に含まれる追加先の結果を案内します。成功の案内はGETで追加先が連携済みと確認できた場合に表示します。印がない旧形式の復帰、別タブ、別の操作、期限切れでは最新一覧を表示し、現在の開始記録を保持します。復帰専用の処理は候補のクエリがあるマイページで、設定の処理は設定ルートで遅延読み込みします。
 
@@ -1139,9 +1207,13 @@ Webの編集先は `features/account/`、プロフィールの共通フォーム
 
 Workerテストはサーバー本人確認、入力偽装・初回設定、同時作成・参加の排他、プロフィール編集・ログアウト・画像保持、退室・復帰期限切れ・脱落、予約中断・取消後の遅延RPCと解放の再試行を検証します。作成・番号・招待の参加payload、重複参加と認証失効はDOMテストで確認します。ロビーは席の実画像・CPU・空席と読み上げ用の内訳を表示します。
 
-本人のアカウント情報がある「CPUと遊ぶ」は `CpuMatchNotice` で「CPUを含んだ対局は、戦績に反映されません。」をCPU説明の直下に表示します。通常の作成・参加には表示しません。冒頭は四人ゲームを「CPU3人と対戦します。」、二人ゲームを「CPUと対戦します。」とし、待機室での開始操作の説明はここに付けません。`RoomEntryDialog` の公開案内は短い1文とし、招待確認と法文書で使う `publicRecordNotice` の詳細は維持します。共通の `RoomIdentityFields` は設定済みゲスト名に「ゲスト」を添え、入力補足を「1〜10文字」とします。
+ロビーの「CPUと遊ぶ」は `PracticeLevelDialog` を開きます。練習対局の条件をゲーム別にタブ内へ保存し、選択した条件と入口を遷移の state で渡します。
 
-CPU追加の確認レベルは両ゲーム共通の `RoomViewShell` で保持し、PC境界で `RoomInfo` が再配置されても確認を保持します。ログイン中かつCPU0人で毎回確認し、既存CPUあり・ゲストは直接追加します。確認時にも接続・待機・ホスト・空席・ログイン取得状態を再確認し、既存の設定送信pendingガードを使います。取消・閉じる・Escapeでは送信せず、閉鎖後は追加ボタンまたはルームへフォーカスを戻します。`AccountLayout` は初回・再試行・フォーカス復帰の取得中を明示し、取得失敗をゲストに降格せず再確認を案内します。
+`RoomEntryDialog` の公開案内は短い1文とし、招待確認と法文書で使う `publicRecordNotice` の詳細は維持します。共通の `RoomIdentityFields` は設定済みゲスト名に「ゲスト」を添え、入力補足を「1〜10文字」とします。
+
+CPU追加の確認レベルは両ゲーム共通の `RoomViewShell` で保持し、PC境界で `RoomInfo` が再配置されても確認を保持します。ログイン中かつCPU0人で毎回確認し、既存CPUあり・ゲストは直接追加します。確認時にも接続・待機・ホスト・空席・ログイン取得状態を再確認し、既存の設定送信pendingガードを使います。取消・閉じる・Escapeでは送信せず、閉鎖後は追加ボタンまたはルームへフォーカスを戻します。
+
+本人の確認中の表示と、確認を待っていた操作の失敗案内は [画面に戻ったときの読み直し](specs/refresh-on-return.md#本人の確認) に従います。
 
 CPU追加は `useCpuAddition` のDOMテストで確認します。ログイン済みの初回だけ確認し、ゲスト・CPUありは直接追加、取消は未送信、全削除後は再確認とします。満席・対局開始・ホスト喪失・認証の取得待ちや失敗では確認を省略して送信せず、確認中の権限変更で保留を破棄します。
 
@@ -1412,11 +1484,11 @@ APIはすべてno-storeです。
 - `GET /api/account/notifications/unread` は本人の未読有無と上限を返します。初回の本人取得で全体記事の基準だけを一度保存します。
 - `POST /api/account/notifications/read` は `{ id }`、`read-all` は `{ through }` を受け、Cookieと同一Originを確認します。既読記録は再送可能で、未来の未発行番号をまとめて既読にする指定は拒否します。入力不備400、未認証401、Origin不正403、取得・保存障害503です。
 
-`NotificationProvider` はAccountLayout配下で本人・認証世代ごとの取得を管理し、ヘッダーの登録中だけ30秒更新します。表示復帰・focus・online・storageで再確認し、取得競合では新しい結果を優先します。通知ごとの通信は10秒で中止します。`NotificationBell` は共通ヘッダーだけに置き、共通AppDialogで一覧・詳細・既読失敗の再試行を表示します。全体記事の表示ラベルは「運営からのお知らせ」です。一覧の更新は読み上げ名「お知らせを更新」のアイコン専用ボタン、すべて既読は文字付きのボタンとし、どちらもsecondaryの枠付き表示で操作中のスピナーと重複操作の抑止を維持します。更新・一括既読・戻るのボタンは高さ36pxにそろえ、更新・戻るは36px角と16pxのアイコンで表示します。一括既読は左右のpaddingも12pxに抑えます。AppDialogの `scrollBody`・`bodyRef`・`footer` を使い、ヘッダーと詳細の下部にある戻るアイコンボタンを残して本文だけをスクロールします。詳細は先頭から表示し、一覧へ戻ると本文のスクロール位置と選択項目のフォーカスを復元します。匿名は専用localStorageにまとめて既読上限と個別IDを保存し、保存不可時はメモリで保持します。
+`NotificationProvider` はAccountLayout配下で、本人と確認済みセッションごとに未読を `shared/fetchStore.ts` へ保持します。ヘッダーの登録中だけ、[復帰時の仕様](specs/refresh-on-return.md#表示ごとの扱い)に従って未読を確認します。オンライン復帰と匿名の既読の保存領域の変更でも再確認します。通知ごとの通信は10秒で中止します。`NotificationBell` は共通ヘッダーだけに置き、共通AppDialogで一覧・詳細・既読失敗の再試行を表示します。全体記事の表示ラベルは「運営からのお知らせ」です。一覧の更新は読み上げ名「お知らせを更新」のアイコン専用ボタン、すべて既読は文字付きのボタンとし、どちらもsecondaryの枠付き表示で操作中のスピナーと重複操作の抑止を維持します。更新・一括既読・戻るのボタンは高さ36pxにそろえ、更新・戻るは36px角と16pxのアイコンで表示します。一括既読は左右のpaddingも12pxに抑えます。AppDialogの `scrollBody`・`bodyRef`・`footer` を使い、ヘッダーと詳細の下部にある戻るアイコンボタンを残して本文だけをスクロールします。詳細は先頭から表示し、一覧へ戻ると本文のスクロール位置と選択項目のフォーカスを復元します。匿名は専用localStorageにまとめて既読上限と個別IDを保存し、保存不可時はメモリで保持します。
 
-`notificationCache.ts` は本人ごとの最新1ページをメモリに保持します。ヘッダー登録後に未読確認と一覧先読みを並行して開始し、開くときは取得済み一覧を初期表示しつつ再取得します。未読確認の番号上限が変わった場合も先読みを更新します。匿名は従来の未読確認に使う一覧をそのまま先読みに共用します。進行中のGETは認証世代とURLごとに共用し、StrictMode・先読み中のベル操作・更新の重複通信を抑えます。失敗してもキャッシュは保持し、データなしと取得失敗を区別します。追加取得したページとスクロールはダイアログ内だけに保持します。
+`notificationCache.ts` は本人ごとの最新1ページをメモリに保持します。ヘッダー登録後に未読確認と一覧先読みを並行して開始し、開くときは取得済み一覧を初期表示しつつ再取得します。未読確認の番号上限が変わった場合も先読みを更新します。匿名は従来の未読確認に使う一覧をそのまま先読みに共用します。進行中の未読確認は取得ストアで、一覧のGETは確認済みの本人とURLごとに共用します。StrictMode・先読み中のベル操作・更新の重複通信を抑えます。失敗してもキャッシュは保持し、データなしと取得失敗を区別します。追加取得したページとスクロールはダイアログ内だけに保持します。
 
-キャッシュは安定したprofileId（互換時はusername）を本人キーとし、同じ本人の認証再確認では保持します。取得の中止と表示は認証世代で管理し、確認中は非表示、ログアウト・本人切替では新しいキャッシュへ切り替えて旧応答を破棄します。個別本文をlocalStorageへ保存しません。一覧に含まれる全文から詳細を表示し、その表示後に既読を保存するため、項目選択時の詳細GETは不要です。既存記事の直接閲覧も先読み内の通知IDを優先し、未取得記事だけ `announcementId` で照会します。成功した個別既読・一括既読はキャッシュへ反映し、古い取得応答で巻き戻しません。既読保存が404なら表示から除外し、それ以前に開始した一覧応答を無効にします。401は既存の本人再確認へつなぎます。未読APIの `hasUnread: false` だけを根拠に通知を既読へ変更しません。
+キャッシュは安定したprofileId（互換時はusername）と確認済みセッションを区切りとし、同じ本人・セッションの認証再確認では保持します。利用を止める認証確認中は表示を隠し、ログアウトや本人・セッションの切替ではキャッシュを取り替えて旧応答を破棄します。個別本文をlocalStorageへ保存しません。一覧に含まれる全文から詳細を表示し、その表示後に既読を保存するため、項目選択時の詳細GETは不要です。既存記事の直接閲覧も先読み内の通知IDを優先し、未取得記事だけ `announcementId` で照会します。成功した個別既読・一括既読はキャッシュへ反映し、古い取得応答で巻き戻しません。既読保存が404なら表示から除外し、それ以前に開始した一覧応答を無効にします。401は既存の本人再確認へつなぎます。未読APIの `hasUnread: false` だけを根拠に通知を既読へ変更しません。
 
 ゲスト統合は各アカウントの基準・まとめて既読を個別記録へ実体化してから宛先を移し、元イベントが重なる場合は既読を優先します。バッジ台帳の移行より先に実行して再生成を防ぎます。退会処理と削除済みアカウントのINSERT／UPDATEフェンスにも通知を含めます。新しい外部サービス・WebSocket配信は追加しません。
 
@@ -1444,7 +1516,7 @@ migration 0026はOAuthと席保持の対応をD1に記録し、対象席が一�
 
 ## ルームの持ち時間・秒読み
 
-両ゲームの作成・「CPUと遊ぶ」と待機室で `TimeControlSetting` を共有します。持ち時間はなし・1・3・5・10分、秒読みはなし・10・30秒です。「なし」は通信・保存上は0msとし、共通の `roomTimeControlSchema` でプリセット外と両方0を拒否します。作成リクエストの `timeControl` は省略可能で、省略時は従来の5分＋30秒です。選択値はダイアログを閉じても保持し、登録からの復帰でも検証して復元します。古い復帰データに時間がなければ初期値を使います。
+ルームの作成と待機室で `TimeControlSetting` を共有します。持ち時間はなし・1・3・5・10分、秒読みはなし・10・30秒です。「なし」は通信・保存上は0msとし、共通の `roomTimeControlSchema` でプリセット外と両方0を拒否します。作成リクエストの `timeControl` は省略可能で、省略時は従来の5分＋30秒です。選択値はダイアログを閉じても保持し、登録からの復帰でも検証して復元します。古い復帰データに時間がなければ初期値を使います。
 
 待機中のホストは `room.time-control.set` に `{ timeControl: { mainTimeMs, byoyomiMs } }` を送ります。変更は保存・配信・公開索引へ反映し、人間全員の準備を解除します。同じ値の再送は準備・活動時刻・公開更新時刻を変えません。待機室では選択ごとに送信し、応答待ち・切断中は無効にします。再戦待機で変更しても前局の棋譜・保存済み対局の時間設定は書き換えません。
 

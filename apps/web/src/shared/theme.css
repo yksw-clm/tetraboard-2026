@@ -178,6 +178,25 @@
   :is(.app-theme) :is(button, input) {
     font: inherit;
   }
+
+  .brand-wordmark {
+    forced-color-adjust: none;
+    print-color-adjust: exact;
+  }
+
+  .brand-wordmark-tetra,
+  .brand-wordmark-board {
+    mask-repeat: no-repeat;
+    mask-size: 100% 100%;
+  }
+
+  .brand-wordmark-tetra {
+    mask-image: url("/assets/brand/tetraboard-wordmark-tetra.svg");
+  }
+
+  .brand-wordmark-board {
+    mask-image: url("/assets/brand/tetraboard-wordmark-board.svg");
+  }
 }
 
 /* Visual Viewportが縮んでも、背景ページ全体をぼかします。 */

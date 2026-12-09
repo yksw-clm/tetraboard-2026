@@ -1,6 +1,6 @@
 import type { LoginProvider } from "@tetraboard/context-account";
 import { generateCodeChallenge, validateAuthorizationCode, type OAuth2Tokens } from "better-auth";
-import { discord, google, verifyGoogleIdToken } from "better-auth/social-providers";
+import { discord, google, twitter, verifyGoogleIdToken } from "better-auth/social-providers";
 import { digest } from "../../crypto";
 import { socialProviders, type AuthEnv } from "./auth";
 import { sealToken } from "./authTokens";
@@ -21,11 +21,6 @@ export function oauthLinkSecret() {
   ).join("");
 }
 
-export function oauthLinkConfigured(env: AuthEnv, provider: LoginProvider) {
-  const options = socialProviders(env)[provider];
-  return Boolean(options.clientId && options.clientSecret);
-}
-
 function redirectURI(env: AuthEnv, provider: LoginProvider) {
   return new URL(`${loginProviderCallback}/${provider}`, env.APP_ORIGIN).href;
 }
@@ -42,10 +37,17 @@ export async function createOAuthStage(
   };
   const options = socialProviders(env);
   const common = { ...stage, redirectURI: redirectURI(env, provider) };
-  const url =
-    provider === "google"
-      ? await google({ ...options.google, prompt: "select_account" }).createAuthorizationURL(common)
-      : await discord({ ...options.discord, prompt: "consent" }).createAuthorizationURL(common);
+  let url: URL;
+  if (provider === "google") {
+    url = await google({ ...options.google, prompt: "select_account" }).createAuthorizationURL(
+      common,
+    );
+  } else if (provider === "discord") {
+    url = await discord({ ...options.discord, prompt: "consent" }).createAuthorizationURL(common);
+  } else {
+    if (!options.twitter) throw new Error("X OAuth is not configured");
+    url = await twitter(options.twitter).createAuthorizationURL(common);
+  }
   if (stage.nonce) url.searchParams.set("nonce", stage.nonce);
   if (provider === "discord") {
     // 固定版の Discord アダプターは PKCE を転送しないため、認可 URL に S256 を追加します。
@@ -93,6 +95,13 @@ export async function verifyLoginCredential(
       tokens,
     };
   }
+  if (provider === "twitter") {
+    if (!options.twitter) return null;
+    const adapter = twitter(options.twitter);
+    const tokens = await adapter.validateAuthorizationCode(common);
+    const info = await adapter.getUserInfo(tokens);
+    return info ? { provider, subject: info.data.data.id, verifiedEmail: false, tokens } : null;
+  }
   // 認可 URL と同じ検証子を渡すため、固定版の共通のコード交換を使います。
   const tokens = await validateAuthorizationCode({
     ...common,
@@ -130,8 +139,11 @@ export async function sealLoginCredential(env: AuthEnv, credential: VerifiedLogi
 export function callbackAuthorizationCode(params: URLSearchParams, provider: LoginProvider) {
   const code = params.get("code");
   const issuer = params.get("iss");
-  const expectedIssuer =
-    provider === "google" ? "https://accounts.google.com" : "https://discord.com";
+  const expectedIssuer = {
+    google: "https://accounts.google.com",
+    discord: "https://discord.com",
+    twitter: null,
+  }[provider];
   if (
     !code ||
     params.getAll("code").length !== 1 ||

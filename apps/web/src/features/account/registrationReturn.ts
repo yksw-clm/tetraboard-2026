@@ -11,7 +11,6 @@ import {
   roomTimeControlSchema,
   type RoomTimeControl,
   type RoomMode,
-  type CpuLevel,
 } from "@tetraboard/protocol";
 import { boardPagePathPattern, isAllBoardPath } from "../../shared/siteNavigation";
 import { readBoardAttachmentSearch } from "../board/boardAttachmentSearch";
@@ -20,11 +19,10 @@ export const registrationReturnKey = "tetraboard:registration-return";
 const lifetimeMs = 60 * 60 * 1000;
 
 export type RegistrationEntryDraft = {
-  intent: "create" | "quick" | "join";
+  intent: "create" | "join";
   name: string;
   roomCode: string;
   mode: RoomMode;
-  cpuLevel?: CpuLevel;
   timeControl?: RoomTimeControl;
   selectedRoomId?: string;
   humanOnly?: boolean;
@@ -48,7 +46,7 @@ export type RegistrationReturn = RegistrationDestination & {
 // OAuthの遷移先はサーバーで固定したまま、復帰先だけをアプリ内に限定する。
 export function registrationPath(path: unknown): string | null {
   if (typeof path !== "string") return null;
-  if (path === "/" || isAllBoardPath(path)) return path;
+  if (path === "/" || path === "/supporter" || isAllBoardPath(path)) return path;
   const board = boardPagePathPattern.exec(path);
   if (board) {
     const [, gameId, postNumber] = board;
@@ -94,14 +92,12 @@ export function parseRegistrationReturn(
       return null;
     const entry = record.entry as Record<string, unknown>;
     if (
-      typeof entry.intent !== "string" ||
-      !["create", "quick", "join"].includes(entry.intent) ||
+      (entry.intent !== "create" && entry.intent !== "join") ||
       typeof entry.name !== "string" ||
       entry.name.length > 100 ||
       typeof entry.roomCode !== "string" ||
       entry.roomCode.length > 100 ||
       (entry.mode !== "singles" && entry.mode !== "doubles") ||
-      (entry.cpuLevel !== undefined && entry.cpuLevel !== 1 && entry.cpuLevel !== 2) ||
       (entry.timeControl !== undefined &&
         !roomTimeControlSchema.safeParse(entry.timeControl).success) ||
       (entry.selectedRoomId !== undefined &&
@@ -113,11 +109,10 @@ export function parseRegistrationReturn(
     )
       return null;
     result.entry = {
-      intent: entry.intent as RegistrationEntryDraft["intent"],
+      intent: entry.intent,
       name: entry.name,
       roomCode: entry.roomCode,
       mode: entry.mode,
-      ...(entry.cpuLevel === undefined ? {} : { cpuLevel: entry.cpuLevel as CpuLevel }),
       ...(entry.timeControl === undefined
         ? {}
         : { timeControl: roomTimeControlSchema.parse(entry.timeControl) }),

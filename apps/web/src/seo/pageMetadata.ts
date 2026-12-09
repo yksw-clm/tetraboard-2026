@@ -1,6 +1,10 @@
 import { boardPostPath } from "@tetraboard/protocol/board-presentation";
 import { fourShogiRulesPath, type GameId } from "@tetraboard/protocol/games";
-import { publicPlayerPagePathPattern } from "@tetraboard/protocol";
+import {
+  publicPlayerPagePathPattern,
+  supporterPagesPublished,
+  supporterServiceName,
+} from "@tetraboard/protocol";
 import type { DataRouter } from "react-router";
 import type { RoomLoaderData } from "../features/room/roomLoader";
 import type { MatchReplayData } from "../features/room/matchReplayLoader";
@@ -19,7 +23,7 @@ import {
   roomShareMetadata,
   type ShareRoom,
 } from "@tetraboard/protocol/room-sharing";
-import { legalDocuments } from "@tetraboard/protocol/privacy";
+import { findPublicLegalPage } from "@tetraboard/protocol/legal-pages";
 import { matchShareMetadata, type ShareMatch } from "@tetraboard/protocol/match-sharing";
 import {
   tournamentDetailMetadata,
@@ -148,9 +152,15 @@ export function updatePageMetadata(
     boardPage ??
     tournamentMetadata ??
     (path === "/" ? generalLobbyMetadata : game ? lobbyMetadata[game] : null);
-  const legalDocument =
-    path === "/terms" ? legalDocuments.terms : path === "/privacy" ? legalDocuments.privacy : null;
+  const legalPage = findPublicLegalPage(path);
   const isPlayer = publicPlayerPagePathPattern.test(currentPath);
+  const supporterTitle = !supporterPagesPublished
+    ? undefined
+    : currentPath === "/supporter"
+      ? supporterServiceName
+      : currentPath === "/account/supporter"
+        ? `${supporterServiceName}の契約管理`
+        : undefined;
   // 管理対象だけを取り替え、faviconやviewportなどには触れない。
   for (const element of document.head.querySelectorAll(
     'meta[name="description"], meta[name="robots"], link[rel="canonical"], meta[property^="og:"], meta[name^="twitter:"]',
@@ -179,9 +189,10 @@ export function updatePageMetadata(
     return;
   }
   setPageTitle(
-    legalDocument
-      ? `${legalDocument.title} | TetraBoard`
-      : (metadata?.title ??
+    legalPage
+      ? `${legalPage.label} | TetraBoard`
+      : (supporterTitle ??
+          metadata?.title ??
           (isDetail
             ? "大会｜TetraBoard"
             : isPlayer

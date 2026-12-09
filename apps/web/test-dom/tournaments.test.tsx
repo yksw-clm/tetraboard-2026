@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { Profiler } from "react";
 import {
   createMemoryRouter,
   Link,
@@ -15,6 +16,7 @@ import type {
 import { legalVersion } from "@tetraboard/protocol/privacy";
 import { TournamentPage } from "../src/features/tournaments/TournamentPage";
 import { TournamentEntrance } from "../src/features/tournaments/TournamentEntrance";
+import { useTournament } from "../src/features/tournaments/useTournament";
 import { readRegistrationReturn } from "../src/features/account/registrationReturn";
 import { readRoomMembershipToken } from "../src/shared/roomMembership";
 import { browserSettings } from "../src/shared/browserSettings";
@@ -749,6 +751,75 @@ test("ロビー入口は公開情報を取得し、開催中の案内と実人�
   expect(view.textContent).toContain("ゲストでエントリー");
   expect(view.querySelector('a[href="/tournaments/1"]')).not.toBeNull();
   expect(view.querySelector('[role="note"]')).toBeNull();
+});
+
+test("ロビー復帰時は確認済みの参加操作を保ち、公開情報と参加状態が同じなら描画しない", async () => {
+  let commits = 0;
+  const view = render(
+    wrap(profile)(
+      <Profiler id="tournament-entrance" onRender={() => commits++}>
+        <TournamentEntrance />
+      </Profiler>,
+    ),
+  );
+  const value = detail("active").tournament;
+  const lobbyLoads = () => requests.filter(({ url }) => url.includes("/api/tournaments/lobby?"));
+  const respondLobby = (entryCount = value.entryCount) =>
+    lobbyLoads()
+      .at(-1)!
+      .respond({ current: [{ ...value, entryCount }], upcoming: [], serverTimeMs: Date.now() });
+  const participationLink = () =>
+    [...view.querySelectorAll("a")].find((link) => link.textContent === "大会に参加");
+  clock.advance(0);
+  respondLobby();
+  await flush();
+  await respond();
+  expect(participationLink()).toBeDefined();
+  const initialCommits = commits;
+
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect(lobbyLoads()).toHaveLength(2);
+  expect(participationLink()).toBeDefined();
+  respondLobby();
+  await flush();
+  expect(participationLink()).toBeDefined();
+  await respond();
+  expect(commits).toBe(initialCommits);
+
+  clock.advance(5000);
+  expect(lobbyLoads()).toHaveLength(3);
+  respondLobby(11);
+  await flush();
+  expect(view.textContent).toContain("11人が参加中");
+  expect(participationLink()).toBeDefined();
+});
+
+test("大会詳細は5秒ごとに読み直し、大会と本人の状態が同じなら描画しない", async () => {
+  function Detail() {
+    const { data } = useTournament(1);
+    return <p>{data?.tournament.name}</p>;
+  }
+  let commits = 0;
+  const view = render(
+    wrap(profile)(
+      <Profiler id="tournament-detail" onRender={() => commits++}>
+        <Detail />
+      </Profiler>,
+    ),
+  );
+  const value = detail();
+  clock.advance(0);
+  await respond(value);
+  expect(view.textContent).toBe(value.tournament.name);
+  const initialCommits = commits;
+
+  clock.advance(5000);
+  await respond(value);
+  expect(commits).toBe(initialCommits);
+
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  await respond({ ...value, tournament: { ...value.tournament, name: "最新の大会名" } });
+  expect(view.textContent).toBe("最新の大会名");
 });
 
 test("表示は5秒ごとに更新し、非表示では停止、再表示で取得する", async () => {

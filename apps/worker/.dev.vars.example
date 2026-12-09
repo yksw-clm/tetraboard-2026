@@ -8,6 +8,10 @@ GOOGLE_CLIENT_SECRET=replace-with-google-client-secret
 DISCORD_CLIENT_ID=replace-with-discord-client-id
 DISCORD_CLIENT_SECRET=replace-with-discord-client-secret
 
+# X 認証を使う環境では .dev.vars に両方設定します。
+# X_CLIENT_ID=
+# X_CLIENT_SECRET=
+
 # 管理画面の利用を許可する本人の内部 user.id（公開 @ID とは異なります）
 ADMIN_ACCOUNT_IDS='["replace-with-owner-internal-account-id","replace-with-second-internal-account-id"]'
 
@@ -25,3 +29,23 @@ AI_SERVICE_LEVEL2_LIMITS=""
 
 # Rust Service接続後にランダムマッチを有効にします。
 MATCHMAKING_ENABLED="false"
+
+# Stripe sandbox。開発環境の STRIPE_PRICE_ID は wrangler.jsonc の vars にあります。
+STRIPE_SECRET_KEY=replace-with-sandbox-api-key
+STRIPE_WEBHOOK_SECRET=replace-with-sandbox-webhook-signing-secret
+PAYMENT_CORRELATION_SECRET=replace-with-development-only-random-secret
+STRIPE_PRICE_ID=replace-with-sandbox-price-id
+
+# 初回登録を承認したときだけ、接続先として許可する Stripe アカウント ID を設定します。
+PAYMENT_ACCOUNT_SETUP_ID=
+
+# 承認済みの sandbox 本人とカード更新専用設定。未設定なら発行しません。
+SUPPORTER_SANDBOX_ACCOUNT_ID=
+SUPPORTER_PORTAL_CONFIGURATION_ID=
+SUPPORTER_PORTAL_PAYMENT_METHOD_CONFIGURATION_ID=
+
+# 本番で承認された購入条件の版。実装の承認済み版と一致するときだけ有効です。
+SUPPORTER_CHECKOUT_OFFER_VERSION=
+
+# 本番だけで使います。設定されている間は、この内部 user.id の本人にだけ本番の受付を開きます。
+SUPPORTER_LIVE_ACCOUNT_ID=

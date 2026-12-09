@@ -1,7 +1,7 @@
 import { managedRoomPath, isMatchmakingRoom } from "../matchmaking/managedRoom";
 import { gameThemes } from "../../shared/ui/appTheme";
 import { gameCatalog } from "@tetraboard/protocol/games";
-import type { ReactNode, RefObject } from "react";
+import { useContext, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { roomMatchKind, type Room, type RoomPresence } from "@tetraboard/protocol";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
@@ -11,6 +11,17 @@ import { roomCardHostLabel, roomCardMatchTitle } from "../../shared/roomCardName
 import { formatClock } from "./roomCommonPresentation";
 import type { SharedRoomSession } from "./useRoomTransport";
 import { BrowserSettingsButton } from "../../shared/ui/BrowserSettings";
+import { boardAppearanceFamily } from "../../shared/boardAppearanceFamily";
+import { BoardAppearanceSettingsContext } from "../../shared/boardAppearanceSettingsContext";
+
+function RoomSettingsButton(props: ComponentProps<typeof BrowserSettingsButton>) {
+  return (
+    <BrowserSettingsButton
+      {...props}
+      boardAppearance={useContext(BoardAppearanceSettingsContext)}
+    />
+  );
+}
 
 const joinNoticeLabels = {
   default: "参加を通知する",
@@ -67,9 +78,10 @@ export function RoomInfo({
       roomName={desktop ? undefined : room.roomName}
       settings={room.settings}
       settingsAction={
-        <BrowserSettingsButton
+        <RoomSettingsButton
           compact
           theme={gameThemes[room.settings.game]}
+          appearanceScope={boardAppearanceFamily(room.settings.game) ? "board" : "none"}
           isOpen={settingsOpen}
           onOpenChange={onSettingsOpenChange}
           disabled={settingsDisabled}
@@ -165,13 +177,15 @@ export function RoomInfoCard({
   settings,
   children,
   settingsAction,
+  localCpuLevel,
 }: {
-  roomId: string;
+  roomId?: string;
   heading?: string;
   roomName?: string;
   settings: Room["settings"];
   children: ReactNode;
   settingsAction?: ReactNode;
+  localCpuLevel?: 1 | 2;
 }) {
   return (
     <AppCard
@@ -181,13 +195,21 @@ export function RoomInfoCard({
       <div className="flex justify-between items-center gap-3">
         <h1 className="min-w-0 whitespace-pre-wrap wrap-anywhere">{heading}</h1>
         <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-          <Chip
-            className="bg-surface-muted text-ink-secondary text-xs font-bold tracking-[0.04em]"
-            size="sm"
-          >
-            #{roomId}
-          </Chip>
-          {settingsAction ?? <BrowserSettingsButton compact theme={gameThemes[settings.game]} />}
+          {roomId !== undefined && (
+            <Chip
+              className="bg-surface-muted text-ink-secondary text-xs font-bold tracking-[0.04em]"
+              size="sm"
+            >
+              #{roomId}
+            </Chip>
+          )}
+          {settingsAction ?? (
+            <RoomSettingsButton
+              compact
+              theme={gameThemes[settings.game]}
+              appearanceScope={boardAppearanceFamily(settings.game) ? "board" : "none"}
+            />
+          )}
         </div>
       </div>
       {roomName !== undefined && <p className="text-sm font-semibold wrap-anywhere">{roomName}</p>}
@@ -210,28 +232,40 @@ export function RoomInfoCard({
             </div>
           </div>
         )}
-        <div>
-          <AppIcon name="clock" />
+        {localCpuLevel === undefined ? (
+          <>
+            <div>
+              <AppIcon name="clock" />
+              <div>
+                <dt>持ち時間</dt>
+                <dd>
+                  {settings.timeControl.mainTimeMs === 0
+                    ? "なし"
+                    : formatClock(settings.timeControl.mainTimeMs)}
+                </dd>
+              </div>
+            </div>
+            <div>
+              <AppIcon name="clock" />
+              <div>
+                <dt>秒読み</dt>
+                <dd>
+                  {settings.timeControl.byoyomiMs === 0
+                    ? "なし"
+                    : formatClock(settings.timeControl.byoyomiMs)}
+                </dd>
+              </div>
+            </div>
+          </>
+        ) : (
           <div>
-            <dt>持ち時間</dt>
-            <dd>
-              {settings.timeControl.mainTimeMs === 0
-                ? "なし"
-                : formatClock(settings.timeControl.mainTimeMs)}
-            </dd>
+            <AppIcon name="robot" />
+            <div>
+              <dt>CPUレベル</dt>
+              <dd>CPU Lv{localCpuLevel}</dd>
+            </div>
           </div>
-        </div>
-        <div>
-          <AppIcon name="clock" />
-          <div>
-            <dt>秒読み</dt>
-            <dd>
-              {settings.timeControl.byoyomiMs === 0
-                ? "なし"
-                : formatClock(settings.timeControl.byoyomiMs)}
-            </dd>
-          </div>
-        </div>
+        )}
       </dl>
       {settings.game === "gomoku" && (
         <p className="text-xs text-muted">禁手ルール：{settings.forbiddenRules ? "ON" : "OFF"}</p>

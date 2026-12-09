@@ -4,7 +4,12 @@ import { PlayerProfileProvider } from "../src/features/players/PlayerProfileProv
 import { PlayerProfileTrigger } from "../src/features/players/PlayerProfileTrigger";
 import { PlayerProfileCard } from "../src/features/players/PlayerProfileCard";
 import type { PlayerProfile } from "@tetraboard/protocol";
-import { PlayerProfileStore, profileKey } from "../src/features/players/playerProfileStore";
+import { gameCatalog } from "@tetraboard/protocol/games";
+import {
+  emptyProfileState,
+  PlayerProfileStore,
+  profileKey,
+} from "../src/features/players/playerProfileStore";
 import { AppDialog } from "../src/shared/ui/AppDialog";
 import { PlayerCardView } from "../src/features/room/PlayerCardView";
 import { PlayerAvatar } from "../src/features/room/PlayerAvatar";
@@ -38,11 +43,44 @@ const trigger = (label = "プレイヤー", cpu = false) => (
 );
 const region = () => document.querySelector<HTMLElement>('[role="region"]');
 
+test("プレイヤー情報カードの金色の枠は現在の照合結果から表示する", async () => {
+  const legacyFrame = {
+    ...profile,
+    kind: "account",
+    game: "four-reversi",
+    avatarFrame: "gold",
+  } as const;
+  const card = (serverProfile?: PlayerProfile) =>
+    wrap(
+      <PlayerProfileCard
+        state={{ ...emptyProfileState, profile: serverProfile ?? null }}
+        localProfile={legacyFrame}
+        game="four-reversi"
+        mode="singles"
+        onRetry={() => {}}
+      />,
+    );
+  const selector = '[data-avatar-frame="gold"]';
+  const view = render(card());
+  clock.advance(0);
+  expect(requests).toHaveLength(0);
+  expect(view.querySelector(selector)).toBeNull();
+  rerender(view, card(legacyFrame));
+  expect(view.querySelector(selector)).toBeNull();
+  clock.advance(0);
+  requests
+    .find((request) => request.url === "/api/avatar-frames")!
+    .respond([{ avatarFrame: "gold" }]);
+  await flush();
+  expect(view.querySelector(selector)).not.toBeNull();
+});
+
 test.each([
   { path: "/games/four-shogi", kind: "登録者", newTab: false },
   { path: "/matches/record", kind: "登録者", newTab: false },
   { path: "/matches/record", kind: "ゲスト", newTab: false },
   { path: "/rooms/12345", kind: "登録者", newTab: true },
+  { path: "/rooms/12345", kind: "ゲスト", newTab: true },
 ])(
   "$path のカード内の現在名がリンクになり、タップ・キーボードで到達できる",
   async ({ path, kind, newTab }) => {
@@ -80,12 +118,21 @@ test.each([
     const description = link.getAttribute("aria-describedby");
     if (newTab) {
       expect(description).not.toBeNull();
-      expect(document.getElementById(description!)?.textContent).toBe("新しいタブで開く");
+      const descriptionElement = document.getElementById(description!);
+      expect(descriptionElement?.textContent).toBe("新しいタブで開く");
+      expect(descriptionElement?.hidden).toBe(true);
+      expect(link.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     } else {
       expect(description).toBeNull();
+      expect(link.querySelector("svg")).toBeNull();
       expect(region()?.textContent).not.toContain("新しいタブで開く");
     }
-    if (kind === "ゲスト") expect(region()?.textContent).toContain("@current_idゲスト");
+    if (kind === "ゲスト") {
+      expect(link.parentElement?.lastElementChild?.textContent).toBe("ゲスト");
+      expect(region()?.textContent).not.toContain("@current_id");
+    } else {
+      expect(link.parentElement?.nextElementSibling?.textContent).toBe("@current_id");
+    }
     act(() => link.focus());
     expect(document.activeElement === link).toBe(true);
     act(() => link.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
@@ -113,10 +160,18 @@ test.each([
   await flush();
   expect(region()).not.toBeNull();
   expect(region()!.querySelector("a")).toBeNull();
+  if ("kind" in response && response.kind === "guest") {
+    const name = [...region()!.querySelectorAll("span")].find(
+      (node) => node.textContent === response.name,
+    );
+    expect(name?.nextElementSibling?.textContent).toBe("ゲスト");
+    expect(region()?.textContent).toContain("ID・戦績なし");
+    expect(region()?.textContent).not.toContain("ゲスト／");
+  }
 });
 
 test.each(["対局よろしくお願いします", ""])(
-  "ひとことが「%s」のカードでお気に入りの前に現在レートを表示する",
+  "ひとことが「%s」のカードでゲームの枠のあとにお気に入りを表示する",
   async (profileMessage) => {
     const view = render(wrap(trigger()));
     act(() => view.querySelector<HTMLButtonElement>("button")!.click());
@@ -128,20 +183,28 @@ test.each(["対局よろしくお願いします", ""])(
       ...profile,
       profileMessage,
       favoriteGames: ["shogi"],
+      badges: [{ id: "games", tier: 1, value: 5 }],
       rating: { timing: "current", status: "rated", rating: 1400.4, humanPlayed: false },
     });
     await flush();
     const card = region()!;
     const message = card.querySelector('[aria-label="ひとこと"]');
-    const favorites = card.querySelector('[aria-label="お気に入りゲーム"]')!;
-    const rating = [...card.querySelectorAll("p")].find(
+    const game = card.querySelector('section[aria-label="四人リバーシ・シングルス"]')!;
+    const favorites = card.querySelector('section[aria-label="お気に入りゲーム"]')!;
+    const rating = [...game.querySelectorAll("p")].find(
       (node) => node.textContent === "現在のレート 1400",
     )!;
-    expect(rating).toBeDefined();
-    expect(rating.nextElementSibling === favorites).toBe(true);
+    expect(rating.previousElementSibling?.textContent).toBe("四人リバーシ・シングルス");
+    expect(rating.previousElementSibling?.querySelector('img[aria-hidden="true"]')).not.toBeNull();
+    expect(game.textContent).toContain("3局 1優勝 (.333)");
+    expect(game.querySelector('[aria-label="対局数・星1・5局"]')).not.toBeNull();
+    expect(game.nextElementSibling === favorites).toBe(true);
+    expect(favorites.lastElementChild?.getAttribute("role")).toBe("list");
+    expect(favorites.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(favorites.textContent).toBe("将棋");
     if (profileMessage) {
       expect(message?.textContent).toBe(profileMessage);
-      expect(rating.previousElementSibling === message).toBe(true);
+      expect(game.previousElementSibling === message).toBe(true);
     } else {
       expect(message).toBeNull();
     }
@@ -215,6 +278,10 @@ test("CPUの基準レートは対象対局から取得し、失敗は再試行�
   });
   await flush();
   expect(region()?.textContent).toContain("基準レート 1552");
+  const scope = [...region()!.querySelectorAll("p")].find(
+    (node) => node.textContent === "戦績集計対象外",
+  );
+  expect(scope?.nextElementSibling?.textContent).toBe("基準レート 1552");
 });
 
 test("同じ人の別対局・現在値・通常対局をキャッシュで混同しない", async () => {
@@ -284,9 +351,8 @@ test("固有名CPUはロボット・CPU表記を併用し、互換用レベル�
   expect(avatar?.querySelector("svg")).not.toBeNull();
   act(() => view.querySelector<HTMLButtonElement>('[aria-label="ヨミ1のプレイヤー情報"]')!.click());
   await flush();
-  expect(region()?.textContent).toContain("ヨミ1");
-  expect(region()?.textContent).toContain("CPU Lv3");
-  expect(region()?.textContent).toContain("多人数の先読み");
+  const name = [...region()!.querySelectorAll("p")].find((node) => node.textContent === "ヨミ1");
+  expect(name?.nextElementSibling?.textContent).toBe("CPU Lv3・多人数の先読み");
   expect(region()?.textContent).not.toContain("CPU Lv2");
   expect(requests).toHaveLength(0);
 });
@@ -364,7 +430,12 @@ test("全ゲームの戦績をモードに応じたコンパクトな文章で�
           />,
         ),
       );
-      const summary = [...view.querySelectorAll("p")].find(
+      const { name, hasModes } = gameCatalog[game];
+      const gameLabel = hasModes
+        ? `${name}・${mode === "singles" ? "シングルス" : "ダブルス"}`
+        : name;
+      const section = view.querySelector(`section[aria-label="${gameLabel}"]`)!;
+      const summary = [...section.querySelectorAll("p")].find(
         (node) => node.textContent?.startsWith("83局") || node.textContent?.startsWith("20局"),
       )!;
       expect(summary.textContent).toBe(
@@ -374,7 +445,7 @@ test("全ゲームの戦績をモードに応じたコンパクトな文章で�
       );
       expect(view.querySelector("dl")).toBeNull();
       if (game === "four-reversi" && mode === "doubles") {
-        expect(view.textContent).toContain("対人戦のみ集計");
+        expect(summary.nextElementSibling?.textContent).toBe("対人戦のみ集計");
       }
       if (game === "gomoku") expect(view.textContent).not.toContain("レート");
     }
