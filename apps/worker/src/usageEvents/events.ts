@@ -107,7 +107,6 @@ function toDataPoint(event: UsageEvent, { id, details, doubles }: EventFields): 
   };
 }
 
-// 最初の1局までの段階のイベント。ブラウザ内の対局を足すときもここに並べます。
 function funnelFields(event: FunnelEvent): EventFields {
   switch (event.name) {
     case "page_viewed":
@@ -141,6 +140,20 @@ function funnelFields(event: FunnelEvent): EventFields {
         details: [event.result, event.reason],
         doubles: [event.cpuLevel, event.rank ?? 0, event.moveCount, event.durationMs],
       };
+    case "tournament_cta_viewed":
+      return {
+        id: String(event.tournamentId),
+        details: [event.placement, event.status, event.entryStatus],
+        doubles: [],
+      };
+    case "tournament_cta_clicked":
+      return {
+        id: String(event.tournamentId),
+        details: [event.placement, event.status, event.action],
+        doubles: [],
+      };
+    case "tournament_entered":
+      return { id: String(event.tournamentId), details: [event.source], doubles: [] };
   }
 }
 

@@ -60,10 +60,21 @@ test("画面内でパスが変わったときだけ、画面の種類とゲー�
   ]);
 });
 
-test("1分に20件を超える送信は捨てる", () => {
-  for (let i = 0; i < 25; i++)
-    sendFunnelEvent({ name: "entry_opened", intent: "quick", game: "reversi" });
-  expect(beacon).toHaveBeenCalledTimes(20);
+test("大会への導線は既存の計測と1分20件の送信上限を共有する", async () => {
+  const view = {
+    name: "tournament_cta_viewed",
+    game: "four-shogi",
+    tournamentId: 42,
+    placement: "general_lobby",
+    status: "upcoming",
+    entryStatus: "unknown",
+  } as const;
+  const entry = { name: "entry_opened", intent: "quick", game: "reversi" } as const;
+  for (let i = 0; i < 19; i++) sendFunnelEvent(entry);
+  sendFunnelEvent(view);
+  sendFunnelEvent(view);
+  sendFunnelEvent(entry);
+  expect(await sent()).toEqual([...Array.from({ length: 19 }, () => entry), view]);
 });
 
 test("入室ダイアログは表示ごとに1回だけ開いたことを送る", async () => {

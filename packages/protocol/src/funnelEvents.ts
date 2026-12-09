@@ -1,5 +1,6 @@
 import { practiceGameForPath, type GameId } from "./games";
 import type { RoomMode } from "./rooms";
+import type { tournamentGameIds } from "./tournaments";
 
 // 訪問の開始、ページの表示、ブラウザのエラーで共通に使う画面の種類です。
 export const usagePageTypes = [
@@ -85,7 +86,21 @@ export const localCpuAbandonmentReasons = ["left", "restart"] as const;
 
 type LocalCpuMatchFields = { game: GameId; localMatchId: string; cpuLevel: 1 | 2 };
 
-/** 画面から送る、最初の1局までの段階とローカルCPU対局のイベントです。 */
+export const tournamentCtaPlacements = ["room_result", "practice_result", "general_lobby"] as const;
+export type TournamentCtaPlacement = (typeof tournamentCtaPlacements)[number];
+export const tournamentCtaStatuses = ["upcoming", "active"] as const;
+export const tournamentCtaEntryStatuses = ["entered", "not_entered", "unknown"] as const;
+export const tournamentCtaActions = ["entry", "join", "detail"] as const;
+export const tournamentEntrySources = [...tournamentCtaPlacements, "lobby", "detail"] as const;
+export type TournamentEntrySource = (typeof tournamentEntrySources)[number];
+
+type TournamentEventFields = { game: (typeof tournamentGameIds)[number]; tournamentId: number };
+type TournamentCtaFields = TournamentEventFields & {
+  placement: TournamentCtaPlacement;
+  status: (typeof tournamentCtaStatuses)[number];
+};
+
+/** 画面から共通の送り先に送る計測イベントです。 */
 export type FunnelEventInput =
   | { name: "page_viewed"; page: UsagePageType; game: GameId | null }
   | { name: "entry_opened"; intent: RoomEntryIntent; game: GameId }
@@ -112,7 +127,16 @@ export type FunnelEventInput =
     } & (
         | { result: "completed"; reason: (typeof localCpuCompletionReasons)[number]; rank: number }
         | { result: "abandoned"; reason: (typeof localCpuAbandonmentReasons)[number]; rank: null }
-      ));
+      ))
+  | (TournamentCtaFields & {
+      name: "tournament_cta_viewed";
+      entryStatus: (typeof tournamentCtaEntryStatuses)[number];
+    })
+  | (TournamentCtaFields & {
+      name: "tournament_cta_clicked";
+      action: (typeof tournamentCtaActions)[number];
+    })
+  | (TournamentEventFields & { name: "tournament_entered"; source: TournamentEntrySource });
 
 /** KPI のテスト判定から外す、段階の計測だけのイベントです（サーバーで記録するものを含む）。 */
 export const funnelEventNames = [
@@ -126,6 +150,9 @@ export const funnelEventNames = [
   "room_closed_unstarted",
   "local_cpu_match_started",
   "local_cpu_match_ended",
+  "tournament_cta_viewed",
+  "tournament_cta_clicked",
+  "tournament_entered",
 ] as const satisfies readonly string[];
 
 const funnelPath = "/funnel-events";
