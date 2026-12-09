@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import type { AccountProfile } from "@tetraboard/protocol";
 import { gameCatalog, gameIds } from "@tetraboard/protocol/games";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -6,6 +6,7 @@ import { AccountLayout } from "../src/features/account/AccountSession";
 import { AccountContext } from "../src/features/account/useAccount";
 import { GomokuLobbyPage } from "../src/features/lobby/GomokuLobbyPage";
 import { LobbyView } from "../src/features/lobby/LobbyView";
+import { preloadGameLobbyDialogs } from "../src/features/lobby/lobbyDialogs";
 import { ReversiLobbyPage } from "../src/features/lobby/ReversiLobbyPage";
 import { useRoomEntry } from "../src/features/lobby/useRoomEntry";
 import { act, enter, flush, press, render, requests, rerender, wrap } from "./harness";
@@ -20,19 +21,9 @@ function open(view: HTMLElement, title: string) {
   act(() => button.click());
 }
 
-async function openRoomCreation(view: HTMLElement) {
-  await act(async () => {
-    open(view, "公開ルームを作る");
-    await import("../src/features/lobby/RoomEntryDialog");
-  });
-}
-
-async function openPractice(view: HTMLElement) {
-  await act(async () => {
-    open(view, "CPUと遊ぶ");
-    await import("../src/features/lobby/PracticeLevelDialog");
-  });
-}
+// 読み込み中に開くと React が代替表示を 300ms 以上保ち、act を抜けてもダイアログが出ないため、
+// アプリの先読みを終えてから開きます。モジュールを import するだけでは先読み済みになりません。
+beforeAll(() => preloadGameLobbyDialogs());
 
 function roomNameField(dialog: HTMLElement) {
   return [...dialog.querySelectorAll("input")].find(
@@ -105,7 +96,7 @@ test.each([...gameIds])(
     const radio = (name: string, value: string) =>
       dialog().querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`)!;
 
-    await openPractice(view);
+    open(view, "CPUと遊ぶ");
     expect(dialog().textContent).toContain("この対局は記録されません。");
     expect(dialog().querySelectorAll('[role="radiogroup"]')).toHaveLength(hasModes ? 2 : 1);
     expect(dialog().querySelector("#nickname")).toBeNull();
@@ -161,7 +152,7 @@ test("通常作成では初期値と入力した名前を検証し、エラー�
   }
   const user = { ...profile, name: "tetra.jp" };
   const view = render(wrap(user)(<Probe />));
-  await openRoomCreation(view);
+  open(view, "公開ルームを作る");
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
   const field = roomNameField(dialog);
   expect(field.value).toBe("tetra.jpの部屋");
@@ -217,7 +208,7 @@ test("作成ダイアログを閉じてもルーム名の下書きは残り、�
     </AccountContext>,
   );
   const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
-  await openRoomCreation(view);
+  open(view, "公開ルームを作る");
   enter(roomNameField(dialog()), "  入力途中の名前  ");
   act(() => dialog().querySelector<HTMLButtonElement>('[aria-label="閉じる"]')!.click());
   open(view, "公開ルームを作る");
@@ -265,7 +256,7 @@ test("アカウント確認後にゲストのプロフィール名を使い、�
   );
   const view = render(page(true));
   const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
-  await openRoomCreation(view);
+  open(view, "公開ルームを作る");
   expect(roomNameField(dialog()).value).toBe("");
   rerender(view, page(false));
   expect(dialog().querySelector("#nickname")).toBeNull();
@@ -290,7 +281,7 @@ async function openCreationWithAccount(user: AccountProfile | null) {
   const view = render(<RouterProvider router={router} />);
   requests.find(({ url }) => url === "/api/account/session")!.respond({ user });
   await flush();
-  await openRoomCreation(view);
+  open(view, "公開ルームを作る");
   return document.querySelector<HTMLElement>('[role="dialog"]')!;
 }
 
