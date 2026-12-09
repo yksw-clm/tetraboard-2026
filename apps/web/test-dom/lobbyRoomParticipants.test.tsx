@@ -98,7 +98,8 @@ for (const gameLink of [false, true]) {
     ).toBe(secondPlayerId);
     profileRequests()[1]!.respond({ kind: "guest", name: "同じ名前", avatarUrl: null });
     await flush();
-    expect(region()?.textContent).toContain("ゲスト／ID・戦績なし");
+    expect(region()?.querySelector("p")?.textContent).toBe("同じ名前ゲスト");
+    expect(region()?.textContent).toContain("ID・戦績なし");
     leave(second!);
     enter(cpu!);
     clock.advance(300);
