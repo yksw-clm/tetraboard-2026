@@ -83,6 +83,7 @@ function report(overrides: Partial<KpiReport> = {}): KpiReport {
         medianMoveCount: 24,
         medianDurationMs: 75_000,
       },
+      tournamentCta: null,
       matchCompletionRate: { numerator: 0, denominator: 0, rate: null },
       humanMatchRate: { numerator: 3, denominator: 5, rate: 0.6 },
       acquisition: [
@@ -254,6 +255,97 @@ test("練習対局の取得だけが失敗したら、その計測を使う項�
   expect(card(view, "新規登録数").querySelector("p")?.textContent).toBe("12");
 });
 
+test("大会への導線は置き場所ごとの実数・割合・観測中と、入口ごとのエントリー数を表示する", async () => {
+  const view = render(<Kpi />);
+  const data = report();
+  const zero = { numerator: 0, denominator: 0, rate: null };
+  const noReplay = {
+    clicked: { ...zero, observing: 0 },
+    viewedOnly: { ...zero, observing: 0 },
+  };
+  requests[0]!.respond({
+    ...data,
+    events: {
+      ...data.events,
+      tournamentCta: {
+        placements: [
+          {
+            placement: "room_result",
+            viewedBrowsers: 20,
+            clickRate: { numerator: 5, denominator: 20, rate: 0.25 },
+            replayWithin7Days: {
+              clicked: { numerator: 2, denominator: 4, rate: 0.5, observing: 1 },
+              viewedOnly: { numerator: 3, denominator: 12, rate: 0.25, observing: 3 },
+            },
+          },
+          {
+            placement: "practice_result",
+            viewedBrowsers: 0,
+            clickRate: zero,
+            replayWithin7Days: noReplay,
+          },
+          {
+            placement: "general_lobby",
+            viewedBrowsers: 0,
+            clickRate: zero,
+            replayWithin7Days: noReplay,
+          },
+        ],
+        entries: [
+          { source: "room_result", count: 2 },
+          { source: "practice_result", count: 0 },
+          { source: "general_lobby", count: 3 },
+          { source: "lobby", count: 10 },
+          { source: "detail", count: 7 },
+        ],
+      },
+    },
+  });
+  await flush();
+  const rows = (title: string) =>
+    [...card(view, title).querySelectorAll("tbody tr")].map((row) =>
+      [...row.querySelectorAll("td")].map((cell) => cell.textContent),
+    );
+  expect(rows("大会への導線")).toEqual([
+    [
+      "オンラインの結果",
+      "20",
+      "25.0%（5 / 20）",
+      "50.0%（2 / 4）観測中 1 ブラウザ",
+      "25.0%（3 / 12）観測中 3 ブラウザ",
+    ],
+    [
+      "練習対局の結果",
+      "0",
+      "—（0 / 0）",
+      "—（0 / 0）観測中 0 ブラウザ",
+      "—（0 / 0）観測中 0 ブラウザ",
+    ],
+    ["総合ロビー", "0", "—（0 / 0）", "—（0 / 0）観測中 0 ブラウザ", "—（0 / 0）観測中 0 ブラウザ"],
+  ]);
+  expect(rows("入口ごとの大会エントリー")).toEqual([
+    ["オンラインの結果", "2"],
+    ["練習対局の結果", "0"],
+    ["総合ロビー", "3"],
+    ["ゲームのロビー", "10"],
+    ["大会詳細（ほか）", "7"],
+  ]);
+  expect(card(view, "入口ごとの大会エントリー").textContent).toContain(
+    "エントリー数の正本は大会の管理画面です。",
+  );
+});
+
+test("大会への導線の取得だけが失敗したら、その節に取得失敗を表示する", async () => {
+  const view = render(<Kpi />);
+  requests[0]!.respond(report());
+  await flush();
+  const cta = view.querySelector('section[aria-label="大会への導線"]')!;
+  expect(cta.textContent).toContain("大会への導線の計測を取得できません。");
+  expect(cta.querySelector("table")).toBeNull();
+  expect(card(view, "対局開始率").textContent).toContain("45.0%（9 / 20）");
+  expect(card(view, "ローカルCPU対局（日別）").querySelector("table")).not.toBeNull();
+});
+
 test("週次アクティブプレイヤーの実数・連携率・集計中を12週の表に表示する", async () => {
   setNow();
   const view = render(<Kpi />);
@@ -388,6 +480,7 @@ test("イベントを取得できない場合は各該当箇所に理由を示�
     "流入元ごと",
     "登録の段階ごと",
     "マッチングの段階ごと",
+    "大会への導線",
   ]) {
     expect(card(view, title).textContent).toContain(reason);
   }

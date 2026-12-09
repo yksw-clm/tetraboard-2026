@@ -7,7 +7,7 @@ import {
   type KpiRatio,
 } from "@tetraboard/protocol";
 import { gameCatalog, gameIds } from "@tetraboard/protocol/games";
-import type { LocalCpuMatchEntry } from "@tetraboard/protocol/funnel-events";
+import type { LocalCpuMatchEntry, TournamentEntrySource } from "@tetraboard/protocol/funnel-events";
 import { useAdminData } from "./useAdminData";
 import { percent, quantity } from "./presentation";
 import { Button } from "./components/ui/button";
@@ -256,6 +256,70 @@ function LocalCpuMatches({
   );
 }
 
+const tournamentEntryNames = {
+  room_result: "オンラインの結果",
+  practice_result: "練習対局の結果",
+  general_lobby: "総合ロビー",
+  lobby: "ゲームのロビー",
+  detail: "大会詳細（ほか）",
+} satisfies Record<TournamentEntrySource, string>;
+
+function ReplayRatio({ value }: { value: KpiRatio & { observing: number } }) {
+  return (
+    <>
+      <Ratio value={value} />
+      <small className="block text-xs text-muted-foreground">
+        観測中 {quantity(value.observing)} ブラウザ
+      </small>
+    </>
+  );
+}
+
+function TournamentCta({
+  cta,
+  unavailableReason,
+}: {
+  cta?: EventKpi["tournamentCta"];
+  unavailableReason: string;
+}) {
+  return (
+    <section className="space-y-4" aria-label="大会への導線">
+      <KpiTable
+        title="大会への導線"
+        headers={[
+          "置き場所",
+          "表示したブラウザ数",
+          "押したブラウザ数と割合",
+          "7 日以内の再対局率（押した）",
+          "7 日以内の再対局率（表示だけ）",
+        ]}
+        rows={cta?.placements.map(({ placement, viewedBrowsers, clickRate, replayWithin7Days }) => [
+          tournamentEntryNames[placement],
+          quantity(viewedBrowsers),
+          <Ratio value={clickRate} />,
+          <ReplayRatio value={replayWithin7Days.clicked} />,
+          <ReplayRatio value={replayWithin7Days.viewedOnly} />,
+        ])}
+        unavailableReason={unavailableReason}
+      />
+      {cta && (
+        <KpiTable
+          title="入口ごとの大会エントリー"
+          headers={["入口", "エントリー数"]}
+          rows={cta.entries.map(({ source, count }) => [
+            tournamentEntryNames[source],
+            quantity(count),
+          ])}
+        >
+          <p className="text-sm text-muted-foreground">
+            この表は入口の内訳を見るためのものです。エントリー数の正本は大会の管理画面です。
+          </p>
+        </KpiTable>
+      )}
+    </section>
+  );
+}
+
 function KpiResults({ period }: { period: KpiQuery }) {
   const report = useAdminData(`/api/admin/kpi?${new URLSearchParams(period)}`, parseKpi);
   const data = report.data,
@@ -367,6 +431,14 @@ function KpiResults({ period }: { period: KpiQuery }) {
               seconds(row.waitingMs.p90),
             ])}
             unavailableReason={unavailableReason}
+          />
+          <TournamentCta
+            cta={events?.tournamentCta}
+            unavailableReason={
+              events
+                ? "大会への導線の計測を取得できません。時間をおいて再試行してください。"
+                : unavailableReason
+            }
           />
           {data.sampling !== false && (
             <p className="text-xs text-muted-foreground">

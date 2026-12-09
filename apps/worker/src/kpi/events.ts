@@ -4,6 +4,23 @@ import { calculateEventKpi, registrationLookbackMs } from "./calculations";
 import { readLocalCpuMatchRows } from "./localCpuMatches";
 import { kpiPeriod } from "./period";
 import { usageDataset, type UsageEventQuery } from "./query";
+import { readTournamentCta } from "./tournamentCta";
+
+function readTestIdentities(
+  query: UsageEventQuery,
+  dataset: string,
+  { from, to }: ReturnType<typeof kpiPeriod>,
+) {
+  // client_error も含め、期間内に一度でもテストと記録された本人を除外します。
+  // 最初の1局までの段階のイベントは、既存の KPI を変えないようテストの判定に使いません。
+  return query.rows(
+    `SELECT blob4, blob5, COUNT(*) AS count FROM ${dataset}
+     WHERE blob2 = '1' AND blob1 NOT IN (${funnelEventNames.map((name) => `'${name}'`).join(", ")})
+       AND timestamp >= $from AND timestamp < $to
+     GROUP BY blob4, blob5 ORDER BY blob4, blob5`,
+    { from, to },
+  );
+}
 
 export async function readEventKpi(
   query: UsageEventQuery,
@@ -22,15 +39,7 @@ export async function readEventKpi(
       { from, to: until },
     );
   const identity = ["blob2", "blob4", "blob5"];
-  // client_error も含め、期間内に一度でもテストと記録された本人を除外します。
-  // 最初の1局までの段階のイベントは、既存の KPI を変えないようテストの判定に使いません。
-  const tests = await query.rows(
-    `SELECT blob4, blob5, COUNT(*) AS count FROM ${dataset}
-     WHERE blob2 = '1' AND blob1 NOT IN (${funnelEventNames.map((name) => `'${name}'`).join(", ")})
-       AND timestamp >= $from AND timestamp < $to
-     GROUP BY blob4, blob5 ORDER BY blob4, blob5`,
-    { from, to },
-  );
+  const tests = await readTestIdentities(query, dataset, bounds);
   const visits = await grouped("visit_started", [
     ...identity,
     "blob8",
@@ -60,8 +69,11 @@ export async function readEventKpi(
     console.warn("Local CPU match KPI unavailable");
     return null;
   });
-  return calculateEventKpi(
-    { tests, visits, participants, starts, ends, registration, matchmaking, localCpuMatches },
-    bounds,
-  );
+  return {
+    ...calculateEventKpi(
+      { tests, visits, participants, starts, ends, registration, matchmaking, localCpuMatches },
+      bounds,
+    ),
+    tournamentCta: await readTournamentCta(query, dataset, bounds, nowMs, tests),
+  };
 }
