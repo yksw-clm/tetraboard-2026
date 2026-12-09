@@ -1,0 +1,46 @@
+name: Flaky repeat (temporary, TB-311)
+
+on:
+  push:
+    branches: [fix/tb-311-flaky-tests]
+
+permissions: {}
+
+jobs:
+  full:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5
+      - run: bun install --frozen-lockfile
+      - name: All tests as in CI
+        env:
+          WORKER_TEST_TMPDIR: /dev/shm
+        run: bun scripts/ci/run.ts test
+  dom:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5
+      - run: bun install --frozen-lockfile
+      - name: Repeat the lazy dialog DOM tests
+        working-directory: apps/web
+        run: |
+          fail=0
+          for i in $(seq 1 50); do
+            bun test --preload ../../test-support/dom.ts ./test-dom/cpuRoomEntry.test.tsx ./test-dom/board.test.tsx > out.txt 2>&1 || { fail=$((fail+1)); grep -E "\(fail\)" out.txt; }
+            # 他ファイルの先読みに頼らない順でも確かめます。
+            bun test --preload ../../test-support/dom.ts ./test-dom/board.test.tsx -t "ゲストが詳細の投稿" > out.txt 2>&1 || { fail=$((fail+1)); grep -E "\(fail\)" out.txt; }
+          done
+          echo "failures: $fail / 100"
+          test "$fail" = 0
