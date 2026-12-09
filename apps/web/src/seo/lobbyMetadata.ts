@@ -6,7 +6,7 @@ export const searchIndexable = import.meta.env?.VITE_SEARCH_INDEXABLE !== "false
 type LobbyMetadata = {
   title: string;
   description: string;
-  heading?: [main: string, qualifier: string];
+  introductionHeading?: string;
   lastModified: string;
   overview: string;
   rules: string[];
@@ -30,7 +30,7 @@ export const lobbyMetadata: Record<GameId, LobbyMetadata> = {
     title: "五目並べを無料で2人対戦｜オンライン・Webブラウザで友達と・登録不要 | TetraBoard",
     description:
       "二人用の五目並べ（五目ならべ）をWebブラウザで無料オンライン対戦。登録・インストール不要で、招待URLから友達と遊べます。CPU戦でひとりでも練習でき、公開ルームでは禁手設定を選べます。スマホでもPCでも遊べ、対局の棋譜も見られます。",
-    heading: ["五目並べ オンライン2人対戦", "（無料・ブラウザ）"],
+    introductionHeading: "五目並べをオンラインで2人対戦（無料・ブラウザ）",
     lastModified: "2026-12-09",
     overview:
       "五目並べ（五目ならべ）は、黒と白が交互に交点へ石を置き、縦・横・斜めに5つ並べることを目指す2人用のボードゲームです。TetraBoardでは登録なしでブラウザから遊べ、CPUとひとりで練習することも、招待URLを送って友達とオンラインで対戦することもできます。",
@@ -44,7 +44,7 @@ export const lobbyMetadata: Record<GameId, LobbyMetadata> = {
     title: "将棋ゲームを無料で2人対戦｜オンライン・Webブラウザで友達と・登録不要 | TetraBoard",
     description:
       "二人用の将棋ゲームをWebブラウザで無料オンライン対戦。ダウンロード・登録不要で、招待URLから友達と対局できます。CPU戦でひとりでも練習でき、登録するとレート戦にも参加できます。スマホでもPCでも遊べ、対局の棋譜も見られます。",
-    heading: ["将棋 オンライン2人対戦", "（無料・ブラウザ）"],
+    introductionHeading: "将棋をオンラインで2人対戦（無料・ブラウザ）",
     lastModified: "2026-12-09",
     overview:
       "将棋は、9×9の盤で先手と後手が交互に駒を動かし、相手の玉を詰ませることを目指す2人用のボードゲームです。取った駒を持ち駒として使えるのが特徴です。TetraBoardではダウンロードや登録なしでブラウザから遊べ、CPUとひとりで練習することも、招待URLを送って友達とオンラインで対局することもできます。",
