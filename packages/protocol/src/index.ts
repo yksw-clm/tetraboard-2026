@@ -326,6 +326,7 @@ export * from "./matchmaking";
 
 export * from "./registrationAnalytics";
 export * from "./kpi";
+export * from "./dailyPuzzles";
 export * from "./supporter";
 
 export * from "./avatarFrames";

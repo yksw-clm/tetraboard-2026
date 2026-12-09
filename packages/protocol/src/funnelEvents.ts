@@ -136,7 +136,11 @@ export type FunnelEventInput =
       name: "tournament_cta_clicked";
       action: (typeof tournamentCtaActions)[number];
     })
-  | (TournamentEventFields & { name: "tournament_entered"; source: TournamentEntrySource });
+  | (TournamentEventFields & { name: "tournament_entered"; source: TournamentEntrySource })
+  | { name: "daily_puzzle_opened"; number: number; source: "share" | "direct" }
+  | { name: "daily_puzzle_started"; number: number; game: GameId }
+  | { name: "daily_puzzle_completed"; number: number; clearedCount: number }
+  | { name: "daily_puzzle_share_clicked"; number: number };
 
 /** KPI のテスト判定から外す、段階の計測だけのイベントです（サーバーで記録するものを含む）。 */
 export const funnelEventNames = [
@@ -153,6 +157,10 @@ export const funnelEventNames = [
   "tournament_cta_viewed",
   "tournament_cta_clicked",
   "tournament_entered",
+  "daily_puzzle_opened",
+  "daily_puzzle_started",
+  "daily_puzzle_completed",
+  "daily_puzzle_share_clicked",
 ] as const satisfies readonly string[];
 
 const funnelPath = "/funnel-events";

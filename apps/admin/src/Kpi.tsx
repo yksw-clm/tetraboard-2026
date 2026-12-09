@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import {
+  dailyPuzzleStockResponseSchema,
   kpiQuerySchema,
   kpiReportSchema,
   type EventKpi,
@@ -25,6 +26,33 @@ import {
 } from "./components/ui/table";
 
 const parseKpi = (body: unknown) => kpiReportSchema.parse(body);
+const parseDailyPuzzleStock = (body: unknown) => dailyPuzzleStockResponseSchema.parse(body);
+
+function DailyPuzzleStock() {
+  const { data, error, status, refresh } = useAdminData(
+    "/api/admin/daily-puzzles/stock",
+    parseDailyPuzzleStock,
+  );
+  if (error && status !== 401 && status !== 403)
+    return (
+      <div className="flex items-center gap-3 text-sm" role="alert">
+        <p>デイリーパズルの残り日数を取得できませんでした</p>
+        <Button variant="outline" onClick={refresh}>
+          再試行
+        </Button>
+      </div>
+    );
+  if (!data?.enabled) return null;
+  const lowStock = data.remainingDays < 7;
+  return (
+    <p
+      role={lowStock ? "alert" : undefined}
+      className={lowStock ? "rounded-lg bg-destructive/10 p-4 text-sm text-destructive" : "text-sm"}
+    >
+      デイリーパズルの残り {data.remainingDays} 日{data.lastDate && `（最後は ${data.lastDate}）`}
+    </p>
+  );
+}
 const presets = [
   [7, "直近 7 日"],
   [30, "直近 30 日"],
@@ -464,6 +492,7 @@ export function Kpi() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold tracking-tight">KPI</h1>
+      <DailyPuzzleStock />
       <p className="text-sm text-muted-foreground">
         訪問数・ページビュー・表示速度は Cloudflare のダッシュボードの Web Analytics で確認します。{" "}
         <a

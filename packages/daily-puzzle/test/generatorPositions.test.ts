@@ -13,7 +13,7 @@ import {
 import { analyzeFourGomoku, createFourGomokuSolution } from "../generator/fourGomoku";
 import { analyzeGomoku } from "../generator/gomoku";
 import { createVcfSearch, fivePoints } from "../generator/vcfSearch";
-import { placeStone } from "./samples";
+import { placeStone } from "../samples";
 
 function withStones<Color>(
   board: readonly (readonly (Color | null)[])[],

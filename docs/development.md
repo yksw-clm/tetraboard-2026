@@ -69,6 +69,22 @@ mise exec -- bun run --cwd apps/worker db:generate -- <名前>
 - 消した migration が行ったデータの変換のテストも、同じ PR で消しました。古い形のデータをアプリが扱えることのテストは、データを基準のスキーマへ直接入れる形で残しています。
 - D1 では外部キーを切れません。drizzle-kit が出す `PRAGMA foreign_keys=OFF` は効かないものとして、表を作り直す migration は手で直します。`ON DELETE CASCADE` で参照される表を DROP すると子の行も消えるので、子を外部キーのない一時表へ退避して先に DROP し、親を作り直してから戻します。`AUTOINCREMENT` の表は、削除済みの番号を含む採番の上限も引き継ぎます。例は `0061_board_reply_notifications.sql` と `notificationMigration.test.ts` です。
 
+## デイリーパズルの配信と補充
+
+仕様は [デイリーパズル](specs/daily-puzzle.md) にあります。API は `apps/worker/src/routes/dailyPuzzleRoutes.ts`、D1 の読み書きは `apps/worker/src/adapters/dailyPuzzle/`、日付の換算と連続日数の数え方は画面と共通の `packages/daily-puzzle/src/schedule.ts` です。`DAILY_PUZZLE_ENABLED` が `"true"` でない環境では、API は 404 を返し、管理画面に残りの日数を出しません。
+
+問題は `packages/daily-puzzle/puzzles/<ゲーム>.json` から次のスクリプトで D1 に入れます。今日（日本時間）を含めて `--days` 日分（既定 14）がそろうまで、最後の日付の翌日から埋めます。入れる問題はすべて `validatePuzzle` に通し、1 問でも通らなければ何も入れません。使った問題は D1 に残る識別キーで覚え、使い回しません。6 ゲームのどれかの問題が足りなくなったら、6 問そろう日まで入れて、足りないゲームを表示します。
+
+```sh
+mise exec -- bun run --cwd apps/worker daily-puzzle:stock -- --env development --dev-samples --dry-run
+```
+
+- `--env` は `local`、`development`、`production` です。`--dry-run` は入れる日と SQL を出すだけです。
+- 表が空のときだけ `--start-date YYYY-MM-DD` が必要で、その日が #1 になります。
+- `--dev-samples` は、問題ファイルのないゲームに `@tetraboard/daily-puzzle/samples` の見本を毎日使います。`production` とは一緒に使えません。TB-322/323 の問題ファイルが入ると、そのゲームでは見本を使わなくなります。
+- 最後の日付が昨日以前のとき（配信が止まっているとき）は、回数と日付の対応が崩れるため、スクリプトは止まります。どう再開するかは開発者が決めます。
+- 残りの日数は、管理画面の KPI の上か、D1 で `SELECT COUNT(DISTINCT date), MAX(date) FROM daily_puzzles WHERE date > date('now', '+9 hours')` で確かめます。
+
 ## 変更対象別の案内
 
 実装・テスト欄は代表的な入口です。対象別の部分実行コマンドは [変更対象別の確認](testing.md#変更対象別の確認) にまとめています。PR前の必須検証は上の共通手順に従います。

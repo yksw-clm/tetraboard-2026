@@ -54,11 +54,13 @@ const uniqueNames = new Set(
     .filter((name) => name !== undefined),
 );
 
-test("全 migration の 110 テーブルを適用します", () => {
+test("全 migration の 112 テーブルを適用します", () => {
   const tables = tableNames(migrated);
-  expect(tables).toHaveLength(110);
+  expect(tables).toHaveLength(112);
   expect(tables).toEqual(
     expect.arrayContaining([
+      "daily_puzzles",
+      "daily_puzzle_results",
       "payment_badge_history",
       "payment_badge_periods",
       "payment_badge_rollout",
@@ -66,6 +68,28 @@ test("全 migration の 110 テーブルを適用します", () => {
     ]),
   );
   expect(tableNames(defined)).toEqual(tables);
+});
+
+test("デイリーパズルの結果はアカウントの削除時に外部キーで削除される", () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec("PRAGMA foreign_keys = ON");
+    db.exec("CREATE TABLE user (id TEXT PRIMARY KEY)");
+    db.exec(migrationSql("0083_daily_puzzles.sql"));
+    db.exec("INSERT INTO user (id) VALUES ('owner'), ('other')");
+    db.exec(`INSERT INTO daily_puzzle_results VALUES
+      ('owner',1,'shogi','cleared',1,1), ('other',1,'shogi','gave_up',1,1)`);
+    expect(() =>
+      db.exec(`INSERT INTO daily_puzzle_results VALUES
+      ('missing',1,'shogi','cleared',1,1)`),
+    ).toThrow();
+    db.exec("DELETE FROM user WHERE id='owner'");
+    expect(db.query("SELECT account_id FROM daily_puzzle_results").all()).toEqual([
+      { account_id: "other" },
+    ]);
+  } finally {
+    db.close();
+  }
 });
 
 test("掲示板の投稿受付は migration の適用直後に停止しています", () => {

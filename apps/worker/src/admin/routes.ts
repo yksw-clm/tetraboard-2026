@@ -1,14 +1,21 @@
 import { Hono } from "hono";
 import { type StoredProfile } from "../adapters/account/auth";
 import { adminIdentity, type AdminEnv } from "./auth";
-import { adminUsersContract, kpiQuerySchema, kpiReportSchema } from "@tetraboard/protocol";
+import {
+  adminUsersContract,
+  dailyPuzzleStockResponseSchema,
+  kpiQuerySchema,
+  kpiReportSchema,
+} from "@tetraboard/protocol";
+import { readDailyPuzzleStock } from "../adapters/dailyPuzzle/dailyPuzzles";
 import { readKpi } from "../kpi/report";
 import { readAdminUsers } from "./users";
 import { avatarFramesHeader } from "@tetraboard/protocol";
 import { tryPublicAvatarFrames } from "../adapters/payments/supporterAvatarFrame";
 const usersPath = adminUsersContract.path.slice("/api".length);
+const dailyPuzzleStockPath = "/admin/daily-puzzles/stock";
 export const adminRoutes = new Hono<{ Bindings: AdminEnv; Variables: { admin: StoredProfile } }>();
-for (const path of ["/admin/session", "/admin/kpi", usersPath]) {
+for (const path of ["/admin/session", "/admin/kpi", usersPath, dailyPuzzleStockPath]) {
   adminRoutes.use(path, async (c, next) => {
     c.header("Cache-Control", "no-store");
     const result = await adminIdentity(c.req.raw, c.env);
@@ -29,6 +36,11 @@ adminRoutes.get("/admin/kpi", async (c) => {
   const query = kpiQuerySchema.safeParse(c.req.query());
   if (!query.success) return c.json({ message: "期間の指定が正しくありません（最大92日）。" }, 400);
   return c.json(kpiReportSchema.parse(await readKpi(c.env, query.data)));
+});
+adminRoutes.get(dailyPuzzleStockPath, async (c) => {
+  return c.json(
+    dailyPuzzleStockResponseSchema.parse(await readDailyPuzzleStock(c.env, Date.now())),
+  );
 });
 adminRoutes.get(usersPath, async (c) => {
   const query = adminUsersContract.query.safeParse(c.req.query());

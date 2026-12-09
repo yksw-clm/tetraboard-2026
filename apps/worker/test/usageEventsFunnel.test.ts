@@ -105,6 +105,14 @@ test.each([
     [],
     "44",
   ],
+  [{ name: "daily_puzzle_opened", number: 12, source: "share" }, ["share"], [], "12"],
+  [{ name: "daily_puzzle_opened", number: 12, source: "direct" }, ["direct"], [], "12"],
+  ...gameIds.map(
+    (game) => [{ name: "daily_puzzle_started", number: 12, game }, [], [], "12"] as const,
+  ),
+  [{ name: "daily_puzzle_completed", number: 12, clearedCount: 0 }, [], [0], "12"],
+  [{ name: "daily_puzzle_completed", number: 12, clearedCount: 6 }, [], [6], "12"],
+  [{ name: "daily_puzzle_share_clicked", number: 12 }, [], [], "12"],
   ...gameIds.map((game) => {
     const cpus = gameCapacity(game) - 1;
     return [
@@ -168,7 +176,15 @@ test.each([
     [
       {
         indexes: [body.name],
-        blobs: [body.name, "0", body.game ?? "", browserId, "", id, ...details],
+        blobs: [
+          body.name,
+          "0",
+          "game" in body ? (body.game ?? "") : "",
+          browserId,
+          "",
+          id,
+          ...details,
+        ],
         doubles,
       },
     ],
@@ -197,6 +213,20 @@ test.each([
   ["大会の表示にアカウントIDを追加", { ...tournamentView, accountId: "example" }],
   ["大会番号が文字列", { ...tournamentView, tournamentId: "42" }],
   ["大会番号が0", { ...tournamentView, tournamentId: 0 }],
+  ["デイリーパズルの回数が0", { name: "daily_puzzle_share_clicked", number: 0 }],
+  ["デイリーパズルの回数に小数を指定", { name: "daily_puzzle_share_clicked", number: 1.5 }],
+  [
+    "デイリーパズルに未知の入口を指定",
+    { name: "daily_puzzle_opened", number: 12, source: "lobby" },
+  ],
+  [
+    "デイリーパズルに未知のゲームを指定",
+    { name: "daily_puzzle_started", number: 12, game: "chess" },
+  ],
+  [
+    "デイリーパズルのクリア数が上限超過",
+    { name: "daily_puzzle_completed", number: 12, clearedCount: 7 },
+  ],
   [
     "開催前の大会に参加",
     {

@@ -7,7 +7,7 @@ import { createInitialState as createFourShogi } from "@tetraboard/four-shogi";
 import { applyAction as applyGomoku, createInitialState as createGomoku } from "@tetraboard/gomoku";
 import { createInitialState as createReversi } from "@tetraboard/reversi";
 import { createInitialState as createShogi } from "@tetraboard/shogi";
-import type { DailyPuzzle } from "../src";
+import type { DailyPuzzle } from "./src";
 
 function position(square: string) {
   return { x: square.charCodeAt(0) - 65, y: Number(square.slice(1)) - 1 };

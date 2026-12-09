@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dailyPuzzleNumberSchema } from "./dailyPuzzles";
 import { gameCapacity, gameCatalog } from "./games";
 import { gameIdSchema as game } from "./gameSchemas";
 import { roomModeSchema, type RoomError } from "./rooms";
@@ -114,6 +115,25 @@ export const funnelEventInputSchema = z.discriminatedUnion("name", [
     ...tournamentEventFields,
     name: z.literal("tournament_entered"),
     source: z.enum(tournamentEntrySources),
+  }),
+  z.strictObject({
+    name: z.literal("daily_puzzle_opened"),
+    number: dailyPuzzleNumberSchema,
+    source: z.enum(["share", "direct"]),
+  }),
+  z.strictObject({
+    name: z.literal("daily_puzzle_started"),
+    number: dailyPuzzleNumberSchema,
+    game,
+  }),
+  z.strictObject({
+    name: z.literal("daily_puzzle_completed"),
+    number: dailyPuzzleNumberSchema,
+    clearedCount: z.int().min(0).max(6),
+  }),
+  z.strictObject({
+    name: z.literal("daily_puzzle_share_clicked"),
+    number: dailyPuzzleNumberSchema,
   }),
 ]) satisfies z.ZodType<FunnelEventInput>;
 
