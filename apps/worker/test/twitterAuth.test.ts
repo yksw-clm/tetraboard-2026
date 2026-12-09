@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
+import { generateCodeChallenge } from "better-auth";
 import { afterEach, expect, test, vi } from "vitest";
 import { responseCookies } from "../src/adapters/account/authCookies";
-import { sealToken } from "../src/adapters/account/authTokens";
+import { unsealToken } from "../src/adapters/account/authTokens";
 import { processDeletions } from "../src/flows/accountPurge/processDeletions";
 import { guest } from "./guestAccountsFixtures";
 import {
@@ -20,12 +21,15 @@ import {
   beginNormal,
   callbackCookie,
   createOAuthProfile,
+  credentialOwner,
   expectLinkResult,
   issuedSession,
   linkPost,
+  listProviders,
   mockProviderHTTP,
   oauthReturn,
   ownSessionPath,
+  providerPath,
   registeredFixture,
 } from "./loginProviderFixtures";
 
@@ -37,6 +41,7 @@ function mockTwitterHTTP(fallback?: typeof fetch) {
   const { subject, token } = createOAuthProfile("twitter");
   const calls = { lookup: 0, exchange: 0, revoke: 0 };
   const outcome = { lookup: 200, revoke: 200 };
+  const exchanges: FormData[] = [];
   const basic = `Basic ${btoa(`${bindings.X_CLIENT_ID}:${bindings.X_CLIENT_SECRET}`)}`;
 
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -54,7 +59,9 @@ function mockTwitterHTTP(fallback?: typeof fetch) {
       calls.exchange++;
       expect(request.method).toBe("POST");
       expect(request.headers.get("Authorization") === basic).toBe(true);
-      expect((await request.formData()).get("code_verifier")).toBeTruthy();
+      const form = await request.formData();
+      expect(form.get("code_verifier")).toBeTruthy();
+      exchanges.push(form);
       return Response.json({
         access_token: token,
         token_type: "Bearer",
@@ -75,7 +82,7 @@ function mockTwitterHTTP(fallback?: typeof fetch) {
     if (fallback) return fallback(input, init);
     throw new Error("Unexpected X OAuth request");
   });
-  return { bindings, subject, token, calls, outcome };
+  return { bindings, subject, token, calls, outcome, exchanges };
 }
 
 function expectTwitterAuthorization(url: URL, callback: string) {
@@ -174,15 +181,18 @@ test("X の本人情報の取得に失敗したらログインへ戻る", async 
   expect(oauth.calls).toEqual({ exchange: 1, lookup: 1, revoke: 0 });
 });
 
-test("X の開始は ID と secret がそろう環境に限り、管理画面と追加連携では拒否する", async () => {
+test("X のログインと追加の開始には ID と secret の両方が必要で、管理画面では X を使えない", async () => {
   const oauth = mockTwitterHTTP();
+  const user = await registeredFixture("google");
   for (const missing of [{ X_CLIENT_ID: undefined }, { X_CLIENT_SECRET: undefined }]) {
-    const response = await authPost(signInPath, { provider: "twitter" }, "", {
-      ...oauth.bindings,
-      ...missing,
-    });
-    expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ message: "Xログインは準備中です。" });
+    const bindings = { ...oauth.bindings, ...missing };
+    for (const response of [
+      await authPost(signInPath, { provider: "twitter" }, "", bindings),
+      await linkPost({ provider: "twitter" }, user.cookie, bindings),
+    ]) {
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ message: "Xログインは準備中です。" });
+    }
   }
   const admin = await authPost(
     signInPath,
@@ -191,10 +201,113 @@ test("X の開始は ID と secret がそろう環境に限り、管理画面と
     oauth.bindings,
   );
   expect(admin.status).toBe(400);
-  const user = await registeredFixture("google");
-  expect((await linkPost({ provider: "twitter" }, user.cookie, oauth.bindings)).status).toBe(400);
   expect(oauth.calls).toEqual({ exchange: 0, lookup: 0, revoke: 0 });
 });
+
+test.each(["google", "discord"] as const)(
+  "%s から X を直接追加でき、メールなしで users/me を 1 回だけ呼ぶ",
+  async (source) => {
+    const oauth = mockTwitterHTTP();
+    const user = await registeredFixture(source);
+    const flow = await beginLink("twitter", user.cookie, oauth.bindings);
+    expectTwitterAuthorization(flow.url, `${providerPath}/callback/twitter`);
+    expect(oauth.calls).toEqual({ exchange: 0, lookup: 0, revoke: 0 });
+    expectLinkResult(
+      await oauthReturn(flow, { code: "fixture-code" }, oauth.bindings),
+      "linked",
+      flow,
+    );
+    expect(oauth.calls).toEqual({ exchange: 1, lookup: 1, revoke: 0 });
+    const exchange = oauth.exchanges[0];
+    expect(exchange.get("redirect_uri")).toBe(flow.url.searchParams.get("redirect_uri"));
+    expect(await generateCodeChallenge(String(exchange.get("code_verifier")))).toBe(
+      flow.url.searchParams.get("code_challenge"),
+    );
+    const credential = await env.APP_DB.prepare(
+      "SELECT userId,addedLoginProvider,accessToken FROM account WHERE providerId='twitter' AND accountId=?",
+    )
+      .bind(oauth.subject)
+      .first<{ userId: string; addedLoginProvider: number; accessToken: string }>();
+    expect(credential).toMatchObject({ userId: user.id, addedLoginProvider: 1 });
+    expect(await unsealToken(oauth.bindings, credential!.accessToken)).toBe(oauth.token);
+    expect(await (await listProviders(user.cookie, oauth.bindings)).json()).toMatchObject({
+      providers: source === "google" ? ["google", "twitter"] : ["twitter", "discord"],
+    });
+    const login = await beginNormal("twitter", undefined, oauth.bindings);
+    const response = await oauthReturn(login, { code: "fixture-code" }, oauth.bindings);
+    const session = await authRequest(
+      ownSessionPath,
+      { headers: { Cookie: issuedSession(response) } },
+      oauth.bindings,
+    );
+    expect(await session.json()).toMatchObject({ user: { username: user.username } });
+    expect(oauth.calls).toEqual({ exchange: 2, lookup: 2, revoke: 0 });
+  },
+);
+
+test("別のアカウントで使用中の X は追加せず、元の所有者を保つ", async () => {
+  const oauth = mockTwitterHTTP();
+  const owner = await twitterRegistration(oauth);
+  const other = await registeredFixture("google");
+  const flow = await beginLink("twitter", other.cookie, oauth.bindings);
+  expectLinkResult(
+    await oauthReturn(flow, { code: "fixture-code" }, oauth.bindings),
+    "in_use",
+    flow,
+  );
+  expect(await (await listProviders(other.cookie, oauth.bindings)).json()).toMatchObject({
+    providers: ["google"],
+  });
+  const storedOwner = await env.APP_DB.prepare(
+    "SELECT userId FROM account WHERE providerId='twitter' AND accountId=?",
+  )
+    .bind(oauth.subject)
+    .first<string>("userId");
+  expect(storedOwner).toBe(owner.id);
+  expect(oauth.calls).toEqual({ exchange: 2, lookup: 2, revoke: 0 });
+});
+
+test("X の追加は照合 Cookie と iss を確かめ、取消後に同じ state を使えない", async () => {
+  const oauth = mockTwitterHTTP();
+  const user = await registeredFixture("google");
+  const flow = await beginLink("twitter", user.cookie, oauth.bindings);
+  const finish = (query: Record<string, string>) => oauthReturn(flow, query, oauth.bindings);
+  expectLinkResult(
+    await oauthReturn({ ...flow, binding: "" }, { code: "fixture-code" }, oauth.bindings),
+    "restart",
+    null,
+  );
+  expectLinkResult(await finish({ code: "fixture-code", iss: "https://x.com" }), "restart", null);
+  expectLinkResult(await finish({ error: "access_denied" }), "cancelled", flow);
+  expectLinkResult(await finish({ code: "fixture-code" }), "restart", null);
+  expect(await (await listProviders(user.cookie, oauth.bindings)).json()).toMatchObject({
+    providers: ["google"],
+  });
+  expect(oauth.calls).toEqual({ exchange: 0, lookup: 0, revoke: 0 });
+});
+
+test.each(["google", "discord"] as const)(
+  "X で登録したアカウントが %s を追加するときは確認済みメールを求める",
+  async (target) => {
+    const oauth = await mockProviderHTTP();
+    const twitter = mockTwitterHTTP(vi.mocked(fetch).getMockImplementation());
+    const user = await registeredFixture("twitter");
+    const candidate = createOAuthProfile(target);
+    const options = { bindings: twitter.bindings };
+    for (const profile of [
+      { ...candidate, email: null },
+      { ...candidate, verified: false },
+    ]) {
+      const flow = await beginLink(target, user.cookie, twitter.bindings);
+      expectLinkResult(await oauth.callback(flow, profile, options), "unavailable", flow);
+      expect(await credentialOwner(candidate)).toBeNull();
+    }
+    const flow = await beginLink(target, user.cookie, twitter.bindings);
+    expectLinkResult(await oauth.callback(flow, candidate, options), "linked", flow);
+    expect(await credentialOwner(candidate)).toBe(user.id);
+    expect(twitter.calls).toEqual({ exchange: 0, lookup: 0, revoke: 0 });
+  },
+);
 
 test("X で登録した本人を X で再認証し、取り消しが成功するまで退会を保留する", async () => {
   const oauth = mockTwitterHTTP();
@@ -241,31 +354,25 @@ test("追加した X の資格が期限切れなら外部確認を省き、退�
     await discord.callback(await beginLink("google", user.cookie), google),
     "linked",
   );
-  const cookie = await authenticateDeletion(discord, user.profile, user.cookie);
   const oauth = mockTwitterHTTP(vi.mocked(fetch).getMockImplementation());
+  const link = await beginLink("twitter", user.cookie, oauth.bindings);
+  expectLinkResult(await oauthReturn(link, { code: "fixture-code" }, oauth.bindings), "linked");
   const expired = new Date(Date.now() - 1_000).toISOString();
-  await env.APP_DB.prepare(`INSERT INTO account(id,accountId,providerId,userId,accessToken,
-    accessTokenExpiresAt,addedLoginProvider,createdAt,updatedAt)
-    VALUES(?,?,'twitter',?,?,?,1,?,?)`)
-    .bind(
-      crypto.randomUUID(),
-      oauth.subject,
-      user.id,
-      await sealToken(env, oauth.token),
-      expired,
-      expired,
-      expired,
-    )
+  await env.APP_DB.prepare(
+    "UPDATE account SET accessTokenExpiresAt=? WHERE userId=? AND providerId='twitter'",
+  )
+    .bind(expired, user.id)
     .run();
+  const cookie = await authenticateDeletion(discord, user.profile, user.cookie);
   expect(await deletionConfirmation(cookie)).toMatchObject({
     verified: true,
     additionalProvider: "twitter",
   });
   const flow = await beginDeletionProviderReauth(cookie, "twitter", oauth.bindings);
   expectTwitterAuthorization(flow.url, "/api/account/login-providers/callback/twitter");
-  expect(oauth.calls.lookup).toBe(0);
-  expectDeletionProviderReturn(await oauthReturn(flow, { code: "fixture-code" }, oauth.bindings));
   expect(oauth.calls.lookup).toBe(1);
+  expectDeletionProviderReturn(await oauthReturn(flow, { code: "fixture-code" }, oauth.bindings));
+  expect(oauth.calls.lookup).toBe(2);
   expect(await deletionConfirmation(cookie)).toEqual({ verified: true, seated: false });
   const result = await submitDeletion(cookie, env.APP_DB, oauth.bindings);
   expect(result.response.status).toBe(202);
