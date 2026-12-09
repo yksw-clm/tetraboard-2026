@@ -56,6 +56,7 @@ export interface RoomGamePort<G extends GameId> {
     at: number,
     hostLeaving: boolean,
   ): RoomFor<G>;
+  finishPlaying?(room: PlayingFor<G>, at: number): FinishedProgress<G> | null;
   finish(
     result: FinishedProgress<G>,
     retainPlayers: (players: RoomFor<G>["players"], at: number) => RoomFor<G>["players"] | null,

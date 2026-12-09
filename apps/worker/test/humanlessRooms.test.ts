@@ -14,6 +14,7 @@ import {
 import { eliminateSide, getLegalActions } from "@tetraboard/four-shogi";
 import { eliminateColor } from "@tetraboard/four-reversi";
 import { ShogiStore } from "../src/adapters/room/games/four-shogi/store";
+import { readShogiMatchRecord } from "../src/adapters/record/shogiMatchStore";
 import { accountFixture, origin } from "./accountFixtures";
 
 type Game = "four-reversi" | "four-shogi";
@@ -147,6 +148,37 @@ async function notSaved(setup: Prepared) {
     ),
   ).toBe(0);
 }
+async function expectClosedOutcome(setup: Prepared, game: Game, reasons: string[]) {
+  if (game === "four-reversi") {
+    await notSaved(setup);
+    return;
+  }
+  await vi.waitFor(async () => {
+    const row = await env.APP_DB.prepare("SELECT record_json FROM matches WHERE id = ?")
+      .bind(setup.roundId)
+      .first<{ record_json: string }>();
+    expect(row).not.toBeNull();
+    const record = readShogiMatchRecord(row!.record_json);
+    expect(record.game.result.reason).toBe("no_humans");
+    expect(record.game.eliminations.map((entry) => entry.reason)).toEqual(reasons);
+  });
+}
+
+async function resignLastHuman(setup: Prepared, game: Game) {
+  send(setup.host, { type: "room.game.resign" });
+  await vi.waitFor(async () => {
+    const room = await setup.stub.getRoom();
+    if (game === "four-reversi") {
+      expect(room?.status).toBe("playing");
+      expect(room?.eliminations).toHaveLength(1);
+    } else {
+      if (!room || !isFourShogiRoom(room)) throw new Error("Expected four-player Shogi room");
+      expect(room?.status).toBe("waiting");
+      expect(room.lastRound?.game.result.reason).toBe("no_humans");
+    }
+  });
+}
+
 async function expire(setup: Prepared) {
   await runInDurableObject(setup.stub, async (_, state) => {
     const room = roomSchema.parse(state.storage.kv.get("room"));
@@ -160,13 +192,14 @@ async function expire(setup: Prepared) {
 }
 
 for (const game of ["four-reversi", "four-shogi"] as const) {
+  const handling = game === "four-shogi" ? "終局を保存" : "未決着を破棄";
   for (const account of [false, true]) {
-    test(`${game}: 最後の${account ? "ログイン者" : "ゲスト"}の退室で未決着を破棄し観戦接続も閉じる`, async () => {
+    test(`${game}: 最後の${account ? "ログイン者" : "ゲスト"}の退室で${handling}し観戦接続も閉じる`, async () => {
       const prepared = await setup(game, "singles", account);
       const observer = await connect(prepared.room.id);
       await leave(prepared.room.id, prepared.membership.token);
       await closed(prepared);
-      await notSaved(prepared);
+      await expectClosedOutcome(prepared, game, ["left"]);
       await vi.waitFor(() => expect(observer.readyState).toBe(WebSocket.CLOSED));
       expect(
         (
@@ -177,7 +210,7 @@ for (const game of ["four-reversi", "four-shogi"] as const) {
         ).status,
       ).toBe(404);
       await runInDurableObject(prepared.stub, (instance) => instance.alarm());
-      await notSaved(prepared);
+      await expectClosedOutcome(prepared, game, ["left"]);
       if (prepared.user)
         await vi.waitFor(async () =>
           expect(
@@ -208,17 +241,13 @@ for (const game of ["four-reversi", "four-shogi"] as const) {
     );
     await expire(prepared);
     await closed(prepared);
-    await notSaved(prepared);
+    await expectClosedOutcome(prepared, game, ["disconnected"]);
     await vi.waitFor(() => expect(observer.readyState).toBe(WebSocket.CLOSED));
   });
 
   test(`${game}: 投了後のゲストも在室と復帰待ちを維持し、期限切れで二重脱落せず閉鎖する`, async () => {
     const prepared = await setup(game);
-    send(prepared.host, { type: "room.game.resign" });
-    await vi.waitFor(async () =>
-      expect((await prepared.stub.getRoom())?.eliminations).toHaveLength(1),
-    );
-    expect((await prepared.stub.getRoom())?.status).toBe("playing");
+    await resignLastHuman(prepared, game);
     prepared.host.close();
     await vi.waitFor(async () =>
       expect((await prepared.stub.getRoom())!.players[0].reconnectDeadline).toBeGreaterThan(
@@ -227,18 +256,15 @@ for (const game of ["four-reversi", "four-shogi"] as const) {
     );
     await expire(prepared);
     await closed(prepared);
-    await notSaved(prepared);
+    await expectClosedOutcome(prepared, game, ["resigned"]);
   });
 
   test(`${game}: 投了後も在室する最後の参加者の明示退室で閉鎖する`, async () => {
     const prepared = await setup(game);
-    send(prepared.host, { type: "room.game.resign" });
-    await vi.waitFor(async () =>
-      expect((await prepared.stub.getRoom())?.eliminations).toHaveLength(1),
-    );
+    await resignLastHuman(prepared, game);
     await leave(prepared.room.id, prepared.membership.token);
     await closed(prepared);
-    await notSaved(prepared);
+    await expectClosedOutcome(prepared, game, ["resigned"]);
   });
 
   test(`${game}: 全員の復帰待ち中もCPUは進行し、在室資格を保持する`, async () => {
@@ -306,7 +332,7 @@ for (const game of ["four-reversi", "four-shogi"] as const) {
     );
   });
 
-  test(`${game}: 過去の人間不在状態は次のAlarmで破棄し、期限切れの閲覧資格では維持しない`, async () => {
+  test(`${game}: 過去の人間不在状態は次のAlarmで${handling}し、CPUの手番は進めない`, async () => {
     const prepared = await setup(game);
     await runInDurableObject(prepared.stub, async (_, state) => {
       state.storage.kv.put("departed:" + prepared.membership.playerId, true);
@@ -325,6 +351,16 @@ for (const game of ["four-reversi", "four-shogi"] as const) {
         const second = eliminateSide(first.state, room.players[1].side, "timeout");
         if (!second.ok || second.state.status !== "playing")
           throw new Error("Cannot prepare CPU survivors");
+        store.appendEvent(room.roundId, {
+          type: "eliminate",
+          side: room.players[0].side,
+          reason: "left",
+        });
+        store.appendEvent(room.roundId, {
+          type: "eliminate",
+          side: room.players[1].side,
+          reason: "timeout",
+        });
         room = roomSchema.parse({
           ...room,
           game: store.saveState(room.roundId, second.state),
@@ -361,6 +397,6 @@ for (const game of ["four-reversi", "four-shogi"] as const) {
     });
     await runDurableObjectAlarm(prepared.stub);
     await closed(prepared);
-    await notSaved(prepared);
+    await expectClosedOutcome(prepared, game, ["left", "timeout"]);
   });
 }

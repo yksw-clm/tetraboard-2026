@@ -8,7 +8,12 @@ import {
   type FourShogiEliminatedHands,
   type RoomSocketClientMessage,
 } from "@tetraboard/protocol";
-import { getActionAvailability, getCheckState, type FourShogiState } from "@tetraboard/four-shogi";
+import {
+  finishWithoutHumans,
+  getActionAvailability,
+  getCheckState,
+  type FourShogiState,
+} from "@tetraboard/four-shogi";
 import {
   fourShogiDefinition as definition,
   type FourShogiTypes,
@@ -20,7 +25,13 @@ import type { FourShogiRatingSource } from "@tetraboard/context-matchmaking";
 import { advanceShogiClock } from "../../shogiClock";
 import { isClockExpired } from "../../clock";
 import { shogiCpuJobKey, nextPublicUpdateAt } from "../progressHelpers";
-import type { ProgressDependencies, ProgressFor, PlayingFor, WaitingFor } from "../gameProgress";
+import type {
+  FinishedProgress,
+  ProgressDependencies,
+  ProgressFor,
+  PlayingFor,
+  WaitingFor,
+} from "../gameProgress";
 import {
   FourShogiCpu,
   fourShogiAiJobKey,
@@ -44,6 +55,7 @@ export class FourShogiProgress {
   readonly finalize;
   readonly waiting;
   private readonly command;
+  private readonly acceptState;
   private readonly acceptTransition;
   private readonly cpuProgress: FourShogiCpu;
   private shogiStore: ShogiStore | null = null;
@@ -104,6 +116,7 @@ export class FourShogiProgress {
     this.finalize = progress.finalize.bind(progress);
     this.waiting = progress.waiting.bind(progress);
     this.command = progress.command.bind(progress);
+    this.acceptState = progress.accept.bind(progress);
     this.acceptTransition = progress.acceptTransition.bind(progress);
   }
 
@@ -144,6 +157,25 @@ export class FourShogiProgress {
     turnEnded: boolean,
   ): Result {
     return this.acceptTransition(room, { state, event }, at, turnEnded);
+  }
+
+  finishPlaying(room: Playing, at: number): FinishedProgress<"four-shogi"> | null {
+    if (
+      room.game.mode !== "singles" ||
+      room.tournamentId !== undefined ||
+      room.players.some(
+        (player) =>
+          player.kind === "human" &&
+          !room.game.eliminations.some((entry) => entry.side === player.side),
+      )
+    )
+      return null;
+    // 棋譜には脱落が確定したイベントまでを残し、裁定は最終結果に記録します。
+    const state = finishWithoutHumans({ ...room.game, repetitions: {} });
+    const saved = this.store().saveState(room.roundId, state);
+    const result = this.acceptState(room, state, at, false, { saved });
+    if (result.kind !== "finished") throw new Error("Expected finished Shogi progress");
+    return result;
   }
 
   cpuDraw(room: Playing, now: number): Result {

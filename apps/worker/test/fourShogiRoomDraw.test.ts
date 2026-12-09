@@ -257,7 +257,7 @@ for (const humanSurviving of [true, false]) {
   test(
     humanSurviving
       ? "最後のCPUの同意で引き分けて待機に戻る"
-      : "脱落した人間が在室していてもCPUは新たな引分提案を行わない",
+      : "生存する人間がいない進行局を復元したらCPUが提案する前に終局する",
     async () => {
       const created = await create(true);
       const client = await connect(created.room.id, created.membership.token);
@@ -276,6 +276,11 @@ for (const humanSurviving of [true, false]) {
           if (!humanSurviving) {
             const result = eliminateSide({ ...core, turn: human.side }, human.side, "resigned");
             if (!result.ok) throw new Error("Could not eliminate human");
+            store.appendEvent(room.roundId, {
+              type: "eliminate",
+              side: human.side,
+              reason: "resigned",
+            });
             core = result.state;
           }
           const game: FourShogiState = {
@@ -298,16 +303,12 @@ for (const humanSurviving of [true, false]) {
           state.storage.kv.delete("shogi-cpu-job");
           await instance.alarm();
           const next = fourShogiRoomSchema.parse(state.storage.kv.get("room"));
-          if (humanSurviving) {
-            expect(next.status).toBe("waiting");
-            expect(next.lastRound?.game.result.reason).toBe("agreement");
-            expect(state.storage.kv.get("shogi-cpu-job")).toBeUndefined();
-          } else {
-            expect(next.status).toBe("playing");
-            expect(next.game?.drawProposals).toEqual([]);
-            expect(store.eventCount(room.roundId)).toBe(0);
-            expect(state.storage.kv.get("shogi-cpu-job")).toBeTruthy();
-          }
+          expect(next.status).toBe("waiting");
+          expect(next.lastRound?.game.result.reason).toBe(
+            humanSurviving ? "agreement" : "no_humans",
+          );
+          expect(store.eventCount(room.roundId)).toBe(1);
+          expect(state.storage.kv.get("shogi-cpu-job")).toBeUndefined();
           await state.storage.setAlarm(Date.now() + 60000);
         },
       );
