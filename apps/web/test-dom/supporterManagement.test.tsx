@@ -767,8 +767,9 @@ test.each([
     expect(intro.tabIndex).toBe(0);
     expect(
       [...intro.querySelectorAll("img")].map((image) => [image.getAttribute("src"), image.alt]),
-    ).toEqual([["/favicon.ico", ""]]);
-    expect(intro.textContent).toBe("TetraBoardPremium");
+    ).toEqual([["/assets/brand/tetraboard-mark.svg", ""]]);
+    expect(intro.querySelector(".brand-wordmark")?.getAttribute("aria-hidden")).toBe("true");
+    expect(intro.textContent).toBe("Premium");
     expect(intro.querySelector("a, button, input, select, textarea, [tabindex]")).toBeNull();
     if (action === "confirm") {
       act(() => intro.focus());
@@ -779,6 +780,20 @@ test.each([
   }
   if (action === "review")
     expect(view.querySelector('a[href="mailto:support@tetraboard.net"]')).not.toBeNull();
+});
+
+test("マイページのサポーターロゴは選んだゲームのテーマの中に出る", async () => {
+  const view = render(profilePage("/account"));
+  respondOffer("confirm");
+  await flush();
+  const wordmark = () => view.querySelector(`${introLinkSelector} .brand-wordmark-board.bg-brand`)!;
+  expect(wordmark().closest('[class*="game-theme-"]')).toBeNull();
+
+  press(view, "四人将棋");
+  expect(wordmark().closest(".game-theme-four-shogi")).not.toBeNull();
+
+  press(view, "五目並べ");
+  expect(wordmark().closest(".game-theme-gomoku")).not.toBeNull();
 });
 
 test("案内リンクの表示中もプロフィール編集とアカウント設定を使える", async () => {

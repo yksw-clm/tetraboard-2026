@@ -79,27 +79,31 @@ export function renderPublicLobby(
   boardSources: LobbyBoardSources,
 ): string {
   const body = renderToStaticMarkup(
-    <div
-      className={`app-theme lobby-background min-h-dvh text-ink ${appThemeClasses[gameThemes[game]]}`}
-    >
+    <div className="app-theme flex min-h-dvh flex-col text-ink">
       <InitialNavigation game={game} current="lobby" boardSrc={boardSources[game]} />
-      <main className="max-w-[1148px] mx-auto px-5 py-6 flex flex-col gap-5">
-        <div className="flex items-center gap-5">
-          <span className="grid size-16 shrink-0 place-items-center">
-            <LobbyBoardPreview game={game} src={boardSources[game]} compact className="!w-12" />
-          </span>
-          <h1 className="text-3xl font-bold">{gameCatalog[game].name}</h1>
-        </div>
-        <GameIntroduction game={game} />
-        <p role="status" data-startup-status>
-          対局画面を読み込んでいます…
-        </p>
-        <a data-startup-reload className="text-brand underline" href={gameCatalog[game].lobbyPath}>
-          再読み込み
-        </a>
-        <noscript>対局するにはJavaScriptを有効にしてください。</noscript>
-        <PublicLegalNavigation />
-      </main>
+      <div className={`lobby-background flex-1 text-ink ${appThemeClasses[gameThemes[game]]}`}>
+        <main className="max-w-[1148px] mx-auto px-5 py-6 flex flex-col gap-5">
+          <div className="flex items-center gap-5">
+            <span className="grid size-16 shrink-0 place-items-center">
+              <LobbyBoardPreview game={game} src={boardSources[game]} compact className="!w-12" />
+            </span>
+            <h1 className="text-3xl font-bold">{gameCatalog[game].name}</h1>
+          </div>
+          <GameIntroduction game={game} />
+          <p role="status" data-startup-status>
+            対局画面を読み込んでいます…
+          </p>
+          <a
+            data-startup-reload
+            className="text-brand underline"
+            href={gameCatalog[game].lobbyPath}
+          >
+            再読み込み
+          </a>
+          <noscript>対局するにはJavaScriptを有効にしてください。</noscript>
+          <PublicLegalNavigation />
+        </main>
+      </div>
     </div>,
   );
   const canonical = lobbyCanonical(game);
@@ -193,32 +197,34 @@ export function renderNotFound(template: string): string {
 
 export function renderGeneralLobby(template: string, boardSources: LobbyBoardSources): string {
   const body = renderToStaticMarkup(
-    <div className="app-theme lobby-background min-h-dvh text-ink">
+    <div className="app-theme flex min-h-dvh flex-col text-ink">
       <InitialNavigation current="home" boardSrc={boardSources[defaultGameId]} />
-      <main className="max-w-[1148px] mx-auto px-5 py-6 flex flex-col gap-5">
-        <h1>総合ロビー</h1>
-        <p>{generalLobbyMetadata.description}</p>
-        <section aria-labelledby="game-list-title">
-          <StaticRouter location="/">
-            <LobbyGameListHeading />
-          </StaticRouter>
-          <ul>
-            {gameIds.map((game) => (
-              <li key={game}>
-                <a href={gameCatalog[game].lobbyPath}>{gameCatalog[game].name}</a>
-              </li>
-            ))}
-          </ul>
-        </section>
-        <p role="status" data-startup-status>
-          ロビーを読み込んでいます…
-        </p>
-        <a data-startup-reload href="/">
-          再読み込み
-        </a>
-        <noscript>参加・観戦するにはJavaScriptを有効にしてください。</noscript>
-        <PublicLegalNavigation />
-      </main>
+      <div className="lobby-background flex-1">
+        <main className="max-w-[1148px] mx-auto px-5 py-6 flex flex-col gap-5">
+          <h1>総合ロビー</h1>
+          <p>{generalLobbyMetadata.description}</p>
+          <section aria-labelledby="game-list-title">
+            <StaticRouter location="/">
+              <LobbyGameListHeading />
+            </StaticRouter>
+            <ul>
+              {gameIds.map((game) => (
+                <li key={game}>
+                  <a href={gameCatalog[game].lobbyPath}>{gameCatalog[game].name}</a>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <p role="status" data-startup-status>
+            ロビーを読み込んでいます…
+          </p>
+          <a data-startup-reload href="/">
+            再読み込み
+          </a>
+          <noscript>参加・観戦するにはJavaScriptを有効にしてください。</noscript>
+          <PublicLegalNavigation />
+        </main>
+      </div>
     </div>,
   );
   const canonical = `${publicOrigin}/`;

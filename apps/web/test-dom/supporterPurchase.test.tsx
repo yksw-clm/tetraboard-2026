@@ -150,7 +150,12 @@ test.each([
   expect(reads()[0]!.init.cache).toBe("no-store");
   if (action === "closed") {
     expect(view.querySelector("h1")?.textContent).toBe(service);
-    expect(view.querySelector('main img[src="/favicon.ico"]')).not.toBeNull();
+    const main = view.querySelector("main")!;
+    expect(
+      main.querySelector('img[src="/assets/brand/tetraboard-mark.svg"][alt=""]'),
+    ).not.toBeNull();
+    expect(main.querySelector('img[src="/favicon.ico"]')).toBeNull();
+    expect(main.querySelector('.brand-wordmark[aria-hidden="true"]')).not.toBeNull();
     expect(view.querySelector("main")?.textContent).toContain("Premium");
     expect(view.querySelector("#supporter-current-benefits + p")?.textContent).toBe(
       "特典は今後も追加予定です。",

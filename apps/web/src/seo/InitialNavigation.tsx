@@ -2,6 +2,12 @@ import { defaultGameId, gameCatalog, type GameId } from "@tetraboard/protocol/ga
 import { LobbyBoardPreview } from "../features/lobby/LobbyBoardPreview";
 import { allBoardPath } from "../shared/siteNavigation";
 import { AppIcon } from "../shared/ui/AppIcon";
+import { HeaderBrand, headerBrandLinkClasses } from "../shared/ui/HeaderBrand";
+import {
+  appHeaderClasses,
+  appHeaderHeightClasses,
+  appHeaderWidthClasses,
+} from "../shared/ui/pageLayout";
 
 export function InitialNavigation({
   game = defaultGameId,
@@ -13,15 +19,13 @@ export function InitialNavigation({
   boardSrc?: string;
 }) {
   return (
-    <header className="border-b border-solid border-line bg-[#f9fbfa]">
-      <div className="mx-auto flex max-w-[1148px] flex-wrap items-center gap-5 px-5 py-3">
-        <a
-          href="/"
-          className="inline-flex items-center gap-3 text-2xl font-bold text-ink no-underline"
-        >
-          <img src="/favicon.ico" width="32" height="32" alt="" />
-          TetraBoard
-        </a>
+    <header className={appHeaderClasses}>
+      <div className={`${appHeaderWidthClasses} flex flex-wrap items-center gap-x-5`}>
+        <div className={`${appHeaderHeightClasses} flex items-center`}>
+          <a href="/" aria-label="TetraBoard" className={headerBrandLinkClasses}>
+            <HeaderBrand />
+          </a>
+        </div>
         <nav
           aria-label="メインナビゲーション"
           className="flex items-center gap-5 text-sm font-bold"

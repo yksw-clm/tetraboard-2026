@@ -402,9 +402,9 @@ test.each([
     expect(banner.textContent).not.toContain("4人の遊びを、もっと気軽に。");
     expect(banner.querySelector('a[href="/login"]')?.textContent).toBe("登録・ログイン");
 
-    const logo = banner.querySelector('a[aria-label="総合ロビーへ"] .text-brand')!;
+    const logo = banner.querySelector('a[aria-label="総合ロビーへ"] .brand-wordmark-board')!;
     const themeSelector = `.${appThemeClasses["four-shogi"]}`;
-    expect(logo.textContent).toBe("Board");
+    expect(logo.classList.contains("bg-brand")).toBe(true);
     expect(logo.closest(themeSelector)).toBeNull();
     expect(view.querySelector("main")!.parentElement!.closest(themeSelector)).not.toBeNull();
   },

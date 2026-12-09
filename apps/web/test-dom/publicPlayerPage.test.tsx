@@ -763,7 +763,10 @@ test("ゲームを切り替えてもヘッダーロゴは標準テーマで、�
   const { view } = open();
   session().respond({ user: null });
   await flush();
-  const logo = view.querySelector('header a[aria-label="TetraBoard ロビー"] .text-brand')!;
+  const logo = view.querySelector(
+    'header a[aria-label="TetraBoard ロビー"] .brand-wordmark-board',
+  )!;
+  expect(logo.classList.contains("bg-brand")).toBe(true);
   const main = view.querySelector("main")!;
   const gameTheme = '[class*="game-theme-"]';
   expect(logo.closest(gameTheme)?.className).toBeUndefined();

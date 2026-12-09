@@ -5,7 +5,8 @@ import { useId, type MouseEventHandler, type ReactNode } from "react";
 import { Link } from "react-router";
 import { cn } from "@heroui/react";
 import { getTournamentSettings } from "@tetraboard/protocol";
-import { appPageWidthClasses } from "./pageLayout";
+import { appHeaderClasses, appHeaderHeightClasses, appHeaderWidthClasses } from "./pageLayout";
+import { HeaderBrand, headerBrandLinkClasses } from "./HeaderBrand";
 import { AppNavigation, type AppNavigationHandler } from "./AppNavigation";
 import { BrowserSettingsButton } from "./BrowserSettings";
 import { appThemeClasses, gameThemes, type AppTheme } from "./appTheme";
@@ -35,31 +36,22 @@ export function AppHeader({
   const active = tournaments[0];
   return (
     <>
-      <header className="border-0 border-b border-solid border-line bg-[#f9fbfac9]">
+      <header className={appHeaderClasses}>
         <div
           className={cn(
-            appPageWidthClasses,
-            "[@media(max-width:374px)]:px-4 flex min-h-[68px] items-center justify-between gap-5 [@media(max-width:1023px)]:gap-3 [@media(max-width:767px)]:gap-2 [@media(max-width:767px)]:min-h-[60px]",
+            appHeaderWidthClasses,
+            appHeaderHeightClasses,
+            "flex items-center justify-between gap-5 [@media(max-width:1023px)]:gap-3 [@media(max-width:767px)]:gap-2",
           )}
         >
           <Link
-            className="inline-flex shrink-0 items-center gap-3 text-[25px] font-[750] tracking-[-0.9px] text-ink no-underline [@media(max-width:1023px)]:gap-2 [@media(max-width:1023px)]:text-[19px]"
+            className={headerBrandLinkClasses}
             to={homeTo}
             aria-label={homeLabel}
             aria-describedby={isSupporter ? premiumId : undefined}
             onClick={onLogoClick}
           >
-            <span className="grid size-8 place-items-center">
-              <img
-                className="block [@media(max-width:1023px)]:size-[26px]"
-                src="/favicon.ico"
-                width="28"
-                height="28"
-                alt=""
-              />
-            </span>
-            <span className="relative">
-              Tetra<span className="text-brand">Board</span>
+            <HeaderBrand>
               {isSupporter && (
                 <span
                   id={premiumId}
@@ -68,7 +60,7 @@ export function AppHeader({
                   Premium
                 </span>
               )}
-            </span>
+            </HeaderBrand>
           </Link>
           <AppNavigation onNavigate={onNavigate} />
           <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-4 [@media(max-width:1023px)]:gap-2">
