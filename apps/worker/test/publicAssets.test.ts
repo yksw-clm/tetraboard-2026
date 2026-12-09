@@ -197,10 +197,6 @@ test("既知SPA画面はnoindexで配信し、未知画面と欠落資産は本�
     "/account",
     "/account/setup",
     "/account/settings",
-    "/account/supporter",
-    "/account/supporter/",
-    "/supporter",
-    "/supporter/",
     "/account/matches/example",
     "/matches/example",
     "/players/10000000-0000-4000-8000-000000000001?game=four-shogi&mode=doubles",
@@ -229,6 +225,12 @@ test("既知SPA画面はnoindexで配信し、未知画面と欠落資産は本�
     expect(conditional.headers.get("X-Robots-Tag")).toBe("noindex, follow");
   }
   for (const path of [
+    // Premium の凍結中（ADR 0025）は閉じる。
+    "/account/supporter",
+    "/account/supporter/",
+    "/supporter",
+    "/supporter/",
+    "/commerce-disclosure",
     "/404.html",
     "/unknown",
     "/updates/feedback/unknown",

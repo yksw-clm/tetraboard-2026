@@ -560,7 +560,6 @@ test("初期HTMLのJSON-LDは初回表示で残り、ルームへ移動すると
 test.each([
   ["/terms", "利用規約 | TetraBoard"],
   ["/privacy", "プライバシーポリシー | TetraBoard"],
-  ["/commerce-disclosure", "特定商取引法に基づく表記 | TetraBoard"],
 ])("%sの初期表示と再読み込みで文書名を含むタイトルを維持する", (path, title) => {
   const previousHead = document.head.innerHTML;
   try {

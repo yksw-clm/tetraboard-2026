@@ -356,13 +356,10 @@ test("旧 offer は従来の条件と現在の特典紹介を表示し、申込�
   expect(view.textContent).toContain("従来形式の条件");
 });
 
-test("申込みと契約管理のタブにはサービス名を表示し、どちらも検索対象外にする", () => {
-  for (const [path, title] of [
-    ["/supporter", service],
-    ["/account/supporter/", `${service}の契約管理`],
-  ] as const) {
+test("Premium の凍結中は申込みと契約管理のタブにサービス名を出さず、検索対象外にする", () => {
+  for (const path of ["/supporter", "/account/supporter/"]) {
     updatePageMetadata(path);
-    expect(document.title).toBe(title);
+    expect(document.title).toBe("TetraBoard");
     expect(document.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
       "noindex,follow",
     );

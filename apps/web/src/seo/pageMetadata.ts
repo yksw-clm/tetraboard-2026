@@ -1,6 +1,10 @@
 import { boardPostPath } from "@tetraboard/protocol/board-presentation";
 import { fourShogiRulesPath, type GameId } from "@tetraboard/protocol/games";
-import { publicPlayerPagePathPattern, supporterServiceName } from "@tetraboard/protocol";
+import {
+  publicPlayerPagePathPattern,
+  supporterPagesPublished,
+  supporterServiceName,
+} from "@tetraboard/protocol";
 import type { DataRouter } from "react-router";
 import type { RoomLoaderData } from "../features/room/roomLoader";
 import type { MatchReplayData } from "../features/room/matchReplayLoader";
@@ -150,8 +154,9 @@ export function updatePageMetadata(
     (path === "/" ? generalLobbyMetadata : game ? lobbyMetadata[game] : null);
   const legalPage = findPublicLegalPage(path);
   const isPlayer = publicPlayerPagePathPattern.test(currentPath);
-  const supporterTitle =
-    currentPath === "/supporter"
+  const supporterTitle = !supporterPagesPublished
+    ? undefined
+    : currentPath === "/supporter"
       ? supporterServiceName
       : currentPath === "/account/supporter"
         ? `${supporterServiceName}の契約管理`

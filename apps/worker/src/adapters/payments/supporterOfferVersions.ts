@@ -1,6 +1,4 @@
 import { supporterServiceName, type SupporterOffer } from "@tetraboard/protocol";
-import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
-import { legalDocuments } from "@tetraboard/protocol/privacy";
 import { supporterSaleTerms20261211 as sale } from "@tetraboard/protocol/supporter-sale-terms";
 import { paymentConfig } from "./config";
 import type { SupporterEnvironment } from "./supporterAccess";
@@ -17,13 +15,21 @@ export type CheckoutOfferVersion = {
   transfer: { decision: "required"; version: string; text: string } | { decision: "not_required" };
 };
 
-export const supporterDocumentLinks = publicLegalPages.map(({ kind, path, label }) => ({
+// Premium の凍結中（ADR 0025）は3文書のうち特定商取引法に基づく表記を公開しない。
+// 提示版が参照する文書は、凍結前の3文書（2026-12-11版）で固定しておく。
+export const supporterLegalPages = [
+  { path: "/terms", label: "利用規約" },
+  { path: "/privacy", label: "プライバシーポリシー" },
+  { path: "/commerce-disclosure", label: "特定商取引法に基づく表記" },
+] as const;
+
+export const supporterDocumentLinks = supporterLegalPages.map(({ path, label }) => ({
   path,
   label,
-  version: legalDocuments[kind].version,
+  version: "2026-12-11",
 }));
 
-const sandboxDocumentLinks = publicLegalPages.map(({ path, label }) => ({
+const sandboxDocumentLinks = supporterLegalPages.map(({ path, label }) => ({
   path,
   label,
   version: "2026-12-03",
@@ -98,10 +104,10 @@ const sandboxPremiumOffer: CheckoutOfferVersion = {
   version: "sandbox-2026-12-06-v3",
   service: sandboxPremiumService,
   // この提示版が参照する3文書の版を固定する。
-  documents: publicLegalPages.map(({ kind, path, label }) => ({
+  documents: supporterLegalPages.map(({ path, label }) => ({
     path,
     label,
-    version: kind === "privacy" ? "2026-12-06-r2" : "2026-12-06",
+    version: path === "/privacy" ? "2026-12-06-r2" : "2026-12-06",
   })),
   terms: sandboxBadgeOffer.terms.replace(sandboxBadgeOffer.service, sandboxPremiumService),
   summary: sandboxBadgeOffer.summary.map(({ label, value }) => ({
@@ -122,7 +128,7 @@ const liveOffer: CheckoutOfferVersion = {
   channel: "live",
   version: "live-2026-12-11-v1",
   service: supporterServiceName,
-  documents: publicLegalPages.map(({ path, label }) => ({ path, label, version: "2026-12-11" })),
+  documents: supporterDocumentLinks,
   transfer: {
     decision: "required",
     version: "stripe-2026-12-11-v1",

@@ -63,7 +63,7 @@ export function AccountPageShell({
             </>
           )}
           {children}
-          <PrivacyLinks includeCommerce />
+          <PrivacyLinks />
           {!profileLayout && (
             <div className={loginLayout ? "text-center" : undefined}>
               <AppButtonLink to={lobbyPath} appearance="quiet">

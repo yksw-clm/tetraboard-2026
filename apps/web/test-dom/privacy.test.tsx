@@ -100,9 +100,9 @@ test("全6ゲーム・ゲストと登録者の参加ダイアログで公開説�
 test.each([
   { status: "未認証", user: null },
   { status: "初回設定前", user: { ...profile, profileCompleted: false } },
-])("$status で3つの法的ページを開き、全文と連絡先を読める", async ({ user }) => {
+])("$status で2つの法的ページを開き、全文と連絡先を読める", async ({ user }) => {
   const { router: appRouter } = await import("../src/app/router");
-  const initialPath = "/commerce-disclosure";
+  const initialPath = "/terms";
   const router = createMemoryRouter(appRouter.routes, { initialEntries: [initialPath] });
   try {
     await router.navigate(initialPath);
@@ -110,7 +110,7 @@ test.each([
     requests.find((request) => request.url === "/api/account/session")!.respond({ user });
     await flush();
     expect(router.state.location.pathname).toBe(initialPath);
-    expect(view.querySelector("h1")?.textContent).toBe("特定商取引法に基づく表記");
+    expect(view.querySelector("h1")?.textContent).toBe("利用規約");
 
     for (const { kind, path, label } of publicLegalPages) {
       await act(async () => router.navigate(path));

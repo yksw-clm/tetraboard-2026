@@ -71,7 +71,8 @@ test.each(publicLegalPages)(
     expect(html).toContain(`<title>${title} | TetraBoard</title>`);
     const signature = legalDocumentSignature(kind);
     expect(html).toContain(`<h1>${title}</h1><p>${signature}</p>`);
-    expect(html).toContain("TetraBoard プレミアムサポーター");
+    expect(html).not.toContain("サポーター");
+    expect(html).not.toContain("/commerce-disclosure");
     expect(html.match(/<section>.*?<\/section>/g)).toEqual(
       sections.map(
         ([heading, body, link]) =>
@@ -84,12 +85,6 @@ test.each(publicLegalPages)(
       '<p><a href="mailto:support@tetraboard.net">support@tetraboard.net</a></p><nav>',
     );
     expect(html).not.toContain(visitMetaTag);
-    if (kind === "commerce") {
-      const encodedSubject = html.match(
-        /href="mailto:support@tetraboard\.net\?subject=((?:%[0-9A-F]{2})+)"/,
-      )?.[1];
-      expect(decodeURIComponent(encodedSubject ?? "")).toBe("特定商取引法に基づく表記の開示請求");
-    }
     const head = await assets.fetch(path, { method: "HEAD" });
     expect(head.status).toBe(200);
     expect([...head.headers]).toEqual([...response.headers]);
@@ -149,7 +144,6 @@ test("登録者の版別同意は本人とOriginを確認し、再確認まで�
   ).toBe(400);
   for (const consent of [
     { version: "2026-11-26", accepted: false },
-    { version: legalDocuments.terms.revisedOn, accepted: true },
     { version: legalDocuments.privacy.version, accepted: true },
   ]) {
     const response = await request("/account/legal", {

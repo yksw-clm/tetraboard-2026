@@ -148,9 +148,9 @@ test("公開大会の全件を状態別に配信し、既存の7 URLと大会を
   expect(body).toContain('<meta name="robots" content="index,follow">');
   expect(body).toContain('<div id="root" data-public-lobby="tournaments">');
   expect(body).toContain("<h1>大会一覧</h1>");
-  expect(body.match(/<nav aria-label="規約とプライバシー">[\s\S]*?<\/nav>/)?.[0]).toContain(
-    '<a href="/commerce-disclosure">特定商取引法に基づく表記</a>',
-  );
+  const legalNav = body.match(/<nav aria-label="規約とプライバシー">[\s\S]*?<\/nav>/)?.[0];
+  expect(legalNav).toContain('<a href="/privacy">プライバシーポリシー</a>');
+  expect(legalNav).not.toContain("/commerce-disclosure");
   expect(body).toMatch(
     /<h2>開催中<\/h2>[\s\S]*開催中の大会[\s\S]*結果待ちの大会[\s\S]*<h2>次回の大会<\/h2>[\s\S]*次回の大会の名前[\s\S]*<h2>過去の大会<\/h2>/,
   );
