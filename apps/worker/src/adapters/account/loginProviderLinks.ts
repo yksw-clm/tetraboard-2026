@@ -8,6 +8,7 @@ import {
   type LoginProviderLinkResult,
 } from "@tetraboard/context-account";
 import { accountNotDeletedSql } from "../../db/deletionGuard";
+import { oauthCredentialProvidersSql } from "../../db/oauthCredentialProviders";
 import { oauthDatabaseNow, providerAuthorizationLifetimeMs } from "./providerAuthorizationClock";
 import {
   providerAuthorizationOrderSql,
@@ -71,7 +72,7 @@ export class D1LoginProviderLinks {
   async readProviders(userId: string) {
     const { results } = await this.db
       .prepare(`SELECT id, providerId, accountId, addedLoginProvider FROM account WHERE userId=?
-        AND providerId IN ('google','discord')`)
+        AND providerId IN (${oauthCredentialProvidersSql})`)
       .bind(userId)
       .all<SourceCredential & { addedLoginProvider: number }>();
     const source = results.filter((row) => row.addedLoginProvider === 0);
@@ -192,7 +193,7 @@ export class D1LoginProviderLinks {
           id,accountId,providerId,userId,accessToken,accessTokenExpiresAt,scope,createdAt,updatedAt,addedLoginProvider,oauth_write_started_at_ms)
         SELECT ?6,?7,?5,?1,?8,?9,?10,?11,?11,1,started_at_ms FROM login_provider_links WHERE ${active} AND ${newProviderAuthorizationSql("?5", "?12", started, this.databaseId)}
         ON CONFLICT(providerId,accountId) DO NOTHING
-        ON CONFLICT(userId,providerId) WHERE "providerId" = 'google' OR "providerId" = 'discord' DO NOTHING RETURNING id`)
+        ON CONFLICT(userId,providerId) WHERE "providerId" IN (${oauthCredentialProvidersSql}) DO NOTHING RETURNING id`)
         .bind(
           flow.user_id,
           flow.session_id,

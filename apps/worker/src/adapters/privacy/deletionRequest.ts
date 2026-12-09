@@ -15,6 +15,7 @@ import {
   type DeletionBatch,
   type DeletionScope,
 } from "../../db/deletionGuard";
+import { oauthCredentialProvidersSql } from "../../db/oauthCredentialProviders";
 
 export type CheckedDeletion = {
   proof: DeletionVerification;
@@ -22,7 +23,7 @@ export type CheckedDeletion = {
   strict: boolean;
 };
 
-const supportedProviders = "providerId IN ('google','discord')";
+const supportedProviders = `providerId IN (${oauthCredentialProvidersSql})`;
 const canInsertDeletion = `u.id=?1 AND NOT EXISTS(SELECT 1 FROM account_room_seats s WHERE s.account_id=u.id)
   AND NOT EXISTS(SELECT 1 FROM deleted_accounts d WHERE d.id=u.id)`;
 

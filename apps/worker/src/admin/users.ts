@@ -6,6 +6,7 @@ import {
   type AdminUsersQuery,
 } from "@tetraboard/protocol";
 import { accountAvatarUrl, validPublicProfileInput } from "../adapters/account/profilePolicy";
+import { oauthCredentialProvidersSql } from "../db/oauthCredentialProviders";
 import {
   adminAccountTimestampColumns,
   adminAccountVisibleSql,
@@ -24,8 +25,7 @@ type AdminUserRow = AdminAccountTimestamps & {
   isAnonymous: number | null;
 };
 
-const linkedProviderLookup =
-  "SELECT 1 FROM account a WHERE a.userId=u.id AND a.providerId IN ('google','discord')";
+const linkedProviderLookup = `SELECT 1 FROM account a WHERE a.userId=u.id AND a.providerId IN (${oauthCredentialProvidersSql})`;
 
 function adminUsersPageSql(linked: boolean, continuing: boolean) {
   const createdAtMs = accountCreatedAtMsSql("u.createdAt");

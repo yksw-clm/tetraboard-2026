@@ -6,6 +6,7 @@ import { sessionExpiryMsSql } from "../account/sessionExpiry";
 import { newOAuthWritesOpen } from "../account/oauthWriteBoundary";
 import { oauthDatabaseNow } from "../account/providerAuthorizationClock";
 import { accountNotDeletedSql } from "../../db/deletionGuard";
+import { oauthCredentialProvidersSql } from "../../db/oauthCredentialProviders";
 import { createPaymentCorrelator } from "./correlator";
 import { paymentConfig, type PaymentConfig } from "./config";
 import { createStripeClient, paymentCorrelatorMetadataKey } from "./stripe";
@@ -40,7 +41,7 @@ export const registeredSupporterSql = (accountId: string) =>
   `EXISTS(SELECT 1 FROM user u WHERE u.id=${accountId} AND COALESCE(u.isAnonymous,0)=0
     AND u.profileCompleted=1)
   AND EXISTS(SELECT 1 FROM account a WHERE a.userId=${accountId}
-    AND a.providerId IN ('google','discord') AND a.accountId<>'')
+    AND a.providerId IN (${oauthCredentialProvidersSql}) AND a.accountId<>'')
   AND ${accountNotDeletedSql(accountId)}`;
 
 export const supporterSessionSql = (accountId: string, sessionId: string) =>

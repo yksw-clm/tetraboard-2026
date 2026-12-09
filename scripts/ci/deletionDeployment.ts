@@ -1,6 +1,7 @@
 import { configuredDatabase, deploymentEnvironment } from "./oauthBoundaryConfig";
 import { fileURLToPath } from "node:url";
 import { providerAuthorizationLifetimeMs } from "../../apps/worker/src/adapters/account/providerAuthorizationClock";
+import { oauthCredentialProvidersSql } from "../../apps/worker/src/db/oauthCredentialProviders";
 
 type Row = Record<string, unknown>;
 type Query = (sql: string) => Promise<Row>;
@@ -60,7 +61,7 @@ export async function deletionDeploymentCounts(
       throw new Error("Database is not ready for deployment");
   }
 
-  const missingSubject = `p.provider IS NULL OR p.provider NOT IN ('google','discord') OR (
+  const missingSubject = `p.provider IS NULL OR p.provider NOT IN (${oauthCredentialProvidersSql}) OR (
     (SELECT COUNT(*) FROM account a WHERE a.userId=p.account_id
       AND a.providerId=p.provider AND a.accountId<>'')<>1
     ${holds ? "AND (SELECT COUNT(*) FROM deletion_provider_holds h WHERE h.account_id=p.account_id AND h.provider=p.provider)<>1" : ""}

@@ -1,4 +1,5 @@
 import type { LoginProvider } from "@tetraboard/context-account";
+import { oauthCredentialProvidersSql } from "../../db/oauthCredentialProviders";
 import type { AuthEnv } from "../account/auth";
 import { unsealToken } from "../account/authTokens";
 import { sessionExpiryMsSql } from "../account/sessionExpiry";
@@ -21,7 +22,7 @@ export async function checkDeletionCredentials(env: AuthEnv, proof: DeletionVeri
   const { results: credentials } = await env.APP_DB.prepare(`SELECT id,providerId AS provider,
     accountId AS subject,addedLoginProvider AS added,accessToken AS token,
     accessTokenExpiresAt AS expires,${sessionExpiryMsSql("accessTokenExpiresAt")} AS expiresMs
-    FROM account WHERE userId=? AND providerId IN ('google','discord')`)
+    FROM account WHERE userId=? AND providerId IN (${oauthCredentialProvidersSql})`)
     .bind(proof.accountId)
     .all<DeletionCredential>();
   const added = credentials.find((item) => item.added === 1);

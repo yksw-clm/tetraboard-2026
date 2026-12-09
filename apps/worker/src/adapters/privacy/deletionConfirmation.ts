@@ -6,6 +6,7 @@ import {
   type DeletionReauthenticationStore,
 } from "@tetraboard/context-privacy";
 import { digest } from "../../crypto";
+import { oauthCredentialProvidersSql } from "../../db/oauthCredentialProviders";
 
 export class D1DeletionConfirmation
   implements DeletionChallengeStarter, DeletionReauthenticationStore
@@ -33,7 +34,7 @@ export class D1DeletionConfirmation
   async readProvider(accountId: string) {
     const { results } = await this.db
       .prepare(
-        "SELECT providerId FROM account WHERE userId=? AND providerId IN ('google','discord') AND addedLoginProvider=0 LIMIT 2",
+        `SELECT providerId FROM account WHERE userId=? AND providerId IN (${oauthCredentialProvidersSql}) AND addedLoginProvider=0 LIMIT 2`,
       )
       .bind(accountId)
       .all<{ providerId: DeletionProvider }>();

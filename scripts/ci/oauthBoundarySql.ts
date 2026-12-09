@@ -2,6 +2,7 @@ import {
   oauthDatabaseNow as dbNow,
   providerAuthorizationLifetimeMs as lifetime,
 } from "../../apps/worker/src/adapters/account/providerAuthorizationClock";
+import { oauthCredentialProvidersSql } from "../../apps/worker/src/db/oauthCredentialProviders";
 
 const activeClaims = `EXISTS(SELECT 1 FROM deletion_revocations WHERE revocation_claim_until_ms>${dbNow})
   OR EXISTS(SELECT 1 FROM deleted_accounts WHERE revocation_claim_until_ms>${dbNow})`;
@@ -10,7 +11,7 @@ const pending = `SELECT account_id,provider FROM deletion_revocations
   UNION ALL SELECT id,provider FROM deleted_accounts WHERE revocation_token IS NOT NULL`;
 
 const unidentified = `EXISTS(SELECT 1 FROM (${pending}) p WHERE
-  p.provider IS NULL OR p.provider NOT IN ('google','discord') OR
+  p.provider IS NULL OR p.provider NOT IN (${oauthCredentialProvidersSql}) OR
   (NOT EXISTS(SELECT 1 FROM deletion_provider_holds h WHERE h.account_id=p.account_id AND h.provider=p.provider)
     AND NOT EXISTS(SELECT 1 FROM account a WHERE a.userId=p.account_id AND a.providerId=p.provider AND a.accountId<>'')))`;
 
