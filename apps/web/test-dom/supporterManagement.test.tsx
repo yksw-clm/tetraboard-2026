@@ -28,6 +28,7 @@ const ready = {
   viewerRef,
   state: "ready",
   paidThrough: "2026-12-31T23:00:00Z",
+  nextRenewalAt: "2027-01-31T23:00:00Z",
   acceptedAt: null,
   stripeConfirmedAt: null,
   membership: { active: true, until: "2027-01-01T23:00:00Z" },
@@ -37,6 +38,7 @@ const ready = {
 const pending = {
   ...ready,
   state: "pending",
+  nextRenewalAt: undefined,
   acceptedAt: pendingDate,
   confirmationToken: "retry-a",
 } satisfies SupporterManagement;
@@ -79,12 +81,14 @@ test("確認を開くまで送信せず、通信失敗では成功表示をせ�
   reads()[0]!.respond(ready);
   await flush();
   expect(view.textContent).toContain("支払い済み期限");
+  expect(view.textContent).toContain("次の更新日時 2027年2月1日 8:00:00（日本時間）");
   expect(view.textContent).toContain("日割り返金はありません");
   expect(posts()).toHaveLength(0);
   press(view, "解約内容を確認");
   expect(view.textContent).toContain(
     "TetraBoard プレミアムサポーターの契約の期間末解約を申し込みます。",
   );
+  expect(view.textContent).toContain("次の更新日時より前にサイトで解約を受け付けた場合");
   expect(posts()).toHaveLength(0);
   press(view, "解約を申し込む");
   expect(JSON.parse(String(posts()[0]!.init.body))).toEqual({

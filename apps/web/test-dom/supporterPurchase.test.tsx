@@ -332,6 +332,9 @@ test("条件と実在する特典を表示し、各段階で3文書を新しい�
   }
   documents();
   press(view, "申込内容を確認する");
+  expect(view.querySelector('[aria-labelledby="supporter-offer-benefits"]')?.textContent).toContain(
+    "版に含まれる特典",
+  );
   documents();
 });
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router";
 import { supporterServiceName, type SupporterManagement } from "@tetraboard/protocol";
+import { supporterSaleTerms20261211 as sale } from "@tetraboard/protocol/supporter-sale-terms";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AppPageLoading } from "../../shared/ui/AppPageState";
@@ -15,6 +16,11 @@ const jstDate = new Intl.DateTimeFormat("ja-JP", { dateStyle: "long", timeZone: 
 const jstDateTime = new Intl.DateTimeFormat("ja-JP", {
   dateStyle: "long",
   timeStyle: "short",
+  timeZone: "Asia/Tokyo",
+});
+const jstRenewal = new Intl.DateTimeFormat("ja-JP", {
+  dateStyle: "long",
+  timeStyle: "medium",
   timeZone: "Asia/Tokyo",
 });
 
@@ -195,6 +201,9 @@ function SupporterManagement() {
             {view?.paidThrough && (
               <p>支払い済み期限 {jstDate.format(new Date(view.paidThrough))}</p>
             )}
+            {view?.nextRenewalAt && (
+              <p>次の更新日時 {jstRenewal.format(new Date(view.nextRenewalAt))}（日本時間）</p>
+            )}
             {view?.acceptedAt && (
               <p>サイト受付 {jstDateTime.format(new Date(view.acceptedAt))}（日本時間）</p>
             )}
@@ -221,7 +230,9 @@ function SupporterManagement() {
                   : "現在は無効"}
               </p>
             )}
-            {view && view.state !== "none" && <p>通常解約による日割り返金はありません。</p>}
+            {!confirmation && view && view.state !== "none" && (
+              <p>通常解約による日割り返金はありません。</p>
+            )}
             {confirmation && (
               <div className="flex flex-col items-start gap-3">
                 <h2 className="text-lg font-bold">期間末解約の確認</h2>
@@ -229,6 +240,7 @@ function SupporterManagement() {
                   {supporterServiceName}の契約の期間末解約を申し込みます。Stripe
                   の状態は受付後に確認します。
                 </p>
+                <p>{sale.cancellation}</p>
                 <AppButton
                   appearance="danger"
                   isDisabled={busy}

@@ -326,3 +326,68 @@ test("v3 は明示設定・受付中・対象本人のサンドボックスだ�
   expect(configuredCheckoutOffer(live, account.id)).toBeNull();
   expect(await offer(account, live)).toMatchObject(closed);
 });
+
+test("本番の新しい提示版は現行の3文書と特典を示し、受付停止中は発行しない", async () => {
+  const account = await registered();
+  const live: Env = {
+    ...fixtureEnv(account),
+    APP_ORIGIN: "https://tetraboard.net",
+    STRIPE_SECRET_KEY: "sk_live_fixture",
+    SUPPORTER_CHECKOUT_OFFER_VERSION: "live-2026-12-11-v1",
+  };
+  const closed: Env = { ...live, SUPPORTER_CHECKOUT_ENABLED: "false" };
+  expect(configuredCheckoutOffer(closed, account.id)).toBeNull();
+  expect(await offer(account, closed)).toMatchObject({ action: "closed", transferConsent: null });
+  const configured = configuredCheckoutOffer(live, account.id);
+  expect(configured).toMatchObject({
+    channel: "live",
+    service: premiumService,
+    benefits: [
+      expect.stringContaining("Premium"),
+      expect.stringContaining("ログインしていない方にも枠が見え"),
+      expect.stringContaining("ヘッダー画像"),
+      expect.stringContaining("サポーターバッジと連続月数"),
+    ],
+    transfer: {
+      decision: "required",
+      version: "stripe-2026-12-11-v1",
+      text: expect.stringContaining("日本国外で取り扱うことに同意します"),
+    },
+  });
+  expect(configured?.documents).toEqual(
+    publicLegalPages.map(({ kind, path, label }) => ({
+      path,
+      label,
+      version: legalDocuments[kind].version,
+    })),
+  );
+});
+
+test("新しいサンドボックス提示版は国外取扱いへの同意を別に要求する", async () => {
+  const account = await registered();
+  const settings = {
+    ...fixtureEnv(account),
+    SUPPORTER_CHECKOUT_OFFER_VERSION: "sandbox-2026-12-11-v1",
+  };
+  const current = await offer(account, settings);
+  expect(current).toMatchObject({
+    action: "confirm",
+    transferConsent: {
+      version: "sandbox-stripe-2026-12-11-v1",
+      text: expect.stringContaining("日本国外"),
+    },
+    summary: expect.arrayContaining([
+      { label: "料金", value: expect.stringContaining("月額480円（支払総額）") },
+      { label: "通常解約", value: expect.stringContaining("次の更新日時より前") },
+    ]),
+  });
+  const input = await checkoutInput(account, settings);
+  for (const transferConsent of [
+    undefined,
+    { version: "sandbox-stripe-2026-12-03-v1", accepted: true },
+  ]) {
+    expect((await post(account, "checkout", { ...input, transferConsent }, settings)).status).toBe(
+      409,
+    );
+  }
+});
