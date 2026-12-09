@@ -81,6 +81,7 @@ export function MobileLobbyHeader({
           </div>
           <AppButtonLink
             to={`/tournaments/${nextTournament.id}`}
+            state={{ tournamentEntrySource: "lobby" }}
             onClick={(event) => select(event, false, onTournamentLeave)}
             size="compact"
             className="min-h-11 px-2.5"

@@ -1156,7 +1156,10 @@ export function useRoomTransport<T extends Room>({
     sendSettingsMessage({ type: "room.cpu.remove", playerId });
   }
 
-  async function handleLeaveClick(nextMatch: boolean | FriendRoomConsent = false): Promise<void> {
+  async function handleLeaveClick(
+    nextMatch: boolean | FriendRoomConsent = false,
+    destination?: { path: string; state: unknown },
+  ): Promise<void> {
     if (membership === null || leavingRef.current) return;
     const token = readRoomMembershipToken(room.id);
     if (token === null) {
@@ -1190,6 +1193,10 @@ export function useRoomTransport<T extends Room>({
               queueController.forget(legacyScope);
           }
         }
+      }
+      if (destination) {
+        void navigate(destination.path, { state: destination.state });
+        return;
       }
       void navigate(
         isMatchmakingRoom(room) && !nextMatch

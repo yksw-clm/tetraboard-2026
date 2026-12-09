@@ -175,6 +175,33 @@ export const tournamentLobbySectionsSchema = z.strictObject({
   serverTimeMs: timestamp,
 });
 export type TournamentLobbySections = z.infer<typeof tournamentLobbySectionsSchema>;
+
+export type TournamentCtaTarget = TournamentPublic & { status: "active" | "upcoming" };
+
+export function nextTournaments(
+  sections: TournamentLobbySections,
+  nowMs = sections.serverTimeMs,
+): TournamentCtaTarget[] {
+  const active = sections.current.filter(
+    (tournament): tournament is TournamentCtaTarget =>
+      tournament.status === "active" &&
+      tournament.startsAtMs <= nowMs &&
+      nowMs < tournament.endsAtMs,
+  );
+  const upcoming = sections.upcoming.filter(
+    (tournament): tournament is TournamentCtaTarget =>
+      tournament.status === "upcoming" && nowMs < tournament.startsAtMs,
+  );
+  active.sort((a, b) => a.endsAtMs - b.endsAtMs || a.id - b.id);
+  upcoming.sort((a, b) => a.startsAtMs - b.startsAtMs || a.id - b.id);
+  const games = new Set<TournamentSettings["game"]>();
+  return [...active, ...upcoming].filter((tournament) => {
+    const { game } = getTournamentSettings(tournament);
+    if (games.has(game)) return false;
+    games.add(game);
+    return true;
+  });
+}
 export const tournamentListQuerySchema = z.strictObject({
   game: gameScopeSchema.default("all"),
   cursor: z

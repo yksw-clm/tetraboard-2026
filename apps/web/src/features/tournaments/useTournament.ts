@@ -2,7 +2,12 @@ import { ensureGuestAccount } from "../account/guestAccount";
 import { readGuestName } from "../../shared/guestName";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import type { TournamentParticipation } from "@tetraboard/protocol";
+import { getTournamentSettings, type TournamentParticipation } from "@tetraboard/protocol";
+import {
+  tournamentEntrySources,
+  type TournamentEntrySource,
+} from "@tetraboard/protocol/funnel-events";
+import { sendFunnelEvent } from "../../shared/funnelEvents";
 import { useAccount } from "../account/useAccount";
 import { registrationReturnFromState, saveRegistrationReturn } from "../account/registrationReturn";
 import { saveRoomMembershipToken } from "../../shared/roomMembership";
@@ -67,7 +72,11 @@ export function useTournament(id: number) {
     value: string;
   } | null>(null);
   const [expiredQueueKey, setExpiredQueueKey] = useStableState<string | null>(null);
-  const [entryDialog, setEntryDialog] = useState<{ key: string; open: boolean }>({
+  const [entryDialog, setEntryDialog] = useState<{
+    key: string;
+    open: boolean;
+    source?: TournamentEntrySource;
+  }>({
     key,
     open: false,
   });
@@ -98,6 +107,9 @@ export function useTournament(id: number) {
   const entryReturn = registrationReturnFromState(location.state, `/tournaments/${id}`);
   const resumedEntry = useRef<string | null>(null);
   const requestedEntry = location.state?.tournamentEntryRequested === true;
+  const requestedSource = tournamentEntrySources.find(
+    (source) => source === location.state?.tournamentEntrySource,
+  );
   const ownsWaiting = useCallback(
     (participation: TournamentParticipation) =>
       (participation.status === "waiting" || participation.status === "matched") &&
@@ -603,18 +615,21 @@ export function useTournament(id: number) {
     },
     [account.loading, account.error, generation, key, refresh, waitForSession],
   );
-  const enter = useCallback(() => {
-    if (account.loading || account.error) return;
-    if (account.user && !account.user.profileCompleted && !account.user.isGuest) {
-      saveRegistrationReturn(
-        { path: `/tournaments/${id}`, tournamentEntry: id },
-        Boolean(account.user),
-      );
-      void navigate(account.user ? "/account/setup" : "/login");
-      return;
-    }
-    setEntryDialog({ key, open: true });
-  }, [account.loading, account.error, account.user, id, key, navigate]);
+  const enter = useCallback(
+    (source: TournamentEntrySource = "detail") => {
+      if (account.loading || account.error) return;
+      if (account.user && !account.user.profileCompleted && !account.user.isGuest) {
+        saveRegistrationReturn(
+          { path: `/tournaments/${id}`, tournamentEntry: id },
+          Boolean(account.user),
+        );
+        void navigate(account.user ? "/account/setup" : "/login");
+        return;
+      }
+      setEntryDialog({ key, open: true, source });
+    },
+    [account.loading, account.error, account.user, id, key, navigate],
+  );
   useEffect(() => {
     const returning = entryReturn?.oauthStarted && entryReturn.tournamentEntry === id && identity;
     if (
@@ -632,13 +647,15 @@ export function useTournament(id: number) {
       if (resumedEntry.current === key) return;
       resumedEntry.current = key;
       void navigate(location.pathname, { replace: true, state: null });
-      if (["upcoming", "active"].includes(status)) enter();
+      if (["upcoming", "active"].includes(status))
+        enter(requestedEntry ? requestedSource : undefined);
       else setMessage({ key, value: "大会のエントリー受付は終了しました。" });
     }, 0);
     return () => window.clearTimeout(timeout);
   }, [
     entryReturn,
     requestedEntry,
+    requestedSource,
     id,
     identity,
     state,
@@ -721,7 +738,7 @@ export function useTournament(id: number) {
     returnReason: (location.state?.tournamentReturn?.reason ??
       new URLSearchParams(location.search).get("return")) as string | undefined,
     refresh,
-    enter,
+    enter: () => enter(requestedSource),
     guestName,
     setGuestName,
     entryDialog: entryDialog.key === key && entryDialog.open,
@@ -738,9 +755,14 @@ export function useTournament(id: number) {
         setMessage({ key, value: "大会のエントリー受付は終了しました。" });
         return;
       }
+      const confirmedNotEntered = visible.participationReady;
+      const { game } = getTournamentSettings(visible.data.tournament);
+      const source = entryDialog.key === key ? (entryDialog.source ?? "detail") : "detail";
       void perform("entry", async () => {
         const user = await ensureGuestAccount(guestName, account.user);
         await tournamentOperation(id, "entries", "POST", {});
+        if (confirmedNotEntered)
+          sendFunnelEvent({ name: "tournament_entered", tournamentId: id, game, source });
         account.update(user);
         if (!current.current.disposed && current.current.key === key)
           setEntryDialog({ key, open: false });

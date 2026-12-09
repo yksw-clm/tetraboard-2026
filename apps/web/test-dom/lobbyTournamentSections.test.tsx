@@ -252,7 +252,7 @@ test("スマホでは開催中と受付中を区別し、参加への入口を�
     await act(async () => entry.click());
     expect(router.state.location).toMatchObject({
       pathname: "/tournaments/12",
-      state: { tournamentEntryRequested: true },
+      state: { tournamentEntryRequested: true, tournamentEntrySource: "lobby" },
     });
   } finally {
     router.dispose();

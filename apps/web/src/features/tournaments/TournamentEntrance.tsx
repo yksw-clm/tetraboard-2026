@@ -15,6 +15,7 @@ import { TournamentStatus } from "./TournamentStatus";
 import { tournamentRemaining } from "./tournamentPresentation";
 import type { MobileLobbyTournaments } from "./useMobileLobbyTournaments";
 import { useLobbyTournaments } from "./useLobbyTournaments";
+import { tournamentEntryState } from "./tournamentCta";
 
 function TournamentEntranceCard({
   tournament,
@@ -110,7 +111,12 @@ function TournamentEntranceCard({
           <span>{tournament.status === "active" ? "人が参加中" : "人がエントリー中"}</span>
         </p>
         {!announced && (
-          <AppButtonLink to={`/tournaments/${tournament.id}`} size="compact" className="min-h-11">
+          <AppButtonLink
+            to={`/tournaments/${tournament.id}`}
+            state={tournamentEntryState("lobby", "detail")}
+            size="compact"
+            className="min-h-11"
+          >
             {tournament.status === "finished" ? "結果を見る" : "詳細へ"}
           </AppButtonLink>
         )}
@@ -122,7 +128,7 @@ function TournamentEntranceCard({
           ) : (
             <AppButtonLink
               to={`/tournaments/${tournament.id}`}
-              state={entered ? undefined : { tournamentEntryRequested: true }}
+              state={tournamentEntryState("lobby", entered ? "join" : "entry")}
               size="compact"
               className="min-h-11 whitespace-normal text-center"
             >
