@@ -51,12 +51,13 @@ function isSpaPath(path: string) {
       "/account/deletion",
       "/feedback",
       "/updates",
+      "/daily",
       "/tournaments",
       "/games/four-reversi/matchmaking",
       "/games/shogi/matchmaking",
     ].includes(path.replace(/\/$/, "")) ||
     practiceGameForPath(path) !== undefined ||
-    /^\/(?:rooms|matches|updates)\/[^/]+\/?$/.test(path) ||
+    /^\/(?:rooms|matches|updates|daily)\/[^/]+\/?$/.test(path) ||
     publicPlayerPagePathPattern.test(path) ||
     tournamentDetailPath.test(path) ||
     /^\/account\/matches\/[^/]+\/?$/.test(path)

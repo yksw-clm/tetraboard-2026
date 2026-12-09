@@ -25,6 +25,9 @@ export type DailyPuzzleImportInput = z.infer<typeof dailyPuzzleImportInputSchema
 export const dailyPuzzleRecordSchema = z.object({
   results: z.array(dailyPuzzleResultInputSchema),
   streak: z.int().nonnegative(),
+  longestStreak: z.int().nonnegative(),
+  clearedCount: z.int().nonnegative(),
+  finishedCount: z.int().nonnegative(),
 });
 export type DailyPuzzleRecord = z.infer<typeof dailyPuzzleRecordSchema>;
 

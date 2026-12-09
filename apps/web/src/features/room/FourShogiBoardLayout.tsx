@@ -37,5 +37,11 @@ export function FourShogiBoardLayout({
     props.game.turn === props.viewerSide &&
     !eliminated.includes(props.viewerSide as Side);
   const promotion = useShogiPromotion(promotionContext, props.legalActions, enabled);
-  return <SharedBoard {...props} boardRef={boardRef} promotionController={promotion} />;
+  return (
+    <SharedBoard
+      {...props}
+      boardRef={boardRef}
+      promotionController={props.compact && !promotionContext ? undefined : promotion}
+    />
+  );
 }

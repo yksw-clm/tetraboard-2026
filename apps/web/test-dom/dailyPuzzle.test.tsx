@@ -1,0 +1,478 @@
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import {
+  fourGomokuPuzzle,
+  fourReversiPuzzle,
+  fourShogiPuzzle,
+  gomokuPuzzle,
+  reversiPuzzle,
+  shogiPuzzle,
+} from "@tetraboard/daily-puzzle/samples";
+import { dailyPuzzleDate, dailyPuzzleDayStartMs } from "@tetraboard/daily-puzzle/schedule";
+import type { DailyPuzzleRecord } from "@tetraboard/protocol/daily-puzzles";
+import type { AccountProfile } from "@tetraboard/protocol";
+import { AccountContext } from "../src/features/account/useAccount";
+import { Component as DailyPuzzlePage } from "../src/features/dailyPuzzle/DailyPuzzlePage";
+import {
+  dailyPuzzleStorageKey,
+  dailyPuzzleTabs,
+  readLocalProgress,
+} from "../src/features/dailyPuzzle/dailyPuzzleRecord";
+import { resetFunnelEventsForTest } from "../src/shared/funnelEvents";
+import { publicOrigin } from "../src/seo/lobbyMetadata";
+import { profile } from "../test/fixtures/account";
+import { act, clock, flush, press, render, requests } from "./harness";
+
+const puzzles = [
+  fourGomokuPuzzle,
+  fourReversiPuzzle,
+  fourShogiPuzzle,
+  gomokuPuzzle,
+  reversiPuzzle,
+  shogiPuzzle,
+].map((puzzle) => ({ game: puzzle.game, puzzle }));
+const emptyRecord: DailyPuzzleRecord = {
+  results: [],
+  streak: 0,
+  longestStreak: 0,
+  clearedCount: 0,
+  finishedCount: 0,
+};
+const originalBeacon = Object.getOwnPropertyDescriptor(navigator, "sendBeacon");
+const beacon = mock((_url: string, _body: Blob) => true);
+const wrongMoveMessage = "ちがいます。最初の局面に戻します。";
+
+beforeEach(() => {
+  resetFunnelEventsForTest();
+  beacon.mockClear();
+  Object.defineProperty(navigator, "sendBeacon", { configurable: true, value: beacon });
+});
+afterEach(() => {
+  if (originalBeacon) Object.defineProperty(navigator, "sendBeacon", originalBeacon);
+  else Reflect.deleteProperty(navigator, "sendBeacon");
+});
+
+function renderDaily(path = "/daily", user: AccountProfile | null = null) {
+  const router = createMemoryRouter([{ path: "/daily/:number?", Component: DailyPuzzlePage }], {
+    initialEntries: [path],
+  });
+  return render(
+    <AccountContext.Provider
+      value={{ user, loading: false, error: null, refresh: async () => {}, update: () => {} }}
+    >
+      <RouterProvider router={router} />
+    </AccountContext.Provider>,
+  );
+}
+
+function todaysDate() {
+  return dailyPuzzleDate(Date.now());
+}
+
+function round(record: DailyPuzzleRecord | null = null, date = todaysDate()) {
+  return { number: 12, date, puzzles, record };
+}
+
+function request(suffix: string) {
+  const entry = requests.findLast(({ url }) => url === `/api/daily-puzzles/${suffix}`);
+  if (!entry) throw new Error(`Missing daily request: ${suffix}`);
+  return entry;
+}
+
+function clickLabel(root: ParentNode, label: string) {
+  const node = root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  if (!node) throw new Error(`Missing button: ${label}`);
+  act(() => node.click());
+}
+
+function square(root: ParentNode, name: string) {
+  const node = root.querySelector<HTMLButtonElement>(
+    `button[data-square="${name}"], button[aria-label^="${name} "], button[aria-label^="${name}："]`,
+  );
+  if (!node) throw new Error(`Missing square: ${name}`);
+  return node;
+}
+
+function move(root: ParentNode, from: string, to: string, promote = false) {
+  act(() => square(root, from).click());
+  act(() => square(root, to).click());
+  if (promote) clickLabel(document.body, "成る");
+}
+
+async function waitFor(predicate: () => unknown) {
+  for (let index = 0; index < 50; index++) {
+    await flush();
+    if (predicate()) return;
+    await act(async () => Bun.sleep(1));
+    clock.advance(20);
+  }
+  throw new Error("Daily puzzle did not render");
+}
+
+async function playBoard(view: HTMLElement, label: string, firstCell: string) {
+  clickLabel(view, label);
+  await waitFor(() => view.querySelector(`[aria-label="${firstCell}"]`));
+  return view.querySelector<HTMLElement>(`[aria-label="${firstCell}"]`)!;
+}
+
+async function events() {
+  return Promise.all(
+    beacon.mock.calls.map(async ([url, body]) => {
+      expect(url).toBe("/api/funnel-events");
+      return JSON.parse(await body.text()) as unknown;
+    }),
+  );
+}
+
+test("正解の応手を順に表示し、途中のまちがいは初期局面に戻して回数を残さない", async () => {
+  const view = renderDaily("/daily/12?ref=share");
+  request("12").respond(round());
+  await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
+  move(view, "C3", "A3", true);
+  expect(square(view, "A1").getAttribute("aria-label")).toContain("王");
+  clock.advance(240);
+  expect(square(view, "B1").getAttribute("aria-label")).toContain("王");
+  clock.advance(240);
+  move(view, "D5", "C5");
+  expect(view.textContent).toContain(wrongMoveMessage);
+  clock.advance(649);
+  expect(square(view, "C5").getAttribute("aria-label")).toContain("飛");
+  clock.advance(1);
+  expect(square(view, "C3").getAttribute("aria-label")).toContain("飛");
+  expect(square(view, "A1").getAttribute("aria-label")).toContain("王");
+  clock.advance(3000);
+  expect(view.textContent).toContain(wrongMoveMessage);
+  expect(readLocalProgress()[12]).toEqual({
+    date: todaysDate(),
+    started: ["shogi"],
+    results: {},
+    lastGame: undefined,
+  });
+
+  move(view, "C3", "A3", true);
+  expect(view.textContent).not.toContain(wrongMoveMessage);
+  clock.advance(240);
+  clock.advance(240);
+  move(view, "D5", "D1", true);
+  expect(view.textContent).toContain(`正解！　${shogiPuzzle.explanation}`);
+  expect(square(view, "D1").getAttribute("aria-label")).toContain("龍");
+  expect(readLocalProgress()[12]?.results.shogi).toMatchObject({ result: "cleared" });
+  expect(await events()).toEqual([
+    { name: "daily_puzzle_opened", number: 12, source: "share" },
+    { name: "daily_puzzle_started", number: 12, game: "shogi" },
+  ]);
+});
+
+test("誤答後に別のゲームへ切り替えると、元のゲームへ戻っても案内を出さない", async () => {
+  const view = renderDaily();
+  request("today").respond(round());
+  await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
+  const reversi = await playBoard(view, "リバ", "リバーシの盤面");
+  act(() => square(reversi, "A4").click());
+  clock.advance(650);
+  expect(view.textContent).toContain(wrongMoveMessage);
+
+  await playBoard(view, "将棋", "将棋の盤面");
+  await playBoard(view, "リバ", "リバーシの盤面");
+  expect(view.textContent).not.toContain(wrongMoveMessage);
+  expect(square(reversi, "A4").getAttribute("aria-label")).toContain("空き");
+});
+
+test("降参の確認でキャンセルでき、確定後は解説と1手ずつの見直しを表示する", async () => {
+  const view = renderDaily();
+  request("today").respond(round());
+  await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
+  press(view, "降参して答えを見る");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+    "答えを見ると、この問題は降参になります。",
+  );
+  press(document.body, "キャンセル");
+  expect(readLocalProgress()[12]?.results.shogi).toBeUndefined();
+  press(view, "降参して答えを見る");
+  press(document.body, "答えを見る");
+  expect(view.textContent).toContain(shogiPuzzle.explanation);
+  expect(readLocalProgress()[12]?.results.shogi?.result).toBe("gave_up");
+  expect(square(view, "C3").getAttribute("aria-label")).toContain("飛");
+  press(view, "次へ");
+  expect(square(view, "A3").getAttribute("aria-label")).toContain("龍");
+  press(view, "次へ");
+  expect(square(view, "B1").getAttribute("aria-label")).toContain("王");
+  press(view, "前へ");
+  expect(square(view, "A1").getAttribute("aria-label")).toContain("王");
+  expect(view.textContent).not.toContain("降参して答えを見る");
+  expect(await events()).toEqual([{ name: "daily_puzzle_opened", number: 12, source: "direct" }]);
+});
+
+test("最後の四五を降参した直後も、結果画面の全タブに同じ見た目で名前と印が出る", async () => {
+  localStorage.setItem(
+    dailyPuzzleStorageKey,
+    JSON.stringify({
+      12: {
+        date: todaysDate(),
+        results: Object.fromEntries(
+          dailyPuzzleTabs
+            .slice(0, 5)
+            .map(([game]) => [game, { result: "gave_up", finishedAtMs: Date.now() }]),
+        ),
+      },
+    }),
+  );
+  const view = renderDaily();
+  request("today").respond(round());
+  await waitFor(() => view.querySelector('[aria-label="四人五目並べの盤面"]'));
+  await playBoard(view, "将棋（降参）", "将棋の盤面");
+  await playBoard(view, "四五", "四人五目並べの盤面");
+  press(view, "降参して答えを見る");
+  press(document.body, "答えを見る");
+  expect(view.textContent).toContain("6問中0問クリア");
+  const resultsHeading = view.querySelector<HTMLHeadingElement>("#daily-results-heading")!;
+  expect(document.activeElement).toBe(resultsHeading);
+  expect(resultsHeading.tabIndex).toBe(-1);
+  expect(resultsHeading.classList.contains("outline-none")).toBe(true);
+
+  const tabs = [...view.querySelectorAll<HTMLButtonElement>('[aria-label="ゲーム"] button')];
+  expect(tabs.map((tab) => tab.textContent)).toEqual(
+    dailyPuzzleTabs.map(([, label]) => `${label}⬛`),
+  );
+  expect(tabs.map((tab) => tab.getAttribute("aria-pressed"))).toEqual(Array(6).fill("false"));
+  expect(new Set(tabs.map((tab) => tab.className)).size).toBe(1);
+  expect(tabs.every((tab) => !tab.disabled && !tab.hidden)).toBe(true);
+});
+
+test("6問の結果と共有文、端末の記録と連続日数を表示する", async () => {
+  const date = todaysDate();
+  const yesterdayAt = dailyPuzzleDayStartMs(date) - 1;
+  const yesterday = dailyPuzzleDate(yesterdayAt);
+  localStorage.setItem(
+    dailyPuzzleStorageKey,
+    JSON.stringify({
+      10: {
+        date: dailyPuzzleDate(yesterdayAt - 86400000),
+        results: Object.fromEntries(
+          dailyPuzzleTabs.map(([game]) => [game, { result: "cleared", finishedAtMs: yesterdayAt }]),
+        ),
+      },
+      11: {
+        date: yesterday,
+        results: Object.fromEntries(
+          dailyPuzzleTabs.map(([game]) => [game, { result: "cleared", finishedAtMs: yesterdayAt }]),
+        ),
+      },
+    }),
+  );
+  const view = renderDaily("/daily", { ...profile, isGuest: true });
+  request("today").respond(round());
+  await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
+  move(view, "C3", "A3", true);
+  clock.advance(240);
+  clock.advance(240);
+  move(view, "D5", "D1", true);
+  const fourShogi = await playBoard(view, "四将", "四人将棋の盤面");
+  move(fourShogi, "I7", "H7");
+  const reversi = await playBoard(view, "リバ", "リバーシの盤面");
+  act(() => square(reversi, "A8").click());
+
+  await playBoard(view, "四リ", "四人リバーシの盤面");
+  press(view, "降参して答えを見る");
+  press(document.body, "答えを見る");
+  const gomoku = await playBoard(view, "五目", "五目並べの盤面");
+  for (const name of ["E8", "E7", "E11"]) {
+    act(() => square(gomoku, name).click());
+    clock.advance(240);
+    clock.advance(240);
+  }
+  const fourGomoku = await playBoard(view, "四五", "四人五目並べの盤面");
+  act(() => square(fourGomoku, "H8").click());
+  for (let i = 0; i < 4; i++) clock.advance(240);
+  act(() => square(fourGomoku, "H11").click());
+
+  expect(view.textContent).toContain("6問中5問クリア");
+  expect(view.querySelector('[aria-label="ゲーム"] [aria-pressed="true"]')).toBeNull();
+  expect([...view.querySelectorAll("dd")].map((node) => node.textContent)).toEqual([
+    "2日",
+    "2日",
+    "94%",
+  ]);
+  const share = view.querySelector<HTMLAnchorElement>('a[target="_blank"]')!;
+  const text = [
+    `TetraBoard デイリー #12（${date.slice(5).split("-").map(Number).join("/")}）`,
+    "将棋🟩 四将🟩 リバ🟩",
+    "四リ⬛ 五目🟩 四五🟩",
+    "6問中5問クリア ・ 連続2日",
+    `${publicOrigin.replace(/^https:\/\//, "")}/daily/12?ref=share`,
+  ].join("\n");
+  expect(new URL(share.href).searchParams.get("text")).toBe(text);
+  expect(share.getAttribute("href")).toStartWith("https://x.com/intent/post?");
+  expect(view.querySelector('a[href="/games/four-gomoku/practice"]')).not.toBeNull();
+
+  const clipboard = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  try {
+    press(view, "結果をコピー");
+    await flush();
+    expect(clipboard).toHaveBeenCalledWith(text);
+    expect(view.textContent).toContain("結果をコピーしました。");
+  } finally {
+    clipboard.mockRestore();
+  }
+  act(() =>
+    share.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }),
+    ),
+  );
+  expect((await events()).slice(-3)).toEqual([
+    { name: "daily_puzzle_completed", number: 12, clearedCount: 5 },
+    { name: "daily_puzzle_share_clicked", number: 12 },
+    { name: "daily_puzzle_share_clicked", number: 12 },
+  ]);
+  const reopened = renderDaily();
+  const lobbyLink = view.querySelector<HTMLAnchorElement>('header a[aria-label="ロビーへ"]')!;
+  act(() => lobbyLink.focus());
+  request("today").respond(round());
+  await waitFor(() => reopened.textContent?.includes("6問中5問クリア"));
+  expect(document.activeElement).toBe(lobbyLink);
+  await playBoard(reopened, "四リ（降参）", "四人リバーシの盤面");
+  expect(reopened.textContent).toContain(fourReversiPuzzle.explanation);
+  press(reopened, "結果に戻る");
+  expect(document.activeElement).not.toBe(reopened.querySelector("#daily-results-heading"));
+  expect(reopened.querySelector('a[href="/games/four-reversi/practice"]')).not.toBeNull();
+  expect(requests.some(({ url }) => url.includes("/results"))).toBe(false);
+});
+
+test("登録者の引き継ぎ後は表示中の過去回を再取得し、その後の結果も送る", async () => {
+  const finishedAtMs = Date.now();
+  const date = dailyPuzzleDate(finishedAtMs - 86400000);
+  localStorage.setItem(
+    dailyPuzzleStorageKey,
+    JSON.stringify({
+      12: { date, results: { shogi: { result: "cleared", finishedAtMs } } },
+    }),
+  );
+  const view = renderDaily("/daily/12", profile);
+  request("12").respond(round(emptyRecord, date));
+  await waitFor(() => requests.some(({ url }) => url.endsWith("/results/import")));
+  const imported = request("results/import");
+  expect(JSON.parse(String(imported.init.body))).toEqual({
+    results: [{ number: 12, game: "shogi", result: "cleared", finishedAtMs }],
+  });
+  imported.respond({ record: emptyRecord });
+  await flush();
+
+  const gaveUp = { game: "shogi", result: "gave_up" } as const;
+  request("12").respond(round({ ...emptyRecord, results: [gaveUp], finishedCount: 1 }, date));
+  await waitFor(() => view.querySelector('[aria-label="四人将棋の盤面"]'));
+  expect(view.querySelector('[aria-label="将棋（降参）"]')).not.toBeNull();
+  expect(readLocalProgress()[12]?.results.shogi?.sent).toBe(true);
+  move(view, "I7", "H7");
+  await flush();
+  const posted = request("12/results");
+  expect(posted.init.method).toBe("POST");
+  const cleared = { game: "four-shogi", result: "cleared" } as const;
+  expect(JSON.parse(String(posted.init.body))).toEqual(cleared);
+  posted.respond({ ...emptyRecord, results: [gaveUp, cleared], finishedCount: 2, clearedCount: 1 });
+  await flush();
+  expect(readLocalProgress()[12]?.results["four-shogi"]?.sent).toBe(true);
+});
+
+test("404は既存の見つからない表示を出し、問題の検査に失敗した回はエラーにする", async () => {
+  const missing = renderDaily();
+  request("today").respond(null, 404);
+  await flush();
+  expect(missing.textContent).toContain("ページが見つかりません。");
+  const invalid = renderDaily("/daily/12");
+  const data = round();
+  data.puzzles = data.puzzles.map((entry) =>
+    entry.game === "shogi" ? { ...entry, puzzle: { ...shogiPuzzle, solution: [] } } : entry,
+  );
+  request("12").respond(data);
+  await waitFor(() => invalid.querySelector('[role="alert"]'));
+  expect(invalid.textContent).toContain("デイリーパズルを読み込めませんでした。");
+  expect(await events()).toEqual([]);
+});
+
+test("登録者の送信に失敗した結果は端末に残り、次に開いたときに引き継ぐ", async () => {
+  const view = renderDaily("/daily", profile);
+  request("today").respond(round(emptyRecord));
+  await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
+  const reversi = await playBoard(view, "リバ", "リバーシの盤面");
+  act(() => square(reversi, "A8").click());
+  await flush();
+  request("12/results").respond(null, 503);
+  await flush();
+  expect(view.textContent).toContain("正解！");
+  const result = readLocalProgress()[12]?.results.reversi;
+  expect(result).toEqual({ result: "cleared", finishedAtMs: expect.any(Number), sent: undefined });
+
+  renderDaily("/daily", profile);
+  request("today").respond(round(emptyRecord));
+  await waitFor(() => requests.some(({ url }) => url.endsWith("/results/import")));
+  expect(JSON.parse(String(request("results/import").init.body))).toEqual({
+    results: [
+      { number: 12, game: "reversi", result: "cleared", finishedAtMs: result?.finishedAtMs },
+    ],
+  });
+});
+
+test("localStorage の読み書きが拒否されても、画面内の記録で解答を続ける", async () => {
+  const denied = () => {
+    throw new Error("storage denied");
+  };
+  const read = spyOn(localStorage, "getItem").mockImplementation(denied);
+  const write = spyOn(localStorage, "setItem").mockImplementation(denied);
+  try {
+    const view = renderDaily();
+    request("today").respond(round());
+    await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
+    const reversi = await playBoard(view, "リバ", "リバーシの盤面");
+    act(() => square(reversi, "A8").click());
+    expect(view.textContent).toContain("正解！");
+    expect(view.querySelector('[aria-label="リバ（クリア）"]')).not.toBeNull();
+  } finally {
+    read.mockRestore();
+    write.mockRestore();
+  }
+});
+
+test("四人リバーシでは正解後も最後の応手まで並べてからクリアになる", async () => {
+  const view = renderDaily();
+  request("today").respond(round());
+  await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
+  const board = await playBoard(view, "四リ", "四人リバーシの盤面");
+  act(() => square(board, "A3").click());
+  for (let index = 0; index < 4; index++) clock.advance(240);
+  act(() => square(board, "G8").click());
+  expect(view.textContent).not.toContain("正解！");
+  for (const cell of ["F8", "A2", "H8"]) {
+    clock.advance(240);
+    expect(square(board, cell).getAttribute("aria-label")).toContain("直前の手");
+  }
+  clock.advance(240);
+  expect(view.textContent).toContain("正解！");
+  expect(readLocalProgress()[12]?.results["four-reversi"]?.result).toBe("cleared");
+});
+
+test("共通ヘッダーからロビーとログインへ進め、タブ履歴がない結果の練習対局は将棋になる", async () => {
+  const view = renderDaily();
+  const date = todaysDate();
+  localStorage.setItem(
+    dailyPuzzleStorageKey,
+    JSON.stringify({
+      12: {
+        date,
+        results: Object.fromEntries(
+          dailyPuzzleTabs.map(([game]) => [game, { result: "cleared", finishedAtMs: Date.now() }]),
+        ),
+      },
+    }),
+  );
+  request("today").respond(round());
+  await waitFor(() => view.textContent?.includes("6問中6問クリア"));
+  expect(view.querySelector('header a[aria-label="ロビーへ"]')?.getAttribute("href")).toBe("/");
+  expect(view.querySelector('header a[href="/login"]')?.textContent).toContain("登録・ログイン");
+  expect(
+    view.querySelector('nav[aria-label="下部ナビゲーション"] a[href="/login"]'),
+  ).not.toBeNull();
+  expect(view.querySelector('a[href="/games/shogi/practice"]')?.textContent).toContain(
+    "CPUと一局遊ぶ",
+  );
+  expect(view.querySelector('[aria-label="ゲーム"] [aria-pressed="true"]')).toBeNull();
+});

@@ -219,6 +219,8 @@ test("既知SPA画面はnoindexで配信し、未知画面と欠落資産は本�
     "/updates/",
     "/updates/feedback",
     "/updates/feedback/",
+    "/daily",
+    "/daily/12",
     ...gameIds.flatMap((game) => [practicePath(game), `${practicePath(game)}/`]),
   ]) {
     const response = await assets.fetch(path);

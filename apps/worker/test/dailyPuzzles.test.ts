@@ -192,7 +192,9 @@ test("登録者だけが結果を読み書きでき、書き込みは正しいOr
     ).toBe(403);
   }
   const response = await request("/daily-puzzles/today", { headers: account.headers });
-  expect(await response.json()).toMatchObject({ record: { results: [], streak: 0 } });
+  expect(await response.json()).toMatchObject({
+    record: { results: [], streak: 0, longestStreak: 0, clearedCount: 0, finishedCount: 0 },
+  });
 });
 
 test("結果はサーバー時刻で記録され、再送・未来・欠番は保存済みの結果を変えない", async () => {
@@ -203,10 +205,16 @@ test("結果はサーバー時刻で記録され、再送・未来・欠番は�
   const response = await request("/daily-puzzles/1/results", post(cleared, account.headers));
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
-  expect(await response.json()).toEqual({ results: [cleared], streak: 0 });
+  expect(await response.json()).toEqual({
+    results: [cleared],
+    streak: 0,
+    longestStreak: 0,
+    clearedCount: 1,
+    finishedCount: 1,
+  });
   expect(
     await (await request("/daily-puzzles/1/results", post(gaveUp, account.headers))).json(),
-  ).toEqual({ results: [cleared], streak: 0 });
+  ).toEqual({ results: [cleared], streak: 0, longestStreak: 0, clearedCount: 1, finishedCount: 1 });
   for (const number of [2, 3])
     expect(
       (await request(`/daily-puzzles/${number}/results`, post(cleared, account.headers))).status,
@@ -247,7 +255,13 @@ test("引き継ぎは時刻と配信日を確かめ、保存済みと入力内�
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   expect(await response.json()).toEqual({
-    record: { results: [{ game: "reversi", result: "cleared" }, gaveUp], streak: 0 },
+    record: {
+      results: [{ game: "reversi", result: "cleared" }, gaveUp],
+      streak: 0,
+      longestStreak: 0,
+      clearedCount: 2,
+      finishedCount: 3,
+    },
   });
   expect(await savedResults(account.id)).toEqual([
     { number: 1, ...cleared, finished_at_ms: now, on_day: 0 },
@@ -300,10 +314,12 @@ test("連続日数は日付が連続する6問の当日完了だけを数える"
     ...allGames(2, dates[1]!).slice(1),
     ...allGames(3, dates[2]!),
   ]);
-  expect(imported).toEqual({ record: { results: [], streak: 1 } });
+  expect(imported).toEqual({
+    record: { results: [], streak: 1, longestStreak: 1, clearedCount: 0, finishedCount: 17 },
+  });
   const late = { ...allGames(2, dates[1]!)[0]!, finishedAtMs: now };
   expect(await importResults([late, ...allGames(4, today)])).toMatchObject({
-    record: { streak: 2 },
+    record: { streak: 2, longestStreak: 2, clearedCount: 0, finishedCount: 24 },
   });
   expect(await savedResults(account.id)).toContainEqual({
     number: 2,
@@ -317,12 +333,16 @@ test("連続日数は日付が連続する6問の当日完了だけを数える"
   expect(await stillActive.json()).toMatchObject({ record: { streak: 2 } });
   await db.prepare("DELETE FROM daily_puzzles WHERE number=5").run();
   expect((await request("/daily-puzzles/today")).status).toBe(404);
-  expect(await importResults([submission(4, now)])).toEqual({ record: { results: [], streak: 2 } });
+  expect(await importResults([submission(4, now)])).toEqual({
+    record: { results: [], streak: 2, longestStreak: 2, clearedCount: 0, finishedCount: 24 },
+  });
   expect(
     await (await request("/daily-puzzles/2", { headers: account.headers })).json(),
   ).toMatchObject({ record: { streak: 2 } });
   await db.prepare("DELETE FROM daily_puzzles WHERE number=4").run();
-  expect(await importResults([submission(3, now)])).toEqual({ record: { results: [], streak: 0 } });
+  expect(await importResults([submission(3, now)])).toEqual({
+    record: { results: [], streak: 0, longestStreak: 2, clearedCount: 0, finishedCount: 24 },
+  });
 });
 
 test.each([null, now])(

@@ -14,6 +14,7 @@ type Props = {
   presence?: Pick<RoomPresence, "hostPlayerId" | "connectedPlayerIds">;
   clockTimeMs?: number;
   showPlayerProfiles?: boolean;
+  showPlayerCards?: boolean;
   showReadyBadge?: boolean;
   motion?: BoardMotionContext | null;
   game: ReversiState;
@@ -30,6 +31,7 @@ export function ReversiRoomBoard({
   presence,
   clockTimeMs,
   showPlayerProfiles = false,
+  showPlayerCards = true,
   showReadyBadge = true,
   motion,
   game,
@@ -42,21 +44,22 @@ export function ReversiRoomBoard({
     (room.status === "playing" ? room.players.find((p) => p.color === "black") : room.players[0]);
   const seats = [anchor ?? null, room.players.find((p) => p.id !== anchor?.id) ?? null];
   return (
-    <ReversiBoardLayout>
-      {seats.map((p, i) => (
-        <ReversiPlayerCard
-          key={p?.id ?? i}
-          player={p}
-          position={(i === 0) === (viewerRotation === 0) ? "bottom" : "top"}
-          self={!!p && p.id === selfPlayerId}
-          host={!!p && p.id === presence?.hostPlayerId}
-          connected={p && presence ? presence.connectedPlayerIds.includes(p.id) : undefined}
-          room={room}
-          now={clockTimeMs}
-          showPlayerProfile={showPlayerProfiles}
-          showReadyBadge={showReadyBadge}
-        />
-      ))}
+    <ReversiBoardLayout showPlayerCards={showPlayerCards}>
+      {showPlayerCards &&
+        seats.map((p, i) => (
+          <ReversiPlayerCard
+            key={p?.id ?? i}
+            player={p}
+            position={(i === 0) === (viewerRotation === 0) ? "bottom" : "top"}
+            self={!!p && p.id === selfPlayerId}
+            host={!!p && p.id === presence?.hostPlayerId}
+            connected={p && presence ? presence.connectedPlayerIds.includes(p.id) : undefined}
+            room={room}
+            now={clockTimeMs}
+            showPlayerProfile={showPlayerProfiles}
+            showReadyBadge={showReadyBadge}
+          />
+        ))}
       <FourReversiBoard
         motion={motion}
         label="リバーシの盤面"
