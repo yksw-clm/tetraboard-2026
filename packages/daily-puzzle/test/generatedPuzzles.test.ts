@@ -37,7 +37,11 @@ function replayBranches<Id extends Game>(
 }
 
 function countSolverMoves(branch: PuzzleBranch<PuzzleAction<"gomoku">>): number {
-  if (branch.next.length === 0) return 1;
+  if (branch.next.length === 0) {
+    expect(branch.replies).toHaveLength(0);
+    return 1;
+  }
+  expect(branch.replies).toHaveLength(1);
   expect(branch.next).toHaveLength(1);
   return 1 + countSolverMoves(branch.next[0]);
 }
@@ -61,6 +65,7 @@ describe("generated gomoku puzzles", () => {
       const analysis = analyzeGomoku(puzzle.initialState);
       if (analysis.kind !== "puzzle") throw new Error(analysis.kind);
       expect(countSolverMoves(puzzle.solution[0])).toBe(analysis.solverMoves);
+      expect(analysis.solverMoves).toBe(3);
       expect(puzzle.solution).toEqual([analysis.solution]);
 
       replayBranches<"gomoku">(puzzle, (state) => {
