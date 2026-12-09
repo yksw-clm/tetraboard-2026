@@ -109,6 +109,10 @@ test("テストの判定の問い合わせは、段階のイベントをすべ�
     "tournament_cta_viewed",
     "tournament_cta_clicked",
     "tournament_entered",
+    "daily_puzzle_opened",
+    "daily_puzzle_started",
+    "daily_puzzle_completed",
+    "daily_puzzle_share_clicked",
   ];
   expect(tests).toContain(`blob1 NOT IN (${excluded.map((name) => `'${name}'`).join(", ")})`);
 });

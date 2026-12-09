@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./samples": "./samples.ts"
   },
   "scripts": {
     "count:four-gomoku": "bun generator/fourGomokuCli.ts",

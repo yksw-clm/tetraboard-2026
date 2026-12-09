@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { checkPuzzleMove, dailyPuzzleRules, startPuzzle, validatePuzzle } from "../src";
-import { movePiece, reversiPuzzle, shogiPuzzle } from "./samples";
+import { movePiece, reversiPuzzle, shogiPuzzle } from "../samples";
 
 test("最初の局面の違法な正解手を弾く", () => {
   const [branch] = shogiPuzzle.solution;

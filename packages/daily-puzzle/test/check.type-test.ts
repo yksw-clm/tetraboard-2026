@@ -5,7 +5,7 @@ import {
   validatePuzzle,
   type DailyPuzzle,
 } from "../src";
-import { fourShogiPuzzle, placeStone, reversiPuzzle, shogiPuzzle } from "./samples";
+import { fourShogiPuzzle, placeStone, reversiPuzzle, shogiPuzzle } from "../samples";
 
 declare const puzzle: DailyPuzzle;
 validatePuzzle(puzzle);

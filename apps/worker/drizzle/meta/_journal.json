@@ -176,6 +176,13 @@
       "when": 1796778241043,
       "tag": "0024_x_login_credentials",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1796829071198,
+      "tag": "0025_daily_puzzles",
+      "breakpoints": true
     }
   ]
 }

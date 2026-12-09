@@ -362,6 +362,22 @@ test("復元した退会台帳を未完了に戻すと、定期処理が旧デ�
   ).toEqual({ completed_at_ms: expect.any(Number) });
 });
 
+test("退会の完了時に本人のデイリーパズルの結果だけを削除する", async () => {
+  const { db, accountFixture } = await privacyConcurrencyFixture();
+  const leaving = await accountFixture();
+  const remaining = await accountFixture();
+  await db.batch(
+    [leaving.id, remaining.id].map((id) =>
+      db.prepare("INSERT INTO daily_puzzle_results VALUES (?,1,'shogi','cleared',0,1)").bind(id),
+    ),
+  );
+  const bindings = { ...env, APP_DB: db };
+  expect(await requestDeletion(bindings, leaving.id, crypto.randomUUID())).toBe(true);
+  await processDeletions(bindings);
+  const { results } = await db.prepare("SELECT account_id FROM daily_puzzle_results").all();
+  expect(results).toEqual([{ account_id: remaining.id }]);
+});
+
 test("在室中で退会を受け付けない場合は連鎖の書き込みを実行しない", async () => {
   const id = "deletion-while-seated";
   await accountFixture(true, id, db);

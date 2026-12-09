@@ -55,6 +55,7 @@ export async function deleteAccountData(env: AuthEnv, accountId: string) {
       "account_badge_awards",
       "account_badge_notifications",
       "account_match_history",
+      "daily_puzzle_results",
       "legal_consents",
       "privacy_room_accounts",
       "supporter_avatar_frames",

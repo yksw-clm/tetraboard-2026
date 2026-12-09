@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
+  dailyPuzzleStockResponseSchema,
   kpiQuerySchema,
   kpiReportSchema,
   type EventKpi,
+  type DailyPuzzleStockResponse,
   type KpiQuery,
   type KpiRatio,
 } from "@tetraboard/protocol";
@@ -25,6 +27,35 @@ import {
 } from "./components/ui/table";
 
 const parseKpi = (body: unknown) => kpiReportSchema.parse(body);
+
+function DailyPuzzleStock() {
+  const [data, setData] = useState<DailyPuzzleStockResponse>();
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/api/admin/daily-puzzles/stock", {
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const stock = dailyPuzzleStockResponseSchema.safeParse(await response.json());
+        if (stock.success && !controller.signal.aborted) setData(stock.data);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+  if (!data?.enabled) return null;
+  const lowStock = data.remainingDays < 7;
+  return (
+    <p
+      role={lowStock ? "alert" : undefined}
+      className={lowStock ? "rounded-lg bg-destructive/10 p-4 text-sm text-destructive" : "text-sm"}
+    >
+      デイリーパズルの残り {data.remainingDays} 日{data.lastDate && `（最後は ${data.lastDate}）`}
+    </p>
+  );
+}
 const presets = [
   [7, "直近 7 日"],
   [30, "直近 30 日"],
@@ -464,6 +495,7 @@ export function Kpi() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold tracking-tight">KPI</h1>
+      <DailyPuzzleStock />
       <p className="text-sm text-muted-foreground">
         訪問数・ページビュー・表示速度は Cloudflare のダッシュボードの Web Analytics で確認します。{" "}
         <a

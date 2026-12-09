@@ -6,6 +6,10 @@ import { AdminApp } from "../src/AdminApp";
 import { ThemeProvider } from "../src/components/ThemeProvider";
 import { act, clock, enter, flush, press, render, requests } from "../../web/test-dom/support";
 
+const stockPath = "/api/admin/daily-puzzles/stock";
+const mainRequests = () => requests.filter(({ url }) => url !== stockPath);
+const stockRequest = () => requests.find(({ url }) => url === stockPath)!;
+
 function setNow(value = "2026-11-30T15:30:00Z") {
   clock.advance(Date.parse(value) - Date.now());
 }
@@ -127,18 +131,45 @@ function period(view: HTMLElement, label: "開始日" | "終了日") {
 function expectPeriod(view: HTMLElement, from: string, to: string) {
   expect(period(view, "開始日").value).toBe(from);
   expect(period(view, "終了日").value).toBe(to);
-  expect(requests.at(-1)!.url).toBe(`/api/admin/kpi?from=${from}&to=${to}`);
+  expect(mainRequests().at(-1)!.url).toBe(`/api/admin/kpi?from=${from}&to=${to}`);
 }
+
+test.each([7, 6])(
+  "デイリーパズルが残り %i 日のとき、7日未満だけ警告する",
+  async (remainingDays) => {
+    const view = render(<Kpi />);
+    stockRequest().respond({ enabled: true, remainingDays, lastDate: "2026-12-17" });
+    mainRequests()[0]!.respond(report());
+    await flush();
+    const label = `デイリーパズルの残り ${remainingDays} 日（最後は 2026-12-17）`;
+    const banner = [...view.querySelectorAll("p")].find(({ textContent }) => textContent === label);
+    expect(banner).toBeDefined();
+    expect(banner!.classList.contains("text-destructive")).toBe(remainingDays < 7);
+    expect(view.textContent!.indexOf(label)).toBeLessThan(view.textContent!.indexOf("完了対局数"));
+  },
+);
+
+test.each([200, 403, 503])(
+  "無効か取得失敗 (%i) の場合は残り日数を表示せずKPIを表示する",
+  async (status) => {
+    const view = render(<Kpi />);
+    stockRequest().respond({ enabled: false }, status);
+    mainRequests()[0]!.respond(report());
+    await flush();
+    expect(view.textContent).not.toContain("デイリーパズル");
+    expect(card(view, "完了対局数").textContent).toContain("1,234");
+  },
+);
 
 test("日本時間の今日を含む30日で取得し、実数・割合・分母0・観測中の人数と各表を表示する", async () => {
   setNow();
   const view = render(<Kpi />);
   expectPeriod(view, "2026-11-02", "2026-12-01");
-  expect(requests).toHaveLength(1);
-  expect(requests[0]!.init.credentials).toBe("same-origin");
-  expect(requests[0]!.init.cache).toBe("no-store");
+  expect(mainRequests()).toHaveLength(1);
+  expect(mainRequests()[0]!.init.credentials).toBe("same-origin");
+  expect(mainRequests()[0]!.init.cache).toBe("no-store");
   expect(view.querySelector('[role="status"]')?.textContent).toBe("KPIを取得中…");
-  requests[0]!.respond(report());
+  mainRequests()[0]!.respond(report());
   await flush();
   expect(view.querySelector('[role="status"]')).toBeNull();
   expect(card(view, "訪問ブラウザ数").querySelector("p")?.textContent).toBe("20");
@@ -186,7 +217,7 @@ test("日本時間の今日を含む30日で取得し、実数・割合・分母
 
 test("ローカルCPU対局の日別の実数と完了率を、ゲーム・モード・入口・CPUレベルで絞り込む", async () => {
   const view = render(<Kpi />);
-  requests[0]!.respond(report());
+  mainRequests()[0]!.respond(report());
   await flush();
   const local = card(view, "ローカルCPU対局（日別）");
   const rows = () =>
@@ -240,7 +271,7 @@ test("ローカルCPU対局の日別の実数と完了率を、ゲーム・モ�
 test("練習対局の取得だけが失敗したら、その計測を使う項目に取得失敗を表示する", async () => {
   const view = render(<Kpi />);
   const data = report();
-  requests[0]!.respond({
+  mainRequests()[0]!.respond({
     ...data,
     events: { ...data.events, localCpuMatches: null, matchStartRateIncludingLocalCpu: null },
   });
@@ -263,7 +294,7 @@ test("大会への導線は置き場所ごとの実数・割合・観測中と�
     clicked: { ...zero, observing: 0 },
     viewedOnly: { ...zero, observing: 0 },
   };
-  requests[0]!.respond({
+  mainRequests()[0]!.respond({
     ...data,
     events: {
       ...data.events,
@@ -337,7 +368,7 @@ test("大会への導線は置き場所ごとの実数・割合・観測中と�
 
 test("大会への導線の取得だけが失敗したら、その節に取得失敗を表示する", async () => {
   const view = render(<Kpi />);
-  requests[0]!.respond(report());
+  mainRequests()[0]!.respond(report());
   await flush();
   const cta = view.querySelector('section[aria-label="大会への導線"]')!;
   expect(cta.textContent).toContain("大会への導線の計測を取得できません。");
@@ -349,7 +380,7 @@ test("大会への導線の取得だけが失敗したら、その節に取得�
 test("週次アクティブプレイヤーの実数・連携率・集計中を12週の表に表示する", async () => {
   setNow();
   const view = render(<Kpi />);
-  requests[0]!.respond(report());
+  mainRequests()[0]!.respond(report());
   await flush();
 
   const table = [...view.querySelectorAll("table")].find(
@@ -387,13 +418,13 @@ test("4つのプリセットで日本時間の期間を切り替え、その期�
     ["今月", "2026-12-01", "2026-12-01"],
     ["先月", "2026-11-01", "2026-11-30"],
   ]) {
-    const previous = requests.at(-1)!;
-    const count = requests.length;
+    const previous = mainRequests().at(-1)!;
+    const count = mainRequests().length;
     press(view, label!);
     expectPeriod(view, from!, to!);
-    expect(requests).toHaveLength(count + 1);
+    expect(mainRequests()).toHaveLength(count + 1);
     expect(previous.init.signal?.aborted).toBe(true);
-    requests.at(-1)!.respond(report({ from, to }));
+    mainRequests().at(-1)!.respond(report({ from, to }));
     await flush();
     expect(card(view, "完了対局数").textContent).toContain("1,234");
   }
@@ -416,11 +447,13 @@ test("両端を含めて92日は取得でき、93日以上・逆転・空の日�
   const view = render(<Kpi />);
   enter(period(view, "開始日"), "2026-09-01");
   expectPeriod(view, "2026-09-01", "2026-12-01");
-  expect(requests).toHaveLength(2);
-  requests.at(-1)!.respond(report({ from: "2026-09-01" }));
+  expect(mainRequests()).toHaveLength(2);
+  mainRequests()
+    .at(-1)!
+    .respond(report({ from: "2026-09-01" }));
   await flush();
   enter(period(view, "開始日"), "2026-08-31");
-  expect(requests).toHaveLength(2);
+  expect(mainRequests()).toHaveLength(2);
   expect(view.querySelector('[role="alert"]')?.textContent).toBe(
     "期間は開始日と終了日を含めて92日以内にしてください。",
   );
@@ -430,37 +463,37 @@ test("両端を含めて92日は取得でき、93日以上・逆転・空の日�
   expect(view.querySelector('[role="alert"]')?.textContent).toBe(
     "開始日は終了日以前の日付を選択してください。",
   );
-  expect(requests).toHaveLength(2);
+  expect(mainRequests()).toHaveLength(2);
   enter(period(view, "終了日"), "");
   expect(view.querySelector('[role="alert"]')?.textContent).toBe(
     "開始日と終了日を選択してください。",
   );
-  expect(requests).toHaveLength(2);
+  expect(mainRequests()).toHaveLength(2);
   press(view, "直近 7 日");
   expectPeriod(view, "2026-11-25", "2026-12-01");
-  expect(requests).toHaveLength(3);
+  expect(mainRequests()).toHaveLength(3);
   expect(view.querySelector('[role="alert"]')).toBeNull();
 });
 
 test("期間を変えたら以前の値を消し、不正な期間で中止した応答も表示しない", async () => {
   setNow();
   const view = render(<Kpi />);
-  requests[0]!.respond(report());
+  mainRequests()[0]!.respond(report());
   await flush();
   press(view, "直近 7 日");
   expect(view.querySelector("h2")).toBeNull();
   enter(period(view, "開始日"), "2026-01-01");
-  expect(requests[1]!.init.signal?.aborted).toBe(true);
-  requests[1]!.respond(report());
+  expect(mainRequests()[1]!.init.signal?.aborted).toBe(true);
+  mainRequests()[1]!.respond(report());
   await flush();
   expect(view.querySelector("h2")).toBeNull();
-  expect(requests).toHaveLength(2);
+  expect(mainRequests()).toHaveLength(2);
 });
 
 test("イベントを取得できない場合は各該当箇所に理由を示し、業務テーブル由来の値を表示する", async () => {
   const view = render(<Kpi />);
   const reason = "利用状況イベントを取得できません。時間をおいて再試行してください。";
-  requests[0]!.respond(
+  mainRequests()[0]!.respond(
     report({
       events: null,
       eventsUnavailableReason: reason,
@@ -498,7 +531,7 @@ test("イベントを取得できない場合は各該当箇所に理由を示�
 test("間引きがある場合は注意書きを表示し、空の表は記録が0件と示す", async () => {
   const view = render(<Kpi />);
   const data = report();
-  requests[0]!.respond({
+  mainRequests()[0]!.respond({
     ...data,
     sampling: true,
     events: { ...data.events, acquisition: [], registration: [], matchmaking: [] },
@@ -513,20 +546,20 @@ test("間引きがある場合は注意書きを表示し、空の表は記録�
 
 test("取得に失敗したら共通のエラー表示と再試行を使い、応答スキーマの不正も表示しない", async () => {
   const view = render(<Kpi />);
-  requests[0]!.respond({}, 503);
+  mainRequests()[0]!.respond({}, 503);
   await flush();
   expect(view.querySelector('[role="alert"]')?.textContent).toBe(
     "取得できません。再試行してください。",
   );
   expect(view.querySelector("h2")).toBeNull();
   press(view, "再試行");
-  expect(requests[1]!.url).toBe(requests[0]!.url);
-  requests[1]!.respond({ ...report(), players: "不正な値" });
+  expect(mainRequests()[1]!.url).toBe(mainRequests()[0]!.url);
+  mainRequests()[1]!.respond({ ...report(), players: "不正な値" });
   await flush();
   expect(view.querySelector('[role="alert"]')).not.toBeNull();
   expect(view.querySelector("h2")).toBeNull();
   press(view, "再試行");
-  requests[2]!.respond(report());
+  mainRequests()[2]!.respond(report());
   await flush();
   expect(view.querySelector('[role="alert"]')).toBeNull();
   expect(card(view, "完了対局数").textContent).toContain("1,234");
@@ -546,18 +579,18 @@ test.each([undefined, "google_reauth_required"] as const)(
   "KPIの表示中に更新が403になったらデータを破棄し、再認証理由に応じて案内する (%s)",
   async (code) => {
     const view = openKpi();
-    expect(requests).toHaveLength(1);
-    expect(requests[0]!.url).toBe("/api/admin/session");
+    expect(mainRequests()).toHaveLength(1);
+    expect(mainRequests()[0]!.url).toBe("/api/admin/session");
     await act(async () => {
-      requests[0]!.respond({ name: "管理者", username: null });
+      mainRequests()[0]!.respond({ name: "管理者", username: null });
       await import("../src/Kpi");
     });
     clock.advance(500);
     await flush();
-    expect(requests).toHaveLength(2);
-    expect(requests[1]!.url).toStartWith("/api/admin/kpi?");
+    expect(mainRequests()).toHaveLength(2);
+    expect(mainRequests()[1]!.url).toStartWith("/api/admin/kpi?");
     expect(view.querySelector('nav a[aria-current="page"]')?.textContent).toBe("KPI");
-    requests[1]!.respond(report());
+    mainRequests()[1]!.respond(report());
     await flush();
     expect(card(view, "対局者数").textContent).toContain("567");
     const { adminMutation } = await import("../src/api");
@@ -566,7 +599,7 @@ test.each([undefined, "google_reauth_required"] as const)(
       accepting: false,
     });
     await act(async () => {
-      requests[2]!.respond({ message: "権限がありません", code }, 403);
+      mainRequests()[2]!.respond({ message: "権限がありません", code }, 403);
       await expect(pending).rejects.toThrow();
     });
     await flush();
@@ -587,7 +620,7 @@ test.each([
   [undefined, undefined],
 ] as const)("セッションの403で再認証の案内を区別する (%s)", async (code, loginUrl) => {
   const view = openKpi();
-  requests[0]!.respond({ message: "管理画面を開けません", code }, 403);
+  mainRequests()[0]!.respond({ message: "管理画面を開けません", code }, 403);
   await flush();
 
   const login = [...view.querySelectorAll("a")].find(
@@ -595,6 +628,6 @@ test.each([
   );
   expect(login?.getAttribute("href")).toBe(loginUrl);
   expect(view.querySelector('[role="alert"]')?.textContent).toBe("管理画面を開けません");
-  expect(requests).toHaveLength(1);
+  expect(mainRequests()).toHaveLength(1);
   expect(view.textContent?.includes("再試行")).toBe(!loginUrl);
 });

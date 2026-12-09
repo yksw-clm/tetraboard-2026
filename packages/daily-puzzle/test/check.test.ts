@@ -25,7 +25,7 @@ import {
   placeStone,
   reversiPuzzle,
   shogiPuzzle,
-} from "./samples";
+} from "../samples";
 
 function solve<Game extends DailyPuzzleGameId>(
   puzzle: DailyPuzzle<Game>,

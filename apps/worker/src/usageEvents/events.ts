@@ -154,6 +154,13 @@ function funnelFields(event: FunnelEvent): EventFields {
       };
     case "tournament_entered":
       return { id: String(event.tournamentId), details: [event.source], doubles: [] };
+    case "daily_puzzle_opened":
+      return { id: String(event.number), details: [event.source], doubles: [] };
+    case "daily_puzzle_started":
+    case "daily_puzzle_share_clicked":
+      return { id: String(event.number), details: [], doubles: [] };
+    case "daily_puzzle_completed":
+      return { id: String(event.number), details: [], doubles: [event.clearedCount] };
   }
 }
 

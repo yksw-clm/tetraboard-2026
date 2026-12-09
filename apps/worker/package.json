@@ -19,6 +19,7 @@
     "deploy:dry-run:development": "wrangler deploy --env development --dry-run",
     "db:migrate:development": "bun ../../scripts/verifyDevelopmentConfig.ts && wrangler d1 migrations apply APP_DB --env development --remote",
     "db:generate": "bun scripts/generateMigration.ts",
+    "daily-puzzle:stock": "bun scripts/stockDailyPuzzles.ts",
     "test:db": "bun test ./test-bun"
   },
   "devDependencies": {
@@ -40,6 +41,7 @@
     "@tetraboard/context-record": "workspace:*",
     "@tetraboard/context-room": "workspace:*",
     "@tetraboard/context-tournament": "workspace:*",
+    "@tetraboard/daily-puzzle": "workspace:*",
     "@tetraboard/four-gomoku": "workspace:*",
     "@tetraboard/four-reversi": "workspace:*",
     "@tetraboard/four-shogi": "workspace:*",

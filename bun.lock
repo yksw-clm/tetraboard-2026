@@ -117,6 +117,7 @@
         "@tetraboard/context-record": "workspace:*",
         "@tetraboard/context-room": "workspace:*",
         "@tetraboard/context-tournament": "workspace:*",
+        "@tetraboard/daily-puzzle": "workspace:*",
         "@tetraboard/four-gomoku": "workspace:*",
         "@tetraboard/four-reversi": "workspace:*",
         "@tetraboard/four-shogi": "workspace:*",
