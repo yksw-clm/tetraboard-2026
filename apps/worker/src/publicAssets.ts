@@ -57,7 +57,8 @@ function isSpaPath(path: string) {
       "/games/shogi/matchmaking",
     ].includes(path.replace(/\/$/, "")) ||
     practiceGameForPath(path) !== undefined ||
-    /^\/(?:rooms|matches|updates|daily)\/[^/]+\/?$/.test(path) ||
+    /^\/(?:rooms|matches|updates)\/[^/]+\/?$/.test(path) ||
+    /^\/daily\/\d+\/?$/.test(path) ||
     publicPlayerPagePathPattern.test(path) ||
     tournamentDetailPath.test(path) ||
     /^\/account\/matches\/[^/]+\/?$/.test(path)

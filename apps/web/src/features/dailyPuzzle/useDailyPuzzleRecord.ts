@@ -5,12 +5,10 @@ import type {
   DailyPuzzleResultInput,
 } from "@tetraboard/protocol/daily-puzzles";
 import type { GameId } from "@tetraboard/protocol/games";
-import { useAccount } from "../account/useAccount";
 import { sendFunnelEvent } from "../../shared/funnelEvents";
 import {
   fetchDailyPuzzle,
   importDailyPuzzleResults,
-  postDailyPuzzleResult,
   type DailyPuzzleRound,
 } from "./dailyPuzzleApi";
 import {
@@ -18,32 +16,58 @@ import {
   dailyPuzzleTabs,
   localDailyPuzzleRecord,
   readLocalProgress,
+  roundResults,
   writeLocalProgress,
   type LocalProgress,
+  type LocalResult,
   type RoundProgress,
 } from "./dailyPuzzleRecord";
 
 type ImportResult = DailyPuzzleImportInput["results"][number];
-type AccountRecord = { account: string | null; record: DailyPuzzleRecord | null };
-
-export function useDailyPuzzleAccount() {
-  const { user, sessionViewerRef } = useAccount();
-  return user && !user.isGuest ? (user.profileId ?? sessionViewerRef ?? user.username ?? "") : null;
-}
+type PendingResult = { input: ImportResult; owner: string | null };
+type GameResults = RoundProgress["results"];
 
 function roundProgress(progress: LocalProgress, round: DailyPuzzleRound): RoundProgress {
   return progress[round.number] ?? { date: round.date, started: [], results: {} };
 }
 
-function unsentResults(progress: LocalProgress): ImportResult[] {
-  return Object.entries(progress).flatMap(([value, saved]) =>
-    dailyPuzzleTabs.flatMap(([game]) => {
-      const entry = saved?.results[game];
-      return entry && !entry.sent
-        ? [{ number: Number(value), game, result: entry.result, finishedAtMs: entry.finishedAtMs }]
-        : [];
-    }),
-  );
+function pendingResults(progress: LocalProgress, account: string): PendingResult[] {
+  const pending: PendingResult[] = [];
+  for (const [number, day] of Object.entries(progress)) {
+    if (!day) continue;
+    const sources = [
+      [null, day.results],
+      [account, day.accountResults?.[account]],
+    ] as const;
+    for (const [owner, results] of sources) {
+      for (const [game] of dailyPuzzleTabs) {
+        const entry = results?.[game];
+        if (entry && !entry.sentTo && (!entry.claimedBy || entry.claimedBy === account)) {
+          const { result, finishedAtMs } = entry;
+          pending.push({ owner, input: { number: Number(number), game, result, finishedAtMs } });
+        }
+      }
+    }
+  }
+  return pending.sort((left, right) => left.input.finishedAtMs - right.input.finishedAtMs);
+}
+
+function mergeGameResults(memory: GameResults, stored: GameResults): GameResults {
+  const results = { ...memory };
+  for (const [game] of dailyPuzzleTabs) {
+    const existing = results[game];
+    const incoming = stored[game];
+    if (!incoming) continue;
+    if (!existing || incoming.finishedAtMs < existing.finishedAtMs) results[game] = incoming;
+    else if (incoming.finishedAtMs === existing.finishedAtMs) {
+      results[game] = {
+        ...incoming,
+        sentTo: incoming.sentTo ?? existing.sentTo,
+        claimedBy: incoming.claimedBy ?? existing.claimedBy,
+      };
+    }
+  }
+  return results;
 }
 
 function mergeLocalProgress(memory: LocalProgress, stored: LocalProgress): LocalProgress {
@@ -56,35 +80,64 @@ function mergeLocalProgress(memory: LocalProgress, stored: LocalProgress): Local
       merged[number] = saved;
       continue;
     }
-    const results = { ...day.results };
-    for (const [game] of dailyPuzzleTabs) {
-      const existing = results[game];
-      const incoming = saved.results[game];
-      if (incoming && (!existing || incoming.finishedAtMs <= existing.finishedAtMs)) {
-        results[game] =
-          incoming.finishedAtMs === existing?.finishedAtMs && existing.sent && !incoming.sent
-            ? { ...incoming, sent: true }
-            : incoming;
-      }
+    const accountResults = new Map(Object.entries(day.accountResults ?? {}));
+    for (const [account, games] of Object.entries(saved.accountResults ?? {})) {
+      accountResults.set(account, mergeGameResults(accountResults.get(account) ?? {}, games));
     }
     merged[number] = {
       ...saved,
       started: [...new Set([...day.started, ...saved.started])],
-      results,
+      results: mergeGameResults(day.results, saved.results),
+      ...(accountResults.size > 0 ? { accountResults: Object.fromEntries(accountResults) } : {}),
     };
   }
   return merged;
 }
 
-export function useDailyPuzzleRecord(round: DailyPuzzleRound, initialRecord: AccountRecord) {
-  const account = useDailyPuzzleAccount();
+function storeGameResult(
+  day: RoundProgress,
+  owner: string | null,
+  game: GameId,
+  entry: LocalResult,
+) {
+  return owner === null
+    ? { ...day, results: { ...day.results, [game]: entry } }
+    : {
+        ...day,
+        accountResults: {
+          ...day.accountResults,
+          [owner]: { ...day.accountResults?.[owner], [game]: entry },
+        },
+      };
+}
+
+function matchingResult(progress: LocalProgress, { owner, input }: PendingResult, account: string) {
+  const day = progress[input.number];
+  const result = (owner === null ? day?.results : day?.accountResults?.[owner])?.[input.game];
+  return result &&
+    result.finishedAtMs === input.finishedAtMs &&
+    result.result === input.result &&
+    (!result.claimedBy || result.claimedBy === account) &&
+    (!result.sentTo || result.sentTo === account)
+    ? result
+    : undefined;
+}
+
+export function useDailyPuzzleRecord(
+  round: DailyPuzzleRound,
+  account: string | null,
+  initialRecord: DailyPuzzleRecord | null,
+) {
   const [{ progress, nowMs }, setView] = useState(() => ({
     progress: readLocalProgress(),
     nowMs: Date.now(),
   }));
   const current = useRef(progress);
-  const [remote, setRemote] = useState(initialRecord);
-  const submit = useRef<((result: ImportResult) => void) | null>(null);
+  const [server, setServer] = useState(initialRecord);
+  const [syncing, setSyncing] = useState(
+    () => account !== null && pendingResults(progress, account).length > 0,
+  );
+  const submit = useRef<((entries: PendingResult[]) => void) | null>(null);
 
   const update = useCallback((mutate: (progress: LocalProgress) => LocalProgress) => {
     const latest = mergeLocalProgress(current.current, readLocalProgress());
@@ -106,71 +159,104 @@ export function useDailyPuzzleRecord(round: DailyPuzzleRound, initialRecord: Acc
     if (account === null) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const applyRecord = (record: DailyPuzzleRecord | null) => {
-      if (!signal.aborted) setRemote({ account, record });
-    };
-    const markSent = (sent: ImportResult[]) => {
+    const accountId = account;
+
+    function mark(entries: PendingResult[], confirmed: boolean) {
       if (signal.aborted) return;
       update((saved) => {
         const next = { ...saved };
-        for (const { number, game, finishedAtMs } of sent) {
+        for (const entry of entries) {
+          const {
+            owner,
+            input: { number, game, finishedAtMs, result },
+          } = entry;
           const day = next[number];
-          const result = day?.results[game];
-          if (day && result?.finishedAtMs === finishedAtMs) {
-            next[number] = {
-              ...day,
-              results: { ...day.results, [game]: { ...result, sent: true } },
-            };
+          const stored = matchingResult(next, entry, accountId);
+          if (!day || !stored) continue;
+          if (confirmed) {
+            next[number] = storeGameResult(day, owner, game, {
+              result,
+              finishedAtMs,
+              sentTo: accountId,
+            });
+          } else if (owner === null) {
+            // 送信は通ったので、読み直しに失敗しても別アカウントへの引き継ぎには使いません。
+            next[number] = storeGameResult(day, owner, game, { ...stored, claimedBy: accountId });
           }
         }
         return next;
       });
-    };
-
-    async function restore() {
-      const pending = unsentResults(current.current);
-      if (pending.length === 0 && initialRecord.account === account && initialRecord.record) return;
-      if (pending.length > 0) {
-        for (let index = 0; index < pending.length; index += 600) {
-          const batch = pending.slice(index, index + 600);
-          await importDailyPuzzleResults(batch, signal);
-          markSent(batch);
-        }
-      }
-      applyRecord((await fetchDailyPuzzle(String(round.number), signal))?.record ?? null);
     }
 
-    // 取り込みを先に済ませ、サーバー応答を送信順に反映します。
-    let queue = restore().catch(() => {});
-    submit.current = (entry) => {
+    let queue = Promise.resolve();
+    let queued = 0;
+    submit.current = (entries) => {
+      if (entries.length === 0) return;
+      queued++;
+      setSyncing(true);
       queue = queue
         .then(async () => {
+          const sent: PendingResult[] = [];
+          for (let index = 0; index < entries.length; index += 600) {
+            if (signal.aborted) return;
+            const latest = mergeLocalProgress(current.current, readLocalProgress());
+            const batch = entries.slice(index, index + 600).filter((entry) => {
+              const result = matchingResult(latest, entry, accountId);
+              return result && !result.sentTo;
+            });
+            if (batch.length === 0) continue;
+            await importDailyPuzzleResults(
+              batch.map(({ input }) => input),
+              signal,
+            );
+            const deviceEntries = batch.filter(({ owner }) => owner === null);
+            if (deviceEntries.length > 0) mark(deviceEntries, false);
+            sent.push(...batch);
+          }
           if (signal.aborted) return;
-          const { game, result } = entry;
-          const record = await postDailyPuzzleResult(round.number, { game, result }, signal);
-          markSent([entry]);
-          applyRecord(record);
+          const response = await fetchDailyPuzzle(String(round.number), signal);
+          if (signal.aborted || !response?.record) return;
+          const record = response.record;
+          mark(
+            sent.filter(
+              ({ input }) =>
+                input.number !== round.number ||
+                record.results.some(({ game }) => game === input.game),
+            ),
+            true,
+          );
+          setServer(record);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          queued--;
+          if (!signal.aborted && queued === 0) setSyncing(false);
+        });
     };
+    submit.current(pendingResults(current.current, accountId));
     return () => {
       submit.current = null;
       controller.abort();
     };
-  }, [account, initialRecord, round.number, update]);
+  }, [account, round.number, update]);
 
   const saved = roundProgress(progress, round);
-  const local = localDailyPuzzleRecord(progress, round, nowMs);
-  const server = account !== null && remote.account === account ? remote.record : null;
-  const results: Partial<Record<GameId, DailyPuzzleResultInput["result"]>> = Object.fromEntries(
-    [...local.results, ...(server?.results ?? [])].map(({ game, result }) => [game, result]),
-  );
+  function shownResults(day: RoundProgress) {
+    const local = roundResults(day, account, false);
+    const results: Partial<Record<GameId, DailyPuzzleResultInput["result"]>> = {};
+    for (const [game] of dailyPuzzleTabs) {
+      if (local[game]) results[game] = local[game].result;
+    }
+    for (const { game, result } of server?.results ?? []) results[game] = result;
+    return results;
+  }
+  const results = shownResults(saved);
 
   function start(game: GameId) {
     let first = false;
     update((entries) => {
       const day = roundProgress(entries, round);
-      if (day.started.includes(game) || day.results[game]) return entries;
+      if (day.started.includes(game) || shownResults(day)[game]) return entries;
       first = true;
       return { ...entries, [round.number]: { ...day, started: [...day.started, game] } };
     });
@@ -182,17 +268,12 @@ export function useDailyPuzzleRecord(round: DailyPuzzleRound, initialRecord: Acc
     const finishedAtMs = Date.now();
     update((entries) => {
       const day = roundProgress(entries, round);
-      if (day.results[game] || server?.results.some((entry) => entry.game === game)) return entries;
-      savedResult = { ...day, results: { ...day.results, [game]: { result, finishedAtMs } } };
+      if (shownResults(day)[game]) return entries;
+      savedResult = storeGameResult(day, account, game, { result, finishedAtMs });
       return { ...entries, [round.number]: savedResult };
     });
     if (!savedResult) return false;
-    const allResults = {
-      ...Object.fromEntries(
-        Object.entries(savedResult.results).map(([id, entry]) => [id, entry.result]),
-      ),
-      ...Object.fromEntries(server?.results.map((entry) => [entry.game, entry.result]) ?? []),
-    };
+    const allResults = shownResults(savedResult);
     const completed = Object.keys(allResults).length === dailyPuzzleTabs.length;
     if (completed) {
       sendFunnelEvent({
@@ -201,7 +282,11 @@ export function useDailyPuzzleRecord(round: DailyPuzzleRound, initialRecord: Acc
         clearedCount: Object.values(allResults).filter((value) => value === "cleared").length,
       });
     }
-    submit.current?.({ number: round.number, game, result, finishedAtMs });
+    if (account !== null) {
+      submit.current?.([
+        { owner: account, input: { number: round.number, game, result, finishedAtMs } },
+      ]);
+    }
     return completed;
   }
 
@@ -212,9 +297,14 @@ export function useDailyPuzzleRecord(round: DailyPuzzleRound, initialRecord: Acc
     }));
   }
 
+  const local = localDailyPuzzleRecord(progress, round, nowMs, account);
   return {
     results,
-    stats: server && !Object.values(saved.results).some(({ sent }) => !sent) ? server : local,
+    stats: syncing
+      ? null
+      : account !== null && server && pendingResults(progress, account).length === 0
+        ? server
+        : local,
     lastGame: saved.lastGame,
     start,
     finish,

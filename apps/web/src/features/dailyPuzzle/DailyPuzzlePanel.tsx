@@ -104,10 +104,18 @@ export function DailyPuzzlePanel<Game extends DailyPuzzleGameId>({
     return true;
   }
 
-  const index = answerIndex ?? (solvedState && answer ? answer.length - 1 : 0);
+  const solvedPreview = result === "cleared" ? solvedState : null;
+  const index = answerIndex ?? (solvedPreview && answer ? answer.length - 1 : 0);
+  // 別の手順で解いたときは、見直し用の手順の終点を見せてから1手ずつ戻します。
+  const reviewingDifferentFinal = Boolean(
+    answer &&
+    answerIndex === null &&
+    solvedPreview &&
+    JSON.stringify(solvedPreview) !== JSON.stringify(answer.at(-1)),
+  );
   const state = answer
-    ? answerIndex === null && solvedState
-      ? solvedState
+    ? answerIndex === null && solvedPreview
+      ? solvedPreview
       : answer[index]
     : (playback?.frames[0] ?? progress.state);
   const Board: ComponentType<DailyPuzzleBoardProps<Game>> = dailyPuzzleBoards[puzzle.game];
@@ -135,9 +143,7 @@ export function DailyPuzzlePanel<Game extends DailyPuzzleGameId>({
       {result ? (
         <div className="grid gap-2">
           <p className="m-0 px-1 text-sm leading-6" role="status">
-            <strong>
-              {result === "cleared" && solvedState ? "正解！" : dailyPuzzleResultLabels[result]}
-            </strong>
+            <strong>{solvedPreview ? "正解！" : dailyPuzzleResultLabels[result]}</strong>
             {puzzle.explanation && <>　{puzzle.explanation}</>}
           </p>
           <div className="flex justify-center gap-2">
@@ -145,7 +151,7 @@ export function DailyPuzzlePanel<Game extends DailyPuzzleGameId>({
               appearance="secondary"
               size="compact"
               isDisabled={index === 0}
-              onPress={() => setAnswerIndex(index - 1)}
+              onPress={() => setAnswerIndex(reviewingDifferentFinal ? index : index - 1)}
             >
               前へ
             </AppButton>

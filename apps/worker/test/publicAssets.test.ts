@@ -221,6 +221,7 @@ test("既知SPA画面はnoindexで配信し、未知画面と欠落資産は本�
     "/updates/feedback/",
     "/daily",
     "/daily/12",
+    "/daily/12/",
     ...gameIds.flatMap((game) => [practicePath(game), `${practicePath(game)}/`]),
   ]) {
     const response = await assets.fetch(path);
@@ -247,6 +248,9 @@ test("既知SPA画面はnoindexで配信し、未知画面と欠落資産は本�
     "/commerce-disclosure",
     "/404.html",
     "/unknown",
+    "/daily/abc",
+    "/daily/1a",
+    "/daily/12/extra",
     "/updates/feedback/unknown",
     "/games/unknown",
     "/games/four-shogi/rules/unknown",

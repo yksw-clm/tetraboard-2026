@@ -25,7 +25,7 @@ export function DailyPuzzleSummary({
   date: string;
   game: GameId;
   results: PuzzleResults;
-  stats: DailyPuzzleRecord;
+  stats: DailyPuzzleRecord | null;
   headingRef: Ref<HTMLHeadingElement>;
 }) {
   const [copyStatus, setCopyStatus] = useState("");
@@ -43,21 +43,26 @@ export function DailyPuzzleSummary({
     };
   });
   const shareCells = cells.map(({ label, mark }) => `${label}${mark}`);
-  const shareText = [
-    `TetraBoard デイリー #${number}（${puzzleDateLabel(date)}）`,
-    shareCells.slice(0, 3).join(" "),
-    shareCells.slice(3).join(" "),
-    `${headline} ・ 連続${stats.streak}日`,
-    `${publicOrigin.replace(/^https:\/\//, "").replace(/\/$/, "")}/daily/${number}?ref=share`,
-  ].join("\n");
+  const shareText = stats
+    ? [
+        `TetraBoard デイリー #${number}（${puzzleDateLabel(date)}）`,
+        shareCells.slice(0, 3).join(" "),
+        shareCells.slice(3).join(" "),
+        `${headline} ・ 連続${stats.streak}日`,
+        `${publicOrigin.replace(/^https:\/\//, "").replace(/\/$/, "")}/daily/${number}?ref=share`,
+      ].join("\n")
+    : null;
   const rate =
-    stats.finishedCount > 0 ? Math.floor((100 * stats.clearedCount) / stats.finishedCount) : 0;
+    stats && stats.finishedCount > 0
+      ? Math.floor((100 * stats.clearedCount) / stats.finishedCount)
+      : 0;
 
   function recordShare() {
     sendFunnelEvent({ name: "daily_puzzle_share_clicked", number });
   }
 
   async function copyResult() {
+    if (shareText === null) return;
     recordShare();
     try {
       await navigator.clipboard.writeText(shareText);
@@ -92,11 +97,11 @@ export function DailyPuzzleSummary({
           </li>
         ))}
       </ul>
-      <dl className="m-0 grid grid-cols-3 gap-2">
+      <dl className="m-0 grid grid-cols-3 gap-2" aria-busy={stats === null}>
         {[
-          ["連続日数", `${stats.streak}日`],
-          ["最長", `${stats.longestStreak}日`],
-          ["クリア率", `${rate}%`],
+          ["連続日数", stats ? `${stats.streak}日` : "…"],
+          ["最長", stats ? `${stats.longestStreak}日` : "…"],
+          ["クリア率", stats ? `${rate}%` : "…"],
         ].map(([label, value]) => (
           <div key={label}>
             <dt className="text-xs text-muted">{label}</dt>
@@ -105,16 +110,24 @@ export function DailyPuzzleSummary({
         ))}
       </dl>
       <div className="grid justify-items-center gap-1">
-        <AppButtonLink
-          appearance="primary"
-          to={`https://x.com/intent/post?text=${encodeURIComponent(shareText)}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={recordShare}
+        {shareText === null ? (
+          <AppButton isDisabled>Xでフォロワーに自慢する</AppButton>
+        ) : (
+          <AppButtonLink
+            appearance="primary"
+            to={`https://x.com/intent/post?text=${encodeURIComponent(shareText)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={recordShare}
+          >
+            Xでフォロワーに自慢する
+          </AppButtonLink>
+        )}
+        <AppButton
+          appearance="secondary"
+          isDisabled={shareText === null}
+          onPress={() => void copyResult()}
         >
-          Xでフォロワーに自慢する
-        </AppButtonLink>
-        <AppButton appearance="secondary" onPress={() => void copyResult()}>
           結果をコピー
         </AppButton>
         <p role="status" className="m-0 min-h-5 text-xs text-muted">

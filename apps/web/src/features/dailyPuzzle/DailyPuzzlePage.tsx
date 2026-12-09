@@ -1,13 +1,16 @@
-import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import type { GameId } from "@tetraboard/protocol/games";
 import type { DailyPuzzle } from "@tetraboard/daily-puzzle";
+import { dailyPuzzleDate, dailyPuzzleDayStartMs } from "@tetraboard/daily-puzzle/schedule";
 import type { DailyPuzzleRecord } from "@tetraboard/protocol/daily-puzzles";
 import { sendFunnelEvent } from "../../shared/funnelEvents";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppHeader } from "../../shared/ui/AppHeader";
 import { AccountMenu } from "../account/AccountMenu";
 import { AppPageLoading, AppPageState } from "../../shared/ui/AppPageState";
+import { preloadRecovery } from "../../shared/preloadRecovery";
+import { useAccount } from "../account/useAccount";
 import { DailyPuzzleSummary } from "./DailyPuzzleSummary";
 import { fetchDailyPuzzle, type DailyPuzzleRound } from "./dailyPuzzleApi";
 import {
@@ -16,7 +19,7 @@ import {
   dailyPuzzleTabs,
   puzzleDateLabel,
 } from "./dailyPuzzleRecord";
-import { useDailyPuzzleAccount, useDailyPuzzleRecord } from "./useDailyPuzzleRecord";
+import { useDailyPuzzleRecord } from "./useDailyPuzzleRecord";
 
 const Panel = lazy(async () => ({
   default: (await import("./DailyPuzzlePanel")).DailyPuzzlePanel,
@@ -25,27 +28,74 @@ const Panel = lazy(async () => ({
 type RoundData = {
   round: DailyPuzzleRound;
   puzzles: Map<GameId, DailyPuzzle>;
-  initialRecord: { account: string | null; record: DailyPuzzleRecord | null };
+  initialRecord: DailyPuzzleRecord | null;
 };
 
-type LoadState = { type: "loading" | "missing" | "error" } | { type: "ready"; data: RoundData };
+type LoadState =
+  | { type: "missing" | "error" }
+  | { type: "ready"; data: RoundData }
+  | { type: "preload-error"; error: unknown };
 
 export function Component() {
   const { number } = useParams();
-  return <DailyPuzzlePage key={number ?? ""} number={number} />;
+  const { user, loading, error, sessionViewerRef, refresh } = useAccount();
+  const [params] = useSearchParams();
+  const opened = useRef<string | null>(null);
+  const source = params.get("ref") === "share" ? "share" : "direct";
+  const onOpened = useCallback(
+    (roundNumber: number) => {
+      const key = `${number ?? "today"}:${roundNumber}`;
+      if (opened.current === key) return;
+      opened.current = key;
+      sendFunnelEvent({ name: "daily_puzzle_opened", number: roundNumber, source });
+    },
+    [number, source],
+  );
+  const registered = user !== null && !user.isGuest;
+  const account = registered ? (user.profileId ?? user.username ?? sessionViewerRef ?? null) : null;
+  if (loading) return <DailyPuzzleLoading />;
+  if (error || (registered && account === null)) {
+    return (
+      <AppPageState>
+        <p role="alert">{error ?? "ログイン状態を確認できませんでした。"}</p>
+        <AppButton onPress={() => void refresh("daily-puzzle")}>再試行</AppButton>
+      </AppPageState>
+    );
+  }
+  return (
+    <DailyPuzzlePage
+      key={JSON.stringify([number, account])}
+      number={number}
+      account={account}
+      onOpened={onOpened}
+    />
+  );
 }
 
-function DailyPuzzlePage({ number }: { number?: string }) {
-  const [load, setLoad] = useState<LoadState>({ type: "loading" });
-  const account = useDailyPuzzleAccount();
-  const [params] = useSearchParams();
-  const opened = useRef(false);
-  const readAccount = useEffectEvent(() => account);
+function DailyPuzzleLoading() {
+  return <AppPageLoading message="デイリーパズルを読み込んでいます…" />;
+}
+
+function DailyPuzzlePage({
+  number,
+  account,
+  onOpened,
+}: {
+  number?: string;
+  account: string | null;
+  onOpened: (roundNumber: number) => void;
+}) {
+  const [revision, setRevision] = useState(0);
+  const [loaded, setLoaded] = useState<{ revision: number; state: LoadState }>();
+  const load = loaded?.revision === revision ? loaded.state : undefined;
+  const loadedDate = load?.type === "ready" ? load.data.round.date : undefined;
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const viewer = readAccount();
+    function apply(state: LoadState) {
+      if (!signal.aborted) setLoaded({ revision, state });
+    }
 
     async function loadRound() {
       try {
@@ -55,42 +105,78 @@ function DailyPuzzlePage({ number }: { number?: string }) {
             : null;
         if (signal.aborted) return;
         if (!response) {
-          setLoad({ type: "missing" });
+          apply({ type: "missing" });
+          return;
+        }
+        if (account !== null && response.record === null) {
+          apply({ type: "error" });
           return;
         }
         const { validateDailyPuzzleRound } = await import("./dailyPuzzlePlay");
         const puzzles = validateDailyPuzzleRound(response);
-        if (signal.aborted) return;
-        setLoad({
+        apply({
           type: "ready",
           data: {
             round: { number: response.number, date: response.date },
             puzzles,
-            initialRecord: { account: viewer, record: response.record },
+            initialRecord: response.record,
           },
         });
-      } catch {
-        if (!signal.aborted) setLoad({ type: "error" });
+      } catch (error) {
+        apply(
+          preloadRecovery.isPreloadError(error)
+            ? { type: "preload-error", error }
+            : { type: "error" },
+        );
       }
     }
 
     void loadRound();
     return () => controller.abort();
-  }, [number]);
+  }, [number, account, revision]);
 
   useEffect(() => {
-    if (load.type !== "ready" || opened.current) return;
-    opened.current = true;
-    sendFunnelEvent({
-      name: "daily_puzzle_opened",
-      number: load.data.round.number,
-      source: params.get("ref") === "share" ? "share" : "direct",
-    });
-  }, [load, params]);
+    if (number !== undefined) return;
+    const displayedDate = loadedDate ?? dailyPuzzleDate(Date.now());
+    let timeout: number;
+    let refreshing = false;
 
-  if (load.type === "ready") return <PuzzleRound {...load.data} />;
-  if (load.type === "loading")
-    return <AppPageLoading message="デイリーパズルを読み込んでいます…" />;
+    function schedule() {
+      const now = Date.now();
+      const midnight = dailyPuzzleDayStartMs(dailyPuzzleDate(now)) + 86400000;
+      timeout = window.setTimeout(checkDate, midnight - now);
+    }
+
+    function checkDate() {
+      if (refreshing) return;
+      window.clearTimeout(timeout);
+      if (dailyPuzzleDate(Date.now()) !== displayedDate) {
+        refreshing = true;
+        setRevision((value) => value + 1);
+      } else schedule();
+    }
+
+    function onVisibilityChange() {
+      if (document.visibilityState === "visible") checkDate();
+    }
+
+    schedule();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [number, loadedDate, revision]);
+
+  useEffect(() => {
+    if (load?.type === "ready") onOpened(load.data.round.number);
+  }, [load, onOpened]);
+
+  if (!load) return <DailyPuzzleLoading />;
+  if (load.type === "preload-error") throw load.error;
+  if (load.type === "ready") {
+    return <PuzzleRound key={load.data.round.number} account={account} {...load.data} />;
+  }
   if (load.type === "error") {
     return (
       <AppPageState>
@@ -108,9 +194,15 @@ function DailyPuzzlePage({ number }: { number?: string }) {
   );
 }
 
-function PuzzleRound({ round, puzzles, initialRecord }: RoundData) {
+function PuzzleRound({
+  round,
+  puzzles,
+  initialRecord,
+  account,
+}: RoundData & { account: string | null }) {
   const { results, stats, lastGame, start, finish, select } = useDailyPuzzleRecord(
     round,
+    account,
     initialRecord,
   );
   const [selection, setSelection] = useState<GameId | null>(null);
