@@ -27,7 +27,7 @@ export function GameIntroduction({ game }: { game: GameId }) {
       aria-label={`${name}の紹介`}
       className={`rounded-lg border border-solid border-lobby-footer-line p-5 leading-relaxed ${questions ? "bg-white" : ""}`}
     >
-      <h2 className="text-xl font-bold">ゲーム概要</h2>
+      <h2 className="text-xl font-bold">{content.introductionHeading ?? "ゲーム概要"}</h2>
       <p className="mt-3">{content.overview}</p>
       {questions ? (
         <>

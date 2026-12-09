@@ -182,12 +182,11 @@ test.each([
 ] as const)("%s の紹介は2人用の開始手順とFAQを表示する", (game, secondQuestion, thirdQuestion) => {
   const name = gameCatalog[game].name;
   const inviteTwoPlayers = game !== "reversi";
-  const heading = inviteTwoPlayers ? `${name} オンライン2人対戦（無料・ブラウザ）` : name;
   const lobbyTitle = render(<LobbyGameTitle game={game} onRules={() => {}} />);
   const view = render(<GameIntroduction game={game} />);
-  expect(lobbyTitle.querySelector("h1")?.textContent).toBe(heading);
+  expect(lobbyTitle.querySelector("h1")?.textContent).toBe(name);
   expect([...view.querySelectorAll("h2")].map((heading) => heading.textContent)).toEqual([
-    "ゲーム概要",
+    inviteTwoPlayers ? `${name}をオンラインで2人対戦（無料・ブラウザ）` : "ゲーム概要",
     "ひとりでCPUと遊ぶ",
     inviteTwoPlayers ? `二人用の${name}をWebで遊ぶには` : "友達とオンラインで遊ぶ",
     "TetraBoardの主要ルール",
@@ -222,7 +221,7 @@ test.each([
     game,
     lobbyBoardSources,
   );
-  expect(initial.querySelector("h1")?.textContent).toBe(heading);
+  expect(initial.querySelector("h1")?.textContent).toBe(name);
   expect(initial.querySelector(`section[aria-label="${name}の紹介"]`)?.textContent).toBe(
     view.textContent,
   );
@@ -239,18 +238,20 @@ test.each([
   }
 });
 
-test.each(["shogi", "gomoku"] as const)(
-  "%s のモバイル掲示板の見出しはゲーム名を表示する",
-  (game) => {
-    const { lobbyPath, name } = gameCatalog[game];
-    const view = render(
-      <MemoryRouter initialEntries={[`${lobbyPath}/posts`]}>
-        <MobileLobbyHeader game={game} selected="posts" onRules={() => {}} />
-      </MemoryRouter>,
-    );
-    expect(view.querySelector("h1")?.textContent).toBe(name);
-  },
-);
+test.each([
+  ["shogi", "play", ""],
+  ["shogi", "posts", "/posts"],
+  ["gomoku", "play", ""],
+  ["gomoku", "posts", "/posts"],
+] as const)("%s のモバイルの%sの見出しはゲーム名を表示する", (game, selected, suffix) => {
+  const { lobbyPath, name } = gameCatalog[game];
+  const view = render(
+    <MemoryRouter initialEntries={[`${lobbyPath}${suffix}`]}>
+      <MobileLobbyHeader game={game} selected={selected} onRules={() => {}} />
+    </MemoryRouter>,
+  );
+  expect(view.querySelector("h1")?.textContent).toBe(name);
+});
 
 test("四人五目並べの紹介は3項目を表示する", () => {
   const view = render(<GameIntroduction game="four-gomoku" />);
