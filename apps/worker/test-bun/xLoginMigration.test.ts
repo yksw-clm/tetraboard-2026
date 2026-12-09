@@ -41,6 +41,13 @@ test("閉じた書き込み境界では X の資格を拒否し、開放後の�
   expect(() => write.run("x", "google-user", "twitter", "x-subject")).toThrow(
     "oauth registration closed",
   );
+  for (const [user, provider] of [
+    ["discord-user", "google"],
+    ["google-user", "discord"],
+  ])
+    expect(() => write.run(`closed-${provider}`, user, provider, "closed")).toThrow(
+      "oauth registration closed",
+    );
   openBoundary(db);
   const withoutProof = db.query(insert.replace(oauthDatabaseNow, "NULL"));
   expect(() => withoutProof.run("x", "google-user", "twitter", "x-subject")).toThrow(
