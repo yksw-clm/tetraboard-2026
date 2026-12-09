@@ -51,6 +51,9 @@ export const files: Record<string, { body: string; type: string }> = {
     type: "application/xml",
   },
   "/assets/app.js": { body: "export {};", type: "application/javascript" },
+  "/assets/brand/tetraboard-favicon.svg": { body: "favicon SVG", type: "image/svg+xml" },
+  "/favicon.ico": { body: "favicon ICO", type: "image/vnd.microsoft.icon" },
+  "/apple-touch-icon.png": { body: "apple-touch-icon PNG", type: "image/png" },
   ...Object.fromEntries(
     [...gameIds, "tetraboard"].map((game) => [
       `/assets/ogp/${game}.png`,

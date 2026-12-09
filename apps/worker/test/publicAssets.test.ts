@@ -189,6 +189,18 @@ test("全16戦法の画像をJPEGとして配信し、HEAD・304・キャッシ�
   }
 });
 
+test.each(["/assets/brand/tetraboard-favicon.svg", "/favicon.ico", "/apple-touch-icon.png"])(
+  "アイコン %s はHTMLに書き換えず、静的アセットとして配信する",
+  async (path) => {
+    const assets = assetFixture();
+    const response = await assets.fetch(path);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toMatch(/^image\//);
+    expect(response.headers.get("ETag")).toBe('"fixture"');
+    expect(assets.calls.map((request) => new URL(request.url).pathname)).toEqual([path]);
+  },
+);
+
 test("既知SPA画面はnoindexで配信し、未知画面と欠落資産は本文付き404を返す", async () => {
   const assets = assetFixture();
   for (const path of [

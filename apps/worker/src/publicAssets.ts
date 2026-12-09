@@ -180,7 +180,7 @@ export async function servePublicAssets(
   if (
     path.startsWith("/assets/") ||
     path.startsWith("/four-shogi/formations/") ||
-    ["/favicon.ico", "/robots.txt", "/sitemap.xml"].includes(path)
+    ["/favicon.ico", "/apple-touch-icon.png", "/robots.txt", "/sitemap.xml"].includes(path)
   ) {
     url.pathname = path;
     const assetRequest = new Request(url, request);

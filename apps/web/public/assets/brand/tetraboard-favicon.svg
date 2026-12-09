@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="34 33 188 188">
+  <defs>
+    <linearGradient id="board-edge" x2="0" y2="1">
+      <stop stop-color="#141a16"/>
+      <stop offset=".13" stop-color="#020302"/>
+      <stop offset=".86" stop-color="#000"/>
+      <stop offset=".97" stop-color="#202723"/>
+      <stop offset="1" stop-color="#050605"/>
+    </linearGradient>
+    <linearGradient id="grass" x2="0" y2="1">
+      <stop stop-color="#91ce4d"/>
+      <stop offset=".06" stop-color="#63b624"/>
+      <stop offset=".83" stop-color="#5db21e"/>
+      <stop offset="1" stop-color="#50a517"/>
+    </linearGradient>
+    <radialGradient id="black" cx=".24" cy=".13" r=".74">
+      <stop stop-color="#45474a"/>
+      <stop offset=".55" stop-color="#0a0b0c"/>
+      <stop offset="1" stop-color="#010202"/>
+    </radialGradient>
+    <linearGradient id="white" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".85" stop-color="#fdfdfd"/>
+      <stop offset="1" stop-color="#f0efed"/>
+    </linearGradient>
+    <radialGradient id="red" cx=".26" cy=".13" r=".95">
+      <stop stop-color="#ff4341"/>
+      <stop offset=".6" stop-color="#ff1512"/>
+      <stop offset="1" stop-color="#f80404"/>
+    </radialGradient>
+    <radialGradient id="blue" cx=".27" cy=".16" r=".9">
+      <stop stop-color="#329eed"/>
+      <stop offset=".5" stop-color="#0f8be4"/>
+      <stop offset="1" stop-color="#0877d6"/>
+    </radialGradient>
+  </defs>
+  <rect x="37" y="35" width="182" height="184" rx="38" fill="#050605"/>
+  <rect x="39" y="37" width="178" height="176" rx="35" fill="url(#board-edge)"/>
+  <path fill="#084a05" d="M73 42h110q28 0 28 29v106q0 32-32 32H77q-32 0-32-32V71q0-29 28-29Z"/>
+  <path fill="url(#grass)" d="M73 43h53v74H45V72q0-29 28-29Zm57 0h52q28 0 28 29v45h-80ZM45 121h81v83H76q-31 0-31-29Zm85 0h80v54q0 29-31 29h-49Z"/>
+  <path d="M46 115V73q0-29 28-29h51m6 71V44h51q25 0 27 23M46 176v-54h79m6 80v-80h77" fill="none" stroke="#c5ef83" stroke-opacity=".72" stroke-width="1.7"/>
+  <path d="M45 116h80V44m7 72h77V69M47 179q4 25 29 25h49v-81m7 81h47q29 0 31-27v-54" fill="none" stroke="#206b0b" stroke-opacity=".8" stroke-width="2"/>
+  <path d="M128 43v164m-83-88h165" fill="none" stroke="#051205" stroke-width="3"/>
+  <g fill="#071a09" opacity=".85">
+    <ellipse cx="87.5" cy="86" rx="31" ry="28"/>
+    <ellipse cx="168.5" cy="86" rx="31.5" ry="28"/>
+    <ellipse cx="87" cy="163" rx="33" ry="32"/>
+    <ellipse cx="169.5" cy="163" rx="33" ry="32"/>
+  </g>
+  <ellipse cx="87.5" cy="82" rx="30.5" ry="28" fill="#050505"/>
+  <ellipse cx="87.5" cy="77" rx="29.5" ry="25.5" fill="url(#black)" stroke="#101214"/>
+  <path d="M59 83c4 12 15 20 28 20s24-8 29-20" fill="none" stroke="#292b2c"/>
+  <ellipse cx="168.5" cy="81" rx="30.5" ry="29" fill="#131313"/>
+  <ellipse cx="168.5" cy="80" rx="28" ry="26" fill="#9b9b9a"/>
+  <ellipse cx="168.5" cy="76.4" rx="28" ry="25" fill="url(#white)" stroke="#dddcd8"/>
+  <ellipse cx="87" cy="159" rx="32.5" ry="33" fill="#240705"/>
+  <ellipse cx="87" cy="157" rx="30" ry="28" fill="#b60903"/>
+  <ellipse cx="87" cy="153.6" rx="30" ry="26.5" fill="url(#red)" stroke="#ef1712"/>
+  <ellipse cx="169.5" cy="159" rx="32.5" ry="33" fill="#021524"/>
+  <ellipse cx="169.5" cy="157" rx="30" ry="28" fill="#03488d"/>
+  <ellipse cx="169.5" cy="153.6" rx="30" ry="26.5" fill="url(#blue)" stroke="#117cd1"/>
+</svg>

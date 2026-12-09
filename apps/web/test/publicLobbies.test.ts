@@ -156,6 +156,50 @@ test("既定HTMLと全公開ロビーはブランド表記をそろえ、四人�
   }
 });
 
+test("初期HTMLで同じマークのSVG・ICO・iOS用PNGを宣言する", async () => {
+  const source = await Bun.file(new URL("../index.html", import.meta.url)).text();
+  const mock = await Bun.file(new URL("../tournamentMock.html", import.meta.url)).text();
+  for (const html of [
+    source,
+    mock,
+    renderGeneralLobby(source, lobbyBoardSources),
+    ...gameIds.map((game) => renderPublicLobby(source, game, lobbyBoardSources)),
+    renderNotFound(source),
+  ]) {
+    const head = html.match(/<head>([\s\S]*?)<\/head>/)?.[1]?.replace(/\s+/g, " ");
+    expect(head?.match(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g)).toEqual([
+      '<link rel="icon" type="image/vnd.microsoft.icon" sizes="16x16 32x32 48x48" href="/favicon.ico" />',
+      '<link rel="icon" type="image/svg+xml" sizes="any" href="/assets/brand/tetraboard-favicon.svg" />',
+      '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />',
+    ]);
+  }
+
+  const brand = new URL("../public/assets/brand/", import.meta.url);
+  const favicon = await Bun.file(new URL("tetraboard-favicon.svg", brand)).text();
+  const mark = await Bun.file(new URL("tetraboard-mark.svg", brand)).text();
+  expect(favicon).toBe(mark.replace('viewBox="0 0 256 256"', 'viewBox="34 33 188 188"'));
+
+  const ico = await Bun.file(new URL("../public/favicon.ico", import.meta.url)).arrayBuffer();
+  const directory = new DataView(ico);
+  expect(directory.getUint16(0, true)).toBe(0);
+  expect(directory.getUint16(2, true)).toBe(1);
+  expect(directory.getUint16(4, true)).toBe(3);
+  const pngSignature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  for (const [index, size] of [16, 32, 48].entries()) {
+    const entry = 6 + 16 * index;
+    expect(directory.getUint8(entry)).toBe(size);
+    expect(directory.getUint8(entry + 1)).toBe(size);
+    const offset = directory.getUint32(entry + 12, true);
+    expect(new Uint8Array(ico, offset, 8)).toEqual(pngSignature);
+  }
+  const png = await Bun.file(
+    new URL("../public/apple-touch-icon.png", import.meta.url),
+  ).arrayBuffer();
+  expect(new Uint8Array(png, 0, 8)).toEqual(pngSignature);
+  expect(new DataView(png).getUint32(16)).toBe(180);
+  expect(new DataView(png).getUint32(20)).toBe(180);
+});
+
 test.each([
   {
     path: "/",
