@@ -7,6 +7,56 @@ import { recordUsageEvents } from "./usageEventsRecorder";
 
 const analyticsCookie = "tetraboard-2026.analytics";
 const conditionalHeaders = { "User-Agent": "Mozilla/5.0", "If-None-Match": '"fixture"' };
+const loginMetaTag = '<meta name="tetraboard-login-providers" content="google twitter discord">';
+
+test("X の ID と secret がそろうと公開・SPA の HTML にログイン方法を渡す", async () => {
+  const assets = assetFixture({ X_CLIENT_ID: "fixture-x", X_CLIENT_SECRET: "fixture-secret" });
+  for (const path of [
+    "/",
+    "/games/four-shogi",
+    "/posts",
+    "/login",
+    "/account/settings",
+    "/rooms/12345",
+  ]) {
+    const response = await assets.fetch(path);
+    const html = await response.text();
+    expect(response.status).toBe(200);
+    expect(html.match(/<head>([\s\S]*?)<\/head>/)?.[1]).toContain(loginMetaTag);
+    expect(html).toContain(visitMetaTag);
+  }
+  const script = await assets.fetch("/assets/app.js");
+  expect(await script.text()).toBe("export {};");
+  expect(script.headers.get("ETag")).toBe('"fixture"');
+});
+
+test("X の設定を変更すると、ブラウザに残る前の HTML を再利用しない", async () => {
+  const path = "/login";
+  const enabled = assetFixture({ X_CLIENT_ID: "fixture-x", X_CLIENT_SECRET: "fixture-secret" });
+  const conditional = (etag: string) => ({ headers: { "If-None-Match": etag } });
+  const fresh = await enabled.fetch(path, conditional('"fixture"'));
+  expect(fresh.status).toBe(200);
+  expect(await fresh.text()).toContain(loginMetaTag);
+  const etag = fresh.headers.get("ETag")!;
+  const head = await enabled.fetch(path, { method: "HEAD" });
+  expect(head.headers.get("ETag")).toBe(etag);
+  expect(head.body).toBeNull();
+  const cached = await enabled.fetch(path, conditional(etag));
+  expect(cached.status).toBe(304);
+  expect(cached.headers.get("ETag")).toBe(etag);
+  expect(cached.body).toBeNull();
+
+  for (const bindings of [
+    { X_CLIENT_ID: undefined, X_CLIENT_SECRET: undefined },
+    { X_CLIENT_ID: "fixture-x", X_CLIENT_SECRET: undefined },
+    { X_CLIENT_ID: undefined, X_CLIENT_SECRET: "fixture-secret" },
+  ]) {
+    const disabled = await assetFixture(bindings).fetch(path, conditional(etag));
+    expect(disabled.status).toBe(200);
+    expect(disabled.headers.get("ETag")).toBe('"fixture"');
+    expect(await disabled.text()).not.toContain("tetraboard-login-providers");
+  }
+});
 
 test.each([true, false])(
   "Cookieのないブラウザへの304で計測用Cookieを発行する（Content-Typeあり: %s）",

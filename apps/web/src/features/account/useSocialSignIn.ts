@@ -7,12 +7,18 @@ import { accountRequest } from "./accountApi";
 import type { RegistrationCredential } from "@tetraboard/protocol";
 import { AccountContext } from "./useAccount";
 import {
+  loginProviderNames,
+  rememberXSignIn,
+  isXAuthorizationUrl,
+  type SocialProvider,
+} from "./socialProviders";
+import {
   clearRegistrationReturn,
   saveRegistrationReturn,
   type RegistrationDestination,
 } from "./registrationReturn";
 
-export type SocialProvider = "google" | "discord";
+export type { SocialProvider } from "./socialProviders";
 
 export function useSocialSignIn(
   entry: RegistrationEntry = "login-page",
@@ -110,20 +116,16 @@ export function useSocialSignIn(
         setPendingProvider(null);
         return false;
       }
-      if (
-        !result?.url ||
-        new URL(result.url).origin !==
-          (provider === "google" ? "https://accounts.google.com" : "https://discord.com")
-      )
-        throw new Error(
-          `${provider === "google" ? "Google" : "Discord"}ログインを開始できませんでした。`,
-        );
+      const url = result?.url ? new URL(result.url) : null;
+      if (!url || !matchesAuthorizationProvider(url, provider))
+        throw new Error(`${loginProviderNames[provider]}ログインを開始できませんでした。`);
       if (draftDestination) {
         savingDraft = true;
         if (!saveRegistrationReturn(draftDestination, true))
           throw new Error("下書きを保存できませんでした。もう一度お試しください。");
       }
-      window.location.assign(result.url);
+      rememberXSignIn(provider === "twitter");
+      window.location.assign(url.href);
       return true;
     } catch (err) {
       if (request.signal.aborted) return false;
@@ -135,7 +137,7 @@ export function useSocialSignIn(
       setMessage(
         err instanceof Error
           ? err.message
-          : `${provider === "google" ? "Google" : "Discord"}ログインを開始できませんでした。`,
+          : `${loginProviderNames[provider]}ログインを開始できませんでした。`,
       );
       submitting.current = false;
       setBusy(false);
@@ -144,4 +146,11 @@ export function useSocialSignIn(
     }
   }
   return { busy, pendingProvider, message, start, trackEntry };
+}
+
+function matchesAuthorizationProvider(url: URL, provider: SocialProvider) {
+  if (provider === "twitter") return isXAuthorizationUrl(url);
+  return (
+    url.origin === (provider === "google" ? "https://accounts.google.com" : "https://discord.com")
+  );
 }

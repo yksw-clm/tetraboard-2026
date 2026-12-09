@@ -5,12 +5,17 @@ import { accountRequest } from "../account/accountApi";
 import { AccountPageShell } from "../account/AccountPages";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
+import {
+  isXAuthorizationUrl,
+  loginProviderNames,
+  type SocialProvider,
+} from "../account/socialProviders";
 const receiptKey = "tetraboard:deletion-receipt";
 type DeletionState = {
   verified: boolean;
   seated: boolean;
   changedAccount?: boolean;
-  additionalProvider?: "google" | "discord";
+  additionalProvider?: SocialProvider;
 };
 
 function oauthError(params: URLSearchParams) {
@@ -84,7 +89,10 @@ export function DeletionPage() {
         : "/api/account/deletion/reauth";
       const result = (await accountRequest(path, { method: "POST" })) as { url: string };
       const url = new URL(result.url);
-      if (!["https://accounts.google.com", "https://discord.com"].includes(url.origin))
+      if (
+        !["https://accounts.google.com", "https://discord.com"].includes(url.origin) &&
+        !isXAuthorizationUrl(url)
+      )
         throw new Error("再認証を開始できません。");
       window.location.assign(url.href);
     } catch (e) {
@@ -175,7 +183,7 @@ export function DeletionPage() {
                   削除を受け付ける前に、追加したログイン方法の連携解除に必要な認可を確認します。
                 </p>
                 <AppButton isDisabled={busy} isPending={busy} onPress={() => void reauth(true)}>
-                  追加した{state.additionalProvider === "google" ? "Google" : "Discord"}で再認可
+                  追加した{loginProviderNames[state.additionalProvider]}で再認可
                 </AppButton>
               </>
             ) : state?.verified ? (

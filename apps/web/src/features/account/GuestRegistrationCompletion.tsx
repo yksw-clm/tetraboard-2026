@@ -22,9 +22,11 @@ import {
 export function GuestRegistrationCompletion({
   flow,
   children,
+  signInError,
 }: {
   flow: GuestRegistration;
   children?: ReactNode;
+  signInError?: string | null;
 }) {
   const account = useAccount();
   const navigate = useNavigate();
@@ -221,8 +223,8 @@ export function GuestRegistrationCompletion({
                 : "この対局を引き継ぐ期限が過ぎたか、引継ぎの対象ではなくなりました。"}
           </p>
         )}
-        {(message || signIn.message || account.error) && (
-          <p role="alert">{message ?? signIn.message ?? account.error}</p>
+        {(message || signIn.message || account.error || signInError) && (
+          <p role="alert">{message ?? signIn.message ?? account.error ?? signInError}</p>
         )}
         {status?.identity === "unverified" &&
           !terminal &&

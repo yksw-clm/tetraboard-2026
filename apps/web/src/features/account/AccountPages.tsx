@@ -46,6 +46,7 @@ import { TournamentChampionTitle } from "../players/TournamentChampionTitle";
 import { readGuestRegistration } from "./guestRegistration";
 import { GuestRegistrationCompletion } from "./GuestRegistrationCompletion";
 import { useSocialSignIn } from "./useSocialSignIn";
+import { hasRecentXSignIn, rememberXSignIn } from "./socialProviders";
 import {
   clearRegistrationReturn,
   readRegistrationReturn,
@@ -85,6 +86,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [destination] = useState(readRegistrationReturn);
   const [handoff] = useState(readGuestRegistration);
+  const [fromX] = useState(hasRecentXSignIn);
   const adminDestination = params.get("destination") === "admin";
   const needsGoogle = adminDestination && params.get("reauth") === "google";
   const signIn = useSocialSignIn(
@@ -92,6 +94,9 @@ export function LoginPage() {
     null,
     !loading && !error && !adminDestination && !handoff && (!user || Boolean(user.isGuest)),
   );
+  useEffect(() => {
+    rememberXSignIn(false);
+  }, []);
   useEffect(() => {
     if (params.has("error") && destination && !adminDestination)
       saveRegistrationReturn(destination, false);
@@ -108,8 +113,12 @@ export function LoginPage() {
     )
       window.location.replace("/admin");
   }, [loading, error, user, adminDestination, needsGoogle, params]);
+  const xError =
+    fromX && !adminDestination && params.get("error") === "unable_to_get_user_info"
+      ? "Xから本人の情報を受け取れませんでした。時間をおいてもう一度お試しください。GoogleまたはDiscordを連携済みの場合は、そちらでもログインできます。"
+      : null;
   if (handoff && !adminDestination && (!user || params.has("error") || handoff.linkGuest))
-    return <GuestRegistrationCompletion flow={handoff} />;
+    return <GuestRegistrationCompletion flow={handoff} signInError={xError} />;
   if (!loading && !error && user && !user.isGuest && !needsGoogle && !params.has("error")) {
     if (adminDestination) return <p role="status">管理画面へ移動しています…</p>;
     return <Navigate to={user.profileCompleted ? "/account" : "/account/setup"} replace />;
@@ -138,6 +147,7 @@ export function LoginPage() {
             {(signIn.message || params.has("error")) && (
               <p role="alert" className="text-sm text-danger">
                 {signIn.message ??
+                  xError ??
                   (params.get("error") === "email_not_found"
                     ? "Discordからメールアドレスを取得できませんでした。メールを設定したDiscordアカウントか、Googleで続けてください。"
                     : params.get("error") === "account_not_linked"

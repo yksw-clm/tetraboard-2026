@@ -348,38 +348,44 @@ test("招待・観戦からのゲスト参加も説明を示し、同意チェ�
   rerender(view, null);
 });
 
-test("追加側の再認可が必要な退会では、専用の開始からOAuthへ進み、復帰後に確認できる", async () => {
-  const go = spyOn(window.location, "assign").mockImplementation(() => {});
-  try {
-    const view = render(wrap(profile, "/account/deletion")(<DeletionPage />));
-    const confirmation = () =>
-      requests.filter((request) => request.url.endsWith("/confirmation")).at(-1)!;
-    confirmation().respond({ verified: true, seated: false, additionalProvider: "discord" });
-    await flush();
+test.each([
+  { provider: "discord", name: "Discord", endpoint: "https://discord.com/api/oauth2/authorize" },
+  { provider: "twitter", name: "X", endpoint: "https://x.com/i/oauth2/authorize" },
+])(
+  "追加した $name の再認可が必要な退会では、専用のOAuthから復帰後に確認できる",
+  async ({ provider, name, endpoint }) => {
+    const go = spyOn(window.location, "assign").mockImplementation(() => {});
+    try {
+      const view = render(wrap(profile, "/account/deletion")(<DeletionPage />));
+      const confirmation = () =>
+        requests.filter((request) => request.url.endsWith("/confirmation")).at(-1)!;
+      confirmation().respond({ verified: true, seated: false, additionalProvider: provider });
+      await flush();
 
-    expect(view.querySelector('input[type="checkbox"]')).toBeNull();
-    press(view, "追加したDiscordで再認可");
-    const request = requests.find((item) => item.url.endsWith("/reauth-provider"))!;
-    expect(request.init.method).toBe("POST");
-    const url = "https://discord.com/api/oauth2/authorize?state=deletion.fixture";
-    request.respond({ url });
-    await flush();
-    expect(go).toHaveBeenCalledWith(url);
-    expect(requests.some((item) => item.url.endsWith("/confirm"))).toBe(false);
+      expect(view.querySelector('input[type="checkbox"]')).toBeNull();
+      press(view, `追加した${name}で再認可`);
+      const request = requests.find((item) => item.url.endsWith("/reauth-provider"))!;
+      expect(request.init.method).toBe("POST");
+      const url = `${endpoint}?state=deletion.fixture`;
+      request.respond({ url });
+      await flush();
+      expect(go).toHaveBeenCalledWith(url);
+      expect(requests.some((item) => item.url.endsWith("/confirm"))).toBe(false);
 
-    rerender(view, null);
-    const returned = render(wrap(profile, "/account/deletion")(<DeletionPage />));
-    confirmation().respond({ verified: true, seated: false });
-    await flush();
-    const checkbox = returned.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    toggle(checkbox);
-    press(returned, "アカウントを削除");
-    const submitted = requests.find((item) => item.url.endsWith("/confirm"))!;
-    expect(JSON.parse(String(submitted.init.body))).toEqual({ confirm: true });
-  } finally {
-    go.mockRestore();
-  }
-});
+      rerender(view, null);
+      const returned = render(wrap(profile, "/account/deletion")(<DeletionPage />));
+      confirmation().respond({ verified: true, seated: false });
+      await flush();
+      const checkbox = returned.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+      toggle(checkbox);
+      press(returned, "アカウントを削除");
+      const submitted = requests.find((item) => item.url.endsWith("/confirm"))!;
+      expect(JSON.parse(String(submitted.init.body))).toEqual({ confirm: true });
+    } finally {
+      go.mockRestore();
+    }
+  },
+);
 
 test("追加側の認可を取り消して戻ったら、再認可と削除手続きの中止を選べる", async () => {
   const view = render(

@@ -6,6 +6,7 @@ import type { AppTheme } from "../../shared/ui/appTheme";
 import type { RegistrationDestination } from "./registrationReturn";
 import { SocialSignInButtons } from "./SocialSignInButtons";
 import { useSocialSignIn, type SocialProvider } from "./useSocialSignIn";
+import { loginProviderChoices } from "./socialProviders";
 
 export function AccountLinkDialog({
   feature,
@@ -81,7 +82,7 @@ export function AccountLinkDialog({
           <>
             <p className="text-sm leading-relaxed">
               {feature
-                ? `${feature}は、GoogleまたはDiscordと連携すると利用できます。`
+                ? `${feature}は、${loginProviderChoices()}と連携すると利用できます。`
                 : "連携すると、別の端末でも同じアカウントで遊べます。"}
             </p>
             <p className="text-sm text-muted">ゲストで遊んだ記録を引き継げます。</p>

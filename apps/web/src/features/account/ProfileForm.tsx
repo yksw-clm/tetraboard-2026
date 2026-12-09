@@ -21,6 +21,7 @@ import { gameAccentClasses, type AppTheme } from "../../shared/ui/appTheme";
 import { useContext, useEffect, useState, type KeyboardEvent } from "react";
 import { beginRegistrationEntry } from "./registrationAnalytics";
 import { AccountLinkDialog } from "./AccountLinkDialog";
+import { loginProviderChoices } from "./socialProviders";
 export function ProfileForm({
   user,
   setup,
@@ -224,7 +225,7 @@ export function ProfileForm({
           />
           <AppTextField.Description>
             {user.isGuest
-              ? "画像アップロード・ID変更・ひとこと・お気に入りゲームの設定には、GoogleまたはDiscordとの連携が必要です。"
+              ? `画像アップロード・ID変更・ひとこと・お気に入りゲームの設定には、${loginProviderChoices()}との連携が必要です。`
               : "英数字・_の3〜20文字。大文字は小文字になり、@を付けて表示します。他の人と同じIDは使えません。"}
           </AppTextField.Description>
           <AppTextField.Error>IDは英数字・_の3〜20文字で入力してください。</AppTextField.Error>
@@ -250,7 +251,7 @@ export function ProfileForm({
           />
           <AppTextField.Description>
             プロフィールカードに公開されます。改行なし・30文字以内。
-            {user.isGuest && " GoogleまたはDiscordとの連携で設定できます。"}
+            {user.isGuest && ` ${loginProviderChoices()}との連携で設定できます。`}
             <span className="mt-1 block tabular-nums">
               {countCharacters(profileMessage.trim())} / 30文字
             </span>
@@ -303,7 +304,7 @@ export function ProfileForm({
           </div>
           <p className="text-xs text-muted">
             3つまで選べます。プロフィールカードに公開されます。
-            {user.isGuest && " GoogleまたはDiscordとの連携で設定できます。"}
+            {user.isGuest && ` ${loginProviderChoices()}との連携で設定できます。`}
           </p>
         </fieldset>
         {setup && <LegalNotice />}

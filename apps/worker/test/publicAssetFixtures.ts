@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { gameIds, gameCatalog } from "@tetraboard/protocol/games";
 import { visitContract } from "@tetraboard/protocol/visits";
 import { formationCatalog } from "@tetraboard/four-shogi/formation-catalog";
+import type { AuthEnv } from "../src/adapters/account/auth";
 import worker from "../src/worker";
 
 export const visitMetaTag = `<meta name="${visitContract.meta.name}" content="${visitContract.meta.content}">`;
@@ -64,7 +65,7 @@ export const files: Record<string, { body: string; type: string }> = {
   ),
 };
 
-export function assetFixture(bindings: Partial<Env> = {}) {
+export function assetFixture(bindings: Partial<AuthEnv> = {}) {
   const calls: Request[] = [];
   const assets = {
     async fetch(request: Request) {

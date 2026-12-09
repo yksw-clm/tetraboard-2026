@@ -13,6 +13,8 @@ import { findPublicLegalPage } from "@tetraboard/protocol/legal-pages";
 import { serveRoomShareHtml } from "./roomShareHtml";
 import { serveMatchShareHtml } from "./matchSharing/html";
 import { withVisitHtml } from "./usageEvents/visit";
+import { twitterClientCredentials } from "./adapters/account/twitterOAuth";
+import { fetchLoginHtmlAsset, withLoginProviderMeta } from "./loginProviderHtml";
 import { serveTournamentHtml, serveTournamentSitemap } from "./tournamentPages";
 import { serveBoardHtml, serveBoardSitemap } from "./boardPages";
 
@@ -77,7 +79,13 @@ async function serveNotFoundAsset(request: Request, url: URL, assets: Fetcher) {
   return new Response(request.method === "HEAD" ? null : response.body, { status: 404, headers });
 }
 
-async function serveSpaAsset(request: Request, assets: Fetcher, path: string, env?: Env) {
+async function serveSpaAsset(
+  request: Request,
+  assets: Fetcher,
+  path: string,
+  env?: Env,
+  showX = false,
+) {
   if (env) {
     const tournament = tournamentDetailPath.exec(path);
     if (tournament || path.replace(/\/$/, "") === "/tournaments")
@@ -92,7 +100,7 @@ async function serveSpaAsset(request: Request, assets: Fetcher, path: string, en
   }
   const url = new URL(request.url);
   url.pathname = "/app.html";
-  return withoutIndexing(await assets.fetch(new Request(url, request)));
+  return withoutIndexing(await fetchLoginHtmlAsset(new Request(url, request), assets, showX));
 }
 
 function rejectAssetRequest(request: Request, board: boolean) {
@@ -133,7 +141,9 @@ export async function servePublicAssets(
   env?: Env,
 ): Promise<Response> {
   const url = new URL(request.url);
-  const html = (response: Response) => withVisitHtml(request, response, path);
+  const showX = Boolean(env && twitterClientCredentials(env));
+  const html = (response: Response) =>
+    withVisitHtml(request, withLoginProviderMeta(request, response, showX), path);
   const boardTimeline = boardTimelinePath.exec(path);
   const boardDetail = boardDetailPath.exec(path);
   const boardSitemap = path === "/sitemap-posts.xml";
@@ -148,14 +158,11 @@ export async function servePublicAssets(
   if (boardSitemap && env?.APP_ORIGIN === "https://tetraboard.net")
     return serveBoardSitemap(request, env);
   const legalPage = findPublicLegalPage(path);
-  if (legalPage) return legalHtml(request, assets, legalPage.kind);
-  if (path === "/" || path === "/index.html") {
-    if (path === "/index.html") {
-      url.pathname = "/";
-      return Response.redirect(url.toString(), 308);
-    }
+  if (legalPage) return html(await legalHtml(request, assets, legalPage.kind));
+  if (path === "/index.html") return redirectToPath(url, "/");
+  if (path === "/") {
     url.pathname = "/index.html";
-    return html(await assets.fetch(new Request(url, request)));
+    return html(await fetchLoginHtmlAsset(new Request(url, request), assets, showX));
   }
   const publicPagePath = publicPagePaths.find(
     (page) => path === page || path === `${page}/` || path === `${page}/index.html`,
@@ -166,10 +173,10 @@ export async function servePublicAssets(
       return Response.redirect(url.toString(), 308);
     }
     url.pathname = `${publicPagePath}/index.html`;
-    const response = await assets.fetch(new Request(url, request));
+    const response = await fetchLoginHtmlAsset(new Request(url, request), assets, showX);
     return html(response.status < 400 ? response : withoutIndexing(response));
   }
-  if (isSpaPath(path)) return html(await serveSpaAsset(request, assets, path, env));
+  if (isSpaPath(path)) return html(await serveSpaAsset(request, assets, path, env, showX));
   if (
     path.startsWith("/assets/") ||
     path.startsWith("/four-shogi/formations/") ||

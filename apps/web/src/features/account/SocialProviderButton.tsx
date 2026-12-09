@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 import { AppButton } from "../../shared/ui/AppButton";
-import type { SocialProvider } from "./useSocialSignIn";
+import type { SocialProvider } from "./socialProviders";
 
 type SocialProviderButtonProps = Omit<
   ComponentProps<typeof AppButton>,
@@ -12,10 +12,7 @@ type SocialProviderButtonProps = Omit<
 
 const buttonClasses =
   "min-h-11 w-full gap-2.5 border-[#747775] bg-white px-3 text-sm font-medium text-[#1f1f1f]";
-const providerClasses = {
-  google: `${buttonClasses} [font-family:Google_Sans,Arial,sans-serif]`,
-  discord: buttonClasses,
-} satisfies Record<SocialProvider, string>;
+const googleClasses = `${buttonClasses} [font-family:Google_Sans,Arial,sans-serif]`;
 
 const providerIcons = {
   google: (
@@ -29,6 +26,17 @@ const providerIcons = {
         className="absolute -left-2.5 -top-2.5 size-10 max-w-none"
       />
     </span>
+  ),
+  twitter: (
+    <img
+      src="/assets/auth/x.svg"
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      width={20}
+      height={20}
+      className="size-5 shrink-0"
+    />
   ),
   discord: (
     <img
@@ -48,7 +56,11 @@ export function SocialProviderButton({ provider, children, ...props }: SocialPro
   "use no memo";
 
   return (
-    <AppButton {...props} appearance="secondary" className={providerClasses[provider]}>
+    <AppButton
+      {...props}
+      appearance="secondary"
+      className={provider === "google" ? googleClasses : buttonClasses}
+    >
       {providerIcons[provider]}
       {children}
     </AppButton>

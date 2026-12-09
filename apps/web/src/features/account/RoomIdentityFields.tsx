@@ -110,7 +110,7 @@ export function RoomIdentityFields({
       <span role="status" aria-live="polite" className="sr-only">
         {announcement}
       </span>
-      <p className="text-xs text-muted">{guestStorageNotice}</p>
+      <p className="text-xs text-muted">{guestStorageNotice()}</p>
     </div>
   );
 }
