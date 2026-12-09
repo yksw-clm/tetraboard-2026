@@ -254,6 +254,32 @@ test.each([
   },
 );
 
+test("X を出す環境では縦並びの Google と Discord の間に X を入れる", async () => {
+  const meta = document.createElement("meta");
+  meta.name = "tetraboard-login-providers";
+  meta.content = "google twitter discord";
+  document.head.append(meta);
+  try {
+    showLobby("/games/shogi", null);
+    await settle();
+    previewRequests()[0]!.respond(timeline(true));
+    await settle();
+    const buttons = [...announcement()!.querySelectorAll("button")].filter((node) =>
+      node.textContent?.endsWith("で続ける"),
+    );
+    expect(buttons.map((node) => node.textContent)).toEqual([
+      "Googleで続ける",
+      "Xで続ける",
+      "Discordで続ける",
+    ]);
+    expect(
+      [...buttons[0]!.parentElement!.classList].filter((name) => name.includes("grid-cols")),
+    ).toEqual(["grid-cols-1"]);
+  } finally {
+    meta.remove();
+  }
+});
+
 test.each([200, 503])("停止中・取得失敗（%i）は後の訪問で受付を確認できる", async (status) => {
   const { view } = showLobby();
   await settle();
