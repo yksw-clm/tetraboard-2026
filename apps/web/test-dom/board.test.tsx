@@ -2975,31 +2975,15 @@ test("タイムラインの返信数、いいね、通報は独立した操作�
   expect(latest().init.method).toBe("PUT");
   await respond({ liked: true, likeCount: 3 });
 
-  function waitForElement(find: () => HTMLElement | null | undefined) {
-    return new Promise<HTMLElement>((resolve) => {
-      const check = () => {
-        const element = find();
-        if (element || !view.isConnected) observer.disconnect();
-        if (element) resolve(element);
-      };
-      const observer = new MutationObserver(check);
-      observer.observe(document.body, { childList: true, subtree: true, attributes: true });
-      check();
-    });
-  }
-
-  const enabledReport = await waitForElement(() => {
+  const enabledReport = await waitForElement(view, () => {
     const currentCard = articles(view)[0];
     const trigger = currentCard && reportButton(currentCard);
     return trigger && !trigger.disabled && trigger.getAttribute("aria-disabled") !== "true"
       ? trigger
       : null;
   });
-  const opened = waitForElement(dialog);
-  await act(async () => {
-    enabledReport.click();
-    await import("../src/features/board/BoardReportDialog");
-  });
+  const opened = waitForElement(view, dialog);
+  act(() => enabledReport.click());
   expect((await opened).textContent).toContain("投稿を通報");
   expect(view.querySelector("h1")?.textContent).toBe("四人将棋の掲示板");
   expect(requests).toHaveLength(2);
@@ -3748,6 +3732,21 @@ test("ログイン後の戻り先は6ゲームの掲示板と正の安全整数�
 const reportButton = (scope: HTMLElement, label = "通報") =>
   [...scope.querySelectorAll("button")].find((button) => button.textContent === label);
 
+// 通報ダイアログは React.lazy で読み込みます。読み込み中に開くと代替表示のまま act を抜けるため、
+// import の完了ではなく、ダイアログが DOM に出るまで待ちます。
+function waitForElement(view: HTMLElement, find: () => HTMLElement | null | undefined) {
+  return new Promise<HTMLElement>((resolve) => {
+    const check = () => {
+      const element = find();
+      if (element || !view.isConnected) observer.disconnect();
+      if (element) resolve(element);
+    };
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+    check();
+  });
+}
+
 test("通報ボタンは本人以外の公開中の投稿に出て、未ログイン時は案内を出す", async () => {
   const view = show(timelinePath, null);
   await respond(
@@ -3776,11 +3775,9 @@ test("ゲストが詳細の投稿・返信を通報でき、失敗時は選ん�
   await respond(thread(parent, [other, reply(3, "自分の返信", { own: true })]));
   const [root, target, own] = articles(view);
   expect(reportButton(own!)).toBeUndefined();
-  await act(async () => {
-    reportButton(root!)!.click();
-    await import("../src/features/board/BoardReportDialog");
-  });
-  expect(dialog().textContent).toContain("投稿を通報");
+  const opened = waitForElement(view, dialog);
+  act(() => reportButton(root!)!.click());
+  expect((await opened).textContent).toContain("投稿を通報");
   expect(dialog().textContent).toContain("この投稿を運営に通報しますか？理由を1つ選んでください。");
   press(dialog(), "キャンセル");
   expect(requests).toHaveLength(1);

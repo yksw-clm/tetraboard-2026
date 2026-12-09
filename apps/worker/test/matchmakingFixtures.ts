@@ -1,7 +1,7 @@
 import { resetDurableObjectStorage } from "./durableObjectCleanup";
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { afterEach, expect, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, vi } from "vitest";
 import {
   matchmakingRules as rules,
   fourReversiRatedMatchmakingRules,
@@ -12,6 +12,8 @@ import {
 import { accountFixture, origin } from "./accountFixtures";
 import { AcceptedGameRequest } from "./acceptedGameRequest";
 import { standardShogiRecord, saveStandardShogiFixture } from "./standardShogiFixtures";
+import { createUnusedRoomIdAllocator } from "./unusedRoomId";
+import * as matchmakingRuntime from "../src/adapters/matchmaking/runtime";
 
 export const stub = () => env.MATCHMAKING_COORDINATOR.getByName(rules.key);
 
@@ -83,6 +85,18 @@ export async function connect(id: string, token: string) {
 }
 
 export function useMatchmakingFixtures() {
+  beforeEach(async () => {
+    // 乱数の番号が前のテストのルームに当たると、成立が使用中として5秒後の再試行に回ります。
+    const roomIds = await createUnusedRoomIdAllocator();
+    const createRuntime = matchmakingRuntime.createMatchmakingRuntime;
+    const runtime = vi
+      .spyOn(matchmakingRuntime, "createMatchmakingRuntime")
+      .mockImplementation((...args) => ({
+        ...createRuntime(...args),
+        randomRoomId: () => roomIds.next(),
+      }));
+    onTestFinished(() => runtime.mockRestore());
+  });
   afterEach(async () => {
     vi.restoreAllMocks();
     for (const s of sockets.splice(0)) s.close();
