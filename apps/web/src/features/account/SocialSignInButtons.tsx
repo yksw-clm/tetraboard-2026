@@ -1,8 +1,16 @@
 import { useId } from "react";
 import { LegalNotice } from "../privacy/LegalNotice";
 import { PrivacyLinks } from "../privacy/PrivacyLinks";
-import type { SocialProvider } from "./useSocialSignIn";
+import {
+  loginProviderNames,
+  providersWithX,
+  standardProviders,
+  xLoginEnabled,
+  type SocialProvider,
+} from "./socialProviders";
 import { SocialProviderButton } from "./SocialProviderButton";
+
+const googleOnly = ["google"] as const;
 
 export function SocialSignInButtons({
   busy,
@@ -19,34 +27,29 @@ export function SocialSignInButtons({
   layout?: "responsive" | "vertical";
   onSignIn: (provider: SocialProvider) => void;
 }) {
+  "use no memo";
+
   const consentId = useId();
   const buttonDescription = consentBelowButtons && !adminOnly ? consentId : undefined;
+  const providers = adminOnly ? googleOnly : xLoginEnabled() ? providersWithX : standardProviders;
   return (
     <div className="@container w-full flex flex-col gap-3">
       {!adminOnly && !consentBelowButtons && <LegalNotice />}
       <div
-        className={`grid gap-2 ${adminOnly || layout === "vertical" ? "grid-cols-1" : "grid-cols-1 @min-[480px]:grid-cols-2"}`}
+        className={`grid grid-cols-1 gap-2 ${providers.length === 2 && layout === "responsive" ? "@min-[480px]:grid-cols-2" : ""}`}
       >
-        <SocialProviderButton
-          provider="google"
-          aria-describedby={buttonDescription}
-          isDisabled={busy}
-          isPending={pendingProvider === "google"}
-          onPress={() => onSignIn("google")}
-        >
-          Googleで続ける
-        </SocialProviderButton>
-        {!adminOnly && (
+        {providers.map((provider) => (
           <SocialProviderButton
-            provider="discord"
+            key={provider}
+            provider={provider}
             aria-describedby={buttonDescription}
             isDisabled={busy}
-            isPending={pendingProvider === "discord"}
-            onPress={() => onSignIn("discord")}
+            isPending={pendingProvider === provider}
+            onPress={() => onSignIn(provider)}
           >
-            Discordで続ける
+            {`${loginProviderNames[provider]}で続ける`}
           </SocialProviderButton>
-        )}
+        ))}
       </div>
       {!adminOnly && consentBelowButtons && <LegalNotice id={consentId} />}
       {!adminOnly && <PrivacyLinks newTab />}

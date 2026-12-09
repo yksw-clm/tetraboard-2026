@@ -4,6 +4,7 @@ import { getBadgeIds } from "@tetraboard/protocol";
 import { BadgeImage } from "../badges/BadgeImage";
 import { SocialSignInButtons } from "./SocialSignInButtons";
 import type { SocialProvider } from "./useSocialSignIn";
+import { loginProviderChoices } from "./socialProviders";
 
 export function GuestResultLinkCard({
   game,
@@ -32,9 +33,10 @@ export function GuestResultLinkCard({
             アカウントを連携しよう
           </h2>
           <p className="mt-1 text-sm leading-relaxed text-muted">
+            {loginProviderChoices()}と連携すると、
             {humanOnly
-              ? "GoogleまたはDiscordと連携すると、これまでの戦績・棋譜・獲得したバッジを引き継げます。"
-              : "GoogleまたはDiscordと連携すると、別端末でも同じアカウントで遊べ、バッジ、戦績など各種機能をご利用いただけます。"}
+              ? "これまでの戦績・棋譜・獲得したバッジを引き継げます。"
+              : "別端末でも同じアカウントで遊べ、バッジ、戦績など各種機能をご利用いただけます。"}
           </p>
         </div>
         {humanOnly && getBadgeIds(game).includes("games") && (

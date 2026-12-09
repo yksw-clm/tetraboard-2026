@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { legalVersion } from "@tetraboard/protocol/legal-consent";
 import { generateCodeChallenge } from "better-auth";
 import { afterEach, expect, test, vi } from "vitest";
 import { responseCookies } from "../src/adapters/account/authCookies";
@@ -30,6 +31,7 @@ import {
   oauthReturn,
   ownSessionPath,
   providerPath,
+  readNextLink,
   registeredFixture,
 } from "./loginProviderFixtures";
 
@@ -308,6 +310,47 @@ test.each(["google", "discord"] as const)(
     expect(twitter.calls).toEqual({ exchange: 0, lookup: 0, revoke: 0 });
   },
 );
+
+test("X で登録した管理者は X で本人を確認してから Google を追加する", async () => {
+  const google = await mockProviderHTTP();
+  const twitter = mockTwitterHTTP(vi.mocked(fetch).getMockImplementation());
+  const admin = await twitterRegistration(twitter);
+  const bindings = { ...twitter.bindings, ADMIN_ACCOUNT_IDS: JSON.stringify([admin.id]) };
+  const profile = new FormData();
+  profile.set("consentVersion", legalVersion);
+  profile.set("name", "X 管理者");
+  profile.set("username", `x_${admin.id.replaceAll("-", "").slice(0, 12)}`);
+  profile.set("avatarAction", "keep");
+  const setup = await authRequest(
+    "/api/account/setup",
+    {
+      method: "POST",
+      headers: { Cookie: admin.cookie, Origin: bindings.APP_ORIGIN },
+      body: profile,
+    },
+    bindings,
+  );
+  expect(setup.status).toBe(200);
+  const candidate = createOAuthProfile("google");
+  const source = await beginLink("google", admin.cookie, bindings);
+  expectTwitterAuthorization(source.url, `${providerPath}/callback/twitter`);
+  expect(await credentialOwner(candidate)).toBeNull();
+
+  const target = readNextLink(
+    await oauthReturn(source, { code: "fixture-code" }, bindings),
+    source,
+  );
+  expect(target.url.origin + target.url.pathname).toBe(
+    "https://accounts.google.com/o/oauth2/v2/auth",
+  );
+  expect(twitter.calls).toEqual({ exchange: 2, lookup: 2, revoke: 0 });
+  expect(await credentialOwner(candidate)).toBeNull();
+  expectLinkResult(await google.callback(target, candidate, { bindings }), "linked", target);
+  expect(await credentialOwner(candidate)).toBe(admin.id);
+  expect(await (await listProviders(admin.cookie, bindings)).json()).toMatchObject({
+    providers: ["google", "twitter"],
+  });
+});
 
 test("X で登録した本人を X で再認証し、取り消しが成功するまで退会を保留する", async () => {
   const oauth = mockTwitterHTTP();

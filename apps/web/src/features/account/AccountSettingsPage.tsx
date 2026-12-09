@@ -4,21 +4,16 @@ import type { AccountProfile } from "@tetraboard/protocol";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AccountPageShell, AccountStatus } from "./AccountPages";
-import {
-  linkResult,
-  linkResultMessages,
-  loginProviderNames,
-  loginProviders,
-  type LinkResult,
-} from "./loginProviders";
+import { linkResult, linkResultMessages, type LinkResult } from "./loginProviders";
 import { SocialProviderButton } from "./SocialProviderButton";
+import {
+  loginProviderNames,
+  providersWithX,
+  standardProviders,
+  xLoginEnabled,
+} from "./socialProviders";
 import { useAccount } from "./useAccount";
 import { useLoginProviders } from "./useLoginProviders";
-
-const loginProviderColumns: Partial<Record<number, string>> = {
-  2: "@min-[480px]:grid-cols-2",
-  3: "@min-[560px]:grid-cols-3",
-};
 
 export function AccountSettingsPage() {
   const { user, loading, error, sessionLost, identityGeneration } = useAccount();
@@ -80,6 +75,8 @@ function RegisteredAccountSettings({
     attemptId,
     leaving,
   );
+  const showX = xLoginEnabled();
+  const providers = showX ? providersWithX : standardProviders;
   if (!loading && !error && !leaving) {
     if (list?.status === "blocked") {
       if (list.destination === "/account/setup" && user.profileCompleted)
@@ -109,18 +106,24 @@ function RegisteredAccountSettings({
               <p role="alert">ログイン方法を確認できませんでした。</p>
             ) : list.status === "ready" ? (
               <>
-                {list.providers.length < loginProviders.length && (
+                {providers.some((provider) => !list.providers.includes(provider)) && (
                   <p className="text-sm text-muted">
                     連携すると、どの方法でも同じアカウントにログインできます。
                   </p>
                 )}
+                {showX && list.providers.length === 1 && list.providers[0] === "twitter" && (
+                  <p className="text-sm text-muted">
+                    Xが使えないときに備えて、GoogleやDiscordも連携できます。
+                  </p>
+                )}
                 <ul
                   role="list"
-                  className={`m-0 grid list-none grid-cols-1 gap-2 p-0 ${loginProviderColumns[loginProviders.length] ?? ""}`}
+                  className={`m-0 grid list-none grid-cols-1 gap-2 p-0 ${showX ? "@min-[560px]:grid-cols-3" : "@min-[480px]:grid-cols-2"}`}
                 >
-                  {loginProviders.map((provider) => {
+                  {providers.map((provider) => {
                     const name = loginProviderNames[provider];
                     const linked = list.providers.includes(provider);
+                    const space = provider === "twitter" ? "" : " ";
                     return (
                       <li key={provider}>
                         <SocialProviderButton
@@ -129,7 +132,7 @@ function RegisteredAccountSettings({
                           isPending={pending === provider}
                           onPress={() => void start(provider)}
                         >
-                          {linked ? `${name} で連携済み` : `${name} を連携する`}
+                          {`${name}${space}${linked ? "で連携済み" : "を連携する"}`}
                         </SocialProviderButton>
                       </li>
                     );

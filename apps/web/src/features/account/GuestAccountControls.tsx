@@ -15,7 +15,7 @@ export function GuestAccountControls() {
   const signIn = useSocialSignIn("guest-account");
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted">{guestStorageNotice}</p>
+      <p className="text-sm text-muted">{guestStorageNotice()}</p>
       <SocialSignInButtons
         onSignIn={(provider) => void signIn.start(provider)}
         busy={signIn.busy}

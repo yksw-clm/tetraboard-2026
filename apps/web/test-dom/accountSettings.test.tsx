@@ -40,6 +40,7 @@ const returnPath = (result: string, id = attemptId) =>
   `/account?linkResult=${result}&linkAttempt=${id}`;
 const googleUrl = "https://accounts.google.com/o/oauth2/v2/auth?state=google-state";
 const discordUrl = "https://discord.com/api/oauth2/authorize?state=discord-state";
+const xUrl = "https://x.com/i/oauth2/authorize?state=x-state";
 
 function openSettings(entry = "/account/settings", strict = false, accountLoader?: () => unknown) {
   const router = createMemoryRouter(
@@ -149,6 +150,48 @@ test.each([
   },
 );
 
+test("X だけの登録者の一覧を表示し、追加した Google の本人確認として X の認可へ進める", async () => {
+  const meta = document.createElement("meta");
+  meta.name = "tetraboard-login-providers";
+  meta.content = "google twitter discord";
+  document.head.append(meta);
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  try {
+    const { view } = openSettings();
+    await confirm();
+    await respondList(["twitter"]);
+    const buttons = [...view.querySelectorAll<HTMLButtonElement>("main li button")];
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      "Google を連携する",
+      "Xで連携済み",
+      "Discord を連携する",
+    ]);
+    expect(buttons.map((button) => button.disabled)).toEqual([false, true, false]);
+    expect(view.querySelector("main ul")?.classList.contains("@min-[560px]:grid-cols-3")).toBe(
+      true,
+    );
+    expect(view.textContent).toContain("Xが使えないときに備えて、GoogleやDiscordも連携できます。");
+    press(view, "Google を連携する");
+    starts()[0]!.respond({ status: "redirect", url: xUrl, attemptId });
+    await flush();
+    expect(assign).toHaveBeenCalledWith(xUrl);
+  } finally {
+    assign.mockRestore();
+    meta.remove();
+  }
+});
+
+test("X の設定がなくても X を含む一覧を読み込める", async () => {
+  const { view } = openSettings();
+  await confirm();
+  await respondList(["google", "twitter"]);
+  expect([...view.querySelectorAll("main li button")].map((button) => button.textContent)).toEqual([
+    "Google で連携済み",
+    "Discord を連携する",
+  ]);
+  expect(view.textContent).not.toContain("Xが使えないときに備えて");
+});
+
 test("一覧が通信に失敗しても設定から既存の退会画面へ進み、履歴で戻ると再取得する", async () => {
   const { router, view } = openSettings();
   await confirm();
@@ -221,6 +264,7 @@ test.each([
     body: { status: "redirect", url: "https://accounts.google.com.evil.test/o/oauth2/v2/auth" },
   },
   { status: 200, body: { status: "redirect", url: "https://me@discord.com/api/oauth2/authorize" } },
+  { status: 200, body: { status: "redirect", url: "https://x.com/i/oauth2/other" } },
   { status: 200, body: { status: "unknown", url: googleUrl } },
 ])("開始の失敗や想定外の応答を案内し、明示操作まで再送しない: %j", async ({ status, body }) => {
   const assign = spyOn(window.location, "assign").mockImplementation(() => {});

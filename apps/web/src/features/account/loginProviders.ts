@@ -1,9 +1,12 @@
-import type { SocialProvider } from "./useSocialSignIn";
+import {
+  loginProviderNames,
+  providersWithX,
+  xAuthorizationEndpoint,
+  type SocialProvider,
+} from "./socialProviders";
 
 export const loginProvidersPath = "/api/account/login-providers";
 export const loginProviderProfileHeader = "X-Account-Profile-Id";
-export const loginProviders = ["google", "discord"] as const;
-export const loginProviderNames = { google: "Google", discord: "Discord" };
 
 export const linkResultMessages = {
   linked: "ログイン方法を追加しました。",
@@ -46,7 +49,7 @@ export function readLoginProviders(
     return null;
   const providers: unknown = body.providers;
   if (!Array.isArray(providers) || !providers.length) return null;
-  const ordered = loginProviders.filter((provider) => providers.includes(provider));
+  const ordered = providersWithX.filter((provider) => providers.includes(provider));
   return ordered.length === providers.length &&
     ordered.every((provider, index) => provider === providers[index])
     ? ordered
@@ -80,6 +83,7 @@ export function loginProviderAuthorizationUrl(value: unknown) {
     if (url.username || url.password || url.hash) return null;
     const endpoint = url.origin + url.pathname;
     return endpoint === "https://accounts.google.com/o/oauth2/v2/auth" ||
+      endpoint === xAuthorizationEndpoint ||
       endpoint === "https://discord.com/api/oauth2/authorize"
       ? url.href
       : null;
@@ -113,7 +117,7 @@ export function readLinkAttempt(): {
     const now = Date.now();
     return isLinkAttemptId(attempt?.id) &&
       typeof attempt.identity === "string" &&
-      (attempt.provider === "google" || attempt.provider === "discord") &&
+      Object.hasOwn(loginProviderNames, attempt.provider) &&
       typeof attempt.startedAt === "number" &&
       attempt.startedAt <= now &&
       now - attempt.startedAt < lifetimeMs
