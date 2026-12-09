@@ -75,7 +75,6 @@
       ],
       "vars": {
         "USAGE_EVENTS_DATASET": "tetraboard_usage_events",
-        "SUPPORTER_CHECKOUT_ENABLED": "false",
         "APP_ORIGIN": "https://tetraboard.net",
         "OAUTH_WRITE_DB_ID": "196b58e7-0df3-40db-b3ec-d196c88241bf",
         "MATCHMAKING_ENABLED": "true",
@@ -88,7 +87,8 @@
         "FOUR_SHOGI_DIAGNOSTICS": "true",
         "AI_WARMUP_ENABLED": "true",
         "AI_SERVICE_TIMEOUT_MS": "5000",
-        "AI_FOUR_REVERSI_TIMEOUT_MS": "10000"
+        "AI_FOUR_REVERSI_TIMEOUT_MS": "10000",
+        "STRIPE_PRICE_ID": "price_1TciVm1W5Zk7yaeUgoJA1NcV"
       },
       "services": [{ "binding": "AI_GATEWAY", "service": "tetraboard-ai-prod" }],
       "routes": [
