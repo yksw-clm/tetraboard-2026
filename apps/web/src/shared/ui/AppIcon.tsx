@@ -15,6 +15,7 @@ const paths = {
   chevronDown: "m6 9 6 6 6-6",
   ellipsis: "M5 12h.01M12 12h.01M19 12h.01",
   arrow: "M5 12h14m-6-6 6 6-6 6",
+  externalLink: "M14 4h6v6m0-6-9 9m7 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
   plus: "M12 5v14M5 12h14",
   join: "M14 4h5v16h-5M3 12h11m-4-4 4 4-4 4",
   rotateClockwise: "M20 7v5h-5M20 12a8 8 0 1 0-2.3 5.7",
