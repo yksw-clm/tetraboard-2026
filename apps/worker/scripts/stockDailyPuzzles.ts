@@ -127,8 +127,13 @@ async function main() {
   if (missingGames.length) console.log(`問題が足りないゲーム: ${missingGames.join(", ")}`);
   const lastDate = days.at(-1)?.date ?? stock.latest?.date ?? "なし";
   const remainingDays = stock.remainingDays + days.filter(({ date }) => date > today).length;
+  const filledDays = days.filter(({ date }) => date < today).length;
   const action = options.dryRun ? "補充予定" : "補充";
-  console.log(`${action} ${days.length} 日分、最後の日付 ${lastDate}、残り ${remainingDays} 日`);
+  const summary = `${action} ${days.length} 日分、最後の日付 ${lastDate}、残り ${remainingDays} 日`;
+  const filledSummary = filledDays
+    ? `、抜けていた日を ${filledDays} 日${options.dryRun ? "埋める予定" : "埋めた"}`
+    : "";
+  console.log(summary + filledSummary);
 }
 
 try {

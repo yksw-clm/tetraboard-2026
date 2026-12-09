@@ -82,7 +82,7 @@ mise exec -- bun run --cwd apps/worker daily-puzzle:stock -- --env development -
 - `--env` は `local`、`development`、`production` です。`--dry-run` は入れる日と SQL を出すだけです。
 - 表が空のときだけ `--start-date YYYY-MM-DD` が必要で、その日が #1 になります。
 - `--dev-samples` は、問題ファイルのないゲームに `@tetraboard/daily-puzzle/samples` の見本を毎日使います。`production` とは一緒に使えません。TB-322/323 の問題ファイルが入ると、そのゲームでは見本を使わなくなります。
-- 最後の日付が昨日以前のとき（配信が止まっているとき）は、回数と日付の対応が崩れるため、スクリプトは止まります。どう再開するかは開発者が決めます。
+- 最後の日付が昨日以前のとき（配信が止まっていたとき）は、抜けた過去の日付も最後の日付の翌日から順に埋め、回数と日付を 1 対 1 に保ちます（2026-12-10 に開発者が決定）。抜けた日の回はその日のうちに解いた人がいないので、連続日数はそこで切れます。
 - 残りの日数は、管理画面の KPI の上か、D1 で `SELECT COUNT(DISTINCT date), MAX(date) FROM daily_puzzles WHERE date > date('now', '+9 hours')` で確かめます。
 
 ## 変更対象別の案内
