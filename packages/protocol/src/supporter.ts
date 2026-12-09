@@ -100,3 +100,6 @@ export type SupporterManagement = {
 };
 
 export const supporterServiceName = "TetraBoard プレミアムサポーター";
+
+// Premium の凍結中（ADR 0025）は false。Web と Worker は /supporter と /account/supporter を 404 にする。
+export const supporterPagesPublished: boolean = false;

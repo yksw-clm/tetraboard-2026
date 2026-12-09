@@ -1,5 +1,5 @@
 import { legalHtml } from "./routes/legalHtml";
-import { publicPlayerPagePathPattern } from "@tetraboard/protocol";
+import { publicPlayerPagePathPattern, supporterPagesPublished } from "@tetraboard/protocol";
 import { parseBoardPostNumber } from "@tetraboard/protocol/board";
 import { boardPostPath } from "@tetraboard/protocol/board-presentation";
 import {
@@ -46,9 +46,9 @@ function isSpaPath(path: string) {
       "/account",
       "/account/setup",
       "/account/settings",
-      "/account/supporter",
+      // Premium の凍結中（ADR 0025）は 404 を返す。
+      ...(supporterPagesPublished ? ["/account/supporter", "/supporter"] : []),
       "/account/deletion",
-      "/supporter",
       "/feedback",
       "/updates",
       "/tournaments",

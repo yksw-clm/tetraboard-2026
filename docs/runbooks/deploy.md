@@ -187,6 +187,8 @@ Stripe が審査のために誰でも読める URL を求める場合も、上�
 
 ### 受付開始前の販売条件の改定（TB-290・TB-291）
 
+**2026-12-09 に取りやめました**（Premium の凍結、[ADR 0025](../adr/0025-premium-freeze.md)）。2026-12-10 の配信と 2026-12-11 の適用は行いません。以下は取りやめ前の記録です。
+
 開発者が、先に告知した日程の変更と3文書の改定を案内します。適用日時は 2026-12-11 0:00（日本時間）です。2026-12-10 の日中に改定版を含む `develop` を、受付を止めた状態で本番へ配信します。お知らせと文書の版・改定日、提示版の参照先、2026-11-26 版への既存の同意を照合します。受付は、改定の適用日時以降に下の条件を確かめ、開発者が承認してから始めます。
 
 ### 販売の受付開始（別の承認）
@@ -215,6 +217,23 @@ TB-191 の範囲ではありません。次をそろえてから、開発者が�
 2. 本人だけで確かめるときは、`SUPPORTER_LIVE_ACCOUNT_ID`、`SUPPORTER_CHECKOUT_OFFER_VERSION`、`SUPPORTER_CHECKOUT_ENABLED` の順に登録します。別の本人と未ログインの `/supporter` が受付停止の表示のままであることを確かめます。
 3. 全員へ開くときは、開発者の承認を得て `SUPPORTER_LIVE_ACCOUNT_ID` を削除します。
 4. 受付を止めるときは `SUPPORTER_CHECKOUT_ENABLED` を削除し、[Checkout の失効](#販売停止条件改定時の-checkout-の失効)を行います。既存契約の解約・退会・Webhook・照合は止まりません。
+
+## Premium の凍結と再開
+
+2026-12-09 から Premium の公開を凍結しています（[ADR 0025](../adr/0025-premium-freeze.md)）。本番と開発に出すのは、プライバシーポリシー 2026-12-09 版（X の説明を加えた版）と利用規約 2026-11-26 版だけです。`/supporter`、`/account/supporter`、`/commerce-disclosure` は 404 です。受付の Secret は登録しません。
+
+凍結中に `develop` を本番へ出すときは、リリース PR で次を確かめます。
+
+- `/terms` と `/privacy` の初回 HTML とアプリ内の表示で、版・改定日、本文、フッターのリンク（2 文書だけ）が一致する。
+- `/commerce-disclosure`、`/supporter`、`/account/supporter` が 404 を返す。
+- 凍結後に入った変更が `packages/protocol/src/privacy.ts` と `legalPages.ts` を変えていれば、版が上がっている。
+
+凍結を解くときは、次の順に進めます。
+
+1. 凍結の PR（ADR 0025 を加えた PR）を `git revert` します。凍結前の3文書（2026-12-11 版）、販売条件、`/supporter` と `/account/supporter` の画面は `b2dd2d08` の状態に戻ります。`packages/protocol` の `supporterPagesPublished` もなくなります。
+2. 戻した3文書の版と「この版の適用時期」、販売条件（`packages/protocol/src/supporterSaleTerms.ts`）、本番の提示版（`apps/worker/src/adapters/payments/supporterOfferVersions.ts` の `live-…` と文書の版）、Stripe への提供同意の版を、新しい日付で作り直します。凍結中にプライバシーポリシーへ加えた変更（2026-12-09 版の X の説明など）が、戻した版に入っていることを照合します。
+3. 仕様（[privacy.md](../specs/privacy.md)、[payments.md](../specs/payments.md)、[x-login.md](../specs/x-login.md)）とこの節の凍結の記述を外し、ADR に再開を書きます。
+4. 3文書の改定、適用日時、受付開始の予定を告知し、適用日時の後に本番へ配信します。受付は [販売の受付開始](#販売の受付開始別の承認) と [本番の受付の切り替え](#本番の受付の切り替え) に従い、別に承認します。
 
 ## 管理ユーザー一覧の索引の配信と切り戻し
 

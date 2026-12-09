@@ -20,7 +20,7 @@ import {
 } from "@tetraboard/protocol/games";
 import type { ComponentType } from "react";
 import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
-import { supporterServiceName } from "@tetraboard/protocol";
+import { supporterPagesPublished, supporterServiceName } from "@tetraboard/protocol";
 export const lobbyRoutes = {
   "four-gomoku": {
     path: gameCatalog["four-gomoku"].lobbyPath,
@@ -222,23 +222,28 @@ export const router = createBrowserRouter([
         }),
         hydrateFallbackElement: <AppPageLoading message="アカウント設定を読み込んでいます…" />,
       },
-      {
-        path: "/supporter",
-        lazy: async () => ({
-          Component: (await import("../features/supporter/SupporterPage")).SupporterPage,
-        }),
-        hydrateFallbackElement: (
-          <AppPageLoading message={`${supporterServiceName}の案内を読み込んでいます…`} />
-        ),
-      },
-      {
-        path: "/account/supporter",
-        lazy: async () => ({
-          Component: (await import("../features/account/SupporterManagementPage"))
-            .SupporterManagementPage,
-        }),
-        hydrateFallbackElement: <AppPageLoading message="契約情報を読み込んでいます…" />,
-      },
+      // Premium の凍結中（ADR 0025）は登録せず、404 の画面にする。
+      ...(supporterPagesPublished
+        ? [
+            {
+              path: "/supporter",
+              lazy: async () => ({
+                Component: (await import("../features/supporter/SupporterPage")).SupporterPage,
+              }),
+              hydrateFallbackElement: (
+                <AppPageLoading message={`${supporterServiceName}の案内を読み込んでいます…`} />
+              ),
+            },
+            {
+              path: "/account/supporter",
+              lazy: async () => ({
+                Component: (await import("../features/account/SupporterManagementPage"))
+                  .SupporterManagementPage,
+              }),
+              hydrateFallbackElement: <AppPageLoading message="契約情報を読み込んでいます…" />,
+            },
+          ]
+        : []),
       {
         path: "/account/deletion",
         lazy: async () => ({

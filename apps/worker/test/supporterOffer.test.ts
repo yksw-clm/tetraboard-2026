@@ -4,10 +4,12 @@ import {
   type SupporterMembership,
   type SupporterOffer,
 } from "@tetraboard/protocol";
-import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
-import { legalDocuments } from "@tetraboard/protocol/privacy";
 import { expect, test } from "vitest";
-import { configuredCheckoutOffer } from "../src/adapters/payments/supporterOfferVersions";
+import {
+  configuredCheckoutOffer,
+  supporterDocumentLinks,
+  supporterLegalPages,
+} from "../src/adapters/payments/supporterOfferVersions";
 import { guestFenceFixture } from "./guestFenceFixtures";
 import { db, stripeAccountId, supporterPath, webRequest } from "./paymentFixtures";
 import {
@@ -255,7 +257,7 @@ test.each([
     });
     expect(current.terms).toContain(`${service}1契約、カード払いで月額480円。`);
     expect(current.documents).toEqual(
-      publicLegalPages.map(({ label, path }, index) => ({
+      supporterLegalPages.map(({ label, path }, index) => ({
         label,
         path,
         version: documentVersions[index],
@@ -307,11 +309,7 @@ test("v3 は明示設定・受付中・対象本人のサンドボックスだ�
     sale: "closed",
     offerVersion: null,
     service: premiumService,
-    documents: publicLegalPages.map(({ kind, label, path }) => ({
-      label,
-      path,
-      version: legalDocuments[kind].version,
-    })),
+    documents: supporterDocumentLinks,
   };
   expect(await offer(other, selected)).toMatchObject(closed);
   expect(await offer(account, { ...selected, SUPPORTER_CHECKOUT_ENABLED: "false" })).toMatchObject(
@@ -355,11 +353,7 @@ test("本番の新しい提示版は現行の3文書と特典を示し、受付�
     },
   });
   expect(configured?.documents).toEqual(
-    publicLegalPages.map(({ kind, path, label }) => ({
-      path,
-      label,
-      version: legalDocuments[kind].version,
-    })),
+    supporterLegalPages.map(({ path, label }) => ({ path, label, version: "2026-12-11" })),
   );
 });
 
