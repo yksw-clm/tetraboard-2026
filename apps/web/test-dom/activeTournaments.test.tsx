@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
 import { Link } from "react-router";
 import { Profiler } from "react";
-import type { TournamentPublic } from "@tetraboard/protocol";
+import type { TournamentPublic, TournamentSettings } from "@tetraboard/protocol";
 import { ActiveTournamentProvider } from "../src/features/tournaments/ActiveTournamentProvider";
 import { ActiveTournamentsContext } from "../src/features/tournaments/useActiveTournaments";
-import { ActiveTournamentNotice } from "../src/features/tournaments/ActiveTournamentNotice";
+import { LazyTournamentLobbyBand } from "../src/features/tournaments/LazyTournamentLobbyBand";
 import { AppHeader } from "../src/shared/ui/AppHeader";
 import { GeneralLobbyPage } from "../src/features/lobby/GeneralLobbyPage";
+import { resetFunnelEventsForTest } from "../src/shared/funnelEvents";
+import { profile } from "../test/fixtures/account";
 import { act, clock, flush, render, requests, wrap } from "./harness";
 
 function tournament(id = 1, now = Date.now(), ends = 120000): TournamentPublic {
@@ -35,7 +37,7 @@ function page(entry = "/") {
     )(
       <ActiveTournamentProvider>
         <AppHeader homeTo="/" homeLabel="ホーム" />
-        <ActiveTournamentNotice />
+        <LazyTournamentLobbyBand />
         <Link to="/rooms/12345">対局画面へ</Link>
       </ActiveTournamentProvider>,
     ),
@@ -69,6 +71,7 @@ async function respond(current: TournamentPublic[], serverTimeMs = Date.now()) {
 }
 
 test("ホームでは説明文とゲーム一覧の間に案内を置き、ヘッダーと取得を共用する", async () => {
+  await import("../src/features/tournaments/TournamentLobbyBand");
   const view = render(
     wrap()(
       <ActiveTournamentProvider>
@@ -86,11 +89,12 @@ test("ホームでは説明文とゲーム一覧の間に案内を置き、ヘ�
   const headerLink = view.querySelector('header a[href="/tournaments/1"]')!;
   expect(headerLink.textContent).toBe("大会開催中");
   expect(headerLink.nextElementSibling?.textContent).toContain("登録・ログイン");
-  expect(notice.textContent).toContain("四人将棋大会1開催中終了まであと2分");
-  expect(notice.querySelector('a[href="/tournaments/1"]')?.textContent).toContain("大会詳細");
+  expect(notice.textContent).toContain("四人将棋大会1");
+  expect(notice.textContent).toContain("残り 2分 · 10人が参加中");
+  expect(notice.querySelector('a[href="/tournaments/1"]')?.textContent).toBe("ゲストでエントリー");
 });
 
-test("サーバー時刻で開催中だけ表示し、複数件を保持してヘッダーへ件数を示す", async () => {
+test("サーバー時刻で開催中を判定し、帯はゲームごとに1件、ヘッダーは従来の件数を示す", async () => {
   const view = page();
   clock.advance(0);
   const server = Date.now() - 86400000;
@@ -104,9 +108,9 @@ test("サーバー時刻で開催中だけ表示し、複数件を保持して�
     ],
     server,
   );
-  expect(view.querySelectorAll('[aria-label="開催中の大会"] h2')).toHaveLength(2);
+  expect(view.querySelectorAll('[aria-label="開催中の大会"] h2')).toHaveLength(1);
   expect(view.querySelector('header a[href="/tournaments/1"]')?.textContent).toBe("大会開催中+1");
-  expect(view.textContent).toContain("終了まであと2分");
+  expect(view.textContent).toContain("残り 2分");
 });
 
 test("通信失敗中も時刻が進み、終了時刻からホームとヘッダーの両方を消す", async () => {
@@ -123,13 +127,33 @@ test("通信失敗中も時刻が進み、終了時刻からホームとヘッ�
   expect(view.querySelector('header a[href="/tournaments/1"]')).toBeNull();
 });
 
+test("開催前の取得済み大会は通信失敗中も開始時刻まで表示する", async () => {
+  const view = page();
+  const now = Date.now();
+  clock.advance(0);
+  loads()[0]!.respond({
+    current: [],
+    upcoming: [{ ...tournament(1, now), status: "upcoming", startsAtMs: now + 6500 }],
+    serverTimeMs: now,
+  });
+  await flush();
+  expect(view.querySelector('[aria-label="大会"]')).not.toBeNull();
+  clock.advance(5000);
+  loads()[1]!.reject();
+  await flush();
+  expect(view.querySelector('[aria-label="大会"]')).not.toBeNull();
+  clock.advance(1500);
+  await flush();
+  expect(view.querySelector('[aria-label="大会"]')).toBeNull();
+});
+
 test("同じ大会案内を読み直しても描画せず、応答のサーバー時刻で終了時刻を補正する", async () => {
   let commits = 0;
   const view = render(
     wrap()(
       <Profiler id="active-tournaments" onRender={() => commits++}>
         <ActiveTournamentProvider>
-          <ActiveTournamentNotice />
+          <LazyTournamentLobbyBand />
         </ActiveTournamentProvider>
       </Profiler>,
     ),
@@ -206,4 +230,140 @@ test("全ゲームを1回で取得し、四人五目並べ大会のテーマで�
     "game-theme-gomoku",
   );
   expect(view.querySelector('[aria-label="開催中の大会"]')?.textContent).toContain("五目大会");
+});
+
+function forGame(value: TournamentPublic, game: "four-reversi" | "four-gomoku") {
+  const settings: TournamentSettings = {
+    game,
+    mode: "singles",
+    timeControl: { mainTimeMs: 0, byoyomiMs: 30_000 },
+  };
+  return { ...value, ruleVersion: 2 as const, settings };
+}
+
+test("帯は開催前も含めて並べ、表示対象の本人状態だけを読み、公開情報の更新では再取得しない", async () => {
+  const view = render(
+    wrap(profile)(
+      <ActiveTournamentProvider>
+        <LazyTournamentLobbyBand />
+      </ActiveTournamentProvider>,
+    ),
+  );
+  const serverTimeMs = Date.now();
+  const publicData = {
+    current: [tournament(3, serverTimeMs), tournament(1, serverTimeMs, 10_000)],
+    upcoming: [
+      {
+        ...forGame(tournament(5, serverTimeMs, 120_000), "four-gomoku"),
+        status: "upcoming",
+        startsAtMs: serverTimeMs + 40_000,
+      },
+      {
+        ...forGame(tournament(4, serverTimeMs, 120_000), "four-reversi"),
+        status: "upcoming",
+        startsAtMs: serverTimeMs + 20_000,
+      },
+    ],
+    serverTimeMs,
+  };
+  clock.advance(0);
+  loads()[0]!.respond(publicData);
+  await flush();
+  const band = view.querySelector('section[aria-label="大会"]')!;
+  const links = () => [...band.querySelectorAll("article a")];
+  expect(links().map((link) => link.getAttribute("href"))).toEqual([
+    "/tournaments/1",
+    "/tournaments/4",
+    "/tournaments/5",
+  ]);
+  expect(links().map((link) => link.textContent)).toEqual(["詳細へ", "詳細へ", "詳細へ"]);
+  clock.advance(0);
+  const participation = () => requests.filter(({ url }) => url.endsWith("/participation"));
+  expect(participation().map(({ url }) => url)).toEqual(
+    [1, 4, 5].map((id) => `/api/tournaments/${id}/participation`),
+  );
+  const state = { status: "idle", controller: "none", controllerVersion: 0 };
+  participation()[0]!.respond({ ...state, entered: true });
+  participation()[1]!.respond({ ...state, entered: false });
+  participation()[2]!.reject();
+  await flush();
+  expect(links().map((link) => link.textContent)).toEqual(["大会に参加", "エントリー", "詳細へ"]);
+  clock.advance(5000);
+  expect(loads()).toHaveLength(2);
+  loads()[1]!.respond({ ...publicData, serverTimeMs: serverTimeMs + 5000 });
+  await flush();
+  expect(participation()).toHaveLength(3);
+
+  for (const visibilityState of ["hidden", "visible"]) {
+    act(() => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: visibilityState,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  }
+  await flush();
+  expect(loads()).toHaveLength(3);
+  expect(participation()).toHaveLength(6);
+  expect(links().map((link) => link.textContent)).toEqual(["詳細へ", "詳細へ", "詳細へ"]);
+});
+
+test("帯の大会を画面に表示したときだけ1回記録し、操作を別に記録する", async () => {
+  const observer = Object.getOwnPropertyDescriptor(window, "IntersectionObserver");
+  const sendBeacon = Object.getOwnPropertyDescriptor(navigator, "sendBeacon");
+  const reports: Blob[] = [];
+  let show: ((ratio: number) => void) | undefined;
+  class Observer {
+    constructor(callback: IntersectionObserverCallback) {
+      show = (ratio) =>
+        callback(
+          [{ isIntersecting: true, intersectionRatio: ratio } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        );
+    }
+    observe() {}
+    disconnect() {}
+  }
+  Object.defineProperty(window, "IntersectionObserver", { configurable: true, value: Observer });
+  Object.defineProperty(navigator, "sendBeacon", {
+    configurable: true,
+    value: (_url: string, data: Blob) => (reports.push(data), true),
+  });
+  resetFunnelEventsForTest();
+  try {
+    const view = page();
+    clock.advance(0);
+    await respond([tournament()]);
+    expect(reports).toHaveLength(0);
+    show!(0);
+    expect(reports).toHaveLength(0);
+    show!(0.1);
+    show!(1);
+    expect(reports).toHaveLength(1);
+    act(() => view.querySelector<HTMLAnchorElement>('section a[href="/tournaments/1"]')!.click());
+    expect(await Promise.all(reports.map(async (blob) => JSON.parse(await blob.text())))).toEqual([
+      {
+        name: "tournament_cta_viewed",
+        tournamentId: 1,
+        game: "four-shogi",
+        placement: "general_lobby",
+        status: "active",
+        entryStatus: "not_entered",
+      },
+      {
+        name: "tournament_cta_clicked",
+        tournamentId: 1,
+        game: "four-shogi",
+        placement: "general_lobby",
+        status: "active",
+        action: "entry",
+      },
+    ]);
+  } finally {
+    if (observer) Object.defineProperty(window, "IntersectionObserver", observer);
+    else Reflect.deleteProperty(window, "IntersectionObserver");
+    if (sendBeacon) Object.defineProperty(navigator, "sendBeacon", sendBeacon);
+    else Reflect.deleteProperty(navigator, "sendBeacon");
+  }
 });

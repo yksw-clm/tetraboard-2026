@@ -20,7 +20,7 @@ import { RoomEntryDialog, preloadRoomEntryDialog } from "./lobbyDialogs";
 import { useIdlePreload } from "../../shared/ui/preloadableComponent";
 import { RecentMatches } from "../matches/RecentMatches";
 import { TournamentList } from "../tournaments/TournamentList";
-import { ActiveTournamentNotice } from "../tournaments/ActiveTournamentNotice";
+import { LazyTournamentLobbyBand } from "../tournaments/LazyTournamentLobbyBand";
 import { gameThemes } from "../../shared/ui/appTheme";
 import { AppButton } from "../../shared/ui/AppButton";
 import { XIcon } from "../../shared/ui/XIcon";
@@ -105,7 +105,7 @@ export function GeneralLobbyPage() {
               <span>@tetraboard</span>
             </a>
           </p>
-          <ActiveTournamentNotice />
+          <LazyTournamentLobbyBand />
           <section aria-labelledby="game-list-title" className="min-w-0">
             <LobbyGameListHeading />
             <LobbyGameGrid mobile={mobile} ratings={ratings} />
