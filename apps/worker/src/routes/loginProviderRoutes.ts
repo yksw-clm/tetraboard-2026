@@ -66,9 +66,7 @@ function expectedProfileId(input: unknown) {
 
 function readProvider(input: unknown) {
   if (!input || typeof input !== "object" || Object.keys(input).length !== 2) return null;
-  // X の追加連携は後続の TB-82 PR で有効にします。
-  if ("provider" in input && isLoginProvider(input.provider) && input.provider !== "twitter")
-    return input.provider;
+  if ("provider" in input && isLoginProvider(input.provider)) return input.provider;
   return null;
 }
 
@@ -126,14 +124,13 @@ loginProviderRoutes.post(`${path}/link`, async (c) => {
   if (c.env.LOGIN_PROVIDER_LINKING_ENABLED === "false")
     return c.json({ message: "ログイン方法を追加できません。" }, 503);
 
+  const targetConfigured = socialProviderConfigured(c.env, provider);
+  if (provider === "twitter" && !targetConfigured)
+    return c.json({ message: "Xログインは準備中です。" }, 503);
+
   const { providers, source } = await store.readProviders(identity.userId);
   if (providers.includes(provider)) return c.json({ status: "already_linked" });
-  if (
-    !source ||
-    source.providerId === "twitter" ||
-    !socialProviderConfigured(c.env, source.providerId) ||
-    !socialProviderConfigured(c.env, provider)
-  )
+  if (!source || !socialProviderConfigured(c.env, source.providerId) || !targetConfigured)
     return c.json({ message: "ログイン方法を追加できません。" }, 503);
 
   const now = Date.now();
@@ -190,7 +187,7 @@ async function handleLinkCallback(c: RouteContext, provider: string) {
   const state = params.get("state");
   if (
     !isLoginProvider(provider) ||
-    provider === "twitter" ||
+    (provider === "twitter" && params.has("iss")) ||
     !state ||
     !secretPattern.test(state) ||
     params.getAll("state").length !== 1
@@ -253,8 +250,8 @@ async function completeClaimedStage(
   );
   if (!credential) return "unavailable";
   if (flow.stage === "target") {
-    if (!credential.verifiedEmail) return "unavailable";
-    // Discord はコード交換後の同じアクセストークンで既に本人情報を取得しています。
+    if (provider !== "twitter" && !credential.verifiedEmail) return "unavailable";
+    // Discord と X はコード交換で得たアクセストークンで既に本人情報を取得しています。
     if (provider === "google" && !(await matchesGoogleAccessToken(credential))) return "restart";
     return returnResult(
       c,
