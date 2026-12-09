@@ -84,7 +84,7 @@ export function PlayerProfileCard({
               </span>
             )}
           </p>
-          {profile.kind === "account" && profile.username && (
+          {profile.kind === "account" && !profile.isGuest && profile.username && (
             <p className="m-0 text-xs text-neutral-600 wrap-anywhere">@{profile.username}</p>
           )}
           {profile.kind === "cpu" && profile.cpuProfile && (

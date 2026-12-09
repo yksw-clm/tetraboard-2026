@@ -106,7 +106,7 @@ test.each([
     requests[0]!.respond({
       ...profile,
       game: "four-shogi",
-      ...(kind === "ゲスト" ? { isGuest: true, username: null } : {}),
+      ...(kind === "ゲスト" ? { isGuest: true } : {}),
     });
     await flush();
     expect(region()!.querySelectorAll("a")).toHaveLength(1);
