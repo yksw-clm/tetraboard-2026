@@ -108,6 +108,7 @@ export function createFourShogiAdapter(dependencies: AdapterDependencies) {
     ),
     ...replayOperations(progress),
     ...leaveOperations(progress),
+    finishPlaying: (room, at) => progress.finishPlaying(room, at),
     cpu: fourShogiCpu(progress, dependencies),
     start: (room, context) => {
       if (context.kind === "matchmaking")
