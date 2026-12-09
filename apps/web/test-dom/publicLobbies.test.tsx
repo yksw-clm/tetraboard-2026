@@ -24,6 +24,31 @@ const jsonLdSelector = 'script[type="application/ld+json"]';
 const publicPageTemplate =
   '<html><head><title>TetraBoard</title></head><body><div id="root"></div></body></html>';
 
+test("初期HTMLのロゴは共通のSVGで、ゲームのテーマは本文にだけ当たる", () => {
+  const initial = document.implementation.createHTMLDocument();
+  const pages = [
+    [renderGeneralLobby(publicPageTemplate, lobbyBoardSources), false],
+    [renderPublicLobby(publicPageTemplate, "four-shogi", lobbyBoardSources), true],
+    [renderFourShogiRules(publicPageTemplate, lobbyBoardSources, resolveRulesDiagramAsset), true],
+    [renderHowToPlay(publicPageTemplate, lobbyBoardSources, helpScreenshots), false],
+  ] as const;
+  for (const [html, themedMain] of pages) {
+    initial.documentElement.innerHTML = html;
+    const logo = initial.querySelector('header a[href="/"][aria-label="TetraBoard"]')!;
+    expect(logo.closest('[class*="game-theme-"]')).toBeNull();
+    expect(
+      logo.querySelector('img[src="/assets/brand/tetraboard-mark.svg"][alt=""]'),
+    ).not.toBeNull();
+    expect(logo.querySelector('[role="img"][aria-label="TetraBoard"]')).not.toBeNull();
+    expect(logo.querySelector(".brand-wordmark-tetra.bg-ink")).not.toBeNull();
+    expect(logo.querySelector(".brand-wordmark-board.bg-brand")).not.toBeNull();
+    expect(initial.querySelector('img[src="/favicon.ico"]')).toBeNull();
+    expect(Boolean(initial.querySelector("main")!.closest(".game-theme-four-shogi"))).toBe(
+      themedMain,
+    );
+  }
+});
+
 test("画面内遷移で利用ガイドを開くと初期HTMLと同じメタ情報を設定する", async () => {
   const initial = document.implementation.createHTMLDocument();
   initial.documentElement.innerHTML = renderHowToPlay(

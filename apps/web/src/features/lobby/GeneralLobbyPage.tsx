@@ -4,6 +4,8 @@ import { Suspense, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router";
 import type { LobbyRoomCard } from "@tetraboard/protocol/general-lobby";
 import { AppHeader } from "../../shared/ui/AppHeader";
+import { BrandMark } from "../../shared/ui/BrandMark";
+import { BrandWordmark } from "../../shared/ui/BrandWordmark";
 import { appPageWidthClasses } from "../../shared/ui/pageLayout";
 import { AccountMenu } from "../account/AccountMenu";
 import { useAccount } from "../account/useAccount";
@@ -83,16 +85,10 @@ export function GeneralLobbyPage() {
               aria-hidden="true"
               className="grid size-14 shrink-0 place-items-center rounded-panel border border-solid border-line bg-white shadow-panel [@media(max-width:767px)]:size-11"
             >
-              <img
-                src="/favicon.ico"
-                width="42"
-                height="42"
-                alt=""
-                className="block [@media(max-width:767px)]:size-8"
-              />
+              <BrandMark size={42} className="block [@media(max-width:767px)]:size-8" />
             </span>
-            <h1 className="text-[36px] leading-[1.35] tracking-[0.02em] [@media(max-width:767px)]:text-[27px]">
-              Tetra<span className="text-brand">Board</span>
+            <h1 aria-label="TetraBoard" className="flex">
+              <BrandWordmark className="h-7 [@media(max-width:767px)]:h-[21px]" />
             </h1>
           </div>
           <p className="text-sm text-muted">

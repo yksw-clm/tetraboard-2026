@@ -134,7 +134,14 @@ test("ホームの通常選択とルーム作成のゲーム選択は同じロ�
   const view = render(wrap()(<Page />));
   const gameList = view.querySelector('section[aria-labelledby="game-list-title"]')!;
   expect(gameList.querySelectorAll('a[href^="/games/"]')).toHaveLength(gameIds.length);
-  expect(view.querySelector("h1")!.textContent).toBe("TetraBoard");
+  expect(view.querySelector("h1")!.getAttribute("aria-label")).toBe("TetraBoard");
+  expect(view.querySelector('h1 [role="img"]')?.getAttribute("aria-label")).toBe("TetraBoard");
+  const mark = 'img[src="/assets/brand/tetraboard-mark.svg"][alt=""]';
+  expect(view.querySelector("h1")?.parentElement?.querySelector(mark)).not.toBeNull();
+  const headerLogo = view.querySelector('header a[aria-label="TetraBoard 総合ロビー"]')!;
+  expect(headerLogo.querySelector(mark)).not.toBeNull();
+  expect(headerLogo.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("TetraBoard");
+  expect(view.querySelector('img[src="/favicon.ico"]')).toBeNull();
   const heading = gameList.querySelector("h2")!;
   const guide = heading.parentElement!.querySelector<HTMLAnchorElement>('a[href="/how-to-play"]')!;
   expect(guide.textContent).toBe("遊び方ガイド");
