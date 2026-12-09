@@ -38,13 +38,15 @@ export function tournamentRemainingMinutes(tournament: TournamentPublic, now: nu
   return Math.max(0, Math.ceil((tournament.endsAtMs - now) / 60_000));
 }
 
-export function tournamentRemaining(tournament: TournamentPublic, now = Date.now()) {
+export function tournamentRemainingTime(tournament: TournamentPublic, now: number) {
   const minutes = tournamentRemainingMinutes(tournament, now);
-  const remaining =
-    minutes < 60
-      ? `${minutes}分`
-      : `${Math.floor(minutes / 60)}時間${String(minutes % 60).padStart(2, "0")}分`;
-  return `終了まであと${remaining}`;
+  return minutes < 60
+    ? `${minutes}分`
+    : `${Math.floor(minutes / 60)}時間${String(minutes % 60).padStart(2, "0")}分`;
+}
+
+export function tournamentRemaining(tournament: TournamentPublic, now = Date.now()) {
+  return `終了まであと${tournamentRemainingTime(tournament, now)}`;
 }
 export function tournamentPoints(units: number) {
   return new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 2 }).format(units / 12);

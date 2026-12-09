@@ -315,6 +315,7 @@ test.each([
     press(view, "投了");
     press(dialog(), "キャンセル");
     expect(view.textContent).toContain("あなたの番です。");
+    expect(requests.map(({ url }) => url)).toEqual(["/api/account/session"]);
     press(view, "投了");
     press(dialog(), "投了する");
     await flush();
@@ -324,6 +325,7 @@ test.each([
     expect(Socket.instances).toHaveLength(0);
     expect(requests.map(({ url, init }) => [url, init.method ?? "GET"])).toEqual([
       ["/api/account/session", "GET"],
+      ["/api/tournaments/lobby?view=sections&game=four-shogi", "GET"],
     ]);
     router.dispose();
   } finally {

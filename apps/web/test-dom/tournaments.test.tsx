@@ -34,6 +34,7 @@ import {
 import { profile } from "../test/fixtures/account";
 import { expectPublicPageSocialTags, readSocialTags } from "../test/fixtures/publicPageSocialTags";
 import { startPageMetadata } from "../src/seo/pageMetadata";
+import { resetFunnelEventsForTest } from "../src/shared/funnelEvents";
 import { act, clock, denyStorage, flush, press, render, rerender, requests, wrap } from "./harness";
 
 type TournamentParticipation = Omit<FullParticipation, "controller" | "controllerVersion"> &
@@ -355,6 +356,61 @@ test("エントリーdialogを閉じても登録せず、同じ復帰意図で�
   await flush();
   expect(document.querySelector('[role="dialog"]')).not.toBeNull();
 });
+
+test.each([
+  ["detail", false],
+  ["room_result", true],
+  ["practice_result", true],
+  ["general_lobby", true],
+  ["lobby", true],
+  ["room_result", false],
+] as const)(
+  "エントリー成功後にだけ入口 %s を記録する（入口から自動で開く: %s）",
+  async (source, openAutomatically) => {
+    const events: Blob[] = [];
+    const original = Object.getOwnPropertyDescriptor(navigator, "sendBeacon");
+    resetFunnelEventsForTest();
+    Object.defineProperty(navigator, "sendBeacon", {
+      configurable: true,
+      value: (_url: string, body: Blob) => {
+        events.push(body);
+        return true;
+      },
+    });
+    try {
+      const view = page(profile, {
+        pathname: "/tournaments/1",
+        state:
+          source === "detail"
+            ? null
+            : { tournamentEntryRequested: openAutomatically, tournamentEntrySource: source },
+      });
+      clock.advance(0);
+      await respond(detail(), { entered: false, status: "idle" });
+      if (openAutomatically) clock.advance(0);
+      else press(view, "エントリー");
+      await flush();
+      press(document.body, "エントリーする");
+      await flush();
+      expect(events).toHaveLength(0);
+      requests
+        .find(({ url, init }) => url.endsWith("/entries") && init.method === "POST")!
+        .respond({ entered: true });
+      await flush();
+      expect(await Promise.all(events.map(async (body) => JSON.parse(await body.text())))).toEqual([
+        {
+          name: "tournament_entered",
+          tournamentId: 1,
+          game: "four-shogi",
+          source,
+        },
+      ]);
+    } finally {
+      if (original) Object.defineProperty(navigator, "sendBeacon", original);
+      else Reflect.deleteProperty(navigator, "sendBeacon");
+    }
+  },
+);
 
 test("開催前は人数と開始案内を表示し、名簿・本人の成績・順位表を表示しない", async () => {
   const view = page();
