@@ -9,6 +9,11 @@ export async function startDeletionAuthentication(
   env: AuthEnv,
   provider: DeletionProvider,
 ) {
+  const additionalParams = {
+    google: { prompt: "select_account", max_age: "0" },
+    discord: { prompt: "consent" },
+    twitter: undefined,
+  }[provider];
   const headers = new Headers(request.headers);
   headers.set("Content-Type", "application/json");
   return createAuth(env).handler(
@@ -20,10 +25,7 @@ export async function startDeletionAuthentication(
         callbackURL: "/account/deletion",
         newUserCallbackURL: "/account/deletion",
         errorCallbackURL: "/account/deletion",
-        additionalParams:
-          provider === "google"
-            ? { prompt: "select_account", max_age: "0" }
-            : { prompt: "consent" },
+        additionalParams,
       }),
     }),
   );

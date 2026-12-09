@@ -5,7 +5,12 @@ import {
   validDeletionReceipt,
 } from "@tetraboard/context-privacy";
 import { Hono } from "hono";
-import { accountIdentity, createAuth, type AuthEnv } from "../adapters/account/auth";
+import {
+  accountIdentity,
+  createAuth,
+  socialProviderConfigured,
+  type AuthEnv,
+} from "../adapters/account/auth";
 import { startDeletionAuthentication } from "../adapters/privacy/deletionAuthentication";
 import { checkDeletionCredentials } from "../adapters/privacy/deletionCredentials";
 import { D1DeletionConfirmation } from "../adapters/privacy/deletionConfirmation";
@@ -48,6 +53,8 @@ deletionRoutes.post("/account/deletion/reauth", async (c) => {
   if (result.status === "no_provider")
     return c.json({ message: "登録に使用した認証方法を確認できません。" }, 409);
   const { challengeId, flowId, provider } = result;
+  if (provider === "twitter" && !socialProviderConfigured(c.env, provider))
+    return c.json({ message: "Xログインは準備中です。" }, 503);
   const response = await startDeletionAuthentication(c.req.raw, c.env, provider);
   const data = (await response.clone().json()) as { url?: string };
   if (!response.ok || !data.url) return response;

@@ -8,6 +8,10 @@ GOOGLE_CLIENT_SECRET=replace-with-google-client-secret
 DISCORD_CLIENT_ID=replace-with-discord-client-id
 DISCORD_CLIENT_SECRET=replace-with-discord-client-secret
 
+# X 認証を使う環境では .dev.vars に両方設定します。
+# X_CLIENT_ID=
+# X_CLIENT_SECRET=
+
 # 管理画面の利用を許可する本人の内部 user.id（公開 @ID とは異なります）
 ADMIN_ACCOUNT_IDS='["replace-with-owner-internal-account-id","replace-with-second-internal-account-id"]'
 

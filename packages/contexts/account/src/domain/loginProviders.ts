@@ -1,4 +1,4 @@
-export const loginProviders = ["google", "discord"] as const;
+export const loginProviders = ["google", "twitter", "discord"] as const;
 export type LoginProvider = (typeof loginProviders)[number];
 
 export type LoginProviderLinkResult =
@@ -10,7 +10,7 @@ export type LoginProviderLinkResult =
   | "unavailable";
 
 export function isLoginProvider(value: unknown): value is LoginProvider {
-  return value === "google" || value === "discord";
+  return loginProviders.some((provider) => provider === value);
 }
 
 export function loginProviderBlocker(profileCompleted: boolean, guestMergePending: boolean) {
