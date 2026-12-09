@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { databaseIdPattern } from "../../apps/worker/src/adapters/account/oauthWriteBoundary";
+import { oauthCredentialProviders } from "../../apps/worker/src/db/oauthCredentialProviders";
 import {
   backupQueries,
   backupReleasesSql,
@@ -16,7 +17,7 @@ export type Row = Record<string, unknown>;
 export type Query = (sql: string, ...params: (string | number | null)[]) => Promise<Row[]>;
 type Phase = "preparing" | "draining" | "sealed" | "restoring" | "open";
 export type Environment = "production" | "development";
-type Release = [provider: "google" | "discord", hash: string, time: number];
+type Release = [provider: (typeof oauthCredentialProviders)[number], hash: string, time: number];
 type Archive = {
   format: 2;
   environment: Environment;
@@ -156,7 +157,7 @@ function release(value: unknown, capturedAt: number): Release {
   if (
     !Array.isArray(value) ||
     value.length !== 3 ||
-    (value[0] !== "google" && value[0] !== "discord") ||
+    !oauthCredentialProviders.includes(value[0]) ||
     typeof value[1] !== "string" ||
     !hashPattern.test(value[1]) ||
     !integer(value[2]) ||

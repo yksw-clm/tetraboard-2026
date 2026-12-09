@@ -1,5 +1,6 @@
 import type { LoginProvider } from "@tetraboard/context-account";
 import { accountNotDeletedSql } from "../../db/deletionGuard";
+import { oauthCredentialProvidersSql } from "../../db/oauthCredentialProviders";
 import type { AuthEnv } from "./auth";
 import { deletionWritesAvailable } from "./oauthWriteBoundary";
 import { oauthDatabaseNow } from "./providerAuthorizationClock";
@@ -12,8 +13,7 @@ export type IssuedOAuthSession = {
   issuedAtMs: number;
 };
 
-export const originalLoginProviderSql =
-  "original.providerId IN ('google','discord') AND original.addedLoginProvider=0";
+export const originalLoginProviderSql = `original.providerId IN (${oauthCredentialProvidersSql}) AND original.addedLoginProvider=0`;
 
 export async function recordLastLogin(env: AuthEnv, session: IssuedOAuthSession) {
   const { id, token, provider, issuedAtMs } = session;

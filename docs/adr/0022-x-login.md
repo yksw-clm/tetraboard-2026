@@ -53,6 +53,7 @@
 ### D1 の索引とトリガーに `twitter` を加える
 
 - 前進の migration で、`account_user_login_provider_idx` を `twitter` を含む条件で作り直し、`oauth_credential_write_boundary` も `twitter` を含めて作り直します。`twitter` の行は X の secret を入れるまで作られないので、この migration を X の処理より先に配信します。
+- 旧 Worker の追加連携の `ON CONFLICT(userId,providerId) WHERE ...` は索引の条件と同じ式でないと一致しないので、同じ migration で `0065` と同じ条件の `account_user_login_provider_legacy_idx` を先に作ります。旧 Worker へ戻す可能性がなくなってから、別の前進の migration で消します。
 - SQL のプロバイダの一覧は 1 か所の定数から作り、`scripts/ci` の点検も同じ一覧を使います。
 
 ### 退会の取り消し

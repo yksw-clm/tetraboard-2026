@@ -299,7 +299,7 @@ printf 'X_CLIENT_ID=%s\nX_CLIENT_SECRET=%s\n' \
 
 ### 開発で確かめること
 
-D1 の migration（`twitter` を索引とトリガーに加えるもの）を Worker より先に適用してから、secret を登録します。確認の前と後に X Developer Console の Billing（使用量と残高）を開き、1 回あたりの実費を記録します。
+D1 の `0082_x_login_credentials.sql` を Worker より先に適用してから、secret を登録します。適用後も旧 Worker の Google・Discord 追加連携は、移行で作成する互換用の部分一意索引を使えます。確認の前と後に X Developer Console の Billing（使用量と残高）を開き、1 回あたりの実費を記録します。
 
 1. 未ログインでログイン画面を開き、Google、X、Discord の順に縦 3 行で並ぶことを確かめる。
 2. 「Xで続ける」で X の認可画面へ進み、スコープが読み取りだけ（メールを含まない）であることを確かめる。許可して初回設定へ進み、名前、ID、アイコンを設定して登録できることを確かめる。
