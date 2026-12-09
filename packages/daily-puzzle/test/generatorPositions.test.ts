@@ -170,22 +170,81 @@ describe("four-gomoku puzzle analysis", () => {
 });
 
 describe("gomoku VCF analysis", () => {
-  test("finds a unique three-ply VCF and blocks the first five point", () => {
+  test("rejects a shortest three-ply VCF", () => {
     const position = gomokuPosition("black", ["F8", "G8", "I8"]);
+    expect(analyzeGomoku(position)).toEqual({ kind: "shorter_vcf" });
+  });
+
+  test("finds a unique shortest five-ply VCF", () => {
+    const position = gomokuPosition(
+      "white",
+      ["K4", "G6", "J8", "F9", "H9", "L9", "G10", "L10", "E11", "C12", "E13", "J13", "G14", "F15"],
+      ["F5", "J5", "I6", "H7", "G8", "J9", "I10", "J10", "K10", "J11", "I12", "J12", "H13"],
+    );
     expect(analyzeGomoku(position)).toEqual({
       kind: "puzzle",
-      solverMoves: 2,
+      solverMoves: 3,
       solution: {
-        move: placeStone("H8"),
-        replies: [placeStone("E8")],
-        next: [{ move: placeStone("J8"), replies: [], next: [] }],
+        move: placeStone("I8"),
+        replies: [placeStone("L11")],
+        next: [
+          {
+            move: placeStone("I9"),
+            replies: [placeStone("I7")],
+            next: [{ move: placeStone("I11"), replies: [], next: [] }],
+          },
+        ],
       },
     });
   });
 
+  test("rejects a shortest seven-ply VCF", () => {
+    const position = gomokuPosition(
+      "white",
+      [
+        "I3",
+        "I4",
+        "F6",
+        "K6",
+        "L6",
+        "E7",
+        "H7",
+        "F8",
+        "G8",
+        "I8",
+        "J8",
+        "F9",
+        "G9",
+        "I9",
+        "H10",
+        "I10",
+        "J10",
+      ],
+      [
+        "H2",
+        "G5",
+        "K5",
+        "D6",
+        "G6",
+        "H6",
+        "I6",
+        "F7",
+        "G7",
+        "K7",
+        "H8",
+        "H9",
+        "G10",
+        "K10",
+        "G11",
+        "I11",
+      ],
+    );
+    expect(analyzeGomoku(position)).toEqual({ kind: "longer_vcf" });
+  });
+
   test("rejects a second winning four", () => {
     const position = gomokuPosition("black", ["F8", "G8", "H8"]);
-    expect(analyzeGomoku(position)).toEqual({ kind: "multiple_wins" });
+    expect(analyzeGomoku(position)).toEqual({ kind: "shorter_vcf" });
   });
 
   test("rejects a separate five-ply VCF even when the three-ply VCF is unique", () => {
@@ -201,7 +260,7 @@ describe("gomoku VCF analysis", () => {
     expect(search.winningMoves(position.board, 3).map(({ move }) => move)).toContainEqual(
       placeStone("B3").position,
     );
-    expect(analyzeGomoku(position)).toEqual({ kind: "multiple_wins" });
+    expect(analyzeGomoku(position)).toEqual({ kind: "shorter_vcf" });
   });
 
   test("checks for alternate winning fours when a single winning five is available", () => {
@@ -228,7 +287,7 @@ describe("gomoku VCF analysis", () => {
     expect(createVcfSearch("white", true).winningMoves(position.board, 2)).toEqual([
       { kind: "unblockable", move: placeStone("A8").position },
     ]);
-    expect(analyzeGomoku(position)).toEqual({ kind: "forbidden_reply" });
+    expect(analyzeGomoku(position)).toEqual({ kind: "shorter_vcf" });
   });
 
   test("five points respect exact black fives and white overlines", () => {

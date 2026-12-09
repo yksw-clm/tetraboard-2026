@@ -18,37 +18,43 @@ if (options) {
   const random = createRandom(seed);
   const puzzles: DailyPuzzle<"gomoku">[] = [];
   const seenBoards = new Set<string>();
-  const lengths: Record<number, number> = { 3: 0, 5: 0, 7: 0 };
   const colors = { black: 0, white: 0 };
   let played = 0;
   let positions = 0;
+  let puzzlePositions = 0;
+  let gamesWithPuzzles = 0;
   const started = performance.now();
 
   while (played < games && puzzles.length < target) {
+    let found = false;
+    let savedInGame = false;
     selfPlayGomoku(random, randomRate, (state) => {
       positions++;
       const analysis = analyzeGomoku(state);
       if (analysis.kind !== "puzzle") return;
+      puzzlePositions++;
+      found = true;
+      if (savedInGame) return;
       const key = JSON.stringify(state.board);
       if (seenBoards.has(key)) return;
       seenBoards.add(key);
-      const length = 2 * analysis.solverMoves - 1;
-      lengths[length]++;
       colors[state.turn]++;
       puzzles.push({
         game: "gomoku",
         initialState: state,
         seat: state.turn,
-        prompt: `${colorNames[state.turn]}番です。四を続けて${length}手で勝ってください。`,
+        prompt: `${colorNames[state.turn]}番です。四を続けて5手で勝ってください。`,
         explanation: explain(analysis.solution, state.turn),
         solution: [analysis.solution],
       });
-      return false;
+      savedInGame = true;
     });
     played++;
+    if (found) gamesWithPuzzles++;
   }
 
   await writePuzzles("gomoku", puzzles);
+  const elapsedSeconds = (performance.now() - started) / 1000;
   console.log(
     JSON.stringify(
       {
@@ -56,11 +62,15 @@ if (options) {
         randomRate,
         games: played,
         positions,
+        puzzlePositions,
+        gamesWithPuzzles,
+        positionRate: puzzlePositions / positions,
+        gameRate: gamesWithPuzzles / played,
         target,
         saved: puzzles.length,
-        lengths,
         colors,
-        elapsedSeconds: (performance.now() - started) / 1000,
+        elapsedSeconds,
+        secondsPerPuzzle: puzzles.length ? elapsedSeconds / puzzles.length : null,
       },
       null,
       2,

@@ -10,13 +10,15 @@ type VcfRejection =
   | "immediate_five"
   | "opponent_immediate_five"
   | "no_vcf"
+  | "shorter_vcf"
+  | "longer_vcf"
   | "multiple_wins"
   | "forbidden_reply"
   | "unplayable_solution";
 
 export type GomokuAnalysis =
   | { kind: VcfRejection }
-  | { kind: "puzzle"; solverMoves: 2 | 3 | 4; solution: Branch };
+  | { kind: "puzzle"; solverMoves: 3; solution: Branch };
 
 export function analyzeGomoku(initial: GomokuState): GomokuAnalysis {
   if (initial.status !== "playing") return { kind: "not_playing" };
@@ -26,10 +28,10 @@ export function analyzeGomoku(initial: GomokuState): GomokuAnalysis {
   if (search.fives(initial.board, solver).length) return { kind: "immediate_five" };
   if (search.fives(initial.board, otherColor(solver)).length)
     return { kind: "opponent_immediate_five" };
-  const solverMoves = ([2, 3, 4] as const).find(
-    (remaining) => search.winningMoves(initial.board, remaining).length > 0,
-  );
-  if (!solverMoves) return { kind: "no_vcf" };
+  if (search.winningMoves(initial.board, 2).length) return { kind: "shorter_vcf" };
+  if (!search.winningMoves(initial.board, 3).length)
+    return { kind: search.winningMoves(initial.board, 4).length ? "longer_vcf" : "no_vcf" };
+  const solverMoves = 3 as const;
 
   const steps: { move: Branch["move"]; replies: Branch["replies"] }[] = [];
   let state: GomokuState = initial;
