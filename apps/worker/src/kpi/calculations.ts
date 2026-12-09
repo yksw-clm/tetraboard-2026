@@ -152,7 +152,7 @@ export type EventRows = {
   localCpuMatches: LocalCpuMatchRows | null;
 };
 
-function eligibleEventFilter(tests: QueryRow[]) {
+export function eligibleEventFilter(tests: QueryRow[]) {
   const testBrowsers = new Set(tests.map((r) => text(r, "blob4")).filter(Boolean));
   const testAccounts = new Set(tests.map((r) => text(r, "blob5")).filter(Boolean));
   return (r: QueryRow) =>
@@ -247,7 +247,7 @@ function calculateLocalCpuKpi(
 export function calculateEventKpi(
   rows: EventRows,
   period: { fromMs: number; toMs: number },
-): EventKpi & { newRegistrations: number } {
+): Omit<EventKpi, "tournamentCta"> & { newRegistrations: number } {
   const eligible = eligibleEventFilter(rows.tests);
   const testMatches = new Set(
     rows.starts.filter((r) => text(r, "blob2") === "1").map((r) => text(r, "blob6")),

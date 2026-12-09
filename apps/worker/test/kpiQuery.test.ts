@@ -98,8 +98,8 @@ test("登録とローカルCPU対局は時刻順の個別イベントを読み�
     { from: "2026-11-01", to: "2026-11-30" },
     now,
   );
-  expect(calls).toHaveLength(9);
-  for (const { query, params } of calls) {
+  const existing = calls.slice(0, 9);
+  for (const { query, params } of existing) {
     expect(query).toContain('FROM events.analyticsEngine."usage"');
     expect(query).toContain("timestamp >= $from AND timestamp < $to");
     expect(query).toContain("ORDER BY");
@@ -127,7 +127,76 @@ test("登録とローカルCPU対局は時刻順の個別イベントを読み�
       expect(params.from).toBe("2026-10-31T15:00:00.000Z");
     }
   }
-  expect(calls.find((call) => call.query.includes("'match_ended'"))?.params.to).toBe(
+  expect(existing.find((call) => call.query.includes("'match_ended'"))?.params.to).toBe(
     new Date(now).toISOString(),
   );
+});
+
+test.each([
+  ["2026-12-02T00:00:00.000Z", "2026-12-02T00:00:00.000Z"],
+  ["2026-12-15T00:00:00.000Z", "2026-12-08T15:00:00.000Z"],
+])("大会への導線は選択期間を読み、対局の観測の上限を適用する (%s)", async (now, until) => {
+  const calls: { query: string; params: Record<string, unknown> }[] = [];
+  await readEventKpi(
+    {
+      async rows(query, params) {
+        calls.push({ query, params });
+        return [];
+      },
+    },
+    "usage",
+    { from: "2026-11-01", to: "2026-11-30" },
+    Date.parse(now),
+  );
+  expect(calls).toHaveLength(15);
+  const ctaCalls = calls.slice(9);
+  expect(ctaCalls.map(({ query }) => /blob1 = '([a-z_]+)'/.exec(query)?.[1])).toEqual([
+    "tournament_cta_viewed",
+    "tournament_cta_clicked",
+    "tournament_entered",
+    "match_participant",
+    "match_started",
+    "match_ended",
+  ]);
+  for (const { query } of ctaCalls) {
+    expect(query).toContain('FROM events.analyticsEngine."usage"');
+    expect(query).toContain("timestamp >= $from AND timestamp < $to");
+    expect(query).toContain("ORDER BY");
+  }
+  const from = "2026-10-31T15:00:00.000Z";
+  for (const { params } of ctaCalls.slice(0, 3)) {
+    expect(params).toEqual({ from, to: "2026-11-30T15:00:00.000Z" });
+  }
+  for (const { params } of ctaCalls.slice(3)) {
+    expect(params).toEqual({ from, to: until });
+  }
+  expect(ctaCalls[3]!.query).toContain("SELECT timestamp, blob2, blob4, blob5, blob6");
+  expect(ctaCalls[4]!.query).toContain("blob2 = '1'");
+  expect(ctaCalls[5]!.query).toContain("blob7 = 'completed'");
+});
+
+test("再対局の参加イベントの読み出しに失敗しても、ほかのイベント由来の値は返す", async () => {
+  const period = { from: "2026-11-01", to: "2026-11-30" };
+  const now = Date.parse("2026-12-09T00:00:00Z");
+  const expected = await readEventKpi({ rows: async () => [] }, "usage", period, now);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const failed = await readEventKpi(
+      {
+        async rows(query) {
+          if (query.includes("SELECT timestamp") && query.includes("blob1 = 'match_participant'"))
+            throw new Error("secret-participant-id");
+          return [];
+        },
+      },
+      "usage",
+      period,
+      now,
+    );
+    expect(expected.tournamentCta?.placements).toHaveLength(3);
+    expect(failed).toEqual({ ...expected, tournamentCta: null });
+    expect(warn.mock.calls).toEqual([["Tournament CTA KPI unavailable"]]);
+  } finally {
+    warn.mockRestore();
+  }
 });
