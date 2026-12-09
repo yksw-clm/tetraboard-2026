@@ -109,12 +109,24 @@ test("本番への見本投入は禁止する", () => {
   );
 });
 
-test("開始日を指定できるのは空の表だけで、配信停止を補充で飛ばさない", () => {
+test("開始日を指定できるのは空の表だけで、過去の日付からは始められない", () => {
   expect(() => plan({ startDate: undefined })).toThrow("初回は --start-date が必要です。");
   expect(() => plan({ latest: { number: 1, date: today } })).toThrow("すでに問題がある");
   expect(() => plan({ startDate: "2026-12-09" })).toThrow("過去の日付");
-  expect(() => plan({ latest: { number: 1, date: "2026-12-09" }, startDate: undefined })).toThrow(
-    "配信が止まっている",
+});
+
+test("配信停止で抜けた2日を埋め、今日から13日後まで連番で計画する", () => {
+  const { days, missingGames } = plan({
+    latest: { number: 42, date: "2026-12-07" },
+    sources: makeSources(16),
+    startDate: undefined,
+  });
+  expect(missingGames).toEqual([]);
+  expect(days.map(({ number, date }) => ({ number, date }))).toEqual(
+    Array.from({ length: 16 }, (_, index) => ({
+      number: 43 + index,
+      date: `2026-12-${String(8 + index).padStart(2, "0")}`,
+    })),
   );
 });
 

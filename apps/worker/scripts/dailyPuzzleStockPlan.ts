@@ -124,8 +124,6 @@ export function planDailyPuzzleStock({
   if (latest && startDate) throw new Error("すでに問題があるため --start-date は指定できません。");
   const firstDate = latest?.date ?? startDate;
   if (!firstDate) throw new Error("初回は --start-date が必要です。");
-  if (latest && latest.date < today)
-    throw new Error(`最後の回は ${latest.date} です。配信が止まっているため補充できません。`);
   if (startDate && startDate < today)
     throw new Error("過去の日付から配信を始めることはできません。");
 
