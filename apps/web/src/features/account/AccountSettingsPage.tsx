@@ -123,7 +123,6 @@ function RegisteredAccountSettings({
                   {providers.map((provider) => {
                     const name = loginProviderNames[provider];
                     const linked = list.providers.includes(provider);
-                    const space = provider === "twitter" ? "" : " ";
                     return (
                       <li key={provider}>
                         <SocialProviderButton
@@ -132,7 +131,7 @@ function RegisteredAccountSettings({
                           isPending={pending === provider}
                           onPress={() => void start(provider)}
                         >
-                          {`${name}${space}${linked ? "で連携済み" : "を連携する"}`}
+                          {`${name}${linked ? "で連携済み" : "を連携する"}`}
                         </SocialProviderButton>
                       </li>
                     );

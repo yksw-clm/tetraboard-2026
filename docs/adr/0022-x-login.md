@@ -50,6 +50,10 @@
 - Worker は HTML の応答に、その環境で使えるログイン方法を `<meta>` で足します（例: `google twitter discord`）。web は起動時にこれを読み、X がなければ X のボタンを出しません。API を 1 回増やさず、JS もほとんど増えません。
 - これで、develop を本番へ出しても、本番に X の secret を入れるまでは X は見えません。本番用の X のアプリ、callback、ポリシーの改定がそろってから secret を入れます。
 
+### 同意の版を維持する
+
+- X は利用者が選んだときに使う方法なので、公開文書に X を加える改定では、開発者の判断により登録・参加の同意版を 2026-11-26 のままとします。
+
 ### D1 の索引とトリガーに `twitter` を加える
 
 - 前進の migration で、`account_user_login_provider_idx` を `twitter` を含む条件で作り直し、`oauth_credential_write_boundary` も `twitter` を含めて作り直します。`twitter` の行は X の secret を入れるまで作られないので、この migration を X の処理より先に配信します。
@@ -82,7 +86,6 @@
 
 メールなしで登録・追加を認める判断では、Discord にあるメールの条件がなくなります。X アカウントの作成に電話番号かメールの確認が要るかは未確認で、TetraBoard ではその確認を検証できません。使い捨ての X アカウントによる登録や、盗まれたセッションで X を追加されるリスクに対し、Discord より守りが 1 つ少なくなります。ゲストはメールなしで作れるため、作れるアカウントの数への影響は小さいと見込んでいます。
 
-- ポリシーと規約に X を加える際の同意の版は未決です。X は選んだ人だけが使うため、現行の同意の版（2026-11-26）を維持し、お知らせで知らせる案を開発者が確認します。
 - 開発者が提供した X の公式 SVG を使います。ボタンに関するブランドの細かい決まりは未確認です。
 - 本番用の X のアプリは、リリースの前に別に作ります（callback は `https://tetraboard.net/api/auth/callback/twitter` と `https://tetraboard.net/api/account/login-providers/callback/twitter`）。
 - X の開発者の決まりの「Sign in with X をほかの方法より目立たなくしない」は、3 つのボタンを同じ見た目にすることで満たす見込みです。決まりの本文（developer.x.com）は自動では読めず、未確認です。

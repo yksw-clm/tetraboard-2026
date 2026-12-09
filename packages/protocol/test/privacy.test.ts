@@ -10,12 +10,12 @@ test("公開文書の改定日と同意版を区別し、3文書の署名行と�
     ["/commerce-disclosure", "特定商取引法に基づく表記"],
   ]);
   expect(legalDocumentSignature("terms")).toBe(
-    "TetraBoard・運営：chaossi　文書版・改定日：2026-12-06",
+    "TetraBoard・運営：chaossi　文書版・改定日：2026-12-09",
   );
   expect(legalDocumentSignature("privacy")).toBe(
-    "TetraBoard・運営：chaossi　文書版：2026-12-06-r2　改定日：2026-12-06",
+    "TetraBoard・運営：chaossi　文書版・改定日：2026-12-09",
   );
-  expect(legalDocumentSignature("commerce")).toBe("TetraBoard　文書版・改定日：2026-12-06");
+  expect(legalDocumentSignature("commerce")).toBe("TetraBoard　文書版・改定日：2026-12-09");
 });
 
 test.each([...publicLegalPages])("$label の掲載文に仮記載や未確認の情報を含めない", ({ kind }) => {

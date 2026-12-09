@@ -172,6 +172,9 @@ test.each([
     expect(view.textContent).not.toContain("申込内容を確認する");
     expect(view.textContent).not.toContain("連携して申し込む");
   } else if (action === "link") {
+    expect(view.textContent).toContain(
+      `${service}の申込みには、GoogleまたはDiscordとの連携が必要です。`,
+    );
     expect(
       view.querySelector(`button[aria-label="連携して申し込む（${service}）"]`),
     ).not.toBeNull();
@@ -197,6 +200,23 @@ test.each([
     expect(view.querySelector('a[href^="mailto:"]')?.getAttribute("href")).toBe(
       "mailto:support@tetraboard.net",
     );
+  }
+});
+
+test("X が使える環境ではサポーターの連携案内に X を含める", async () => {
+  const meta = document.createElement("meta");
+  meta.name = "tetraboard-login-providers";
+  meta.content = "google twitter discord";
+  document.head.append(meta);
+  try {
+    const view = render(page(null));
+    reads()[0]!.respond({ ...confirm, action: "link", sale: "closed", viewerRef: undefined });
+    await flush();
+    expect(view.textContent).toContain(
+      `${service}の申込みには、Google、XまたはDiscordとの連携が必要です。`,
+    );
+  } finally {
+    meta.remove();
   }
 });
 

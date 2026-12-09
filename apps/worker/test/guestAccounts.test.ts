@@ -11,6 +11,7 @@ import { createGuestAccount, guestTokenHash, guestLifetimeMs } from "../src/rout
 import { humanFixtureRecord, fixtureRecord } from "./matchFixtures";
 import { writeMatch } from "../src/flows/matchSave/snapshot";
 import { request, guest } from "./guestAccountsFixtures";
+import { linkRequiredMessage } from "../src/routes/guestRoutes";
 import { publishedChatTournament } from "./tournamentChatFixtures";
 
 test("閲覧・観戦ではゲストを作らず、名前・Origin・同意を検証して確定時だけ作る", async () => {
@@ -363,4 +364,13 @@ test("名前設定済みゲストは大会へのエントリーを確定して�
     (await request(`/tournaments/${id}/entries`, { method: "POST", headers: g.headers })).status,
   ).toBe(200);
   expect((await post()).status).toBe(200);
+});
+
+test.each([
+  [{ X_CLIENT_ID: "fixture-x", X_CLIENT_SECRET: "fixture-secret" }, "Google、XまたはDiscord"],
+  [{ X_CLIENT_ID: undefined, X_CLIENT_SECRET: undefined }, "GoogleまたはDiscord"],
+])("ゲストの連携が必要な案内は、その環境で使えるログイン方法を示す", (x, providers) => {
+  expect(linkRequiredMessage({ ...env, ...x }, "画像アップロードとID変更")).toBe(
+    `画像アップロードとID変更には${providers}との連携が必要です。`,
+  );
 });

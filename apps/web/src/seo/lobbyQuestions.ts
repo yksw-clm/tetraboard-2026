@@ -65,7 +65,7 @@ export const lobbyQuestions: Partial<Record<GameId, readonly LobbyQuestion[]>> =
     {
       question: "レート戦とは？",
       answer:
-        "GoogleかDiscordと連携した登録者向けの対局です。1人5分の切れ負けで、相手が15秒見つからなければレートの近いCPUと対局します。最初の5局が認定戦で、その後の結果はレートとランキングに反映されます。",
+        "Google、XまたはDiscordと連携した登録者向けの対局です。1人5分の切れ負けで、相手が15秒見つからなければレートの近いCPUと対局します。最初の5局が認定戦で、その後の結果はレートとランキングに反映されます。",
     },
   ],
   shogi: [

@@ -277,25 +277,36 @@ X Developer Portal のアプリは環境ごとに分けます。種類はウェ�
 
 ### secret の登録
 
-値は 1Password の TetraBoard 保管庫の「TetraBoard - X OAuth」にあり、開発用は `dev` セクションの `X_CLIENT_ID` と `X_CLIENT_SECRET` です。値を会話、ログ、Git、シェルの履歴に残さないよう、1Password CLI から標準入力で渡します。下の `op://` の参照は 1Password の表示（保管庫、アイテム、セクション、フィールドの名前）に合わせて直します。
+値は 1Password の TetraBoard 保管庫の「TetraBoard - X OAuth」にあり、開発用は `dev` セクションの「X_CLIENT_ID（OAuth 2.0 Client ID）」と「X_CLIENT_SECRET（OAuth 2.0 Client Secret）」です。フィールドのラベルに括弧の説明が付いているため、`op://TetraBoard/TetraBoard - X OAuth/dev/X_CLIENT_ID` のようにラベルで書いた参照は読めません。値を会話、ログ、Git、シェルの履歴に残さないよう、次のように参照を確かめてから 1Password CLI で標準入力に渡します。
+
+1. 各フィールドの参照を表示します。値は表示されません。
+
+   ```sh
+   op item get "TetraBoard - X OAuth" --vault TetraBoard --format json \
+     | jq -r '.fields[] | [(.section.label // "-"), .label, .reference] | @tsv'
+   ```
+
+2. `dev` セクションの 2 行の参照（`op://.../dev/<フィールドID>` の形）を、下の `<X_CLIENT_ID の参照>` と `<X_CLIENT_SECRET の参照>` に入れます。
 
 開発の Worker（`apps/worker` で実行）:
 
 ```sh
-op read "op://TetraBoard/TetraBoard - X OAuth/dev/X_CLIENT_ID" | bunx wrangler secret put X_CLIENT_ID --env development
-op read "op://TetraBoard/TetraBoard - X OAuth/dev/X_CLIENT_SECRET" | bunx wrangler secret put X_CLIENT_SECRET --env development
+op read -n "<X_CLIENT_ID の参照>" | bunx wrangler secret put X_CLIENT_ID --env development
+op read -n "<X_CLIENT_SECRET の参照>" | bunx wrangler secret put X_CLIENT_SECRET --env development
 bunx wrangler secret list --env development
 ```
+
+開発の Worker には、2026-12-09 にオーナーの依頼で両方を登録済みです。
 
 ローカル（`apps/worker/.dev.vars` は追跡対象外）:
 
 ```sh
 printf 'X_CLIENT_ID=%s\nX_CLIENT_SECRET=%s\n' \
-  "$(op read 'op://TetraBoard/TetraBoard - X OAuth/dev/X_CLIENT_ID')" \
-  "$(op read 'op://TetraBoard/TetraBoard - X OAuth/dev/X_CLIENT_SECRET')" >> apps/worker/.dev.vars
+  "$(op read -n '<X_CLIENT_ID の参照>')" \
+  "$(op read -n '<X_CLIENT_SECRET の参照>')" >> apps/worker/.dev.vars
 ```
 
-本番は、X の処理を含む版の配信、本番用アプリの callback、ポリシーと規約の改定の公開がそろってから、同じ形で `--env production` と本番用のセクションを指定して登録します。secret の登録は Worker の新しい版を作るので、本番デプロイと同じ承認と曜日の決まりに従います。
+本番は、X の処理を含む版の配信、本番用アプリの callback、ポリシーと規約の改定の公開がそろってから、同じ形で本番用のセクションの参照を確かめ、`--env production` を指定して登録します。secret の登録は Worker の新しい版を作るので、本番デプロイと同じ承認と曜日の決まりに従います。
 
 ### 開発で確かめること
 
