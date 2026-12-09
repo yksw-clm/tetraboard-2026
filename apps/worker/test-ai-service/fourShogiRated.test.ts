@@ -297,7 +297,22 @@ test.each(["placement", "fifth", "fallback", "retry", "retry_failed", "timeout_r
       for (let step = 0; step < 14 && room.status === "playing"; step++) {
         const turn = room.game.turn;
         const player = room.players.find((p) => p.side === turn)!;
-        if (player.kind === "human" || cpuMoves >= 3) {
+        if (player.kind === "human" && cpuMoves < 3) {
+          // 人間が時間切れで脱落すると no_humans で終局するため、CPUが3手指すまでは人間も指します。
+          const { roundId, positionRevision, legalActions } = room;
+          socket!.send(
+            JSON.stringify({
+              type: "room.game.action",
+              roundId,
+              positionRevision,
+              action: legalActions[0],
+            }),
+          );
+          await vi.waitFor(async () => {
+            const moved = fourShogiRoomSchema.parse(await roomStub.getRoom());
+            expect(moved.status === "playing" && moved.positionRevision).toBe(positionRevision + 1);
+          });
+        } else if (player.kind === "human" || cpuMoves >= 3) {
           now = room.clock.turnExpiresAt;
           await runInDurableObject(roomStub, (instance) => instance.alarm());
         } else {
