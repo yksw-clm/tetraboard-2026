@@ -60,7 +60,7 @@ export function MobileLobbyHeader({
 
   return (
     <>
-      <LobbyGameTitle game={game} onRules={onRules} />
+      <LobbyGameTitle game={game} onRules={onRules} showLobbyHeading={onLobby} />
       {nextTournament && (
         <section
           aria-label="次回の大会案内"

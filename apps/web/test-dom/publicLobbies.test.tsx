@@ -20,6 +20,7 @@ import { AccountLayout } from "../src/features/account/AccountSession";
 import { createInitialState } from "@tetraboard/four-shogi";
 import { HowToPlayDialog } from "../src/features/lobby/HowToPlayDialog";
 import { LobbyGameTitle } from "../src/features/lobby/LobbyGameTitle";
+import { MobileLobbyHeader } from "../src/features/lobby/MobileLobbyHeader";
 
 const jsonLdSelector = 'script[type="application/ld+json"]';
 const publicPageTemplate =
@@ -237,6 +238,19 @@ test.each([
     });
   }
 });
+
+test.each(["shogi", "gomoku"] as const)(
+  "%s のモバイル掲示板の見出しはゲーム名を表示する",
+  (game) => {
+    const { lobbyPath, name } = gameCatalog[game];
+    const view = render(
+      <MemoryRouter initialEntries={[`${lobbyPath}/posts`]}>
+        <MobileLobbyHeader game={game} selected="posts" onRules={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(view.querySelector("h1")?.textContent).toBe(name);
+  },
+);
 
 test("四人五目並べの紹介は3項目を表示する", () => {
   const view = render(<GameIntroduction game="four-gomoku" />);
