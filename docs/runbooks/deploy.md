@@ -259,6 +259,64 @@ mise exec -- bun run --cwd apps/worker wrangler d1 execute tetraboard-lobby-loca
 
 追加連携を止める場合は、対象環境の Worker 変数 `LOGIN_PROVIDER_LINKING_ENABLED` を文字列 `"false"` に設定した版を配信します。既定は有効です。停止時は追加の開始に503を返し、進行中の追加は同じ callback から `/account?linkResult=unavailable` へ戻します。Google／Discordの登録URIは残します。両方の通常ログインと一覧取得、同じ callback で受ける退会用の再認可、受付済みの退会ジョブの継続を開発環境で確認します。連携済みの資格、両社解除に対応する退会ジョブ、Google 認証を確認する管理認可を保つ版で修正・再配信します。複数連携が一度でも成立した環境では、単一資格を前提にした旧 Worker が管理権限と退会を正しく扱えません。まだ複数連携がない場合も、新版が受け付けた退会は単一プロバイダー分を含めて新しい解除台帳に記録されます。旧 Worker はその台帳を読めず、未解除のまま完了扱いにするため、新版で退会受付を始めた後は旧 Worker へ戻しません。D1 を巻き戻してアカウントや記録を失う操作は行いません。
 
+## X でのログイン
+
+X（TB-82）の判断は [ADR 0022](../adr/0022-x-login.md)、振る舞いは [X でのログインの仕様](../specs/x-login.md) にあります。X は、その環境の Worker に `X_CLIENT_ID` と `X_CLIENT_SECRET` の両方があるときだけ画面に出ます。どちらかがなければ出ません。
+
+### X のアプリと callback
+
+X Developer Portal のアプリは環境ごとに分けます。種類はウェブアプリ（機密クライアント）、OAuth 2.0、権限は読むだけ、メールの取得はオフ、スコープは `users.read tweet.read` です。callback に次の 2 つを登録します。
+
+| 環境 | 通常ログイン・新規登録・ゲスト連携・退会の再認証 | ログイン方法の追加・退会の追加側の再認可 |
+| --- | --- | --- |
+| ローカル | `http://localhost:5173/api/auth/callback/twitter` | `http://localhost:5173/api/account/login-providers/callback/twitter` |
+| 開発 | `https://tetraboard-dev.chaossi-lab.workers.dev/api/auth/callback/twitter` | `https://tetraboard-dev.chaossi-lab.workers.dev/api/account/login-providers/callback/twitter` |
+| 本番 | `https://tetraboard.net/api/auth/callback/twitter` | `https://tetraboard.net/api/account/login-providers/callback/twitter` |
+
+本番用のアプリはリリースの前に別に作り、本番の callback だけを登録します。
+
+### secret の登録
+
+値は 1Password の TetraBoard 保管庫の「TetraBoard - X OAuth」にあり、開発用は `dev` セクションの `X_CLIENT_ID` と `X_CLIENT_SECRET` です。値を会話、ログ、Git、シェルの履歴に残さないよう、1Password CLI から標準入力で渡します。下の `op://` の参照は 1Password の表示（保管庫、アイテム、セクション、フィールドの名前）に合わせて直します。
+
+開発の Worker（`apps/worker` で実行）:
+
+```sh
+op read "op://TetraBoard/TetraBoard - X OAuth/dev/X_CLIENT_ID" | bunx wrangler secret put X_CLIENT_ID --env development
+op read "op://TetraBoard/TetraBoard - X OAuth/dev/X_CLIENT_SECRET" | bunx wrangler secret put X_CLIENT_SECRET --env development
+bunx wrangler secret list --env development
+```
+
+ローカル（`apps/worker/.dev.vars` は追跡対象外）:
+
+```sh
+printf 'X_CLIENT_ID=%s\nX_CLIENT_SECRET=%s\n' \
+  "$(op read 'op://TetraBoard/TetraBoard - X OAuth/dev/X_CLIENT_ID')" \
+  "$(op read 'op://TetraBoard/TetraBoard - X OAuth/dev/X_CLIENT_SECRET')" >> apps/worker/.dev.vars
+```
+
+本番は、X の処理を含む版の配信、本番用アプリの callback、ポリシーと規約の改定の公開がそろってから、同じ形で `--env production` と本番用のセクションを指定して登録します。secret の登録は Worker の新しい版を作るので、本番デプロイと同じ承認と曜日の決まりに従います。
+
+### 開発で確かめること
+
+D1 の migration（`twitter` を索引とトリガーに加えるもの）を Worker より先に適用してから、secret を登録します。確認の前と後に X Developer Console の Billing（使用量と残高）を開き、1 回あたりの実費を記録します。
+
+1. 未ログインでログイン画面を開き、Google、X、Discord の順に縦 3 行で並ぶことを確かめる。
+2. 「Xで続ける」で X の認可画面へ進み、スコープが読み取りだけ（メールを含まない）であることを確かめる。許可して初回設定へ進み、名前、ID、アイコンを設定して登録できることを確かめる。
+3. ログアウトして、もう一度 X でログインし、同じアカウントに入ることを確かめる。
+4. Billing で、2 と 3 の 2 回の認可でそれぞれ `users/me` が 1 回ずつ（同じ日なら重複の除外で 1 回分）課金されたこと、1 回あたりの金額を記録する。反映に時間がかかる場合は翌日にも確かめる。
+5. Google で登録した別のアカウントのアカウント設定で「Xを連携する」を押し、Google の画面を経ずに X の画面へ進み、追加できることを確かめる。X で登録したアカウントから Google、Discord を追加できることも確かめる。
+6. 2 で使った X を、5 とは別のアカウントに追加しようとして「使用中」の案内になることを確かめる。
+7. X の認可画面で取り消して、ログイン画面とアカウント設定でそれぞれの案内が出ることを確かめる。
+8. X で登録したテスト用のアカウントを退会し、X で再認証を求められること、退会が完了し、X の「連携しているアプリ」から TetraBoard が外れるか（取り消しの結果）を確かめる。Google で登録して X を追加したアカウントでも退会し、X の再認可を求められることを確かめる。
+9. 管理画面の連携済みの一覧に X だけのアカウントが入り、最終ログイン日時が記録されることを確かめる。
+
+### 残高と障害
+
+- X の API は前払いのクレジット制で、残高が尽きると X でのログインと追加ができなくなります（[ADR 0022](../adr/0022-x-login.md)）。X だけで登録した人は、その間ログインできません。
+- 本番では、X Developer Console の Billing で残高を定期的に見ます。自動の補充や残高の通知の機能があれば使います（あるかは未確認）。
+- 残高切れが長引き、X のボタンを隠すと決めた場合は、本番の Worker から `X_CLIENT_SECRET` を消します（`bunx wrangler secret delete X_CLIENT_SECRET --env production`）。保存済みの X の資格と退会の取り消しは、secret を戻すまで止まります（退会は保留され、資格は失われません）。戻すときは上の手順で登録し直します。
+
 ## 開発環境の Stripe Webhook
 
 1. `develop` にマージした後の通常の開発配信で、CI が開発 D1 に `0073_payments.sql` を適用したことを確認します。
