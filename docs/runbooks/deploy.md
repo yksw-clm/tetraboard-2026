@@ -199,6 +199,23 @@ TB-191 の範囲ではありません。次をそろえてから、開発者が�
 - 退会時の課金停止と返金（TB-269）、決済状態の同期（TB-193）。
 - [販売開始前の確認](../specs/payments.md#販売を始める前に確かめること)を終え、受付開始を告知する。承認済みの本番提示版（`live-2026-12-11-v1` または新しい条件を反映した後継版）と3文書を照合してから、受付開始を別に承認する。
 
+### 本番の受付の切り替え
+
+本番の受付はコードの配信なしに、Worker の Secret だけで切り替えます。`SUPPORTER_CHECKOUT_ENABLED` は本番の `vars` に置かないので、通常の配信で受付の状態は変わりません。Secret の登録と削除は Worker の新しい版を作ります（[Wrangler の Secret コマンド](https://developers.cloudflare.com/workers/wrangler/commands/workers/#secret)）。登録は `mise exec -- bun run --cwd apps/worker wrangler secret put <名前> --env production`、削除は `secret delete` で、値は非表示入力にします。
+
+| 名前 | 役割 |
+| --- | --- |
+| `STRIPE_SECRET_KEY`、`STRIPE_WEBHOOK_SECRET`、`PAYMENT_CORRELATION_SECRET` | 決済の接続。`PAYMENT_CORRELATION_SECRET` は本番専用の乱数で、使い始めたら変えません |
+| `SUPPORTER_PORTAL_CONFIGURATION_ID`、`SUPPORTER_PORTAL_PAYMENT_METHOD_CONFIGURATION_ID` | カード変更の専用構成 |
+| `SUPPORTER_CHECKOUT_OFFER_VERSION` | 承認済みの本番提示版（`live-2026-12-11-v1`）。未設定や未知の版なら受付を止めます |
+| `SUPPORTER_LIVE_ACCOUNT_ID` | 設定されている間は、この内部 user.id の本人だけに受付を開きます。全員へ開くときに削除します |
+| `SUPPORTER_CHECKOUT_ENABLED` | `true` のときだけ受付を開きます。止めるときは削除します |
+
+1. 接続の Secret を登録し、[開発環境の Stripe Webhook](#開発環境の-stripe-webhook) の手順 3〜5 と同じ形で、本番の Worker・D1・Stripe アカウントを記録します（`--env production`）。記録の前に、本番 D1 の決済の表が空であることを確かめます。
+2. 本人だけで確かめるときは、`SUPPORTER_LIVE_ACCOUNT_ID`、`SUPPORTER_CHECKOUT_OFFER_VERSION`、`SUPPORTER_CHECKOUT_ENABLED` の順に登録します。別の本人と未ログインの `/supporter` が受付停止の表示のままであることを確かめます。
+3. 全員へ開くときは、開発者の承認を得て `SUPPORTER_LIVE_ACCOUNT_ID` を削除します。
+4. 受付を止めるときは `SUPPORTER_CHECKOUT_ENABLED` を削除し、[Checkout の失効](#販売停止条件改定時の-checkout-の失効)を行います。既存契約の解約・退会・Webhook・照合は止まりません。
+
 ## 管理ユーザー一覧の索引の配信と切り戻し
 
 0072 は既存のユーザー行を読んで作成日順の索引を作ります。開発 D1 に Worker より先に適用し、適用時間、読み取り・書き込み行数、同時刻の他のリクエストの遅延やエラーをリリース PR に記録します。適用後、開発 D1 の統計を使って連携済み・未連携それぞれの先頭と続きの実クエリを確認し、4 通りの実行計画と `rows_read` を同じ PR に記録して、本番の適用時間帯を決めます。
@@ -335,7 +352,7 @@ D1 の `0082_x_login_credentials.sql` を Worker より先に適用してから�
 ## 開発環境の Stripe Webhook
 
 1. `develop` にマージした後の通常の開発配信で、CI が開発 D1 に `0073_payments.sql` を適用したことを確認します。
-2. 開発 Worker にだけ、sandbox の API 鍵を `STRIPE_SECRET_KEY`、開発専用の乱数を `PAYMENT_CORRELATION_SECRET` として登録します。sandbox の価格 ID は `wrangler.jsonc` の `env.development.vars.STRIPE_PRICE_ID` にあります。配信は設定ファイルの `vars` で上書きするので、ダッシュボードでは設定しません。本番の `vars` には販売開始の承認まで入れません。制限付きの API 鍵には、契約・請求書・価格に加え、アカウントの読み取り（`GET /v1/account`）の権限が要ります。Dashboard での権限の正確な名前は未確認です。
+2. 開発 Worker にだけ、sandbox の API 鍵を `STRIPE_SECRET_KEY`、開発専用の乱数を `PAYMENT_CORRELATION_SECRET` として登録します。sandbox の価格 ID は `wrangler.jsonc` の `env.development.vars.STRIPE_PRICE_ID` にあります。配信は設定ファイルの `vars` で上書きするので、ダッシュボードでは設定しません。本番の価格 ID は `env.production.vars.STRIPE_PRICE_ID` にあります。API 鍵が未設定の間は使われません。制限付きの API 鍵には、契約・請求書・価格に加え、アカウントの読み取り（`GET /v1/account`）の権限が要ります。Dashboard での権限の正確な名前は未確認です。
 3. 運営者が、対象の Worker 名・D1・Stripe アカウントをそれぞれ確認し、開発環境の組み合わせであることを確かめます。開発 D1 の `payment_subscriptions`、`payment_accounts`、`payment_webhook_events` がすべて空であることも確認します。開発者の承認を受け、開発 Worker の `PAYMENT_ACCOUNT_SETUP_ID` に sandbox のアカウント ID `acct_1TbEGhGbboKpoPj5` を登録します。
 4. Google 管理者セッションを使い、同一 Origin から `POST /api/admin/payments/stripe-account` に JSON 本文 `{ "accountId": "acct_1TbEGhGbboKpoPj5", "confirm": true }` を送ります。API がアカウント ID と価格のモードを照合して D1 に記録します。
 5. 成功したら直ちに `mise exec -- bun run --cwd apps/worker wrangler secret delete PAYMENT_ACCOUNT_SETUP_ID --env development` で削除し、`mise exec -- bun run --cwd apps/worker wrangler secret list --env development` に名前が残っていないことを確かめます。Secret が残っている間は Webhook が503を返し、定期・管理照合も停止します。記録がない環境でも、設定済みの Webhook は受付を書き込まず503を返します。[Wrangler の Secret コマンド](https://developers.cloudflare.com/workers/wrangler/commands/workers/#secret-delete)

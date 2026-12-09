@@ -179,13 +179,16 @@ export function configuredCheckoutOffer(env: SupporterEnvironment, accountId: st
   const config = paymentConfig(env);
   if (!config || env.PAYMENT_ACCOUNT_SETUP_ID || env.SUPPORTER_CHECKOUT_ENABLED !== "true")
     return null;
-  if (config.livemode)
+  if (config.livemode) {
+    // 設定されている間は、本番の受付をこの本人だけに限ります（公開前の本人確認用）。
+    if (env.SUPPORTER_LIVE_ACCOUNT_ID && accountId !== env.SUPPORTER_LIVE_ACCOUNT_ID) return null;
     return (
       approvedLiveOffers.find(
         (offer) =>
           offer.channel === "live" && offer.version === env.SUPPORTER_CHECKOUT_OFFER_VERSION,
       ) ?? null
     );
+  }
   if (!accountId || accountId !== env.SUPPORTER_SANDBOX_ACCOUNT_ID) return null;
   return (
     sandboxOffers.find((offer) => offer.version === env.SUPPORTER_CHECKOUT_OFFER_VERSION) ??

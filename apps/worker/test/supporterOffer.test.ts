@@ -363,6 +363,25 @@ test("本番の新しい提示版は現行の3文書と特典を示し、受付�
   );
 });
 
+test("本番の受付は、本人限定の設定がある間はその本人だけに提示版を出す", async () => {
+  const account = await registered();
+  const other = await registered();
+  const live: Env = {
+    ...fixtureEnv(account),
+    APP_ORIGIN: "https://tetraboard.net",
+    STRIPE_SECRET_KEY: "sk_live_fixture",
+    SUPPORTER_CHECKOUT_OFFER_VERSION: "live-2026-12-11-v1",
+  };
+  const limited: Env = { ...live, SUPPORTER_LIVE_ACCOUNT_ID: account.id };
+  expect(configuredCheckoutOffer(limited, account.id)?.version).toBe("live-2026-12-11-v1");
+  expect(configuredCheckoutOffer(limited, other.id)).toBeNull();
+  expect(configuredCheckoutOffer(limited, null)).toBeNull();
+  const unset: Env = { ...limited, SUPPORTER_CHECKOUT_ENABLED: undefined };
+  expect(configuredCheckoutOffer(unset, account.id)).toBeNull();
+  expect(configuredCheckoutOffer(live, other.id)?.version).toBe("live-2026-12-11-v1");
+  expect(configuredCheckoutOffer(live, null)?.version).toBe("live-2026-12-11-v1");
+});
+
 test("新しいサンドボックス提示版は国外取扱いへの同意を別に要求する", async () => {
   const account = await registered();
   const settings = {

@@ -46,3 +46,6 @@ SUPPORTER_PORTAL_PAYMENT_METHOD_CONFIGURATION_ID=
 
 # 本番で承認された購入条件の版。実装の承認済み版と一致するときだけ有効です。
 SUPPORTER_CHECKOUT_OFFER_VERSION=
+
+# 本番だけで使います。設定されている間は、この内部 user.id の本人にだけ本番の受付を開きます。
+SUPPORTER_LIVE_ACCOUNT_ID=
