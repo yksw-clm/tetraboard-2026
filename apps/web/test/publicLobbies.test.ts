@@ -156,6 +156,50 @@ test("既定HTMLと全公開ロビーはブランド表記をそろえ、四人�
   }
 });
 
+test("初期HTMLで同じマークのSVG・ICO・iOS用PNGを宣言する", async () => {
+  const source = await Bun.file(new URL("../index.html", import.meta.url)).text();
+  const mock = await Bun.file(new URL("../tournamentMock.html", import.meta.url)).text();
+  for (const html of [
+    source,
+    mock,
+    renderGeneralLobby(source, lobbyBoardSources),
+    ...gameIds.map((game) => renderPublicLobby(source, game, lobbyBoardSources)),
+    renderNotFound(source),
+  ]) {
+    const head = html.match(/<head>([\s\S]*?)<\/head>/)?.[1]?.replace(/\s+/g, " ");
+    expect(head?.match(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g)).toEqual([
+      '<link rel="icon" type="image/vnd.microsoft.icon" sizes="16x16 32x32 48x48" href="/favicon.ico" />',
+      '<link rel="icon" type="image/svg+xml" sizes="any" href="/assets/brand/tetraboard-favicon.svg" />',
+      '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />',
+    ]);
+  }
+
+  const brand = new URL("../public/assets/brand/", import.meta.url);
+  const favicon = await Bun.file(new URL("tetraboard-favicon.svg", brand)).text();
+  const mark = await Bun.file(new URL("tetraboard-mark.svg", brand)).text();
+  expect(favicon).toBe(mark.replace('viewBox="0 0 256 256"', 'viewBox="34 33 188 188"'));
+
+  const ico = await Bun.file(new URL("../public/favicon.ico", import.meta.url)).arrayBuffer();
+  const directory = new DataView(ico);
+  expect(directory.getUint16(0, true)).toBe(0);
+  expect(directory.getUint16(2, true)).toBe(1);
+  expect(directory.getUint16(4, true)).toBe(3);
+  const pngSignature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  for (const [index, size] of [16, 32, 48].entries()) {
+    const entry = 6 + 16 * index;
+    expect(directory.getUint8(entry)).toBe(size);
+    expect(directory.getUint8(entry + 1)).toBe(size);
+    const offset = directory.getUint32(entry + 12, true);
+    expect(new Uint8Array(ico, offset, 8)).toEqual(pngSignature);
+  }
+  const png = await Bun.file(
+    new URL("../public/apple-touch-icon.png", import.meta.url),
+  ).arrayBuffer();
+  expect(new Uint8Array(png, 0, 8)).toEqual(pngSignature);
+  expect(new DataView(png).getUint32(16)).toBe(180);
+  expect(new DataView(png).getUint32(20)).toBe(180);
+});
+
 test.each([
   {
     path: "/",
@@ -176,9 +220,9 @@ test.each([
     path: "/games/gomoku",
     html: renderPublicLobby(template, "gomoku", lobbyBoardSources),
     game: "gomoku",
-    title: "五目並べを無料でオンライン対戦｜友達と2人・CPU戦・登録不要 | TetraBoard",
+    title: "五目並べを無料で2人対戦｜オンライン・Webブラウザで友達と・登録不要 | TetraBoard",
     description:
-      "五目並べ（五目ならべ）をブラウザで無料オンライン対戦。登録・インストール不要で、招待URLを送るだけで友達と2人で遊べます。CPU戦でひとりでも練習でき、禁手ありとなしを選べます。スマホでもPCでも遊べ、対局の棋譜も見られます。",
+      "二人用の五目並べ（五目ならべ）をWebブラウザで無料オンライン対戦。登録・インストール不要で、招待URLから友達と遊べます。CPU戦でひとりでも練習でき、公開ルームでは禁手設定を選べます。スマホでもPCでも遊べ、対局の棋譜も見られます。",
   },
   {
     path: "/games/reversi",
@@ -192,9 +236,9 @@ test.each([
     path: "/games/shogi",
     html: renderPublicLobby(template, "shogi", lobbyBoardSources),
     game: "shogi",
-    title: "将棋を無料でオンライン対戦｜友達と2人・CPU戦・登録不要 | TetraBoard",
+    title: "将棋ゲームを無料で2人対戦｜オンライン・Webブラウザで友達と・登録不要 | TetraBoard",
     description:
-      "将棋をブラウザで無料オンライン対戦。ダウンロード・登録不要で、招待URLを送るだけで友達と2人で対局できます。CPU戦でひとりでも練習でき、登録するとレート戦にも参加できます。スマホでもPCでも遊べ、対局の棋譜も見られます。",
+      "二人用の将棋ゲームをWebブラウザで無料オンライン対戦。ダウンロード・登録不要で、招待URLから友達と対局できます。CPU戦でひとりでも練習でき、登録するとレート戦にも参加できます。スマホでもPCでも遊べ、対局の棋譜も見られます。",
   },
 ] as const)("$path の検索・OGP・Xのメタ情報は承認済みの文面と一致する", (page) => {
   const canonical = `https://tetraboard.net${page.path}`;
@@ -360,7 +404,9 @@ test("サイトマップは総合と6ゲームのロビー、四人将棋のル�
     ["https://tetraboard.net/", "2026-12-02"],
     [`https://tetraboard.net${fourShogiRulesPath}`, "2026-11-24"],
     ["https://tetraboard.net/how-to-play", "2026-12-09"],
-    ...gameIds.map((game) => [
+    ["https://tetraboard.net/games/shogi", "2026-12-09"],
+    ["https://tetraboard.net/games/gomoku", "2026-12-09"],
+    ...(["four-shogi", "four-reversi", "four-gomoku", "reversi"] as const).map((game) => [
       `https://tetraboard.net${gameCatalog[game].lobbyPath}`,
       game === "four-shogi" ? "2026-12-07" : lobbyMetadata[game].lastModified,
     ]),

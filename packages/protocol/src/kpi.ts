@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { localCpuMatchEntries } from "./funnelEvents";
+import {
+  localCpuMatchEntries,
+  tournamentCtaPlacements,
+  tournamentEntrySources,
+} from "./funnelEvents";
 import { gameIdSchema } from "./gameSchemas";
 import { roomModeSchema } from "./rooms";
 
@@ -17,6 +21,7 @@ export const kpiRatioSchema = z.object({
   denominator: count,
   rate: z.number().min(0).max(1).nullable(),
 });
+const observedRatioSchema = kpiRatioSchema.extend({ observing: count });
 export const eventKpiSchema = z.object({
   visitingBrowsers: count,
   matchStartRate: kpiRatioSchema,
@@ -41,6 +46,22 @@ export const eventKpiSchema = z.object({
       ),
       medianMoveCount: count.nullable(),
       medianDurationMs: count.nullable(),
+    })
+    .nullable(),
+  tournamentCta: z
+    .object({
+      placements: z.array(
+        z.object({
+          placement: z.enum(tournamentCtaPlacements),
+          viewedBrowsers: count,
+          clickRate: kpiRatioSchema,
+          replayWithin7Days: z.object({
+            clicked: observedRatioSchema,
+            viewedOnly: observedRatioSchema,
+          }),
+        }),
+      ),
+      entries: z.array(z.object({ source: z.enum(tournamentEntrySources), count })),
     })
     .nullable(),
   humanMatchRate: kpiRatioSchema,
@@ -86,7 +107,7 @@ export const kpiReportSchema = z.object({
   completedMatches: count,
   players: count,
   weeklyActivePlayers: weeklyActivePlayersSchema,
-  replayWithin7Days: kpiRatioSchema.extend({ observing: count }),
+  replayWithin7Days: observedRatioSchema,
   newRegistrations: count.nullable(),
   events: eventKpiSchema.nullable(),
   eventsUnavailableReason: z.string().nullable(),

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { gameCapacity, gameCatalog } from "./games";
 import { gameIdSchema as game } from "./gameSchemas";
 import { roomModeSchema, type RoomError } from "./rooms";
+import { tournamentGameSchema } from "./tournaments";
 import {
   entryFailureReasons,
   localCpuAbandonmentReasons,
@@ -10,6 +11,11 @@ import {
   localCpuMaxDurationMs,
   localCpuMaxMoveCount,
   roomEntryIntents,
+  tournamentCtaActions,
+  tournamentCtaEntryStatuses,
+  tournamentCtaPlacements,
+  tournamentCtaStatuses,
+  tournamentEntrySources,
   usagePageTypes,
   type EntryFailureReason,
   type FunnelEventInput,
@@ -26,6 +32,15 @@ const localCpuMatchEndFields = {
   name: z.literal("local_cpu_match_ended"),
   moveCount: z.int().nonnegative().max(localCpuMaxMoveCount),
   durationMs: z.int().nonnegative().max(localCpuMaxDurationMs),
+};
+const tournamentEventFields = {
+  game: tournamentGameSchema,
+  tournamentId: z.int().positive(),
+};
+const tournamentCtaFields = {
+  ...tournamentEventFields,
+  placement: z.enum(tournamentCtaPlacements),
+  status: z.enum(tournamentCtaStatuses),
 };
 
 export const funnelEventInputSchema = z.discriminatedUnion("name", [
@@ -83,6 +98,23 @@ export const funnelEventInputSchema = z.discriminatedUnion("name", [
       rank: z.null(),
     }),
   ]),
+  z.strictObject({
+    ...tournamentCtaFields,
+    name: z.literal("tournament_cta_viewed"),
+    entryStatus: z.enum(tournamentCtaEntryStatuses),
+  }),
+  z
+    .strictObject({
+      ...tournamentCtaFields,
+      name: z.literal("tournament_cta_clicked"),
+      action: z.enum(tournamentCtaActions),
+    })
+    .refine(({ status, action }) => action !== "join" || status === "active", { path: ["action"] }),
+  z.strictObject({
+    ...tournamentEventFields,
+    name: z.literal("tournament_entered"),
+    source: z.enum(tournamentEntrySources),
+  }),
 ]) satisfies z.ZodType<FunnelEventInput>;
 
 // ルームAPIのエラー種別を増やしたら、失敗の理由にも足します。

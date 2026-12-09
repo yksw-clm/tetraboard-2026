@@ -21,6 +21,14 @@ const practiceEnd = {
   moveCount: 24,
   durationMs: 75_000,
 } as const;
+const tournamentView = {
+  name: "tournament_cta_viewed",
+  tournamentId: 42,
+  game: "four-shogi",
+  placement: "practice_result",
+  status: "upcoming",
+  entryStatus: "unknown",
+} as const;
 
 function fixture() {
   const write = vi.fn((_point: AnalyticsEngineDataPoint) => {});
@@ -77,6 +85,26 @@ test.each([
     "",
   ],
   [practiceStart, ["top_button", "singles"], [2, 3], room],
+  [tournamentView, ["practice_result", "upcoming", "unknown"], [], "42"],
+  [
+    {
+      name: "tournament_cta_clicked",
+      tournamentId: 43,
+      game: "four-gomoku",
+      placement: "room_result",
+      status: "active",
+      action: "join",
+    },
+    ["room_result", "active", "join"],
+    [],
+    "43",
+  ],
+  [
+    { name: "tournament_entered", tournamentId: 44, game: "four-reversi", source: "detail" },
+    ["detail"],
+    [],
+    "44",
+  ],
   ...gameIds.map((game) => {
     const cpus = gameCapacity(game) - 1;
     return [
@@ -163,6 +191,27 @@ test.each([
   ["ローカル対局に指し手を追加", { ...practiceStart, moves: [] }],
   ["ローカル対局にアカウントIDを追加", { ...practiceStart, accountId: "example" }],
   ["ローカル対局のレベルが範囲外", { ...practiceStart, cpuLevel: 3 }],
+  ["大会の対象外のゲーム", { ...tournamentView, game: "shogi" }],
+  ["大会への導線の未知の置き場所", { ...tournamentView, placement: "lobby" }],
+  ["大会への導線の結果確定", { ...tournamentView, status: "finalized" }],
+  ["大会の表示にアカウントIDを追加", { ...tournamentView, accountId: "example" }],
+  ["大会番号が文字列", { ...tournamentView, tournamentId: "42" }],
+  ["大会番号が0", { ...tournamentView, tournamentId: 0 }],
+  [
+    "開催前の大会に参加",
+    {
+      name: "tournament_cta_clicked",
+      tournamentId: 42,
+      game: "four-shogi",
+      placement: "general_lobby",
+      status: "upcoming",
+      action: "join",
+    },
+  ],
+  [
+    "大会エントリーの未知の入口",
+    { name: "tournament_entered", tournamentId: 42, game: "four-shogi", source: "unknown" },
+  ],
   ...gameIds.map(
     (game) =>
       [

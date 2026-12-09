@@ -393,6 +393,7 @@ test("月次は日本時間の前月を一度だけ保存し、ID・表・週次
   expect(JSON.stringify(first.results)).not.toMatch(
     /visitor|matchmaking|acquisition|registration.*entry|weeklyActivePlayers/,
   );
+  expect(JSON.stringify(first.results)).not.toContain("tournamentCta");
   await savePreviousMonthKpi(env, now + 3600000);
   expect(factory).toHaveBeenCalledTimes(1);
   expect(
@@ -431,6 +432,31 @@ test.each(["started", "ended"])(
     expect(results.some(({ metric }) => String(metric).includes("LocalCpu"))).toBe(false);
   },
 );
+
+test("大会への導線の問い合わせ失敗時はその指標だけnullになり、月次の値は保存する", async () => {
+  const usageQuery = fakeEvents();
+  const expected = await readKpi(env, period, now, usageQuery);
+  expect(expected.events?.tournamentCta).not.toBeNull();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(queries, "createUsageEventQuery").mockReturnValue({
+    async rows(sql, params) {
+      if (sql.includes("blob1 = 'tournament_entered'")) throw new Error("secret-tournament-id");
+      return usageQuery.rows(sql, params);
+    },
+  });
+
+  expect(await readKpi(env, period, now)).toEqual({
+    ...expected,
+    events: { ...expected.events, tournamentCta: null },
+  });
+  expect(warn.mock.calls).toEqual([["Tournament CTA KPI unavailable"]]);
+  await savePreviousMonthKpi(env, now);
+  const { results } = await db
+    .prepare("SELECT metric, value FROM kpi_monthly WHERE month='1981-01'")
+    .all();
+  expect(results).toContainEqual({ metric: "newRegistrations", value: 1 });
+  expect(results).toContainEqual({ metric: "visitingBrowsers", value: 2 });
+});
 
 test("月次の問い合わせ失敗・保存途中の失敗では1行も残らず、次回に再試行できる", async () => {
   const factory = vi.spyOn(queries, "createUsageEventQuery").mockReturnValue({

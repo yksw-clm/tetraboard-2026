@@ -116,7 +116,7 @@ test("大会と次回の全カードを分け、人数をリンク左へ置き�
   await flush();
   expect(JSON.parse(view.querySelector("output")!.textContent!)).toEqual({
     path: "/tournaments/4",
-    state: { tournamentEntryRequested: true },
+    state: { tournamentEntryRequested: true, tournamentEntrySource: "lobby" },
   });
   expect(requests.some(({ init }) => init.method === "POST")).toBe(false);
 });

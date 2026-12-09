@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { useBlocker, useNavigate } from "react-router";
 import type { Room, RoomMode } from "@tetraboard/protocol";
-import { gameCatalog } from "@tetraboard/protocol/games";
+import { gameCapacity, gameCatalog } from "@tetraboard/protocol/games";
+import { LazyResultTournamentCard } from "../tournaments/LazyResultTournamentCard";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { AppCard } from "../../shared/ui/AppCard";
 import { AppDialog } from "../../shared/ui/AppDialog";
@@ -312,6 +313,9 @@ export function PracticeRoomShell({
             >
               もう一局
             </AppButton>
+            {gameCapacity(game) === 4 && (
+              <LazyResultTournamentCard game={game} placement="practice_result" />
+            )}
             <AppButtonLink to={lobbyPath} state={{ roomEntryIntent: "create" }} size="compact">
               友達とルームを作る
             </AppButtonLink>

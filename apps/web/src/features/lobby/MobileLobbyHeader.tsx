@@ -60,7 +60,7 @@ export function MobileLobbyHeader({
 
   return (
     <>
-      <LobbyGameTitle game={game} onRules={onRules} />
+      <LobbyGameTitle game={game} onRules={onRules} showLobbyHeading={onLobby} />
       {nextTournament && (
         <section
           aria-label="次回の大会案内"
@@ -81,6 +81,7 @@ export function MobileLobbyHeader({
           </div>
           <AppButtonLink
             to={`/tournaments/${nextTournament.id}`}
+            state={{ tournamentEntrySource: "lobby" }}
             onClick={(event) => select(event, false, onTournamentLeave)}
             size="compact"
             className="min-h-11 px-2.5"

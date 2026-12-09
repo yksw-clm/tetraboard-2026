@@ -10,7 +10,7 @@ import { useRoomDesktop } from "./useRoomDesktop";
 import { AppPageState } from "../../shared/ui/AppPageState";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppToastRegion } from "../../shared/ui/AppToastRegion";
-import { createElement, useEffect, useRef, useState, type ReactNode } from "react";
+import { createElement, Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { RoomSettingsDialog } from "./RoomSettingsDialog";
 import { AppButtonLink } from "../../shared/ui/AppButton";
@@ -57,6 +57,7 @@ import {
 } from "@tetraboard/protocol";
 import { usePlayerProfiles } from "../players/usePlayerProfiles";
 import { RoomReloadNotice } from "./RoomReloadNotice";
+import { LazyResultTournamentCard } from "../tournaments/LazyResultTournamentCard";
 
 export function RoomViewShell({
   session,
@@ -289,6 +290,19 @@ export function RoomViewShell({
     accountAvailable,
     Boolean(account.user),
   );
+  const tournamentCard =
+    participated &&
+    gameCapacity(game) === 4 &&
+    room.status === "waiting" &&
+    !("tournamentId" in room && room.tournamentId !== undefined) ? (
+      <LazyResultTournamentCard
+        key="tournament-card"
+        game={game}
+        placement="room_result"
+        busy={session.leaving || signIn.busy}
+        leaveForTournament={(path, state) => void session.handleLeaveClick(false, { path, state })}
+      />
+    ) : null;
   const autoResult = useAutoGameResult(
     room,
     dialog !== null || invitation.dialog !== null || postGameFeedback.context !== null,
@@ -611,121 +625,133 @@ export function RoomViewShell({
                   {isMatchmakingRoom(room) ? "もう一度マッチング" : "次の対局"}
                 </AppButton>
               )}
-              {isMatchmakingRoom(room) && membership && (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <AppButton
-                    appearance="secondary"
-                    size="compact"
-                    isDisabled={session.leaving || signIn.busy}
-                    onPress={() => void session.handleLeaveClick()}
-                  >
-                    ロビーへ
-                  </AppButton>
-                  {!guestLinkResult && !linkedGuestResult && (
-                    <AppButton
-                      appearance="secondary"
-                      size="compact"
-                      onPress={() => {
-                        setTab("board");
-                        setOpenReplayKey(`${room.instanceId}:${resultMatchId}`);
-                        closeResult(false);
-                      }}
-                    >
-                      棋譜を見る
-                    </AppButton>
+              {[
+                !guestLinkResult && !linkedGuestResult && tournamentCard,
+                <Fragment key="result-options">
+                  {isMatchmakingRoom(room) && membership && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <AppButton
+                        appearance="secondary"
+                        size="compact"
+                        isDisabled={session.leaving || signIn.busy}
+                        onPress={() => void session.handleLeaveClick()}
+                      >
+                        ロビーへ
+                      </AppButton>
+                      {!guestLinkResult && !linkedGuestResult && (
+                        <AppButton
+                          appearance="secondary"
+                          size="compact"
+                          onPress={() => {
+                            setTab("board");
+                            setOpenReplayKey(`${room.instanceId}:${resultMatchId}`);
+                            closeResult(false);
+                          }}
+                        >
+                          棋譜を見る
+                        </AppButton>
+                      )}
+                    </div>
                   )}
-                </div>
-              )}
-              {registrationCancelled && (
-                <p role="status" className="mt-4 text-sm">
-                  登録手続きを中止しました。
-                </p>
-              )}
-              {registrationResult && registrationResult.matchId === resultMatchId && (
-                <p role="status" className="mt-4 text-sm">
-                  {linkedGuestResult
-                    ? "アカウントを連携しました。"
-                    : registrationResult.record === "complete"
-                      ? "この対局をマイページに追加しました。"
-                      : "この対局の引継ぎを受け付けました。棋譜の保存を待っています。"}
-                  このアカウントでそのまま再戦できます。
-                </p>
-              )}
-              {accountAvailable &&
-                membership &&
-                !membership.accountLinked &&
-                resultMatchId &&
-                participated && (
-                  <div className="mt-5">
-                    <RegistrationPrompt
+                  {registrationCancelled && (
+                    <p role="status" className="mt-4 text-sm">
+                      登録手続きを中止しました。
+                    </p>
+                  )}
+                  {registrationResult && registrationResult.matchId === resultMatchId && (
+                    <p role="status" className="mt-4 text-sm">
+                      {linkedGuestResult
+                        ? "アカウントを連携しました。"
+                        : registrationResult.record === "complete"
+                          ? "この対局をマイページに追加しました。"
+                          : "この対局の引継ぎを受け付けました。棋譜の保存を待っています。"}
+                      このアカウントでそのまま再戦できます。
+                    </p>
+                  )}
+                  {accountAvailable &&
+                    membership &&
+                    !membership.accountLinked &&
+                    resultMatchId &&
+                    participated && (
+                      <div className="mt-5">
+                        <RegistrationPrompt
+                          game={room.settings.game}
+                          humanOnly={humanOnly}
+                          busy={signIn.busy}
+                          pendingProvider={signIn.pendingProvider}
+                          onRegister={(provider) => void signIn.start(provider)}
+                          onDismiss={closeResult}
+                        />
+                        {signIn.message && (
+                          <p role="alert" className="mt-3 text-sm text-danger">
+                            {signIn.message}
+                          </p>
+                        )}
+                        {(unfinishedRegistration || signIn.message) && (
+                          <AppButtonLink to="/login" appearance="quiet">
+                            登録手続きを確認・中止する
+                          </AppButtonLink>
+                        )}
+                      </div>
+                    )}
+                  {guestLinkResult && (
+                    <GuestResultLinkCard
+                      key={guestLinkResult}
                       game={room.settings.game}
                       humanOnly={humanOnly}
-                      busy={signIn.busy}
+                      busy={signIn.busy || session.leaving}
                       pendingProvider={signIn.pendingProvider}
-                      onRegister={(provider) => void signIn.start(provider)}
-                      onDismiss={closeResult}
+                      error={signIn.message}
+                      onLink={(provider) => {
+                        setDialog("result");
+                        autoResult.dismiss();
+                        void signIn.start(provider, true);
+                      }}
                     />
-                    {signIn.message && (
-                      <p role="alert" className="mt-3 text-sm text-danger">
-                        {signIn.message}
-                      </p>
-                    )}
-                    {(unfinishedRegistration || signIn.message) && (
-                      <AppButtonLink to="/login" appearance="quiet">
-                        登録手続きを確認・中止する
-                      </AppButtonLink>
-                    )}
-                  </div>
-                )}
-              {guestLinkResult && (
-                <GuestResultLinkCard
-                  key={guestLinkResult}
-                  game={room.settings.game}
-                  humanOnly={humanOnly}
-                  busy={signIn.busy || session.leaving}
-                  pendingProvider={signIn.pendingProvider}
-                  error={signIn.message}
-                  onLink={(provider) => {
-                    setDialog("result");
-                    autoResult.dismiss();
-                    void signIn.start(provider, true);
-                  }}
-                />
-              )}
-              {(guestLinkResult || linkedGuestResult) && (
-                <div role="group" aria-label="対局結果の操作" className="mt-4 flex flex-wrap gap-2">
-                  <AppButton
-                    size="compact"
-                    isDisabled={signIn.busy || session.leaving || session.connection !== "接続済み"}
-                    onPress={() => {
-                      if (managedPath !== null)
-                        void session.handleLeaveClick(isMatchmakingRoom(room));
-                      else {
-                        if (!session.self?.ready) session.handleReadyClick();
-                        closeResult(false);
-                      }
-                    }}
-                  >
-                    {managedPath === null
-                      ? "再戦"
-                      : isMatchmakingRoom(room)
-                        ? "もう一度マッチング"
-                        : "次の対局"}
-                  </AppButton>
-                  <AppButton
-                    size="compact"
-                    appearance="secondary"
-                    isDisabled={signIn.busy || session.leaving}
-                    onPress={() => {
-                      setTab("board");
-                      setOpenReplayKey(`${room.instanceId}:${resultMatchId}`);
-                      closeResult(false);
-                    }}
-                  >
-                    棋譜を見る
-                  </AppButton>
-                </div>
-              )}
+                  )}
+                  {(guestLinkResult || linkedGuestResult) && (
+                    <div
+                      role="group"
+                      aria-label="対局結果の操作"
+                      className="mt-4 flex flex-wrap gap-2"
+                    >
+                      <AppButton
+                        size="compact"
+                        isDisabled={
+                          signIn.busy || session.leaving || session.connection !== "接続済み"
+                        }
+                        onPress={() => {
+                          if (managedPath !== null)
+                            void session.handleLeaveClick(isMatchmakingRoom(room));
+                          else {
+                            if (!session.self?.ready) session.handleReadyClick();
+                            closeResult(false);
+                          }
+                        }}
+                      >
+                        {managedPath === null
+                          ? "再戦"
+                          : isMatchmakingRoom(room)
+                            ? "もう一度マッチング"
+                            : "次の対局"}
+                      </AppButton>
+                      <AppButton
+                        size="compact"
+                        appearance="secondary"
+                        isDisabled={signIn.busy || session.leaving}
+                        onPress={() => {
+                          setTab("board");
+                          setOpenReplayKey(`${room.instanceId}:${resultMatchId}`);
+                          closeResult(false);
+                        }}
+                      >
+                        棋譜を見る
+                      </AppButton>
+                    </div>
+                  )}
+                </Fragment>,
+                (guestLinkResult || linkedGuestResult) && tournamentCard,
+              ]}
             </AppDialog>
           )}
           {(dialog === "leave" || dialog === "resign") && (
