@@ -62,6 +62,18 @@ function save(
   ).response;
 }
 
+test("64 KiB を超える画像付き要求は共通上限で拒否されない", async () => {
+  const owner = await fixture();
+  const image = new Uint8Array(70 * 1024);
+  image.set(red);
+  const view = new DataView(image.buffer);
+  view.setUint32(4, image.length - 8, true);
+  view.setUint32(16, image.length - 20, true);
+  expect(validProfileHeaderWebp(image)).toBe(true);
+  expect((await save(owner, await operation(owner), image)).status).toBe(200);
+  await expectBytes((await metadata(owner.metadata))!, image);
+});
+
 async function metadata(url: string, settings: Env = env) {
   const response = await webRequest(url, undefined, settings).response;
   expect(response.status).toBe(200);

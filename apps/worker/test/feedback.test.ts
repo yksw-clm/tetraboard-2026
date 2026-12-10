@@ -23,6 +23,15 @@ const cookieOf = (r: Response) => r.headers.get("Set-Cookie")!.split(";")[0]!;
 beforeEach(resetFeedback);
 afterEach(() => vi.restoreAllMocks());
 
+test("64 KiB を超える画像付き要求は共通上限で拒否されない", async () => {
+  const image = new Uint8Array(70 * 1024);
+  image.set(webp());
+  const view = new DataView(image.buffer);
+  view.setUint32(4, image.length - 8, true);
+  view.setUint32(16, image.length - 20, true);
+  expect((await post(input(), "", image)).status).toBe(201);
+});
+
 test("終局評価は任意コメントと星1〜5・CPU戦/対人戦を保存し、投稿者はサーバー認証で区別する", async () => {
   const a = await admin();
   const user = await accountFixture();

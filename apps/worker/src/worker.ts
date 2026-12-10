@@ -44,6 +44,7 @@ import { feedbackAdminRoutes } from "./routes/feedbackAdminRoutes";
 import { servePublicAssets } from "./publicAssets";
 import { normalizePublicAssetPath } from "./publicAssetPath";
 import { tournamentRoutes, tournamentAdminRoutes } from "./routes/tournaments";
+import { bodySizeLimit } from "./routes/bodySizeLimit";
 
 export { CpuCapacity } from "./durableObjects/cpuCapacity";
 export { GameRoom } from "./durableObjects/gameRoom/gameRoom";
@@ -164,6 +165,9 @@ const worker = {
 export default {
   ...worker,
   async fetch(request: Request, env: Env, context: ExecutionContext): Promise<Response> {
+    const limited = await bodySizeLimit(request);
+    if (limited instanceof Response) return limited;
+    request = limited;
     const response = await withAccountSessionCookies(request, () =>
       worker.fetch(request, env, context),
     );

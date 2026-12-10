@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { avatarPresets, notificationListSchema } from "@tetraboard/protocol";
 import { accountFixture, markGoogleSession, origin } from "./accountFixtures";
 import { AcceptedGameRequest } from "./acceptedGameRequest";
@@ -12,6 +12,7 @@ import worker from "../src/worker";
 import { tournamentChatSchema, lobbyPostResultSchema } from "@tetraboard/protocol/general-lobby";
 import { cleanupLobbyChat } from "../src/adapters/community/chatCleanup";
 import { badgeEventStatement } from "../src/adapters/community/badgeEvents";
+import { D1ChatReports } from "../src/adapters/community/chatReports";
 import { guest, link, request, trackGuestAccountRooms } from "./guestAccountsFixtures";
 
 import { publishedChatTournament } from "./tournamentChatFixtures";
@@ -170,39 +171,29 @@ test("ゲストの大会チャットは統合後も非表示用ID・再送・投
     await (await post(g.headers, "元ゲストの投稿", requestId)).json(),
   ).message!;
   expect((await report(g.headers, subject.id)).status).toBe(201);
-  let reading!: () => void, releaseReport!: () => void;
-  const bodyRead = new Promise<void>((resolve) => {
-    reading = resolve;
-  });
-  const delayedBody = new ReadableStream<Uint8Array>(
-    {
-      pull(controller) {
-        reading();
-        return new Promise<void>((resolve) => {
-          let released = false;
-          releaseReport = () => {
-            if (released) return;
-            released = true;
-            controller.enqueue(new TextEncoder().encode(JSON.stringify({ messageId: subject.id })));
-            controller.close();
-            resolve();
-          };
-        });
-      },
-    },
-    { highWaterMark: 0 },
-  );
-  // 本人確認の後で本文を待たせ、統合より遅れてSQLが実行される要求を再現します。
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const insert = D1ChatReports.prototype.insertWithinLimit;
+  const spy = vi
+    .spyOn(D1ChatReports.prototype, "insertWithinLimit")
+    .mockImplementation(async function (this: D1ChatReports, input) {
+      if (input.accountId === g.id) {
+        started.resolve();
+        await release.promise;
+      }
+      return insert.call(this, input);
+    });
+  // 本人確認の後、通報の SQL を統合後まで待たせます。
   const delayedReport = worker.fetch(
     new Request(`${origin}/api${tournament.path}/reports`, {
       method: "POST",
       headers: g.headers,
-      body: delayedBody,
+      body: JSON.stringify({ messageId: subject.id }),
     }),
     env,
     {} as ExecutionContext,
   );
-  await bodyRead;
+  await started.promise;
   try {
     const linked = await link(g);
     await otherTournament.enroll(linked.target.id);
@@ -223,7 +214,7 @@ test("ゲストの大会チャットは統合後も非表示用ID・再送・投
     expect(
       (await request("/account/guest-merge", { method: "POST", headers: linked.headers })).status,
     ).toBe(200);
-    releaseReport();
+    release.resolve();
     expect((await delayedReport).status).toBe(429);
     expect(
       await env.APP_DB.prepare("SELECT 1 FROM lobby_chat_reports WHERE reporter_account_id=?")
@@ -284,8 +275,9 @@ test("ゲストの大会チャットは統合後も非表示用ID・再送・投
         .first(),
     ).toEqual({ sender_name: "退会したプレイヤー", sender_public_id: null });
   } finally {
-    releaseReport();
+    release.resolve();
     await delayedReport;
+    spy.mockRestore();
   }
 });
 
