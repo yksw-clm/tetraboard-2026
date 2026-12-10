@@ -1,0 +1,1232 @@
+[
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["black", "black", "black", "black", "black", "black", null, null],
+        ["black", "black", "black", null, "black", "black", null, null],
+        ["white", null, "white", "black", "white", "black", null, "white"],
+        [null, "white", "white", "black", "black", "black", "black", "black"],
+        [null, "white", "white", "white", "white", "white", "white", "white"],
+        ["white", "white", "white", "white", "white", "black", "white", "white"],
+        [null, null, "black", "black", "white", "white", "white", "white"],
+        [null, null, "black", "black", "black", "white", null, "white"]
+      ],
+      "turn": "black",
+      "moveNumber": 46,
+      "lastMove": {
+        "x": 5,
+        "y": 7
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り14マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒D2が最善です。お互いに最善を尽くすと黒44・白20で24枚差で勝ち。ほかの手では最大で20枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 3,
+            "y": 1
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["white", "black", "white", "white", "white", "white", "white", "white"],
+        [null, "white", "black", "white", "white", null, null, null],
+        ["black", null, "black", "white", "black", "white", "white", "black"],
+        [null, "black", "white", "white", "white", "white", "white", "black"],
+        [null, null, "black", "black", "white", "black", "white", "black"],
+        ["black", "black", "white", null, "black", "white", "white", "black"],
+        ["black", "black", "white", null, null, null, "black", "black"],
+        ["black", "black", "black", null, null, "black", "black", "black"]
+      ],
+      "turn": "black",
+      "moveNumber": 46,
+      "lastMove": {
+        "x": 6,
+        "y": 2
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り14マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒F2が最善です。お互いに最善を尽くすと黒40・白24で16枚差で勝ち。ほかの手では最大で10枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 5,
+            "y": 1
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["white", null, "black", null, "white", "white", "white", null],
+        ["white", "white", null, "white", "black", "white", null, null],
+        ["white", "black", "white", "white", "white", "white", null, "white"],
+        ["white", "white", "black", "black", "black", "white", "white", "white"],
+        ["white", null, "white", "black", "black", "black", "white", "white"],
+        [null, "white", "black", "white", "black", "black", "black", "white"],
+        ["white", "white", "white", "white", "black", "black", null, "black"],
+        ["black", "black", "black", "black", "black", "black", "black", "black"]
+      ],
+      "turn": "black",
+      "moveNumber": 50,
+      "lastMove": {
+        "x": 0,
+        "y": 6
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り10マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒A6が最善です。お互いに最善を尽くすと黒51・白13で38枚差で勝ち。ほかの手では最大で26枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 0,
+            "y": 5
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        [null, null, "white", "white", "white", "white", "white", "white"],
+        ["black", "white", null, "white", "white", "black", "black", "black"],
+        ["black", "white", "white", "black", "white", "black", "black", "black"],
+        ["black", "white", "black", "white", "white", "black", "black", "black"],
+        ["black", "black", "black", "black", "white", "white", "black", "black"],
+        ["black", "black", "white", "black", "black", "white", "white", "black"],
+        [null, null, null, "black", "white", null, "white", "black"],
+        [null, null, null, "white", null, "black", null, "black"]
+      ],
+      "turn": "black",
+      "moveNumber": 48,
+      "lastMove": {
+        "x": 1,
+        "y": 1
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り12マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒E8が最善です。お互いに最善を尽くすと黒41・白23で18枚差で勝ち。ほかの手では最大で16枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 4,
+            "y": 7
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["white", "white", "black", "black", "black", null, null, null],
+        [null, "white", "white", "black", null, null, null, null],
+        [null, "black", "black", "white", "black", "black", null, "black"],
+        ["white", "white", "white", "black", "white", "black", "black", "black"],
+        ["white", "white", "black", "black", "black", "black", "white", "black"],
+        ["white", "white", "black", "white", "black", "black", "white", "black"],
+        ["white", "white", "white", null, "white", "white", "black", "black"],
+        ["white", "white", "white", "white", null, null, "black", "black"]
+      ],
+      "turn": "white",
+      "moveNumber": 47,
+      "lastMove": {
+        "x": 7,
+        "y": 2
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番、残り13マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "白D7が最善です。お互いに最善を尽くすと黒17・白47で30枚差で勝ち。ほかの手では最大で26枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 3,
+            "y": 6
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["white", "white", "white", "white", "white", null, null, null],
+        ["white", "white", "white", "white", null, "black", null, null],
+        ["white", "black", "white", "white", "black", "black", null, "white"],
+        ["white", "black", "black", "black", "white", "white", null, "white"],
+        ["white", "black", "black", "white", "white", "white", "white", "white"],
+        ["white", "black", "white", "black", "white", "black", "white", "white"],
+        ["white", "white", null, "black", null, "black", "white", "white"],
+        ["white", "black", "black", "black", "black", null, null, "white"]
+      ],
+      "turn": "black",
+      "moveNumber": 48,
+      "lastMove": {
+        "x": 0,
+        "y": 7
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り12マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒E7が最善です。お互いに最善を尽くすと黒16・白48で32枚差で負け。ほかの手では最大で34枚差で負けです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 4,
+            "y": 6
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["black", "black", "black", "black", "black", "black", "white", null],
+        ["black", "white", null, "black", "black", "black", null, "black"],
+        [null, "white", "white", "black", "white", "black", "black", "black"],
+        ["white", "white", "black", "black", "white", "black", "white", null],
+        [null, "black", "white", "white", "black", "black", "white", "white"],
+        ["black", null, "white", "black", "white", "black", "white", "white"],
+        ["black", "black", "black", "black", "black", "black", null, null],
+        ["black", "black", "black", "black", "black", "black", null, null]
+      ],
+      "turn": "white",
+      "moveNumber": 49,
+      "lastMove": {
+        "x": 5,
+        "y": 0
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番、残り11マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "白C2が最善です。お互いに最善を尽くすと黒56・白8で48枚差で負け。ほかの手では最大で54枚差で負けです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 2,
+            "y": 1
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        [null, "white", "white", "white", "white", "white", null, "black"],
+        [null, null, "white", "white", "white", "black", "black", null],
+        [null, "white", "white", "white", "black", "black", null, "black"],
+        ["white", "white", "white", "black", "white", "white", "black", "black"],
+        [null, "white", "black", "white", "white", "black", null, "black"],
+        ["black", "white", "white", "white", "white", "black", "white", "black"],
+        ["black", "white", null, null, "black", "white", null, "black"],
+        ["black", "white", null, "black", "black", "black", null, "black"]
+      ],
+      "turn": "black",
+      "moveNumber": 46,
+      "lastMove": {
+        "x": 1,
+        "y": 7
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り14マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒C8が最善です。お互いに最善を尽くすと黒54・白10で44枚差で勝ち。ほかの手では最大で42枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 2,
+            "y": 7
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["white", null, null, "white", "white", "black", "black", "white"],
+        ["white", null, null, null, "white", "black", null, "white"],
+        ["white", "black", "white", "black", "black", "white", "white", "white"],
+        ["white", "white", "black", "white", "black", "white", "white", "black"],
+        ["white", "black", "white", "white", "white", "black", "white", "black"],
+        ["white", "black", "white", "white", "black", "white", "white", "black"],
+        ["white", "white", null, null, null, null, "black", "black"],
+        ["white", "white", "white", null, null, "black", null, "black"]
+      ],
+      "turn": "white",
+      "moveNumber": 47,
+      "lastMove": {
+        "x": 5,
+        "y": 7
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番、残り13マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "白G2が最善です。お互いに最善を尽くすと黒16・白48で32枚差で勝ち。ほかの手では最大で16枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 6,
+            "y": 1
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["white", "white", "white", "white", "white", "white", "white", null],
+        ["white", "black", "black", "white", "white", "white", null, null],
+        ["white", "black", "black", "black", "white", null, null, null],
+        ["white", "black", "white", "white", "black", "white", null, null],
+        ["white", "black", "black", "white", "white", "black", null, null],
+        ["white", "black", "white", "black", "black", "black", "black", "white"],
+        ["white", "white", "white", null, "black", "white", "black", "white"],
+        ["white", "white", null, "black", null, null, "white", "white"]
+      ],
+      "turn": "black",
+      "moveNumber": 46,
+      "lastMove": {
+        "x": 5,
+        "y": 1
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り14マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒G3が最善です。お互いに最善を尽くすと黒18・白46で28枚差で負け。ほかの手では最大で30枚差で負けです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 6,
+            "y": 2
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["black", "black", "black", "black", "black", "black", "black", "white"],
+        ["white", "white", "white", "white", "white", "white", "white", null],
+        ["white", "white", "white", "black", "black", "white", null, "black"],
+        ["white", "white", "black", "white", "white", "white", null, null],
+        ["white", null, "black", "white", "white", "white", "white", null],
+        [null, "black", null, "black", "white", "white", "white", "white"],
+        [null, null, null, "white", "white", "white", "white", null],
+        [null, null, "white", "white", "white", "white", "white", "white"]
+      ],
+      "turn": "black",
+      "moveNumber": 46,
+      "lastMove": {
+        "x": 6,
+        "y": 6
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り14マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒B5が最善です。お互いに最善を尽くすと黒48・白16で32枚差で勝ち。ほかの手では最大で28枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 1,
+            "y": 4
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["black", "black", "black", "black", "black", "black", "black", "black"],
+        ["black", "black", "black", "black", "black", null, null, "white"],
+        ["white", "white", "black", "black", "white", null, "black", "white"],
+        ["black", "black", "black", "white", "black", "black", "black", "white"],
+        [null, null, "black", "white", "black", "black", "white", "white"],
+        [null, null, null, "white", "white", "white", "white", "white"],
+        [null, null, null, "white", "white", "white", "white", "white"],
+        [null, null, null, "white", "white", "white", "white", "white"]
+      ],
+      "turn": "black",
+      "moveNumber": 46,
+      "lastMove": {
+        "x": 3,
+        "y": 7
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り14マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒F3が最善です。お互いに最善を尽くすと黒27・白37で10枚差で負け。ほかの手では最大で12枚差で負けです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 5,
+            "y": 2
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["white", "white", "white", "white", "white", null, null, null],
+        ["white", "white", "white", "white", "white", null, null, null],
+        ["white", "black", "white", "black", "black", "black", null, null],
+        ["white", "black", "black", "white", "white", "black", "black", "black"],
+        ["white", "black", "white", "white", "white", "white", "black", "black"],
+        [null, "black", "white", "black", "white", "black", "black", "black"],
+        [null, "white", "black", "black", "white", null, "black", "black"],
+        ["white", "white", "white", "white", "white", null, null, "black"]
+      ],
+      "turn": "white",
+      "moveNumber": 47,
+      "lastMove": {
+        "x": 5,
+        "y": 2
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番、残り13マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "白F7が最善です。お互いに最善を尽くすと黒20・白44で24枚差で勝ち。ほかの手では最大で12枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 5,
+            "y": 6
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["black", "white", "white", "white", "white", "white", "white", "black"],
+        ["black", "black", "black", "black", "white", "white", "white", "black"],
+        ["black", "black", "black", "white", "white", "white", "black", "black"],
+        ["black", "white", "black", "black", "white", "black", "black", "black"],
+        ["black", null, null, "white", "black", "white", "black", "black"],
+        ["black", null, "white", "black", "white", "black", null, "black"],
+        [null, null, "black", "white", null, "white", "black", null],
+        [null, "black", null, null, null, null, "white", "black"]
+      ],
+      "turn": "white",
+      "moveNumber": 47,
+      "lastMove": {
+        "x": 1,
+        "y": 7
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "white",
+    "prompt": "白番、残り13マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "白C5が最善です。お互いに最善を尽くすと黒33・白31で2枚差で負け。ほかの手では最大で6枚差で負けです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 2,
+            "y": 4
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["black", "white", "black", "black", "black", null, null, "white"],
+        ["white", "white", "white", "white", "white", "black", null, "white"],
+        ["black", "white", "black", "white", "white", "black", "white", "white"],
+        [null, "white", "white", "black", "white", "white", "white", "white"],
+        [null, null, "white", "white", "white", "black", "white", "white"],
+        [null, null, "white", "white", "black", "white", "white", "white"],
+        [null, null, "white", "white", "white", "black", "black", null],
+        [null, null, "black", "black", "black", "black", null, "black"]
+      ],
+      "turn": "black",
+      "moveNumber": 46,
+      "lastMove": {
+        "x": 2,
+        "y": 6
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り14マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒A4が最善です。お互いに最善を尽くすと黒21・白43で22枚差で負け。ほかの手では最大で24枚差で負けです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 0,
+            "y": 3
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        [null, "black", "black", "black", "black", "black", "black", "black"],
+        ["white", null, "black", "black", "black", "black", null, null],
+        [null, "black", "white", "white", "white", "white", "white", "white"],
+        ["black", "black", "white", "white", "white", "white", null, null],
+        ["black", "white", "white", "white", "white", "white", "white", "black"],
+        ["black", null, "black", "black", "black", "black", "black", "black"],
+        ["black", null, null, "black", "black", "black", "black", "black"],
+        [null, null, "black", "black", "black", "black", "black", "black"]
+      ],
+      "turn": "black",
+      "moveNumber": 48,
+      "lastMove": {
+        "x": 6,
+        "y": 4
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り12マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒G2が最善です。お互いに最善を尽くすと黒60・白3で57枚差で勝ち。ほかの手では最大で46枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 6,
+            "y": 1
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        [null, "white", "white", "white", "white", "white", "white", "white"],
+        [null, null, "white", "white", "white", "white", "white", "white"],
+        [null, "black", "white", "white", "white", "white", "white", "white"],
+        ["black", "white", "black", "white", "white", "black", "white", "white"],
+        ["white", null, "white", "white", "black", "black", "black", "white"],
+        ["black", "white", "black", "black", "black", "white", "black", "white"],
+        ["black", null, "black", "black", "black", null, "white", "black"],
+        ["black", "black", "black", null, "black", null, null, "white"]
+      ],
+      "turn": "black",
+      "moveNumber": 50,
+      "lastMove": {
+        "x": 4,
+        "y": 1
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り10マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒A3が最善です。お互いに最善を尽くすと黒14・白50で36枚差で負け。ほかの手では最大で38枚差で負けです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 0,
+            "y": 2
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["black", "white", "white", "white", "white", "white", "white", "black"],
+        ["black", "black", "black", "black", "white", null, "black", "white"],
+        ["black", "black", "black", "black", "black", "white", null, "white"],
+        ["black", "black", "black", "black", "white", "black", "white", "white"],
+        ["black", "black", "black", "white", "white", "black", "white", "white"],
+        ["black", null, "white", "white", "white", null, "black", "white"],
+        ["black", "white", null, null, "white", null, null, "white"],
+        ["white", null, null, null, null, null, null, "white"]
+      ],
+      "turn": "black",
+      "moveNumber": 46,
+      "lastMove": {
+        "x": 0,
+        "y": 7
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り14マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒F6が最善です。お互いに最善を尽くすと黒24・白40で16枚差で負け。ほかの手では最大で20枚差で負けです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 5,
+            "y": 5
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["black", "black", "black", "black", null, null, null, null],
+        ["black", "black", "black", null, null, null, null, null],
+        ["black", "black", "white", "white", "white", null, null, "white"],
+        ["black", "white", "white", "white", "white", "black", "white", "black"],
+        ["black", "white", "white", "white", "white", "white", "black", "black"],
+        ["black", "white", "black", "white", "white", "black", "white", "black"],
+        ["black", null, "black", "black", "white", "black", "black", "black"],
+        ["black", "black", null, "white", "white", "white", null, "black"]
+      ],
+      "turn": "black",
+      "moveNumber": 46,
+      "lastMove": {
+        "x": 7,
+        "y": 2
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り14マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒B7が最善です。お互いに最善を尽くすと黒52・白12で40枚差で勝ち。ほかの手では最大で38枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 1,
+            "y": 6
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["black", "black", null, "white", "white", "white", null, null],
+        ["black", "black", "white", "white", "white", "white", null, null],
+        ["black", "black", "black", "black", "white", "white", null, "white"],
+        ["black", "black", "black", "black", "white", "white", null, "white"],
+        ["black", "black", "black", "white", "white", "black", "white", "white"],
+        ["black", "black", "white", "white", "black", "black", "black", "white"],
+        ["black", "white", "black", null, null, "white", "white", "black"],
+        ["black", "black", "black", "black", "white", "white", null, "black"]
+      ],
+      "turn": "black",
+      "moveNumber": 50,
+      "lastMove": {
+        "x": 1,
+        "y": 6
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り10マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒G8が最善です。お互いに最善を尽くすと黒60・白4で56枚差で勝ち。ほかの手では最大で52枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 6,
+            "y": 7
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["black", "black", "black", null, null, null, null, null],
+        ["black", "black", "white", null, "white", null, null, "black"],
+        ["black", "black", "black", "white", "white", "black", "black", null],
+        ["white", "black", "white", "white", "white", "white", null, null],
+        [null, "white", "black", "black", "black", "white", "black", "black"],
+        ["black", "black", "black", "black", "black", "white", "black", "black"],
+        ["black", "black", "black", "white", "white", "white", "white", "black"],
+        ["black", "black", "black", "black", "black", "black", "black", "black"]
+      ],
+      "turn": "black",
+      "moveNumber": 48,
+      "lastMove": {
+        "x": 4,
+        "y": 1
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り12マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒D1が最善です。お互いに最善を尽くすと黒53・白11で42枚差で勝ち。ほかの手では最大で40枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 3,
+            "y": 0
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["black", "black", "white", null, null, "black", "black", "black"],
+        [null, "white", "black", null, "black", "white", "white", "white"],
+        ["white", "white", "white", "black", "white", "white", "white", "white"],
+        [null, null, null, "black", "black", "white", "white", "white"],
+        [null, null, null, "white", "black", "white", "white", "white"],
+        ["black", null, "white", null, "black", "black", "white", "white"],
+        [null, "black", null, "black", "black", "black", "white", "white"],
+        ["white", "black", "black", "black", "black", "black", "white", "white"]
+      ],
+      "turn": "black",
+      "moveNumber": 46,
+      "lastMove": {
+        "x": 0,
+        "y": 2
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り14マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒A2が最善です。お互いに最善を尽くすと黒27・白37で10枚差で負け。ほかの手では最大で12枚差で負けです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 0,
+            "y": 1
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        [null, null, "black", null, null, "black", "white", "black"],
+        [null, null, null, "black", "black", "white", "white", "black"],
+        ["white", null, "white", null, "black", "white", "white", "black"],
+        ["white", null, "black", "white", "black", "black", "white", "black"],
+        ["white", "black", "black", "white", "white", "white", "black", "white"],
+        ["white", "black", "black", "black", "black", "white", "white", "white"],
+        ["white", "black", "black", "black", "black", "white", "white", "white"],
+        ["white", "black", "black", "black", "black", "white", "white", "black"]
+      ],
+      "turn": "black",
+      "moveNumber": 50,
+      "lastMove": {
+        "x": 2,
+        "y": 2
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り10マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒D3が最善です。お互いに最善を尽くすと黒28・白36で8枚差で負け。ほかの手では最大で10枚差で負けです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 3,
+            "y": 2
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["white", "white", "white", "black", "black", "black", "black", "black"],
+        ["white", "white", "white", "white", "black", "black", null, "black"],
+        ["white", "black", "white", "white", "white", "black", "black", "black"],
+        ["white", "black", "white", "white", "white", "white", "black", "black"],
+        ["white", "black", "white", "white", "black", "black", "black", "black"],
+        ["white", "white", "white", "white", "black", "white", null, null],
+        [null, "white", "white", "white", null, null, null, null],
+        [null, null, "white", "white", null, null, null, null]
+      ],
+      "turn": "black",
+      "moveNumber": 46,
+      "lastMove": {
+        "x": 1,
+        "y": 6
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り14マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒G6が最善です。お互いに最善を尽くすと黒29・白35で6枚差で負け。ほかの手では最大で8枚差で負けです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 6,
+            "y": 5
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["white", "white", "white", "white", "white", "white", null, "white"],
+        ["white", "white", "black", "black", "black", "black", null, "white"],
+        ["white", "white", "white", "black", "white", null, null, "white"],
+        ["white", "white", "black", "white", "black", "black", "white", "white"],
+        [null, "black", "white", "black", "white", "white", "white", "white"],
+        ["black", null, "white", "white", "black", "black", "black", "black"],
+        [null, null, "black", "white", "black", "black", "black", "black"],
+        [null, null, null, "white", null, null, null, "black"]
+      ],
+      "turn": "black",
+      "moveNumber": 46,
+      "lastMove": {
+        "x": 7,
+        "y": 0
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り14マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒G3が最善です。お互いに最善を尽くすと黒20・白44で24枚差で負け。ほかの手では最大で26枚差で負けです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 6,
+            "y": 2
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["black", "white", "black", "black", null, null, null, null],
+        ["black", "black", "black", "black", null, null, null, "black"],
+        ["white", "black", "black", "white", null, null, null, "black"],
+        ["white", null, "white", "black", "white", "black", "white", "black"],
+        ["white", "white", "black", "white", "white", "white", "white", "black"],
+        ["white", null, "white", "black", "white", "white", "white", "black"],
+        [null, "white", "black", "black", "black", "white", "white", null],
+        ["white", "white", "white", "white", "white", "white", "white", "white"]
+      ],
+      "turn": "black",
+      "moveNumber": 46,
+      "lastMove": {
+        "x": 0,
+        "y": 5
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り14マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒B4が最善です。お互いに最善を尽くすと黒44・白20で24枚差で勝ち。ほかの手では最大で16枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 1,
+            "y": 3
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["black", "black", "black", "black", "black", "black", "black", "black"],
+        ["black", "black", "black", "white", "black", "black", null, "black"],
+        ["black", "black", "white", "black", "white", "black", "white", "black"],
+        ["black", "black", "black", "white", "black", "black", "white", null],
+        [null, null, "black", "black", "white", "black", "white", "white"],
+        [null, null, "black", "black", "white", "black", "white", null],
+        [null, "black", null, "white", "black", "white", null, "black"],
+        ["black", null, null, null, "white", "white", "white", null]
+      ],
+      "turn": "black",
+      "moveNumber": 46,
+      "lastMove": {
+        "x": 6,
+        "y": 7
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り14マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒H6が最善です。お互いに最善を尽くすと黒40・白24で16枚差で勝ち。ほかの手では最大で10枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 7,
+            "y": 5
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["black", "black", "black", "black", null, null, null, null],
+        ["black", "black", "white", "black", null, null, null, "white"],
+        ["black", "white", "white", "white", "white", "white", null, "white"],
+        ["black", "black", "white", "black", "white", "white", "black", "white"],
+        ["black", null, "black", "white", "black", "white", "white", null],
+        ["black", "white", "black", "black", "white", "white", "white", "black"],
+        ["black", null, "white", "white", "white", "white", "black", "black"],
+        ["black", null, "black", "black", "black", "black", "black", "black"]
+      ],
+      "turn": "black",
+      "moveNumber": 48,
+      "lastMove": {
+        "x": 2,
+        "y": 1
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り12マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒G3が最善です。お互いに最善を尽くすと黒54・白10で44枚差で勝ち。ほかの手では最大で43枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 6,
+            "y": 2
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        [null, null, "black", "white", "white", "white", "white", "white"],
+        ["white", null, "white", null, "white", "white", "black", "white"],
+        ["white", "white", "black", "black", "white", "white", "black", "white"],
+        ["white", null, "black", "black", "black", "black", "black", "white"],
+        ["white", "black", "white", "white", "black", "black", "white", "white"],
+        ["white", null, "black", "black", "white", "white", "black", "white"],
+        ["white", null, "black", "black", "white", "black", null, "white"],
+        [null, "black", "black", "black", "black", null, "white", "white"]
+      ],
+      "turn": "black",
+      "moveNumber": 50,
+      "lastMove": {
+        "x": 7,
+        "y": 7
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り10マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒B4が最善です。お互いに最善を尽くすと黒13・白51で38枚差で負け。ほかの手では最大で40枚差で負けです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 1,
+            "y": 3
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  },
+  {
+    "game": "reversi",
+    "initialState": {
+      "status": "playing",
+      "board": [
+        ["black", "white", "white", "white", "white", "black", null, "white"],
+        ["black", "white", null, "white", null, "black", "black", "black"],
+        ["black", "white", "white", "white", "black", "black", "black", null],
+        ["black", null, "white", "white", "black", "black", "black", "white"],
+        ["black", "black", "black", "white", "black", "white", "white", "white"],
+        ["black", null, "black", "white", "white", "white", null, null],
+        ["black", null, "white", "black", "white", "white", "white", null],
+        [null, "white", "white", "white", "white", "white", null, "white"]
+      ],
+      "turn": "black",
+      "moveNumber": 48,
+      "lastMove": {
+        "x": 1,
+        "y": 7
+      },
+      "eliminatedColors": [],
+      "consecutivePasses": [],
+      "result": null
+    },
+    "seat": "black",
+    "prompt": "黒番、残り12マスです。最後まで読み切って、石の差が一番大きくなる手を打ってください。",
+    "explanation": "黒B4が最善です。お互いに最善を尽くすと黒36・白28で8枚差で勝ち。ほかの手では最大で2枚差で勝ちです。",
+    "solution": [
+      {
+        "move": {
+          "type": "placeStone",
+          "position": {
+            "x": 1,
+            "y": 3
+          }
+        },
+        "replies": [],
+        "next": []
+      }
+    ]
+  }
+]
