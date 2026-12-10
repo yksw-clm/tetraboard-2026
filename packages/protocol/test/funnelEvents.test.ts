@@ -67,3 +67,15 @@ test.each(games)("%s の完了イベントは参加人数を超える順位を�
   });
   expect(funnelEventInputSchema.safeParse({ ...end, rank: players + 1 }).success).toBe(false);
 });
+
+test.each(["tutorial_started", "tutorial_completed"] as const)(
+  "%s は四人将棋と入口を検証する",
+  (name) => {
+    for (const source of ["auto", "button"] as const) {
+      const event = { name, game: "four-shogi", source } as const;
+      expect(funnelEventInputSchema.parse(event)).toEqual(event);
+      expect(funnelEventInputSchema.safeParse({ ...event, game: "shogi" }).success).toBe(false);
+      expect(funnelEventInputSchema.safeParse({ ...event, source: "other" }).success).toBe(false);
+    }
+  },
+);

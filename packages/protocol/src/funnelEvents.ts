@@ -137,6 +137,11 @@ export type FunnelEventInput =
       action: (typeof tournamentCtaActions)[number];
     })
   | (TournamentEventFields & { name: "tournament_entered"; source: TournamentEntrySource })
+  | {
+      name: "tutorial_started" | "tutorial_completed";
+      game: "four-shogi";
+      source: "auto" | "button";
+    }
   | { name: "daily_puzzle_opened"; number: number; source: "share" | "direct" }
   | { name: "daily_puzzle_started"; number: number; game: GameId }
   | { name: "daily_puzzle_completed"; number: number; clearedCount: number }
@@ -157,6 +162,8 @@ export const funnelEventNames = [
   "tournament_cta_viewed",
   "tournament_cta_clicked",
   "tournament_entered",
+  "tutorial_started",
+  "tutorial_completed",
   "daily_puzzle_opened",
   "daily_puzzle_started",
   "daily_puzzle_completed",

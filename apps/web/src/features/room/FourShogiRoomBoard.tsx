@@ -10,6 +10,7 @@ import { shogiCardPosition, shogiRoomSeats, shogiViewerSide } from "./fourShogiR
 type Props = Pick<
   FourShogiBoardLayoutProps<FourShogiAction>,
   | "game"
+  | "highlights"
   | "eliminatedHands"
   | "pendingAction"
   | "canPlay"

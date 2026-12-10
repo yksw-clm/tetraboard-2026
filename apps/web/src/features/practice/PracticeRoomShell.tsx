@@ -13,6 +13,7 @@ import { CpuLevelSelector } from "../room/CpuLevelSelector";
 import { ReplayCard } from "../room/ReplayCard";
 import { RoomInfoCard } from "../room/RoomInfo";
 import { RoomLayout } from "../room/RoomLayout";
+import { RoomBoardStatusProvider } from "../room/RoomBoardGroup";
 import { RoomStatusView } from "../room/RoomStatusView";
 import { playerName } from "../room/roomCommonPresentation";
 import { useRoomMobile } from "../room/useRoomDesktop";
@@ -46,6 +47,7 @@ export function PracticeRoomShell({
   registered,
   inCheck,
   turnActions,
+  tutorial,
 }: {
   room: Room;
   session: Session;
@@ -55,6 +57,7 @@ export function PracticeRoomShell({
   registered: boolean;
   inCheck?: boolean;
   turnActions?: ReactNode;
+  tutorial?: { board: ReactNode; panel: ReactNode };
 }) {
   const game = room.settings.game;
   const { lobbyPath, hasModes } = gameCatalog[game];
@@ -79,7 +82,7 @@ export function PracticeRoomShell({
       playing && currentLocation.pathname !== nextLocation.pathname,
   );
   const requestedDialog = blocker.state === "blocked" ? "leave" : dialog;
-  const showResult = !requestedDialog && Boolean(result) && !resultDismissed;
+  const showResult = !tutorial && !requestedDialog && Boolean(result) && !resultDismissed;
 
   function closeDialog() {
     if (blocker.state === "blocked") blocker.reset();
@@ -203,11 +206,19 @@ export function PracticeRoomShell({
         desktop={desktop}
         tab={tab}
         onTabChange={setTab}
-        board={board}
+        board={
+          tutorial && !desktop ? (
+            <RoomBoardStatusProvider status={tutorial.panel}>
+              {tutorial.board}
+            </RoomBoardStatusProvider>
+          ) : (
+            (tutorial?.board ?? board)
+          )
+        }
         statusBelowBoard
-        status={status}
-        boardOverlay={<PracticeBoardNotice session={session} />}
-        myTurn={canPlay}
+        status={tutorial ? (desktop ? tutorial.panel : null) : status}
+        boardOverlay={tutorial ? undefined : <PracticeBoardNotice session={session} />}
+        myTurn={!tutorial && canPlay}
         showChatTab={false}
         chat={
           <AppCard density="compact" className="flex h-full flex-col">
@@ -245,7 +256,7 @@ export function PracticeRoomShell({
             </AppButton>
           </RoomInfoCard>
         }
-        replay={desktop ? replayCard : null}
+        replay={desktop && !tutorial ? replayCard : null}
       />
       {requestedDialog && (
         <AppDialog
