@@ -51,6 +51,15 @@ export async function readDailyPuzzles(
   return { number: first.number, date: first.date, puzzles };
 }
 
+export async function readDailyShogiPuzzle(db: D1Database, today: string, number: number) {
+  return db
+    .prepare(
+      "SELECT date, puzzle_json FROM daily_puzzles WHERE number=? AND game='shogi' AND date<=?",
+    )
+    .bind(number, today)
+    .first<{ date: string; puzzle_json: string }>();
+}
+
 export function dailyPuzzleExists(db: D1Database, today: string, number: number, game: GameId) {
   return db
     .prepare("SELECT 1 FROM daily_puzzles WHERE number=? AND game=? AND date<=?")

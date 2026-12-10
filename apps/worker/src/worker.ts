@@ -152,7 +152,7 @@ const worker = {
           new URL(gameCatalog[defaultGameId].lobbyPath, request.url).toString(),
           302,
         );
-      return servePublicAssets(request, env.ASSETS, assetPath, env);
+      return servePublicAssets(request, env.ASSETS, assetPath, env, context);
     }
     return app.fetch(request, env, context);
   },

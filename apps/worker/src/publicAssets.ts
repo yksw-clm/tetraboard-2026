@@ -17,6 +17,8 @@ import { twitterClientCredentials } from "./adapters/account/twitterOAuth";
 import { fetchLoginHtmlAsset, withLoginProviderMeta } from "./loginProviderHtml";
 import { serveTournamentHtml, serveTournamentSitemap } from "./tournamentPages";
 import { serveBoardHtml, serveBoardSitemap } from "./boardPages";
+import { serveDailyHtml } from "./dailyPuzzleOgp/html";
+import { serveDailyImage } from "./dailyPuzzleOgp/serve";
 
 const boardTimelinePath = /^\/(?:games\/([^/]+)\/)?posts\/?$/;
 const boardDetailPath = /^\/posts\/([^/]+)\/?$/;
@@ -89,6 +91,16 @@ async function serveSpaAsset(
   showX = false,
 ) {
   if (env) {
+    const daily = /^\/daily(?:\/([1-9]\d*))?\/?$/.exec(path);
+    if (daily && env.DAILY_PUZZLE_ENABLED === "true") {
+      const response = await serveDailyHtml(
+        request,
+        assets,
+        env,
+        daily[1] ? Number(daily[1]) : undefined,
+      );
+      if (response) return response;
+    }
     const tournament = tournamentDetailPath.exec(path);
     if (tournament || path.replace(/\/$/, "") === "/tournaments")
       return serveTournamentHtml(
@@ -136,11 +148,54 @@ function serveBoardDetailAsset(request: Request, url: URL, assets: Fetcher, env?
   return serveBoardHtml(request, assets, env, number);
 }
 
+async function dailyImageResponse(
+  request: Request,
+  url: URL,
+  path: string,
+  assets: Fetcher,
+  env?: Env,
+  context?: ExecutionContext,
+): Promise<Response | null> {
+  const dailyImage = /^\/daily\/([^/]+)\/og\.png$/.exec(path);
+  if (dailyImage) {
+    const raw = dailyImage[1]!;
+    const response =
+      env && /^[1-9]\d*$/.test(raw)
+        ? await serveDailyImage(request, assets, env, Number(raw), context)
+        : null;
+    return response ?? serveNotFoundAsset(request, url, assets);
+  }
+  return null;
+}
+
+async function publicPageResponse(
+  request: Request,
+  url: URL,
+  path: string,
+  assets: Fetcher,
+  showX: boolean,
+): Promise<Response | null> {
+  const publicPagePath = publicPagePaths.find(
+    (page) => path === page || path === `${page}/` || path === `${page}/index.html`,
+  );
+  if (publicPagePath) {
+    if (url.pathname !== publicPagePath) {
+      url.pathname = publicPagePath;
+      return Response.redirect(url.toString(), 308);
+    }
+    url.pathname = `${publicPagePath}/index.html`;
+    const response = await fetchLoginHtmlAsset(new Request(url, request), assets, showX);
+    return response.status < 400 ? response : withoutIndexing(response);
+  }
+  return null;
+}
+
 export async function servePublicAssets(
   request: Request,
   assets: Fetcher,
   path: string,
   env?: Env,
+  context?: ExecutionContext,
 ): Promise<Response> {
   const url = new URL(request.url);
   const showX = Boolean(env && twitterClientCredentials(env));
@@ -149,9 +204,13 @@ export async function servePublicAssets(
   const boardTimeline = boardTimelinePath.exec(path);
   const boardDetail = boardDetailPath.exec(path);
   const boardSitemap = path === "/sitemap-posts.xml";
-  const boardRequest = Boolean(boardTimeline || boardDetail || boardSitemap);
-  const rejection = rejectAssetRequest(request, boardRequest);
+  const rejection = rejectAssetRequest(
+    request,
+    Boolean(boardTimeline || boardDetail || boardSitemap),
+  );
   if (rejection) return rejection;
+  const dailyImage = await dailyImageResponse(request, url, path, assets, env, context);
+  if (dailyImage) return dailyImage;
   if (boardTimeline)
     return !boardTimeline[1] || isGameId(boardTimeline[1])
       ? html(await serveBoardHtml(request, assets, env))
@@ -166,18 +225,8 @@ export async function servePublicAssets(
     url.pathname = "/index.html";
     return html(await fetchLoginHtmlAsset(new Request(url, request), assets, showX));
   }
-  const publicPagePath = publicPagePaths.find(
-    (page) => path === page || path === `${page}/` || path === `${page}/index.html`,
-  );
-  if (publicPagePath) {
-    if (url.pathname !== publicPagePath) {
-      url.pathname = publicPagePath;
-      return Response.redirect(url.toString(), 308);
-    }
-    url.pathname = `${publicPagePath}/index.html`;
-    const response = await fetchLoginHtmlAsset(new Request(url, request), assets, showX);
-    return html(response.status < 400 ? response : withoutIndexing(response));
-  }
+  const publicPage = await publicPageResponse(request, url, path, assets, showX);
+  if (publicPage) return publicPage.status === 308 ? publicPage : html(publicPage);
   if (isSpaPath(path)) return html(await serveSpaAsset(request, assets, path, env, showX));
   if (
     path.startsWith("/assets/") ||
