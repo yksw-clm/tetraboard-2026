@@ -67,7 +67,7 @@ Worker（`apps/worker/src/worker.ts`）が受ける HTTP の入口をすべて�
 
 - 1〜3 行目は D1 の `rateLimit` 表を使います。1 日より古い行は毎時の処理で消します（`apps/worker/src/scheduledMaintenance.ts:120`）。
 - **区分**: Tetra 共通候補（運営）
-- **引き継ぎの注意**: Cloudflare の WAF やレート制限ルールの設定はリポジトリにありません（未確認）。
+- **引き継ぎの注意**: Cloudflare のレート制限ルール（ルームの作成・入室・WebSocket を IP ごとに抑える）は、[デプロイの手順書の「Cloudflare のレート制限ルール」](../runbooks/deploy.md#cloudflare-のレート制限ルール)にあります。
 
 ### 本文サイズの上限
 
