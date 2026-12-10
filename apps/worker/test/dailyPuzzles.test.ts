@@ -25,6 +25,7 @@ const today = "2026-12-10";
 const tomorrow = "2026-12-11";
 const now = Date.parse("2026-12-10T14:59:00Z");
 const midnight = Date.parse("2026-12-10T15:00:00Z");
+const unscheduledGames = ["four-reversi", "four-gomoku"] as const;
 const puzzleByGame = {
   "four-reversi": fourReversiPuzzle,
   "four-shogi": fourShogiPuzzle,
@@ -65,9 +66,13 @@ function allGames(number: number, date: string): DailyPuzzleImportInput["results
   }));
 }
 
-async function seedRound(number: number, date: string) {
+async function seedRound(
+  number: number,
+  date: string,
+  games: readonly (typeof gameIds)[number][] = dailyPuzzleGameIds,
+) {
   await db.batch(
-    [...dailyPuzzleGameIds]
+    [...games]
       .reverse()
       .map((game) =>
         db
@@ -93,9 +98,9 @@ beforeEach(async () => {
   ]);
 });
 
-test("日本時間の23:59と0:00で今日の回が切り替わり、問題はゲーム順で返る", async () => {
+test("日本時間の23:59と0:00で今日の回が切り替わり、配信中の4問だけが配信順で返る", async () => {
   const clock = fixTestTime(now);
-  await seedRound(1, today);
+  await seedRound(1, today, gameIds);
   await seedRound(2, tomorrow);
   for (const [time, number, date] of [
     [now, 1, today],
@@ -108,10 +113,24 @@ test("日本時間の23:59と0:00で今日の回が切り替わり、問題は�
     expect(dailyPuzzleResponseSchema.parse(await response.json())).toEqual({
       number,
       date,
-      puzzles: gameIds.map((game) => ({ game, puzzle: puzzleByGame[game] })),
+      puzzles: (["shogi", "four-shogi", "reversi", "gomoku"] as const).map((game) => ({
+        game,
+        puzzle: puzzleByGame[game],
+      })),
       record: null,
     });
   }
+});
+
+test("対象外の行があっても配信中の問題が欠けた回は404", async () => {
+  fixTestTime(now);
+  await seedRound(
+    1,
+    today,
+    gameIds.filter((game) => game !== "shogi"),
+  );
+  expect((await request("/daily-puzzles/today")).status).toBe(404);
+  expect((await request("/daily-puzzles/1")).status).toBe(404);
 });
 
 test("今日以前の回だけを回数で取得でき、未来・不正・欠番は404", async () => {
@@ -256,7 +275,7 @@ test("引き継ぎは時刻と配信日を確かめ、保存済みと入力内�
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   expect(await response.json()).toEqual({
     record: {
-      results: [{ game: "reversi", result: "cleared" }, gaveUp],
+      results: [gaveUp, { game: "reversi", result: "cleared" }],
       streak: 0,
       longestStreak: 0,
       clearedCount: 2,
@@ -273,6 +292,32 @@ test("引き継ぎは時刻と配信日を確かめ、保存済みと入力内�
       on_day: 1,
     },
     { number: 2, ...gaveUp, finished_at_ms: now, on_day: 1 },
+  ]);
+});
+
+test("配信対象外の結果は問題の行があっても個別送信では404になり、引き継ぎでも保存されない", async () => {
+  const account = await accountFixture();
+  fixTestTime(now);
+  await seedRound(1, today, gameIds);
+  for (const game of unscheduledGames) {
+    const response = await request(
+      "/daily-puzzles/1/results",
+      post({ ...cleared, game }, account.headers),
+    );
+    expect(response.status).toBe(404);
+  }
+  const response = await request(
+    "/daily-puzzles/results/import",
+    post(
+      {
+        results: [...unscheduledGames.map((game) => submission(1, now, game)), submission(1, now)],
+      },
+      account.headers,
+    ),
+  );
+  expect(response.status).toBe(200);
+  expect(await savedResults(account.id)).toEqual([
+    { number: 1, ...cleared, finished_at_ms: now, on_day: 1 },
   ]);
 });
 
@@ -296,11 +341,26 @@ test("引き継ぎは600件まで受け付ける", async () => {
   expect(await savedResults(account.id)).toHaveLength(1);
 });
 
-test("連続日数は日付が連続する6問の当日完了だけを数える", async () => {
+test("連続日数と最長は配信中の4問を当日完了した回だけを数える", async () => {
   const account = await accountFixture();
   const clock = fixTestTime(now);
   const dates = ["2026-12-07", "2026-12-08", "2026-12-09", today, tomorrow];
-  for (const [index, date] of dates.entries()) await seedRound(index + 1, date);
+  for (const [index, date] of dates.entries()) await seedRound(index + 1, date, gameIds);
+  await db.batch(
+    (
+      [
+        [2, "four-reversi"],
+        [3, "four-reversi"],
+        [3, "four-gomoku"],
+        [4, "four-reversi"],
+        [4, "four-gomoku"],
+      ] as const
+    ).map(([number, game]) =>
+      db
+        .prepare("INSERT INTO daily_puzzle_results VALUES (?, ?, ?, 'cleared', ?, 1)")
+        .bind(account.id, number, game, dailyPuzzleDayStartMs(dates[number - 1]!)),
+    ),
+  );
   const importResults = async (results: DailyPuzzleImportInput["results"]) => {
     const response = await request(
       "/daily-puzzles/results/import",
@@ -315,11 +375,22 @@ test("連続日数は日付が連続する6問の当日完了だけを数える"
     ...allGames(3, dates[2]!),
   ]);
   expect(imported).toEqual({
-    record: { results: [], streak: 1, longestStreak: 1, clearedCount: 0, finishedCount: 17 },
+    record: { results: [], streak: 1, longestStreak: 1, clearedCount: 0, finishedCount: 11 },
   });
   const late = { ...allGames(2, dates[1]!)[0]!, finishedAtMs: now };
-  expect(await importResults([late, ...allGames(4, today)])).toMatchObject({
-    record: { streak: 2, longestStreak: 2, clearedCount: 0, finishedCount: 24 },
+  expect(await importResults([late, submission(4, now), ...allGames(4, today).slice(1)])).toEqual({
+    record: {
+      results: [
+        cleared,
+        ...allGames(4, today)
+          .slice(1)
+          .map(({ game, result }) => ({ game, result })),
+      ],
+      streak: 2,
+      longestStreak: 2,
+      clearedCount: 1,
+      finishedCount: 16,
+    },
   });
   expect(await savedResults(account.id)).toContainEqual({
     number: 2,
@@ -334,14 +405,14 @@ test("連続日数は日付が連続する6問の当日完了だけを数える"
   await db.prepare("DELETE FROM daily_puzzles WHERE number=5").run();
   expect((await request("/daily-puzzles/today")).status).toBe(404);
   expect(await importResults([submission(4, now)])).toEqual({
-    record: { results: [], streak: 2, longestStreak: 2, clearedCount: 0, finishedCount: 24 },
+    record: { results: [], streak: 2, longestStreak: 2, clearedCount: 1, finishedCount: 16 },
   });
   expect(
     await (await request("/daily-puzzles/2", { headers: account.headers })).json(),
   ).toMatchObject({ record: { streak: 2 } });
   await db.prepare("DELETE FROM daily_puzzles WHERE number=4").run();
   expect(await importResults([submission(3, now)])).toEqual({
-    record: { results: [], streak: 0, longestStreak: 2, clearedCount: 0, finishedCount: 24 },
+    record: { results: [], streak: 0, longestStreak: 2, clearedCount: 1, finishedCount: 16 },
   });
 });
 

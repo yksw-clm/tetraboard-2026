@@ -18,6 +18,7 @@ import { accountNotDeletedSql } from "../../db/deletionGuard";
 type Round = Pick<DailyPuzzleResponse, "number" | "date">;
 type Puzzles = Pick<DailyPuzzleResponse, "number" | "date" | "puzzles">;
 type PuzzleRow = Round & { game: GameId; puzzle_json: string };
+const gamePlaceholders = dailyPuzzleGameIds.map(() => "?").join(", ");
 
 export async function readDailyPuzzles(
   db: D1Database,
@@ -27,13 +28,15 @@ export async function readDailyPuzzles(
   const query =
     number === undefined
       ? db
-          .prepare("SELECT number, date, game, puzzle_json FROM daily_puzzles WHERE date=?")
-          .bind(today)
+          .prepare(
+            `SELECT number, date, game, puzzle_json FROM daily_puzzles WHERE date=? AND game IN (${gamePlaceholders})`,
+          )
+          .bind(today, ...dailyPuzzleGameIds)
       : db
           .prepare(
-            "SELECT number, date, game, puzzle_json FROM daily_puzzles WHERE number=? AND date<=?",
+            `SELECT number, date, game, puzzle_json FROM daily_puzzles WHERE number=? AND date<=? AND game IN (${gamePlaceholders})`,
           )
-          .bind(number, today);
+          .bind(number, today, ...dailyPuzzleGameIds);
   const { results } = await query.all<PuzzleRow>();
   const first = results[0];
   if (!first) return null;
@@ -62,32 +65,38 @@ export async function readDailyPuzzleRecord(
   number?: number,
 ): Promise<DailyPuzzleRecord> {
   const todayNumber = await db
-    .prepare("SELECT number FROM daily_puzzles WHERE date=? LIMIT 1")
-    .bind(today)
+    .prepare(
+      `SELECT number FROM daily_puzzles WHERE date=? AND game IN (${gamePlaceholders}) LIMIT 1`,
+    )
+    .bind(today, ...dailyPuzzleGameIds)
     .first<number>("number");
   const yesterday = dailyPuzzleDate(dailyPuzzleDayStartMs(today) - 1);
   const yesterdayNumber =
     todayNumber === null
       ? await db
-          .prepare("SELECT number FROM daily_puzzles WHERE date=? LIMIT 1")
-          .bind(yesterday)
+          .prepare(
+            `SELECT number FROM daily_puzzles WHERE date=? AND game IN (${gamePlaceholders}) LIMIT 1`,
+          )
+          .bind(yesterday, ...dailyPuzzleGameIds)
           .first<number>("number")
       : null;
   const streakNumber = todayNumber ?? (yesterdayNumber === null ? null : yesterdayNumber + 1);
 
   const [resultRows, finishedRows, totals] = await db.batch([
     db
-      .prepare("SELECT game, result FROM daily_puzzle_results WHERE account_id=? AND number=?")
-      .bind(accountId, number ?? todayNumber),
+      .prepare(
+        `SELECT game, result FROM daily_puzzle_results WHERE account_id=? AND number=? AND game IN (${gamePlaceholders})`,
+      )
+      .bind(accountId, number ?? todayNumber, ...dailyPuzzleGameIds),
     db
       .prepare(`SELECT number FROM daily_puzzle_results
-          WHERE account_id=? AND on_day=1
+          WHERE account_id=? AND on_day=1 AND game IN (${gamePlaceholders})
           GROUP BY number HAVING COUNT(*)=?`)
-      .bind(accountId, dailyPuzzleGameIds.length),
+      .bind(accountId, ...dailyPuzzleGameIds, dailyPuzzleGameIds.length),
     db
       .prepare(`SELECT COUNT(*) AS finishedCount, COUNT(CASE WHEN result='cleared' THEN 1 END) AS clearedCount
-          FROM daily_puzzle_results WHERE account_id=?`)
-      .bind(accountId),
+          FROM daily_puzzle_results WHERE account_id=? AND game IN (${gamePlaceholders})`)
+      .bind(accountId, ...dailyPuzzleGameIds),
   ]);
   const results = resultRows.results as DailyPuzzleResultInput[];
   const finished = new Set(
@@ -117,6 +126,8 @@ export async function saveDailyPuzzleResults(
   nowMs: number,
   today: string,
 ) {
+  const scheduledResults = results.filter(({ game }) => dailyPuzzleGameIds.includes(game));
+  if (scheduledResults.length === 0) return;
   // 最大600件を1つのJSON引数にまとめ、入力順で最初の結果を保存します。
   await db.batch([
     db
@@ -137,7 +148,7 @@ export async function saveDailyPuzzleResults(
       WHERE finished_at_ms>=day_start_ms AND ${accountNotDeletedSql("?1")}
       ORDER BY key
     `)
-      .bind(accountId, JSON.stringify(results), today, nowMs),
+      .bind(accountId, JSON.stringify(scheduledResults), today, nowMs),
   ]);
 }
 

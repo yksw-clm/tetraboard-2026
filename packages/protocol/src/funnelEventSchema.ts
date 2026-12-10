@@ -129,7 +129,7 @@ export const funnelEventInputSchema = z.discriminatedUnion("name", [
   z.strictObject({
     name: z.literal("daily_puzzle_completed"),
     number: dailyPuzzleNumberSchema,
-    clearedCount: z.int().min(0).max(6),
+    clearedCount: z.int().nonnegative(),
   }),
   z.strictObject({
     name: z.literal("daily_puzzle_share_clicked"),

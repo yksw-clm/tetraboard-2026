@@ -28,14 +28,14 @@ const samples = {
 
 function makeSources(count = 15): StockSources {
   return Object.fromEntries(
-    dailyPuzzleGameIds.map((game) => [
+    Object.entries(samples).map(([game, puzzle]) => [
       game,
       {
         file: `${game}.json`,
         puzzles: Array.from({ length: count }, (_, index) => ({
-          ...samples[game],
+          ...puzzle,
           prompt: `問題 ${index + 1}`,
-          initialState: { ...samples[game].initialState, stockTestIndex: index },
+          initialState: { ...puzzle.initialState, stockTestIndex: index },
         })),
       },
     ]),
@@ -78,7 +78,7 @@ test("使用済みや同じファイル内の重複を飛ばし、未使用の�
   expect(days[0]!.puzzles.find(({ game }) => game === "shogi")?.json).toContain("問題 2");
 });
 
-test("不足するゲームを返し、全6ゲームがそろう日まで計画する", () => {
+test("不足するゲームを返し、配信中の4ゲームがそろう日まで計画する", () => {
   const sources = makeSources();
   sources.shogi = { file: "shogi.json", puzzles: [shogiPuzzle] };
   const { days, missingGames } = plan({ sources });
@@ -89,7 +89,7 @@ test("不足するゲームを返し、全6ゲームがそろう日まで計画�
 
 test("開発用の見本は日をまたいで再利用できる", () => {
   const sources = makeSources();
-  sources.shogi = { file: "samples", puzzles: [shogiPuzzle], sample: true };
+  sources.reversi = { file: "samples", puzzles: [reversiPuzzle], sample: true };
   const firstDay = plan({ sources, days: 1 }).days[0]!;
   const usedKeys = new Set(firstDay.puzzles.map(({ key }) => key));
   const { days, missingGames } = plan({
@@ -100,7 +100,10 @@ test("開発用の見本は日をまたいで再利用できる", () => {
   });
   expect(missingGames).toEqual([]);
   expect(days).toHaveLength(13);
-  expect(days.every(({ puzzles }) => puzzles[3]?.key === firstDay.puzzles[3]?.key)).toBe(true);
+  const sampleKey = firstDay.puzzles.find(({ game }) => game === "reversi")!.key;
+  expect(
+    days.every(({ puzzles }) => puzzles.find(({ game }) => game === "reversi")?.key === sampleKey),
+  ).toBe(true);
 });
 
 test("本番への見本投入は禁止する", () => {
@@ -138,7 +141,7 @@ test("既定では今日を含む14日分を計画する", () => {
   expect(days.at(-1)).toMatchObject({ number: 14, date: "2026-12-23" });
 });
 
-test("生成したSQLは1文で6問を書き込み、引用符を含む問題を保つ", () => {
+test("生成したSQLは1文で4問を書き込み、引用符を含む問題を保つ", () => {
   const db = new Database(":memory:");
   try {
     db.exec(`CREATE TABLE daily_puzzles (
@@ -152,7 +155,7 @@ test("生成したSQLは1文で6問を書き込み、引用符を含む問題を
     const statements = dailyPuzzleStockSql(days, 42);
     expect(statements).toHaveLength(1);
     db.exec(statements[0]!);
-    expect(db.query("SELECT COUNT(*) AS count FROM daily_puzzles").get()).toEqual({ count: 6 });
+    expect(db.query("SELECT COUNT(*) AS count FROM daily_puzzles").get()).toEqual({ count: 4 });
     expect(
       db.query("SELECT puzzle_json, created_at_ms FROM daily_puzzles WHERE game='shogi'").get(),
     ).toEqual({ puzzle_json: JSON.stringify(puzzle), created_at_ms: 42 });
@@ -188,13 +191,13 @@ test("問題文や解説とキー順だけが異なる問題は使用済みと�
   expect(result.days[0]!.puzzles.find(({ game }) => game === "shogi")?.json).toContain("問題 2");
 });
 
-test("複数日のSQLは日ごとに6行のINSERT文を返す", () => {
+test("複数日のSQLは日ごとに4行のINSERT文を返す", () => {
   const { days } = plan({ days: 2 });
   const statements = dailyPuzzleStockSql(days, 42);
   expect(statements).toHaveLength(2);
   for (const [index, statement] of statements.entries()) {
     expect(statement.match(/INSERT INTO/g)).toHaveLength(1);
-    expect(statement.match(/\n  \(/g)).toHaveLength(6);
+    expect(statement.match(/\n  \(/g)).toHaveLength(4);
     expect(statement).toContain(days[index]!.date);
   }
 });

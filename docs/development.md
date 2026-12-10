@@ -73,7 +73,7 @@ mise exec -- bun run --cwd apps/worker db:generate -- <名前>
 
 仕様は [デイリーパズル](specs/daily-puzzle.md) にあります。画面は `apps/web/src/features/dailyPuzzle/DailyPuzzlePage.tsx`、API は `apps/worker/src/routes/dailyPuzzleRoutes.ts`、D1 の読み書きは `apps/worker/src/adapters/dailyPuzzle/`、日付の換算と連続日数の数え方は画面と共通の `packages/daily-puzzle/src/schedule.ts` です。`DAILY_PUZZLE_ENABLED` が `"true"` でない環境では、API は 404 を返し、管理画面に残りの日数を出しません。
 
-問題は `packages/daily-puzzle/puzzles/<ゲーム>.json` から次のスクリプトで D1 に入れます。今日（日本時間）を含めて `--days` 日分（既定 14）がそろうまで、最後の日付の翌日から埋めます。入れる問題はすべて `validatePuzzle` に通し、1 問でも通らなければ何も入れません。使った問題は D1 に残る識別キーで覚え、使い回しません。6 ゲームのどれかの問題が足りなくなったら、6 問そろう日まで入れて、足りないゲームを表示します。
+問題は `packages/daily-puzzle/puzzles/<ゲーム>.json` から次のスクリプトで D1 に入れます。今日（日本時間）を含めて `--days` 日分（既定 14）がそろうまで、最後の日付の翌日から埋めます。入れる問題はすべて `validatePuzzle` に通し、1 問でも通らなければ何も入れません。使った問題は D1 に残る識別キーで覚え、使い回しません。補充するゲームと並びは `schedule.ts` の `dailyPuzzleGameIds` で決めます。配信中の 4 ゲームのどれかの問題が足りなくなったら、4 問そろう日まで入れて、足りないゲームを表示します。
 
 ```sh
 mise exec -- bun run --cwd apps/worker daily-puzzle:stock -- --env development --dev-samples --dry-run
@@ -81,7 +81,7 @@ mise exec -- bun run --cwd apps/worker daily-puzzle:stock -- --env development -
 
 - `--env` は `local`、`development`、`production` です。`--dry-run` は入れる日と SQL を出すだけです。
 - 表が空のときだけ `--start-date YYYY-MM-DD` が必要で、その日が #1 になります。
-- `--dev-samples` は、問題ファイルのないゲームに `@tetraboard/daily-puzzle/samples` の見本を毎日使います。`production` とは一緒に使えません。将棋・四人将棋・リバーシは生成済みの問題ファイルを使います。
+- `--dev-samples` は、問題ファイルのないゲームに `@tetraboard/daily-puzzle/samples` の見本を毎日使います。`production` とは一緒に使えません。配信中の将棋・四人将棋・リバーシ・五目並べは、どれも生成済みの問題ファイルを使います。
 - 最後の日付が昨日以前のとき（配信が止まっていたとき）は、抜けた過去の日付も最後の日付の翌日から順に埋め、回数と日付を 1 対 1 に保ちます（2026-12-10 に開発者が決定）。抜けた日の回はその日のうちに解いた人がいないので、連続日数はそこで切れます。
 - 残りの日数は、管理画面の KPI の上か、D1 で `SELECT COUNT(DISTINCT date), MAX(date) FROM daily_puzzles WHERE date > date('now', '+9 hours')` で確かめます。
 

@@ -14,7 +14,12 @@ import { useAccount } from "../account/useAccount";
 import { DailyPuzzleSummary } from "./DailyPuzzleSummary";
 import { DailyPuzzleResultIcon } from "./DailyPuzzleResultIcon";
 import { fetchDailyPuzzle, type DailyPuzzleRound } from "./dailyPuzzleApi";
-import { dailyPuzzleResultLabels, dailyPuzzleTabs, puzzleDateLabel } from "./dailyPuzzleRecord";
+import {
+  dailyPuzzleGridColumns,
+  dailyPuzzleResultLabels,
+  dailyPuzzleTabs,
+  puzzleDateLabel,
+} from "./dailyPuzzleRecord";
 import { useDailyPuzzleRecord } from "./useDailyPuzzleRecord";
 
 const Panel = lazy(async () => ({
@@ -238,7 +243,8 @@ function PuzzleRound({
             </time>
           </h1>
           <div
-            className="grid shrink-0 grid-cols-3 gap-1 min-[680px]:grid-cols-6"
+            className="grid shrink-0 gap-1"
+            style={{ gridTemplateColumns: dailyPuzzleGridColumns }}
             role="group"
             aria-label="ゲーム"
           >

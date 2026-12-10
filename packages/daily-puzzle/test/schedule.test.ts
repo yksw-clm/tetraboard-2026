@@ -4,7 +4,12 @@ import {
   countLongestDailyPuzzleStreak,
   dailyPuzzleDate,
   dailyPuzzleDayStartMs,
+  dailyPuzzleGameIds,
 } from "../src";
+
+test("配信するゲームは将棋、四人将棋、リバーシ、五目並べの順", () => {
+  expect(dailyPuzzleGameIds).toEqual(["shogi", "four-shogi", "reversi", "gomoku"]);
+});
 
 test("日本時間の0時で日付が変わる", () => {
   const midnight = Date.parse("2026-12-10T15:00:00.000Z");

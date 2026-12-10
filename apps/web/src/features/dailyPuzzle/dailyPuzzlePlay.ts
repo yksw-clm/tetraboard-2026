@@ -1,5 +1,6 @@
 import {
   checkPuzzleMove,
+  dailyPuzzleGameIds,
   dailyPuzzleRules,
   startPuzzle,
   validatePuzzle,
@@ -21,10 +22,12 @@ export type DailyPuzzleBoardProps<Game extends DailyPuzzleGameId> = {
 export function validateDailyPuzzleRound({
   puzzles,
 }: DailyPuzzleResponse): Map<DailyPuzzleGameId, DailyPuzzle> {
+  if (puzzles.length !== dailyPuzzleGameIds.length) throw new Error("Invalid daily puzzle");
   const byGame = new Map<DailyPuzzleGameId, DailyPuzzle>();
   for (const { game, puzzle } of puzzles) {
     const data = puzzle as DailyPuzzle | null;
     if (
+      !dailyPuzzleGameIds.includes(game) ||
       data?.game !== game ||
       byGame.has(game) ||
       typeof data.prompt !== "string" ||

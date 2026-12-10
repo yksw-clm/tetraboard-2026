@@ -12,14 +12,18 @@ import type { DailyPuzzleRound } from "./dailyPuzzleApi";
 
 export const dailyPuzzleStorageKey = "tetraboard:daily-puzzle:v1";
 
-export const dailyPuzzleTabs = [
-  ["shogi", "将棋"],
-  ["four-shogi", "四将"],
-  ["reversi", "リバ"],
-  ["four-reversi", "四リ"],
-  ["gomoku", "五目"],
-  ["four-gomoku", "四五"],
-] as const satisfies readonly (readonly [DailyPuzzleGameId, string])[];
+const dailyPuzzleShortNames: Record<DailyPuzzleGameId, string> = {
+  shogi: "将棋",
+  "four-shogi": "四将",
+  reversi: "リバ",
+  "four-reversi": "四リ",
+  gomoku: "五目",
+  "four-gomoku": "四五",
+};
+export const dailyPuzzleTabs = dailyPuzzleGameIds.map(
+  (game) => [game, dailyPuzzleShortNames[game]] as const,
+);
+export const dailyPuzzleGridColumns = `repeat(${dailyPuzzleTabs.length}, minmax(0, 1fr))`;
 
 export const dailyPuzzleResultMarks = { cleared: "🟩", gave_up: "⬛" };
 export const dailyPuzzleResultLabels = { cleared: "クリア", gave_up: "降参" };
@@ -78,9 +82,8 @@ export function readLocalProgress(): LocalProgress {
 function parseGameResults(value: unknown): GameResults {
   const results: GameResults = {};
   if (!isObject(value)) return results;
-  for (const game of dailyPuzzleGameIds) {
-    const entry = value[game];
-    if (!isObject(entry)) continue;
+  for (const [game, entry] of Object.entries(value)) {
+    if (!isGameId(game) || !isObject(entry)) continue;
     const { result, finishedAtMs, sent, sentTo, claimedBy } = entry;
     if (
       (result === "cleared" || result === "gave_up") &&
@@ -113,10 +116,13 @@ export function writeLocalProgress(progress: LocalProgress) {
 }
 
 export function roundResults(day: RoundProgress, account: string | null, includeSent: boolean) {
-  if (account === null) return day.results;
   const results: GameResults = {};
   for (const game of dailyPuzzleGameIds) {
     const device = day.results[game];
+    if (account === null) {
+      if (device) results[game] = device;
+      continue;
+    }
     const owned = day.accountResults?.[account]?.[game];
     const eligible = (entry: LocalResult | undefined) =>
       entry &&
