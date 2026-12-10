@@ -2,6 +2,7 @@ export { checkPuzzleMove, startPuzzle, validatePuzzle } from "./check";
 export { dailyPuzzleRules, type DailyPuzzleGameRules } from "./games";
 export {
   countDailyPuzzleStreak,
+  countLongestDailyPuzzleStreak,
   dailyPuzzleDate,
   dailyPuzzleDayStartMs,
   dailyPuzzleGameIds,

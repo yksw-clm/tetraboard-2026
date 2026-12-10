@@ -772,7 +772,7 @@ export function AccountLayout() {
               className={
                 isGameViewPath(location.pathname)
                   ? "contents"
-                  : "[@media(max-width:767px)]:pb-[calc(64px+env(safe-area-inset-bottom))]"
+                  : "pb-[var(--app-mobile-nav-space,0px)] [@media(max-width:767px)]:[--app-mobile-nav-space:calc(64px+env(safe-area-inset-bottom))]"
               }
             >
               {location.pathname === "/account" && params.has("linkResult") ? (

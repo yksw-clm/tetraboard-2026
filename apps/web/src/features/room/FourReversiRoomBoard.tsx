@@ -15,6 +15,7 @@ type Props = {
   presence?: Pick<RoomPresence, "hostPlayerId" | "connectedPlayerIds">;
   clockTimeMs?: number;
   showPlayerProfiles?: boolean;
+  showPlayerCards?: boolean;
   showReadyBadge?: boolean;
   motion?: BoardMotionContext | null;
   game: FourReversiState;
@@ -31,6 +32,7 @@ export function FourReversiRoomBoard({
   presence,
   clockTimeMs,
   showPlayerProfiles = false,
+  showPlayerCards = true,
   showReadyBadge = true,
   motion,
   game,
@@ -40,21 +42,22 @@ export function FourReversiRoomBoard({
 }: Props) {
   const hasPassNotice = room.status === "playing" && room.game.consecutivePasses.length > 0;
   return (
-    <RoomBoardLayout hasNotice={hasPassNotice}>
-      {fourReversiRoomSeats(room, selfPlayerId).map((player, index) => (
-        <PlayerCard
-          key={player?.id ?? seatPositions[index]}
-          position={seatPositions[rotatedSeatIndex(index, viewerRotation)]}
-          player={player}
-          room={room}
-          self={!!player && player.id === selfPlayerId}
-          host={!!player && player.id === presence?.hostPlayerId}
-          connected={presence && !!player && presence.connectedPlayerIds.includes(player.id)}
-          now={clockTimeMs}
-          showPlayerProfile={showPlayerProfiles}
-          showReadyBadge={showReadyBadge}
-        />
-      ))}
+    <RoomBoardLayout showPlayerCards={showPlayerCards} hasNotice={hasPassNotice}>
+      {showPlayerCards &&
+        fourReversiRoomSeats(room, selfPlayerId).map((player, index) => (
+          <PlayerCard
+            key={player?.id ?? seatPositions[index]}
+            position={seatPositions[rotatedSeatIndex(index, viewerRotation)]}
+            player={player}
+            room={room}
+            self={!!player && player.id === selfPlayerId}
+            host={!!player && player.id === presence?.hostPlayerId}
+            connected={presence && !!player && presence.connectedPlayerIds.includes(player.id)}
+            now={clockTimeMs}
+            showPlayerProfile={showPlayerProfiles}
+            showReadyBadge={showReadyBadge}
+          />
+        ))}
       <FourReversiBoard
         motion={motion}
         rotation={viewerRotation}

@@ -26,6 +26,7 @@ type Props = Pick<
   presence?: Pick<RoomPresence, "hostPlayerId" | "connectedPlayerIds">;
   clockTimeMs?: number;
   showPlayerProfiles?: boolean;
+  showPlayerCards?: boolean;
   showReadyBadge?: boolean;
 };
 
@@ -37,6 +38,7 @@ export function FourShogiRoomBoard({
   presence,
   clockTimeMs,
   showPlayerProfiles = false,
+  showPlayerCards = true,
   showReadyBadge = true,
   game,
   canPlay,
@@ -70,6 +72,7 @@ export function FourShogiRoomBoard({
   return (
     <FourShogiBoardLayout
       {...boardProps}
+      compact={!showPlayerCards}
       game={frame?.game ?? game}
       eliminatedHands={frame ? frame.eliminatedHands : eliminatedHands}
       pendingAction={frame ? undefined : pendingAction}
@@ -79,12 +82,16 @@ export function FourShogiRoomBoard({
       promotionContext={frame ? undefined : promotionContext}
       legalActions={room.legalActions}
       threePlayerAttackForbiddenActions={room.threePlayerAttackForbiddenActions}
-      playerCards={{
-        south: playerCard("south"),
-        west: playerCard("west"),
-        north: playerCard("north"),
-        east: playerCard("east"),
-      }}
+      playerCards={
+        showPlayerCards
+          ? {
+              south: playerCard("south"),
+              west: playerCard("west"),
+              north: playerCard("north"),
+              east: playerCard("east"),
+            }
+          : {}
+      }
       checkState={frame?.checkState ?? room.checkState}
     />
   );

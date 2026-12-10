@@ -71,7 +71,7 @@ mise exec -- bun run --cwd apps/worker db:generate -- <名前>
 
 ## デイリーパズルの配信と補充
 
-仕様は [デイリーパズル](specs/daily-puzzle.md) にあります。API は `apps/worker/src/routes/dailyPuzzleRoutes.ts`、D1 の読み書きは `apps/worker/src/adapters/dailyPuzzle/`、日付の換算と連続日数の数え方は画面と共通の `packages/daily-puzzle/src/schedule.ts` です。`DAILY_PUZZLE_ENABLED` が `"true"` でない環境では、API は 404 を返し、管理画面に残りの日数を出しません。
+仕様は [デイリーパズル](specs/daily-puzzle.md) にあります。画面は `apps/web/src/features/dailyPuzzle/DailyPuzzlePage.tsx`、API は `apps/worker/src/routes/dailyPuzzleRoutes.ts`、D1 の読み書きは `apps/worker/src/adapters/dailyPuzzle/`、日付の換算と連続日数の数え方は画面と共通の `packages/daily-puzzle/src/schedule.ts` です。`DAILY_PUZZLE_ENABLED` が `"true"` でない環境では、API は 404 を返し、管理画面に残りの日数を出しません。
 
 問題は `packages/daily-puzzle/puzzles/<ゲーム>.json` から次のスクリプトで D1 に入れます。今日（日本時間）を含めて `--days` 日分（既定 14）がそろうまで、最後の日付の翌日から埋めます。入れる問題はすべて `validatePuzzle` に通し、1 問でも通らなければ何も入れません。使った問題は D1 に残る識別キーで覚え、使い回しません。6 ゲームのどれかの問題が足りなくなったら、6 問そろう日まで入れて、足りないゲームを表示します。
 

@@ -16,6 +16,7 @@ type Props = {
   presence?: Pick<RoomPresence, "hostPlayerId" | "connectedPlayerIds">;
   clockTimeMs?: number;
   showPlayerProfiles?: boolean;
+  showPlayerCards?: boolean;
   showReadyBadge?: boolean;
   motion?: BoardMotionContext | null;
   game: FourGomokuState;
@@ -31,6 +32,7 @@ export function FourGomokuRoomBoard({
   presence,
   clockTimeMs,
   showPlayerProfiles = false,
+  showPlayerCards = true,
   showReadyBadge = true,
   motion,
   game,
@@ -38,21 +40,22 @@ export function FourGomokuRoomBoard({
   onPlaceStone,
 }: Props) {
   return (
-    <RoomBoardLayout hasNotice={false}>
-      {fourGomokuRoomSeats(room, selfPlayerId).map((p, i) => (
-        <FourGomokuPlayerCard
-          key={p?.id ?? i}
-          player={p}
-          position={seatPositions[rotatedSeatIndex(i, viewerRotation)]}
-          self={!!p && p.id === selfPlayerId}
-          host={!!p && p.id === presence?.hostPlayerId}
-          connected={p && presence ? presence.connectedPlayerIds.includes(p.id) : undefined}
-          room={room}
-          now={clockTimeMs}
-          showPlayerProfile={showPlayerProfiles}
-          showReadyBadge={showReadyBadge}
-        />
-      ))}
+    <RoomBoardLayout showPlayerCards={showPlayerCards} hasNotice={false}>
+      {showPlayerCards &&
+        fourGomokuRoomSeats(room, selfPlayerId).map((p, i) => (
+          <FourGomokuPlayerCard
+            key={p?.id ?? i}
+            player={p}
+            position={seatPositions[rotatedSeatIndex(i, viewerRotation)]}
+            self={!!p && p.id === selfPlayerId}
+            host={!!p && p.id === presence?.hostPlayerId}
+            connected={p && presence ? presence.connectedPlayerIds.includes(p.id) : undefined}
+            room={room}
+            now={clockTimeMs}
+            showPlayerProfile={showPlayerProfiles}
+            showReadyBadge={showReadyBadge}
+          />
+        ))}
       <GomokuBoard
         motion={motion}
         label="四人五目並べの盤面"

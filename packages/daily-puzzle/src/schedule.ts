@@ -33,3 +33,15 @@ export function countDailyPuzzleStreak(finishedNumbers: ReadonlySet<number>, tod
   for (; number >= 1 && finishedNumbers.has(number); number--) streak++;
   return streak;
 }
+
+export function countLongestDailyPuzzleStreak(finishedNumbers: ReadonlySet<number>) {
+  let longest = 0;
+  let streak = 0;
+  let previous = 0;
+  for (const number of [...finishedNumbers].sort((left, right) => left - right)) {
+    streak = number === previous + 1 ? streak + 1 : 1;
+    longest = Math.max(longest, streak);
+    previous = number;
+  }
+  return longest;
+}

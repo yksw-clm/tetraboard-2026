@@ -1,5 +1,6 @@
 import {
   countDailyPuzzleStreak,
+  countLongestDailyPuzzleStreak,
   dailyPuzzleDate,
   dailyPuzzleDayStartMs,
   dailyPuzzleGameIds,
@@ -74,28 +75,38 @@ export async function readDailyPuzzleRecord(
       : null;
   const streakNumber = todayNumber ?? (yesterdayNumber === null ? null : yesterdayNumber + 1);
 
-  const [resultRows, finishedRows] = await db.batch([
+  const [resultRows, finishedRows, totals] = await db.batch([
     db
       .prepare("SELECT game, result FROM daily_puzzle_results WHERE account_id=? AND number=?")
       .bind(accountId, number ?? todayNumber),
     db
       .prepare(`SELECT number FROM daily_puzzle_results
-          WHERE account_id=? AND number<=? AND on_day=1
+          WHERE account_id=? AND on_day=1
           GROUP BY number HAVING COUNT(*)=?`)
-      .bind(accountId, streakNumber, dailyPuzzleGameIds.length),
+      .bind(accountId, dailyPuzzleGameIds.length),
+    db
+      .prepare(`SELECT COUNT(*) AS finishedCount, COUNT(CASE WHEN result='cleared' THEN 1 END) AS clearedCount
+          FROM daily_puzzle_results WHERE account_id=?`)
+      .bind(accountId),
   ]);
   const results = resultRows.results as DailyPuzzleResultInput[];
-  const finished = finishedRows.results as { number: number }[];
+  const finished = new Set(
+    (finishedRows.results as { number: number }[]).map(({ number }) => number),
+  );
+  const { clearedCount, finishedCount } = totals.results[0] as Pick<
+    DailyPuzzleRecord,
+    "clearedCount" | "finishedCount"
+  >;
   const byGame = new Map(results.map((row) => [row.game, row]));
   return {
     results: dailyPuzzleGameIds.flatMap((game) => {
       const row = byGame.get(game);
       return row ? [row] : [];
     }),
-    streak:
-      streakNumber === null
-        ? 0
-        : countDailyPuzzleStreak(new Set(finished.map((row) => row.number)), streakNumber),
+    streak: streakNumber === null ? 0 : countDailyPuzzleStreak(finished, streakNumber),
+    longestStreak: countLongestDailyPuzzleStreak(finished),
+    clearedCount,
+    finishedCount,
   };
 }
 

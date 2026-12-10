@@ -98,6 +98,11 @@ export const router = createBrowserRouter([
     ),
     children: [
       {
+        path: "/daily/:number?",
+        lazy: () => import("../features/dailyPuzzle/DailyPuzzlePage"),
+        hydrateFallbackElement: <AppPageLoading message="デイリーパズルを読み込んでいます…" />,
+      },
+      {
         path: practiceRoutePath,
         caseSensitive: true,
         lazy: () => import("../features/practice/PracticePage"),
