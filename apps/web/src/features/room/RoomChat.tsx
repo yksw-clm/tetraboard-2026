@@ -41,14 +41,13 @@ export function RoomChat({
     (message) => message.kind === "system" && message.event === "left",
   )?.id;
   const count = countCharacters(chat.input);
-  const canSend =
+  const canSendMessage =
     authenticated &&
     connection === "接続済み" &&
     !chat.pending &&
     session.interactionReady !== false &&
-    !session.pendingStamp &&
-    count > 0 &&
-    count <= chatCharacterLimit;
+    !session.pendingStamp;
+  const canSend = canSendMessage && count > 0 && count <= chatCharacterLimit;
   const composing = useRef(false);
 
   const capturePosition = useCallback(() => {
@@ -247,48 +246,61 @@ export function RoomChat({
         </p>
       )}
       {membership ? (
-        <form
-          className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-end"
-          onSubmit={chat.handleSubmit}
-        >
-          <AppTextField
-            className="min-w-0 gap-0 [&_input]:min-h-[38px] [&_input]:h-[38px] [&_input]:py-2 [&_input]:px-[10px] [&_input]:text-[13px] [@media(max-width:767px)]:[&_input]:text-base"
-            value={chat.input}
-            onChange={chat.setInput}
-            isInvalid={count > chatCharacterLimit}
+        <>
+          <div className="flex gap-1">
+            <AppButton
+              size="compact"
+              appearance="secondary"
+              className="h-7 min-h-7 rounded-full px-3 text-xs"
+              isDisabled={!canSendMessage || chat.greeting.sent}
+              onPress={() => chat.sendGreeting()}
+            >
+              {chat.greeting.text}
+            </AppButton>
+          </div>
+          <form
+            className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-end"
+            onSubmit={chat.handleSubmit}
           >
-            <div className="flex justify-between items-center text-muted text-[10px] mb-[5px] [&_.label]:text-[11px]">
-              <AppTextField.Label>メッセージ</AppTextField.Label>
-              <span className={count > chatCharacterLimit ? "text-danger text-xs" : ""}>
-                {count} / {chatCharacterLimit}
-              </span>
-            </div>
-            <AppTextField.Input
-              placeholder="メッセージを入力"
-              autoComplete="off"
-              onCompositionStart={() => {
-                composing.current = true;
-              }}
-              onCompositionEnd={() => {
-                composing.current = false;
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && (composing.current || event.nativeEvent.isComposing))
-                  event.preventDefault();
-              }}
-            />
-          </AppTextField>
-          <AppButton
-            size="compact"
-            type="submit"
-            className="px-[10px] [&_svg]:w-[17px]"
-            isDisabled={!canSend}
-            isPending={chat.pending}
-          >
-            <AppIcon name="send" />
-            <span>送信</span>
-          </AppButton>
-        </form>
+            <AppTextField
+              className="min-w-0 gap-0 [&_input]:min-h-[38px] [&_input]:h-[38px] [&_input]:py-2 [&_input]:px-[10px] [&_input]:text-[13px] [@media(max-width:767px)]:[&_input]:text-base"
+              value={chat.input}
+              onChange={chat.setInput}
+              isInvalid={count > chatCharacterLimit}
+            >
+              <div className="flex justify-between items-center text-muted text-[10px] mb-[5px] [&_.label]:text-[11px]">
+                <AppTextField.Label>メッセージ</AppTextField.Label>
+                <span className={count > chatCharacterLimit ? "text-danger text-xs" : ""}>
+                  {count} / {chatCharacterLimit}
+                </span>
+              </div>
+              <AppTextField.Input
+                placeholder="メッセージを入力"
+                autoComplete="off"
+                onCompositionStart={() => {
+                  composing.current = true;
+                }}
+                onCompositionEnd={() => {
+                  composing.current = false;
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && (composing.current || event.nativeEvent.isComposing))
+                    event.preventDefault();
+                }}
+              />
+            </AppTextField>
+            <AppButton
+              size="compact"
+              type="submit"
+              className="px-[10px] [&_svg]:w-[17px]"
+              isDisabled={!canSend}
+              isPending={chat.pending}
+            >
+              <AppIcon name="send" />
+              <span>送信</span>
+            </AppButton>
+          </form>
+        </>
       ) : (
         <p className="text-muted text-xs text-center">観戦中はチャットの閲覧のみできます</p>
       )}

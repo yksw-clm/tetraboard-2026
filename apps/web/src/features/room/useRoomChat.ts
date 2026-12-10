@@ -10,6 +10,7 @@ import { gameThemes } from "../../shared/ui/appTheme";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { readRoomMembershipToken } from "../../shared/roomMembership";
 import { issueViewerToken, reportMessage } from "./roomApi";
+import { getRoomGreeting } from "./roomGreetings";
 
 type Options = {
   room: Room;
@@ -37,8 +38,10 @@ export function useRoomChat({
   const [reporting, setReporting] = useState<string | null>(null);
   const { queue: toastQueue, shared: toastManagedGlobally } = useAppToastQueue();
   const seenNotifications = useRef(new Set<string>());
-  const submission = useRef<{ text: string; ids: Set<string> } | null>(null);
+  const submission = useRef<{ text: string; ids: Set<string>; clearInput: boolean } | null>(null);
   const [pending, setPending] = useState(false);
+  const [sentGreetings, setSentGreetings] = useState<Set<string>>(() => new Set());
+  const greeting = getRoomGreeting(room, sentGreetings);
   const [hiddenSenders, setHiddenSenders] = useState<string[]>(() => {
     try {
       return JSON.parse(
@@ -48,6 +51,16 @@ export function useRoomChat({
       return [];
     }
   });
+
+  useEffect(() => {
+    if (!greeting.bindWaiting) return;
+    setSentGreetings((sent) => {
+      const updated = new Set(sent);
+      updated.delete(greeting.waitingKey);
+      updated.add(greeting.key);
+      return updated;
+    });
+  }, [greeting.bindWaiting, greeting.key, greeting.waitingKey]);
 
   useEffect(() => {
     for (const entry of notifications) {
@@ -89,25 +102,34 @@ export function useRoomChat({
           !sent.ids.has(entry.id),
       )
     ) {
-      setInput((value) => (value.trim() === sent.text ? "" : value));
+      if (sent.clearInput) setInput((value) => (value.trim() === sent.text ? "" : value));
     } else if (!remoteError && connected) return;
     submission.current = null;
     setPending(false);
   }, [messages, membership?.playerId, remoteError, connected]);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    if (submission.current !== null) return;
-    const parsed = chatTextSchema.safeParse(input);
+  function send(text: string, clearInput: boolean): boolean {
+    if (submission.current !== null) return false;
+    const parsed = chatTextSchema.safeParse(text);
     if (!parsed.success) {
       clearRemoteError();
       setLocalError("チャットは1～100文字で、URLは投稿できません。");
-      return;
+      return false;
     }
-    if (!sendChat(parsed.data)) return;
-    submission.current = { text: parsed.data, ids: new Set(messages.map((entry) => entry.id)) };
+    if (!sendChat(parsed.data)) return false;
+    submission.current = {
+      text: parsed.data,
+      ids: new Set(messages.map((entry) => entry.id)),
+      clearInput,
+    };
     setPending(true);
     setLocalError(null);
+    return true;
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    send(input, true);
   }
 
   function toggleSender(senderId: string): void {
@@ -163,7 +185,13 @@ export function useRoomChat({
     error: remoteError ?? localError,
     reporting,
     hiddenSenders,
+    greeting,
     handleSubmit,
+    sendGreeting: () => {
+      if (greeting.sent || !send(greeting.text, false)) return false;
+      setSentGreetings((sent) => new Set(sent).add(greeting.key));
+      return true;
+    },
     toggleSender,
     handleReport,
   };
