@@ -43,8 +43,8 @@ Worker（`apps/worker/src/worker.ts`）が受ける HTTP の入口をすべて�
 
 - CSRF トークンはありません。書き込みの要求は `Origin` ヘッダーが `APP_ORIGIN` と完全に一致することで守ります。各ルートが個別に検査し、不一致は 403 です。
 - 文言はルートごとに違います（`{ message: "操作元を確認できません。" }`、`{ code: "wrong_origin" }`、本文なしの 403 など）。
+- `POST /rooms` と `POST /rooms/:id/players` は、Cookie の本人の有無にかかわらず Origin を検査します。
 - 例外として、Origin を見ない書き込みがあります。
-  - `POST /rooms`、`POST /rooms/:id/players`: Cookie の本人がいるときだけ Origin を検査します。Cookie なし（名前だけの参加）では `X-Legal-Consent` だけを見ます。
   - `POST /rooms/:id/leave`、`POST /rooms/:id/viewers`、`POST /rooms/:id/reports`: 参加資格の Bearer で守り、Origin は見ません。
   - `POST /avatar-frames`: 読み取り専用の照会で、Origin を見ません。
   - `POST /payments/stripe/webhook`、`/admin/reports*`: 署名か秘密で守ります。
