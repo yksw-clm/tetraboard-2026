@@ -15,10 +15,10 @@ export class RoomAccountError extends Error {
 export async function roomEntryProfile(request: Request, env: Env, name?: string) {
   if (request.headers.get("X-Legal-Consent") !== legalVersion)
     throw new RoomAccountError("consent_required", 403);
+  if (request.headers.get("Origin") !== env.APP_ORIGIN)
+    throw new RoomAccountError("unauthorized", 403);
   const user = await accountIdentity(request, env);
   if (user) {
-    if (request.headers.get("Origin") !== env.APP_ORIGIN)
-      throw new RoomAccountError("unauthorized", 403);
     if (
       !user.profileCompleted ||
       !(user.isAnonymous ? user.guestNameCustomized : profileInputSchema.safeParse(user).success)

@@ -36,7 +36,11 @@ for (const game of [
     }
     const response = await request("/rooms", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Legal-Consent": legalVersion },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Legal-Consent": legalVersion,
+        Origin: origin,
+      },
       body,
     });
     expect(response.status).toBe(201);
