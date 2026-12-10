@@ -25,6 +25,16 @@ import { fixTestTime } from "./fixedTimeFixture";
 
 afterEach(resetBoard);
 
+test("64 KiB ちょうどの投稿本文を受け付ける", async () => {
+  await openBoard();
+  const user = await accountFixture();
+  const json = JSON.stringify({ requestId: crypto.randomUUID(), text: "本文" });
+  const body = json + " ".repeat(64 * 1024 - new TextEncoder().encode(json).length);
+  const response = await boardRequest(boardPath, { method: "POST", headers: user.headers, body });
+  expect(response.status).toBe(200);
+  expect(boardPostResultSchema.parse(await response.json()).post?.text).toBe("本文");
+});
+
 async function namedGuestHeaders() {
   const response = await boardRequest("/account/guest", {
     method: "POST",

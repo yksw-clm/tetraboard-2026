@@ -71,6 +71,7 @@ Worker（`apps/worker/src/worker.ts`）が受ける HTTP の入口をすべて�
 
 ### 本文サイズの上限
 
+- Worker の入口で本文に既定の 64 KiB の上限を適用し、超過時は本文なしの 413 を返します。`POST /account/setup`、`PATCH /account/profile`、`POST /feedback`、`POST /account/supporter/profile-header`、`POST /payments/stripe/webhook` は除外し、各ルートの上限を適用します（`apps/worker/src/routes/bodySizeLimit.ts:3-24`、`apps/worker/src/worker.ts:168-171`）。
 - `readLimitedBody(request, limit)` は本文を読みながら上限を数え、超えたら読み取りを止めて `null` を返します。`Content-Length` の省略や偽りでも上限を超えて読みません。各ルートは `null` を 400（一部は 413）にします。
 - 主な上限は次のとおりです。
 
@@ -89,10 +90,10 @@ Worker（`apps/worker/src/worker.ts`）が受ける HTTP の入口をすべて�
 | 1 MiB + 64 KiB | `POST /feedback`（画像つき） | `apps/worker/src/routes/feedbackInput.ts:9` |
 | 画像上限 + 4 KiB | `POST /account/supporter/profile-header` | `apps/worker/src/routes/profileHeaderInput.ts:12` |
 
-- 上限なしで `c.req.json()` か `c.req.text()` を使うルートがあります。`POST /rooms`、`POST /rooms/:id/players`、`POST /rooms/:id/reports`、`POST /admin/reports/:id/actions`、登録引き継ぎの各 POST、今日のパズルの各 POST、`POST /account/badge-notifications/*`、`POST /account/login-providers/link`、`POST /auth/sign-in/social` です。
-- **根拠**: `apps/worker/src/routes/readLimitedBody.ts:1-24`、`apps/worker/src/routes/roomEntryRoutes.ts:31-35`、`apps/worker/src/routes/dailyPuzzleRoutes.ts:67`
+- ルート固有の上限がない `c.req.json()` や `c.req.text()` にも共通の上限が適用されます。
+- **根拠**: `apps/worker/src/routes/bodySizeLimit.ts:3-24`、`apps/worker/src/routes/readLimitedBody.ts:1-24`
 - **区分**: Tetra 共通候補（運営）
-- **引き継ぎの注意**: 上限の有無と値がルートごとにばらばらです。Workers 自体の本文上限（プランによる）より小さい上限は上の表だけです。
+- **引き継ぎの注意**: ルート固有の上限とエラーの形は上の表のとおりです。
 
 ### エラーの形
 
@@ -469,7 +470,7 @@ Worker（`apps/worker/src/worker.ts`）が受ける HTTP の入口をすべて�
 ### 見直し候補
 
 - `tournamentRoutes.use("*", noStore)` が親へ展開され、後に登録した全ルートへ既定の `no-store` が付きます。ほかの群でも `registrationRoutes.use("*")`、`accountRoutes.use("*")` が同じく全体に展開されます（`apps/worker/src/routes/tournaments.ts:41-42`、`apps/worker/src/routes/registrationRoutes.ts:19-32`、`apps/worker/src/routes/accountRoutes.ts:35-39`）。意図が読み取れないので、明示の共通 middleware にします。
-- 本文サイズの上限がないルートが残っています（`apps/worker/src/routes/roomEntryRoutes.ts:31-35`、`apps/worker/src/routes/dailyPuzzleRoutes.ts:67`、`apps/worker/src/routes/badgeNotificationRoutes.ts:30`、`apps/worker/src/routes/loginProviderRoutes.ts:117`）。
+- 本文サイズには共通の既定上限があり、一部のルートには個別の上限があります（`apps/worker/src/routes/bodySizeLimit.ts:3-24`）。
 - Origin の検査、エラーの形、`no-store` の付与が各ルートに重複し、形もばらばらです（`apps/worker/src/routes/legalRoutes.ts:22`、`apps/worker/src/routes/paymentAccountRoutes.ts:98-99`、`apps/worker/src/routes/roomEntryRoutes.ts:22-24`）。
 - `accountRoutes` の `/account/*` middleware は登録順のため `/account/setup` と `/account/profile` にしか効きません。名前から全 `/account/*` を守るように読めるので、誤解を招きます（`apps/worker/src/routes/accountRoutes.ts:66-85`、`apps/worker/src/worker.ts:81-98`）。
 - 大会の確認の `accept` は DO で使われていません（`apps/worker/src/durableObjects/tournamentCoordinator/coordinator.ts:124-134`）。
