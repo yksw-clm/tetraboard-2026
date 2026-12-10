@@ -27,6 +27,7 @@ import {
 } from "../adapters/account/oauthRegistration";
 import { leaveQueuesForSignOut } from "../flows/accountSignOut";
 import { recordOAuthLastLogin } from "./recordOAuthLastLogin";
+import { logOAuthCallbackFailure } from "./oauthCallbackFailure";
 import {
   accountIdentity,
   createAuth,
@@ -79,6 +80,7 @@ async function handleOAuthCallback(c: Context<AuthRouteEnv>, path: string) {
     callback.createdAccounts.size > 0,
   );
   await recordOAuthLastLogin(c.req.raw, response, c.env, callback.issuedSession);
+  logOAuthCallbackFailure(c.req.raw, response, c.env, path.slice(callbackPath.length));
   return response;
 }
 

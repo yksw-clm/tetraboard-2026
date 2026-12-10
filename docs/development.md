@@ -1176,7 +1176,7 @@ Discordは既存Better Authのproviderを使用します。権限は `identify e
 
 認証開始APIのproviderは `google`・`discord` のみを許可し、省略はGoogle、未知値は400です。戻り先は従来のサーバー固定値を維持し、管理画面はGoogle限定です。Discordのメール欠落はBetter Authの `email_not_found` でユーザー作成前に拒否し、日本語でGoogleの選択肢を示します。通常ログイン時のメール一致による自動連携は無効で、`account_not_linked` は初回の登録方法を使う案内にします。Google・Discordの識別子で再ログインし、プロバイダーの名前・画像を公開プロフィールに自動設定しません。
 
-OAuthのエラー戻り先には事前の `error` パラメータを付けず、Better Authが実際のエラーコードを1件だけ追加します。一般の戻り先は `/login`、管理画面向けは `/login?destination=admin` です。`discordAuth.test.ts` はメール欠落・別方式での登録・Google認証の取消で `error` が1件だけになることと、管理画面の戻り先を保持することを確認します。
+OAuthのエラー戻り先には事前の `error` パラメータを付けず、Better Authが実際のエラーコードを1件だけ追加します。一般の戻り先は `/login`、管理画面向けは `/login?destination=admin` です。`discordAuth.test.ts` はメール欠落・別方式での登録・Google認証の取消で `error` が1件だけになることと、管理画面の戻り先を保持することを確認します。state の照合に失敗した `state_mismatch` は、ログイン中にブラウザがサイトのデータを消した場合や、ログイン先の画面で5分を超えた場合に起きます。ログイン画面では Brave の「このサイトを閉じたら忘れる」を外す案内を出し、ほかのコードは汎用の案内にします。callback が同じオリジンの `error` 付きの戻り先へ送るときは、Workers のログに `OAuth callback failed` として provider、エラーコード、戻り先のパス、analytics・state・ゲストの Cookie の有無だけを出します。Cookie の値、state、メールは出しません（`oauthCallbackFailure.test.ts`）。
 
 ### ローカル確認と本番設定
 

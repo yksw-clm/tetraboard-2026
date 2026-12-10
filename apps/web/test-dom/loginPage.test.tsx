@@ -114,6 +114,8 @@ test("OAuthエラーを日本語で説明し、管理画面向けにはGoogleだ
   for (const [error, message] of [
     ["email_not_found", "メールアドレスを取得できません"],
     ["account_not_linked", "最初に登録した方法"],
+    ["state_mismatch", "このサイトのデータが消えたため"],
+    ["invalid_code", "ログインを完了できませんでした。"],
   ] as const) {
     const view = render(wrap(null, `/login?error=${error}`)(<LoginPage />));
     expect(view.querySelector('[role="alert"]')!.textContent).toContain(message);
