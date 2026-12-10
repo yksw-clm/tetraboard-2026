@@ -1,6 +1,6 @@
 import { matchmakingPath } from "../matchmaking/paths";
 
-import { Suspense, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router";
 import type { LobbyRoomCard } from "@tetraboard/protocol/general-lobby";
 import { AppHeader } from "../../shared/ui/AppHeader";
@@ -21,10 +21,15 @@ import { useIdlePreload } from "../../shared/ui/preloadableComponent";
 import { RecentMatches } from "../matches/RecentMatches";
 import { TournamentList } from "../tournaments/TournamentList";
 import { LazyTournamentLobbyBand } from "../tournaments/LazyTournamentLobbyBand";
+
 import { gameThemes } from "../../shared/ui/appTheme";
 import { AppButton } from "../../shared/ui/AppButton";
 import { XIcon } from "../../shared/ui/XIcon";
 import { useLobbyGameRatings } from "./useLobbyGameRatings";
+
+const DailyPuzzleCard = lazy(() =>
+  import("../dailyPuzzle/DailyPuzzleCard").catch(() => ({ default: () => null })),
+);
 
 const mobileQuery = "(max-width: 767px)";
 function subscribeToMobile(onChange: () => void) {
@@ -105,6 +110,9 @@ export function GeneralLobbyPage() {
               <span>@tetraboard</span>
             </a>
           </p>
+          <Suspense fallback={null}>
+            <DailyPuzzleCard />
+          </Suspense>
           <LazyTournamentLobbyBand />
           <section aria-labelledby="game-list-title" className="min-w-0">
             <LobbyGameListHeading />

@@ -916,3 +916,32 @@ test("デイリーパズルの preload エラーを共通の復旧案内と自�
     logs.mockRestore();
   }
 });
+
+test("game パラメータは完了済みの問題も最初に開き、不正な値は無視する", async () => {
+  const view = renderDaily("/daily?game=reversi");
+  request("today").respond(round());
+  await waitFor(() => view.querySelector('[aria-label="リバーシ"][aria-pressed="true"]'));
+  expect(view.querySelector('[aria-label="リバーシ"][aria-pressed="true"]')).not.toBeNull();
+});
+
+test("回数指定でも完了済みの指定ゲームを開く", async () => {
+  const now = Date.now();
+  const results = Object.fromEntries(
+    dailyPuzzleTabs.map(([game]) => [game, { result: "cleared", finishedAtMs: now }]),
+  );
+  localStorage.setItem(
+    dailyPuzzleStorageKey,
+    JSON.stringify({ 12: { date: todaysDate(), started: [], results } }),
+  );
+  const view = renderDaily("/daily/12?game=reversi");
+  request("12").respond(round());
+  await waitFor(() => view.querySelector('[aria-label="リバーシ（クリア）"][aria-pressed="true"]'));
+  expect(view.textContent).toContain("結果に戻る");
+});
+
+test("不正な game パラメータは無視する", async () => {
+  const view = renderDaily("/daily?game=four-reversi");
+  request("today").respond(round());
+  await waitFor(() => view.querySelector('[aria-label="将棋"][aria-pressed="true"]'));
+  expect(view.querySelector('[aria-label="将棋"][aria-pressed="true"]')).not.toBeNull();
+});
