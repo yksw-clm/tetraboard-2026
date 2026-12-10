@@ -1,6 +1,9 @@
 import { availableParallelism } from "node:os";
-import { readWorkspaces } from "./repository";
+import { rmSync } from "node:fs";
+import { resolve } from "node:path";
+import { readWorkspaces, root } from "./repository";
 import { runTask, runTasks, type Task } from "./tasks";
+import { verifyWorkerTestSummary } from "./workerTestSummary";
 
 const workspaces = readWorkspaces().filter((path) => path !== "packages/ai");
 const mode = process.argv[2];
@@ -33,18 +36,28 @@ if (mode === "test" || mode === "check") {
   if (mode === "test")
     await runTask({ name: "CI runner tests", command: ["bun", "test", "./scripts/ci/test"] });
   const tasks: Task[] = [];
+  const workerReports: string[] = [];
   if (workspaces.includes("apps/worker")) {
     tasks.push({ name: "Worker DB schema", command: command("apps/worker", "test:db") });
     const groups = serial ? [[]] : [["--shard=1/2"], ["--shard=2/2"]];
     // MiniflareはD1・DOのSQLiteをTMPDIRの下に置きます。CIではメモリ上に置き、
     // runnerのディスクの書き込み待ちで両方の群が数秒止まるのを避けます（TB-310）。
     const tmpdir = process.env.WORKER_TEST_TMPDIR;
-    for (const [index, group] of groups.entries())
+    for (const [index, group] of groups.entries()) {
+      const report = resolve(root, ".ci-logs", `worker-${index + 1}.json`);
+      rmSync(report, { force: true });
+      workerReports.push(report);
       tasks.push({
         name: `Worker ${index + 1}-${groups.length}`,
-        command: command("apps/worker", "test", group),
+        command: command("apps/worker", "test", [
+          ...group,
+          "--reporter=default",
+          "--reporter=json",
+          `--outputFile=${report}`,
+        ]),
         ...(tmpdir ? { env: { TMPDIR: tmpdir } } : {}),
       });
+    }
   }
   const priority = ["packages/four-shogi", "apps/web"];
   for (const path of workspaces
@@ -56,6 +69,7 @@ if (mode === "test" || mode === "check") {
     ))
     tasks.push({ name: `test ${path}`, command: command(path, "test") });
   await runTasks(tasks, serial ? 1 : Math.min(availableParallelism(), 4));
+  if (workerReports.length) await verifyWorkerTestSummary(workerReports);
 }
 
 if (mode === "build") {
