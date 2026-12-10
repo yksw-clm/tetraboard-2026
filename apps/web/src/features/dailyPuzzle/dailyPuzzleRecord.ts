@@ -1,4 +1,4 @@
-import type { DailyPuzzleRecord } from "@tetraboard/protocol/daily-puzzles";
+import type { DailyPuzzleImportInput, DailyPuzzleRecord } from "@tetraboard/protocol/daily-puzzles";
 import { isGameId } from "@tetraboard/protocol/games";
 import {
   countDailyPuzzleStreak,
@@ -46,6 +46,32 @@ export type RoundProgress = {
 };
 
 export type LocalProgress = Partial<Record<number, RoundProgress>>;
+
+export type PendingResult = {
+  input: DailyPuzzleImportInput["results"][number];
+  owner: string | null;
+};
+
+export function pendingResults(progress: LocalProgress, account: string): PendingResult[] {
+  const pending: PendingResult[] = [];
+  for (const [number, day] of Object.entries(progress)) {
+    if (!day) continue;
+    const sources = [
+      [null, day.results],
+      [account, day.accountResults?.[account]],
+    ] as const;
+    for (const [owner, results] of sources) {
+      for (const [game] of dailyPuzzleTabs) {
+        const entry = results?.[game];
+        if (entry && !entry.sentTo && (!entry.claimedBy || entry.claimedBy === account)) {
+          const { result, finishedAtMs } = entry;
+          pending.push({ owner, input: { number: Number(number), game, result, finishedAtMs } });
+        }
+      }
+    }
+  }
+  return pending.sort((left, right) => left.input.finishedAtMs - right.input.finishedAtMs);
+}
 
 export function readLocalProgress(): LocalProgress {
   try {
@@ -183,4 +209,19 @@ export function localDailyPuzzleRecord(
 
 export function puzzleDateLabel(date: string) {
   return date.slice(5).split("-").map(Number).join("/");
+}
+
+export function shownDailyPuzzleResults(
+  day: RoundProgress,
+  account: string | null,
+  server: DailyPuzzleRecord | null,
+) {
+  const local = roundResults(day, account, false);
+  const results: Partial<Record<DailyPuzzleGameId, "cleared" | "gave_up">> = {};
+  for (const [game] of dailyPuzzleTabs) {
+    const result =
+      server?.results.find((entry) => entry.game === game)?.result ?? local[game]?.result;
+    if (result) results[game] = result;
+  }
+  return results;
 }

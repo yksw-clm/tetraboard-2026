@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type {
-  DailyPuzzleImportInput,
-  DailyPuzzleRecord,
-  DailyPuzzleResultInput,
-} from "@tetraboard/protocol/daily-puzzles";
+import type { DailyPuzzleRecord, DailyPuzzleResultInput } from "@tetraboard/protocol/daily-puzzles";
 import { gameIds, type GameId } from "@tetraboard/protocol/games";
 import { sendFunnelEvent } from "../../shared/funnelEvents";
 import {
@@ -15,41 +11,20 @@ import {
   dailyPuzzleStorageKey,
   dailyPuzzleTabs,
   localDailyPuzzleRecord,
+  pendingResults,
   readLocalProgress,
-  roundResults,
+  shownDailyPuzzleResults,
   writeLocalProgress,
   type LocalProgress,
   type LocalResult,
+  type PendingResult,
   type RoundProgress,
 } from "./dailyPuzzleRecord";
 
-type ImportResult = DailyPuzzleImportInput["results"][number];
-type PendingResult = { input: ImportResult; owner: string | null };
 type GameResults = RoundProgress["results"];
 
 function roundProgress(progress: LocalProgress, round: DailyPuzzleRound): RoundProgress {
   return progress[round.number] ?? { date: round.date, started: [], results: {} };
-}
-
-function pendingResults(progress: LocalProgress, account: string): PendingResult[] {
-  const pending: PendingResult[] = [];
-  for (const [number, day] of Object.entries(progress)) {
-    if (!day) continue;
-    const sources = [
-      [null, day.results],
-      [account, day.accountResults?.[account]],
-    ] as const;
-    for (const [owner, results] of sources) {
-      for (const [game] of dailyPuzzleTabs) {
-        const entry = results?.[game];
-        if (entry && !entry.sentTo && (!entry.claimedBy || entry.claimedBy === account)) {
-          const { result, finishedAtMs } = entry;
-          pending.push({ owner, input: { number: Number(number), game, result, finishedAtMs } });
-        }
-      }
-    }
-  }
-  return pending.sort((left, right) => left.input.finishedAtMs - right.input.finishedAtMs);
 }
 
 function mergeGameResults(memory: GameResults, stored: GameResults): GameResults {
@@ -241,16 +216,7 @@ export function useDailyPuzzleRecord(
   }, [account, round.number, update]);
 
   const saved = roundProgress(progress, round);
-  function shownResults(day: RoundProgress) {
-    const local = roundResults(day, account, false);
-    const results: Partial<Record<GameId, DailyPuzzleResultInput["result"]>> = {};
-    for (const [game] of dailyPuzzleTabs) {
-      const result =
-        server?.results.find((entry) => entry.game === game)?.result ?? local[game]?.result;
-      if (result) results[game] = result;
-    }
-    return results;
-  }
+  const shownResults = (day: RoundProgress) => shownDailyPuzzleResults(day, account, server);
   const results = shownResults(saved);
 
   function start(game: GameId) {

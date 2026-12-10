@@ -1,8 +1,14 @@
+import { lazy, Suspense } from "react";
+import { dailyPuzzleGameIds } from "@tetraboard/daily-puzzle/schedule";
 import { gameCatalog, type GameId } from "@tetraboard/protocol/games";
 import { AppButton } from "../../shared/ui/AppButton";
 import { AppIcon } from "../../shared/ui/AppIcon";
 import { LobbyBoardPreview } from "./LobbyBoardPreview";
 import { preloadHowToPlayDialog } from "./lobbyDialogs";
+
+const DailyPuzzleLobbyLink = lazy(() =>
+  import("../dailyPuzzle/DailyPuzzleLobbyLink").catch(() => ({ default: () => null })),
+);
 
 const descriptions = {
   "four-gomoku": "4色でつなぐ五連。ひとりでも、チームでも。",
@@ -26,17 +32,24 @@ export function LobbyGameTitle({ game, onRules }: { game: GameId; onRules: () =>
         <p className="mt-[6px]! text-sm text-muted [@media(max-width:767px)]:col-span-2 [@media(max-width:767px)]:row-start-2 [@media(max-width:767px)]:mt-0! [@media(max-width:767px)]:text-xs">
           ひとりでも、友達とでも。{descriptions[game]}
         </p>
-        <AppButton
-          className="-ml-[9px] px-[9px] text-[13px] [@media(max-width:767px)]:ml-0 [@media(max-width:767px)]:min-h-11 [@media(max-width:767px)]:justify-self-start [@media(max-width:767px)]:px-1.5"
-          appearance="quiet"
-          type="button"
-          onHoverStart={preloadHowToPlayDialog}
-          onFocus={preloadHowToPlayDialog}
-          onPress={onRules}
-        >
-          <AppIcon name="book" />
-          遊び方
-        </AppButton>
+        <div className="flex flex-wrap items-center [@media(max-width:767px)]:justify-self-start">
+          <AppButton
+            className="-ml-[9px] px-[9px] text-[13px] [@media(max-width:767px)]:ml-0 [@media(max-width:767px)]:min-h-11 [@media(max-width:767px)]:justify-self-start [@media(max-width:767px)]:px-1.5"
+            appearance="quiet"
+            type="button"
+            onHoverStart={preloadHowToPlayDialog}
+            onFocus={preloadHowToPlayDialog}
+            onPress={onRules}
+          >
+            <AppIcon name="book" />
+            遊び方
+          </AppButton>
+          {dailyPuzzleGameIds.some((id) => id === game) && (
+            <Suspense fallback={null}>
+              <DailyPuzzleLobbyLink game={game} />
+            </Suspense>
+          )}
+        </div>
       </div>
     </div>
   );
