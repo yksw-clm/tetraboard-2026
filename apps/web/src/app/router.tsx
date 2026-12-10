@@ -100,7 +100,7 @@ export const router = createBrowserRouter([
       {
         path: "/daily/:number?",
         lazy: () => import("../features/dailyPuzzle/DailyPuzzlePage"),
-        hydrateFallbackElement: <AppPageLoading message="デイリーパズルを読み込んでいます…" />,
+        hydrateFallbackElement: <AppPageLoading message="今日のパズルを読み込んでいます…" />,
       },
       {
         path: practiceRoutePath,

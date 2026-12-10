@@ -27,7 +27,7 @@ dailyPuzzleRoutes.use("/daily-puzzles/*", async (c, next) => {
 
 dailyPuzzleRoutes.onError((_error, c) => {
   console.error("Daily puzzle request failed");
-  return c.json({ message: "デイリーパズルを処理できませんでした。" }, 503);
+  return c.json({ message: "今日のパズルを処理できませんでした。" }, 503);
 });
 
 function parseNumber(value: string) {

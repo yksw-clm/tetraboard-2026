@@ -48,6 +48,7 @@ const emptyRecord: DailyPuzzleRecord = {
 const originalBeacon = Object.getOwnPropertyDescriptor(navigator, "sendBeacon");
 const beacon = mock((_url: string, _body: Blob) => true);
 const wrongMoveMessage = "ちがいます。最初の局面に戻します。";
+const gameNames = ["将棋", "四人将棋", "リバーシ", "四人リバーシ", "五目並べ", "四人五目並べ"];
 
 beforeEach(() => {
   resetFunnelEventsForTest();
@@ -102,6 +103,12 @@ function clickLabel(root: ParentNode, label: string) {
   act(() => node.click());
 }
 
+function expectResultIcon(cell: HTMLElement, label: string) {
+  const icon = cell.querySelector(`svg[role="img"][aria-label="${label}"]`);
+  expect(icon?.getAttribute("aria-hidden")).toBe("false");
+  expect(icon?.querySelector("path")?.getAttribute("d")).toBeTruthy();
+}
+
 function square(root: ParentNode, name: string) {
   const node = root.querySelector<HTMLButtonElement>(
     `button[data-square="${name}"], button[aria-label^="${name} "], button[aria-label^="${name}："]`,
@@ -145,6 +152,8 @@ test("正解の応手を順に表示し、途中のまちがいは初期局面�
   const view = renderDaily("/daily/12?ref=share");
   request("12").respond(round());
   await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
+  expect(view.querySelector("h1")?.textContent).toStartWith("今日のパズル #12");
+  expect(view.querySelector("h1 time")?.getAttribute("datetime")).toBe(todaysDate());
   move(view, "C3", "A3", true);
   expect(square(view, "A1").getAttribute("aria-label")).toContain("王");
   clock.advance(240);
@@ -184,13 +193,13 @@ test("誤答後に別のゲームへ切り替えると、元のゲームへ戻�
   const view = renderDaily();
   request("today").respond(round());
   await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
-  const reversi = await playBoard(view, "リバ", "リバーシの盤面");
+  const reversi = await playBoard(view, "リバーシ", "リバーシの盤面");
   act(() => square(reversi, "A4").click());
   clock.advance(650);
   expect(view.textContent).toContain(wrongMoveMessage);
 
   await playBoard(view, "将棋", "将棋の盤面");
-  await playBoard(view, "リバ", "リバーシの盤面");
+  await playBoard(view, "リバーシ", "リバーシの盤面");
   expect(view.textContent).not.toContain(wrongMoveMessage);
   expect(square(reversi, "A4").getAttribute("aria-label")).toContain("空き");
 });
@@ -220,7 +229,22 @@ test("降参の確認でキャンセルでき、確定後は解説と1手ずつ�
   expect(await events()).toEqual([{ name: "daily_puzzle_opened", number: 12, source: "direct" }]);
 });
 
-test("最後の四五を降参した直後も、結果画面の全タブに同じ見た目で名前と印が出る", async () => {
+test("四人五目並べは出題中も解説中も共通レイアウトが計算した盤サイズを使う", async () => {
+  const view = renderDaily();
+  request("today").respond(round());
+  await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
+  const board = await playBoard(view, "四人五目並べ", "四人五目並べの盤面");
+  expect(board.classList.contains("w-[var(--board-size)]")).toBe(true);
+
+  press(view, "降参して答えを見る");
+  press(document.body, "答えを見る");
+  expect(view.textContent).toContain(fourGomokuPuzzle.explanation);
+  press(view, "次へ");
+  const answerBoard = view.querySelector('[aria-label="四人五目並べの盤面"]');
+  expect(answerBoard?.classList.contains("w-[var(--board-size)]")).toBe(true);
+});
+
+test("最後の四人五目並べを降参した直後も、結果画面の全タブに同じ見た目で名前と印が出る", async () => {
   localStorage.setItem(
     dailyPuzzleStorageKey,
     JSON.stringify({
@@ -238,7 +262,7 @@ test("最後の四五を降参した直後も、結果画面の全タブに同�
   request("today").respond(round());
   await waitFor(() => view.querySelector('[aria-label="四人五目並べの盤面"]'));
   await playBoard(view, "将棋（降参）", "将棋の盤面");
-  await playBoard(view, "四五", "四人五目並べの盤面");
+  await playBoard(view, "四人五目並べ", "四人五目並べの盤面");
   press(view, "降参して答えを見る");
   press(document.body, "答えを見る");
   expect(view.textContent).toContain("6問中0問クリア");
@@ -248,9 +272,8 @@ test("最後の四五を降参した直後も、結果画面の全タブに同�
   expect(resultsHeading.classList.contains("outline-none")).toBe(true);
 
   const tabs = [...view.querySelectorAll<HTMLButtonElement>('[aria-label="ゲーム"] button')];
-  expect(tabs.map((tab) => tab.textContent)).toEqual(
-    dailyPuzzleTabs.map(([, label]) => `${label}⬛`),
-  );
+  expect(tabs.map((tab) => tab.textContent)).toEqual(gameNames);
+  for (const tab of tabs) expectResultIcon(tab, "降参");
   expect(tabs.map((tab) => tab.getAttribute("aria-pressed"))).toEqual(Array(6).fill("false"));
   expect(new Set(tabs.map((tab) => tab.className)).size).toBe(1);
   expect(tabs.every((tab) => !tab.disabled && !tab.hidden)).toBe(true);
@@ -284,27 +307,35 @@ test("6問の結果と共有文、端末の記録と連続日数を表示する"
   clock.advance(240);
   clock.advance(240);
   move(view, "D5", "D1", true);
-  const fourShogi = await playBoard(view, "四将", "四人将棋の盤面");
+  const fourShogi = await playBoard(view, "四人将棋", "四人将棋の盤面");
   move(fourShogi, "I7", "H7");
-  const reversi = await playBoard(view, "リバ", "リバーシの盤面");
+  const reversi = await playBoard(view, "リバーシ", "リバーシの盤面");
   act(() => square(reversi, "A8").click());
 
-  await playBoard(view, "四リ", "四人リバーシの盤面");
+  await playBoard(view, "四人リバーシ", "四人リバーシの盤面");
   press(view, "降参して答えを見る");
   press(document.body, "答えを見る");
-  const gomoku = await playBoard(view, "五目", "五目並べの盤面");
+  const gomoku = await playBoard(view, "五目並べ", "五目並べの盤面");
   for (const name of ["E8", "E7", "E11"]) {
     act(() => square(gomoku, name).click());
     clock.advance(240);
     clock.advance(240);
   }
-  const fourGomoku = await playBoard(view, "四五", "四人五目並べの盤面");
+  const fourGomoku = await playBoard(view, "四人五目並べ", "四人五目並べの盤面");
   act(() => square(fourGomoku, "H8").click());
   for (let i = 0; i < 4; i++) clock.advance(240);
   act(() => square(fourGomoku, "H11").click());
 
   expect(view.textContent).toContain("6問中5問クリア");
   expect(view.querySelector('[aria-label="ゲーム"] [aria-pressed="true"]')).toBeNull();
+  for (const selector of [
+    '[aria-label="ゲーム"] button',
+    '[aria-labelledby="daily-results-heading"] li',
+  ]) {
+    const cells = [...view.querySelectorAll<HTMLElement>(selector)];
+    expect(cells.map((cell) => cell.textContent)).toEqual(gameNames);
+    cells.forEach((cell, index) => expectResultIcon(cell, index === 3 ? "降参" : "クリア"));
+  }
   expect([...view.querySelectorAll("dd")].map((node) => node.textContent)).toEqual([
     "2日",
     "2日",
@@ -312,7 +343,7 @@ test("6問の結果と共有文、端末の記録と連続日数を表示する"
   ]);
   const share = view.querySelector<HTMLAnchorElement>('a[target="_blank"]')!;
   const text = [
-    `TetraBoard デイリー #12（${date.slice(5).split("-").map(Number).join("/")}）`,
+    `TetraBoard 今日のパズル #12（${date.slice(5).split("-").map(Number).join("/")}）`,
     "将棋🟩 四将🟩 リバ🟩",
     "四リ⬛ 五目🟩 四五🟩",
     "6問中5問クリア ・ 連続2日",
@@ -347,7 +378,7 @@ test("6問の結果と共有文、端末の記録と連続日数を表示する"
   request("today").respond(round());
   await waitFor(() => reopened.textContent?.includes("6問中5問クリア"));
   expect(document.activeElement).toBe(lobbyLink);
-  await playBoard(reopened, "四リ（降参）", "四人リバーシの盤面");
+  await playBoard(reopened, "四人リバーシ（降参）", "四人リバーシの盤面");
   expect(reopened.textContent).toContain(fourReversiPuzzle.explanation);
   press(reopened, "結果に戻る");
   expect(document.activeElement).not.toBe(reopened.querySelector("#daily-results-heading"));
@@ -419,7 +450,7 @@ test("404は既存の見つからない表示を出し、問題の検査に失�
   );
   request("12").respond(data);
   await waitFor(() => invalid.querySelector('[role="alert"]'));
-  expect(invalid.textContent).toContain("デイリーパズルを読み込めませんでした。");
+  expect(invalid.textContent).toContain("今日のパズルを読み込めませんでした。");
   expect(await events()).toEqual([]);
 });
 
@@ -427,7 +458,7 @@ test("登録者の送信に失敗した結果は端末に残り、次に開い�
   const view = renderDaily("/daily", profile);
   request("today").respond(round(emptyRecord));
   await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
-  const reversi = await playBoard(view, "リバ", "リバーシの盤面");
+  const reversi = await playBoard(view, "リバーシ", "リバーシの盤面");
   act(() => square(reversi, "A8").click());
   await flush();
   const failed = request("results/import");
@@ -440,7 +471,7 @@ test("登録者の送信に失敗した結果は端末に残り、次に開い�
 
   const other = renderDaily("/daily", { ...profile, username: "other" });
   request("today").respond(round(emptyRecord));
-  await waitFor(() => other.querySelector('[aria-label="リバ"]'));
+  await waitFor(() => other.querySelector('[aria-label="リバーシ"]'));
   expect(request("results/import")).toBe(failed);
 
   renderDaily("/daily", profile);
@@ -463,10 +494,10 @@ test("localStorage の読み書きが拒否されても、画面内の記録で�
     const view = renderDaily();
     request("today").respond(round());
     await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
-    const reversi = await playBoard(view, "リバ", "リバーシの盤面");
+    const reversi = await playBoard(view, "リバーシ", "リバーシの盤面");
     act(() => square(reversi, "A8").click());
     expect(view.textContent).toContain("正解！");
-    expect(view.querySelector('[aria-label="リバ（クリア）"]')).not.toBeNull();
+    expect(view.querySelector('[aria-label="リバーシ（クリア）"]')).not.toBeNull();
   } finally {
     read.mockRestore();
     write.mockRestore();
@@ -477,7 +508,7 @@ test("四人リバーシでは正解後も最後の応手まで並べてから�
   const view = renderDaily();
   request("today").respond(round());
   await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
-  const board = await playBoard(view, "四リ", "四人リバーシの盤面");
+  const board = await playBoard(view, "四人リバーシ", "四人リバーシの盤面");
   act(() => square(board, "A3").click());
   for (let index = 0; index < 4; index++) clock.advance(240);
   act(() => square(board, "G8").click());
@@ -545,17 +576,17 @@ test("共有端末の送信済み結果は別アカウントの完了や引き�
       ],
     }),
   );
-  await waitFor(() => view.querySelector('[aria-label="リバ（降参）"]'));
+  await waitFor(() => view.querySelector('[aria-label="リバーシ（降参）"]'));
   expect(view.querySelector('[aria-label="将棋（降参）"]')).not.toBeNull();
 
   setAccount({ ...profile, username: "other" });
-  expect(view.textContent).toContain("デイリーパズルを読み込んでいます…");
+  expect(view.textContent).toContain("今日のパズルを読み込んでいます…");
   request("12").respond(round(emptyRecord));
   await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
-  expect(view.querySelector('[aria-label="リバ（降参）"]')).toBeNull();
+  expect(view.querySelector('[aria-label="リバーシ（降参）"]')).toBeNull();
   expect(requests.some(({ url }) => url.endsWith("/results/import"))).toBe(false);
 
-  const reversi = await playBoard(view, "リバ", "リバーシの盤面");
+  const reversi = await playBoard(view, "リバーシ", "リバーシの盤面");
   act(() => square(reversi, "A8").click());
   await flush();
   const cleared = { game: "reversi", result: "cleared" } as const;
@@ -571,7 +602,7 @@ test("共有端末の送信済み結果は別アカウントの完了や引き�
   const saved = readLocalProgress()[12];
   expect(saved?.results.reversi?.sentTo).toBe(profile.username!);
   expect(saved?.accountResults?.other.reversi?.sentTo).toBe("other");
-  expect(view.querySelector('[aria-label="リバ（クリア）"]')).not.toBeNull();
+  expect(view.querySelector('[aria-label="リバーシ（クリア）"]')).not.toBeNull();
 });
 
 test("引き継ぎの送信後に再取得が失敗しても、その結果は別アカウントへ渡さない", async () => {
@@ -715,7 +746,7 @@ test.each(["timer", "visibility", "numbered"] as const)(
     expect(request("today")).not.toBe(firstRequest);
     request("today").respond({ ...round(), number: 13 });
     await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
-    expect(view.textContent).toContain("デイリー #13");
+    expect(view.textContent).toContain("今日のパズル #13");
     expect(square(view, "C3").getAttribute("aria-label")).toContain("飛");
     expect(
       (await events()).filter(
@@ -731,7 +762,7 @@ test.each(["timer", "visibility", "numbered"] as const)(
 test("ログイン確認が終わるまでは問題を取得せず、確認後はサーバーの完了を反映する", async () => {
   const { view, setAccount } = mountDaily("/daily", null, true);
   await flush();
-  expect(view.textContent).toContain("デイリーパズルを読み込んでいます…");
+  expect(view.textContent).toContain("今日のパズルを読み込んでいます…");
   expect(requests.some(({ url }) => url.startsWith("/api/daily-puzzles/"))).toBe(false);
   setAccount(profile);
   request("today").respond(
@@ -759,7 +790,7 @@ test("別の分岐で解いた最後の局面を出し、前へで正解手順�
   const view = renderDaily();
   request("today").respond(data);
   await waitFor(() => view.querySelector('[aria-label="将棋の盤面"]'));
-  const board = await playBoard(view, "リバ", "リバーシの盤面");
+  const board = await playBoard(view, "リバーシ", "リバーシの盤面");
   act(() => square(board, "A4").click());
   expect(view.textContent).toContain("正解！");
   expect(square(board, "A4").getAttribute("aria-label")).toContain("黒");

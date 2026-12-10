@@ -1,15 +1,11 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 import type { DailyPuzzleRecord, DailyPuzzleResultInput } from "@tetraboard/protocol/daily-puzzles";
-import { practicePath, type GameId } from "@tetraboard/protocol/games";
+import { gameCatalog, practicePath, type GameId } from "@tetraboard/protocol/games";
 import { publicOrigin } from "../../seo/lobbyMetadata";
 import { sendFunnelEvent } from "../../shared/funnelEvents";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
-import {
-  dailyPuzzleResultLabels,
-  dailyPuzzleResultMarks,
-  dailyPuzzleTabs,
-  puzzleDateLabel,
-} from "./dailyPuzzleRecord";
+import { DailyPuzzleResultIcon } from "./DailyPuzzleResultIcon";
+import { dailyPuzzleResultMarks, dailyPuzzleTabs, puzzleDateLabel } from "./dailyPuzzleRecord";
 
 export type PuzzleResults = Partial<Record<GameId, DailyPuzzleResultInput["result"]>>;
 
@@ -33,19 +29,12 @@ export function DailyPuzzleSummary({
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
   const cleared = Object.values(results).filter((result) => result === "cleared").length;
   const headline = `6問中${cleared}問クリア`;
-  const cells = dailyPuzzleTabs.map(([id, label]) => {
-    const result = results[id]!;
-    return {
-      id,
-      label,
-      mark: dailyPuzzleResultMarks[result],
-      status: dailyPuzzleResultLabels[result],
-    };
-  });
-  const shareCells = cells.map(({ label, mark }) => `${label}${mark}`);
+  const shareCells = dailyPuzzleTabs.map(
+    ([id, label]) => `${label}${dailyPuzzleResultMarks[results[id]!]}`,
+  );
   const shareText = stats
     ? [
-        `TetraBoard デイリー #${number}（${puzzleDateLabel(date)}）`,
+        `TetraBoard 今日のパズル #${number}（${puzzleDateLabel(date)}）`,
         shareCells.slice(0, 3).join(" "),
         shareCells.slice(3).join(" "),
         `${headline} ・ 連続${stats.streak}日`,
@@ -85,15 +74,13 @@ export function DailyPuzzleSummary({
         {headline}
       </h2>
       <ul className="m-0 grid list-none grid-cols-3 gap-2 p-0">
-        {cells.map(({ id, label, mark, status }) => (
+        {dailyPuzzleTabs.map(([id]) => (
           <li
             key={id}
-            className="flex items-center justify-center gap-1.5 rounded-control bg-surface-muted px-2 py-2 text-sm font-semibold"
+            className="flex items-center justify-center gap-1 rounded-control bg-surface-muted px-1 py-2 text-xs font-semibold whitespace-nowrap sm:text-sm"
           >
-            {label}
-            <span aria-label={status} role="img">
-              {mark}
-            </span>
+            {gameCatalog[id].name}
+            <DailyPuzzleResultIcon result={results[id]!} />
           </li>
         ))}
       </ul>

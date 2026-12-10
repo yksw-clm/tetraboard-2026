@@ -154,6 +154,9 @@ export function updatePageMetadata(
     (path === "/" ? generalLobbyMetadata : game ? lobbyMetadata[game] : null);
   const legalPage = findPublicLegalPage(path);
   const isPlayer = publicPlayerPagePathPattern.test(currentPath);
+  const dailyPuzzleTitle = /^\/daily(?:\/[^/]+)?$/i.test(currentPath)
+    ? "今日のパズル | TetraBoard"
+    : undefined;
   const supporterTitle = !supporterPagesPublished
     ? undefined
     : currentPath === "/supporter"
@@ -193,6 +196,7 @@ export function updatePageMetadata(
       ? `${legalPage.label} | TetraBoard`
       : (supporterTitle ??
           metadata?.title ??
+          dailyPuzzleTitle ??
           (isDetail
             ? "大会｜TetraBoard"
             : isPlayer

@@ -67,6 +67,9 @@ const boardSizing = [
   "grid w-full min-h-full content-center justify-center gap-2 py-2",
 ].join(" ");
 
+const compactLayout =
+  "[--shogi-compact-width:73cqw] [--shogi-compact-hand-space:40px] [@media(max-width:767px)]:[--shogi-compact-width:100cqw] [@media(max-width:767px)]:[--shogi-compact-hand-space:16px]";
+
 const coordinateLabelClasses =
   "pointer-events-none absolute grid place-items-center select-none font-semibold leading-none tabular-nums text-[length:var(--shogi-coordinate-space)]";
 
@@ -422,14 +425,17 @@ export function FourShogiBoardLayout({
         {
           "--shogi-piece-scale": layoutPieceScale,
           ...(compact && {
-            "--shogi-board-width": "var(--shogi-compact-width, 73cqw)",
+            "--shogi-compact-height-width":
+              "max(0px, calc((var(--shogi-compact-height) - var(--shogi-compact-hand-space)) / var(--shogi-board-with-hands-ratio)))",
+            "--shogi-board-width":
+              "min(var(--shogi-compact-width), var(--shogi-compact-height-width, var(--shogi-compact-width)))",
             "--shogi-side-width": "max(0px, calc(13cqw - 8px))",
             gap: 0,
             paddingBlock: 0,
           }),
         } as CSSProperties
       }
-      className={`${boardSizing} ${standard ? standardLayout : fourPlayerLayout}`}
+      className={`${boardSizing} ${standard ? standardLayout : fourPlayerLayout}${compact ? ` ${compactLayout}` : ""}`}
     >
       {(standard ? (["south", "north"] as const) : shogiSides).map((side) => {
         const placement = shogiSidePlacement(side, viewerSide);
@@ -682,7 +688,7 @@ export function FourShogiBoardLayout({
     </RoomBoardGroup>
   );
   return compact ? (
-    <div className="size-full [container-type:size] [@media(max-width:767px)]:h-auto [@media(max-width:767px)]:[container-type:inline-size] [@media(max-width:767px)]:[--shogi-compact-width:100cqw]">
+    <div className="size-full [container-type:size] [@media(max-width:767px)]:h-auto [@media(max-width:767px)]:[container-type:inline-size]">
       {board}
     </div>
   ) : (
