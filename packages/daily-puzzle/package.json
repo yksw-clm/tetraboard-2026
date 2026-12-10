@@ -15,6 +15,7 @@
     "generate:four-gomoku": "bun generator/fourGomokuCli.ts generate",
     "generate:four-shogi": "bun generator/fourShogiCli.ts",
     "generate:gomoku": "bun generator/gomokuCli.ts",
+    "generate:reversi": "bun generator/reversiCli.ts",
     "generate:shogi": "bun generator/shogiCli.ts",
     "lint": "oxlint .",
     "format:check": "oxfmt --check .",
