@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { dailyPuzzleGameIds } from "@tetraboard/daily-puzzle/schedule";
 import { localCpuMaxDurationMs, localCpuMaxMoveCount } from "@tetraboard/protocol/funnel-events";
 import { gameCapacity, gameIds } from "@tetraboard/protocol/games";
 import { expect, test, vi } from "vitest";
@@ -107,11 +108,11 @@ test.each([
   ],
   [{ name: "daily_puzzle_opened", number: 12, source: "share" }, ["share"], [], "12"],
   [{ name: "daily_puzzle_opened", number: 12, source: "direct" }, ["direct"], [], "12"],
-  ...gameIds.map(
+  ...dailyPuzzleGameIds.map(
     (game) => [{ name: "daily_puzzle_started", number: 12, game }, [], [], "12"] as const,
   ),
   [{ name: "daily_puzzle_completed", number: 12, clearedCount: 0 }, [], [0], "12"],
-  [{ name: "daily_puzzle_completed", number: 12, clearedCount: 6 }, [], [6], "12"],
+  [{ name: "daily_puzzle_completed", number: 12, clearedCount: 4 }, [], [4], "12"],
   [{ name: "daily_puzzle_share_clicked", number: 12 }, [], [], "12"],
   ...gameIds.map((game) => {
     const cpus = gameCapacity(game) - 1;
@@ -225,8 +226,15 @@ test.each([
   ],
   [
     "デイリーパズルのクリア数が上限超過",
-    { name: "daily_puzzle_completed", number: 12, clearedCount: 7 },
+    { name: "daily_puzzle_completed", number: 12, clearedCount: 5 },
   ],
+  ...(["four-reversi", "four-gomoku"] as const).map(
+    (game) =>
+      [
+        `デイリーパズルに配信対象外のゲーム ${game} を指定`,
+        { name: "daily_puzzle_started", number: 12, game },
+      ] as const,
+  ),
   [
     "開催前の大会に参加",
     {

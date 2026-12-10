@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { dailyPuzzleGameIds } from "@tetraboard/daily-puzzle/schedule";
 import { funnelEventContract } from "@tetraboard/protocol/funnel-events";
 import { funnelEventInputSchema } from "@tetraboard/protocol/funnel-event-schema";
 import { browserIdFromRequest } from "./browserId";
@@ -16,13 +17,18 @@ funnelEventRoutes.on(funnelEventContract.method, funnelEventContract.path, async
     await readBody(c.req.raw, funnelEventContract.maxBodyBytes),
   );
   if (!input.success) return c.body(null, 400);
+  const event = input.data;
+  if (event.name === "daily_puzzle_completed" && event.clearedCount > dailyPuzzleGameIds.length)
+    return c.body(null, 400);
+  if (event.name === "daily_puzzle_started" && !dailyPuzzleGameIds.includes(event.game))
+    return c.body(null, 400);
 
   const browserId = browserIdFromRequest(c.req.raw);
   if (!isBrowserUserAgent(c.req.raw.headers.get("User-Agent")) || !browserId)
     return c.body(null, 204);
 
   createUsageEventWriter(c.env.USAGE_EVENTS).write({
-    ...input.data,
+    ...event,
     isTest: false,
     browserId,
     accountId: "",

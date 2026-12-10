@@ -1,4 +1,4 @@
-import { dailyPuzzleDate } from "@tetraboard/daily-puzzle";
+import { dailyPuzzleDate, dailyPuzzleGameIds } from "@tetraboard/daily-puzzle";
 import {
   dailyPuzzleImportInputSchema,
   dailyPuzzleImportResponseSchema,
@@ -66,6 +66,7 @@ dailyPuzzleRoutes.post("/daily-puzzles/:number/results", async (c) => {
   if (!number.success) return c.notFound();
   const input = dailyPuzzleResultInputSchema.safeParse(await c.req.json().catch(() => null));
   if (!input.success) return c.json({ message: "結果の指定が正しくありません。" }, 400);
+  if (!dailyPuzzleGameIds.includes(input.data.game)) return c.notFound();
   const today = dailyPuzzleDate(nowMs);
   const db = c.env.APP_DB;
   if (!(await dailyPuzzleExists(db, today, number.data, input.data.game))) return c.notFound();

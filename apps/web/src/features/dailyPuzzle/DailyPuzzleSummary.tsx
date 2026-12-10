@@ -5,7 +5,12 @@ import { publicOrigin } from "../../seo/lobbyMetadata";
 import { sendFunnelEvent } from "../../shared/funnelEvents";
 import { AppButton, AppButtonLink } from "../../shared/ui/AppButton";
 import { DailyPuzzleResultIcon } from "./DailyPuzzleResultIcon";
-import { dailyPuzzleResultMarks, dailyPuzzleTabs, puzzleDateLabel } from "./dailyPuzzleRecord";
+import {
+  dailyPuzzleGridColumns,
+  dailyPuzzleResultMarks,
+  dailyPuzzleTabs,
+  puzzleDateLabel,
+} from "./dailyPuzzleRecord";
 
 export type PuzzleResults = Partial<Record<GameId, DailyPuzzleResultInput["result"]>>;
 
@@ -28,15 +33,14 @@ export function DailyPuzzleSummary({
   const copyTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
   const cleared = Object.values(results).filter((result) => result === "cleared").length;
-  const headline = `6問中${cleared}問クリア`;
+  const headline = `${dailyPuzzleTabs.length}問中${cleared}問クリア`;
   const shareCells = dailyPuzzleTabs.map(
     ([id, label]) => `${label}${dailyPuzzleResultMarks[results[id]!]}`,
   );
   const shareText = stats
     ? [
         `TetraBoard 今日のパズル #${number}（${puzzleDateLabel(date)}）`,
-        shareCells.slice(0, 3).join(" "),
-        shareCells.slice(3).join(" "),
+        shareCells.join(" "),
         `${headline} ・ 連続${stats.streak}日`,
         `${publicOrigin.replace(/^https:\/\//, "").replace(/\/$/, "")}/daily/${number}?ref=share`,
       ].join("\n")
@@ -73,7 +77,10 @@ export function DailyPuzzleSummary({
       >
         {headline}
       </h2>
-      <ul className="m-0 grid list-none grid-cols-3 gap-2 p-0">
+      <ul
+        className="m-0 grid list-none gap-2 p-0"
+        style={{ gridTemplateColumns: dailyPuzzleGridColumns }}
+      >
         {dailyPuzzleTabs.map(([id]) => (
           <li
             key={id}

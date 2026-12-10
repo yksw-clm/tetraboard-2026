@@ -1,21 +1,11 @@
 import type { DailyPuzzleGameId } from "./types";
 
-export const dailyPuzzleGameIds = [
-  "four-reversi",
+export const dailyPuzzleGameIds: readonly [DailyPuzzleGameId, ...DailyPuzzleGameId[]] = [
+  "shogi",
   "four-shogi",
   "reversi",
-  "shogi",
   "gomoku",
-  "four-gomoku",
-] as const satisfies readonly DailyPuzzleGameId[];
-
-const allGamesIncluded: Exclude<
-  DailyPuzzleGameId,
-  (typeof dailyPuzzleGameIds)[number]
-> extends never
-  ? true
-  : never = true;
-void allGamesIncluded;
+];
 
 const japanOffsetMs = 9 * 60 * 60 * 1000;
 

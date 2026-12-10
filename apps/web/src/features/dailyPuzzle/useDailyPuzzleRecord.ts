@@ -4,7 +4,7 @@ import type {
   DailyPuzzleRecord,
   DailyPuzzleResultInput,
 } from "@tetraboard/protocol/daily-puzzles";
-import type { GameId } from "@tetraboard/protocol/games";
+import { gameIds, type GameId } from "@tetraboard/protocol/games";
 import { sendFunnelEvent } from "../../shared/funnelEvents";
 import {
   fetchDailyPuzzle,
@@ -54,7 +54,7 @@ function pendingResults(progress: LocalProgress, account: string): PendingResult
 
 function mergeGameResults(memory: GameResults, stored: GameResults): GameResults {
   const results = { ...memory };
-  for (const [game] of dailyPuzzleTabs) {
+  for (const game of gameIds) {
     const existing = results[game];
     const incoming = stored[game];
     if (!incoming) continue;
@@ -245,9 +245,10 @@ export function useDailyPuzzleRecord(
     const local = roundResults(day, account, false);
     const results: Partial<Record<GameId, DailyPuzzleResultInput["result"]>> = {};
     for (const [game] of dailyPuzzleTabs) {
-      if (local[game]) results[game] = local[game].result;
+      const result =
+        server?.results.find((entry) => entry.game === game)?.result ?? local[game]?.result;
+      if (result) results[game] = result;
     }
-    for (const { game, result } of server?.results ?? []) results[game] = result;
     return results;
   }
   const results = shownResults(saved);

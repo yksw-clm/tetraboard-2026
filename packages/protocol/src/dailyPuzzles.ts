@@ -37,7 +37,7 @@ export type DailyPuzzleImportResponse = z.infer<typeof dailyPuzzleImportResponse
 export const dailyPuzzleResponseSchema = z.object({
   number: dailyPuzzleNumberSchema,
   date: z.iso.date(),
-  puzzles: z.array(z.object({ game: gameIdSchema, puzzle: z.unknown() })).length(6),
+  puzzles: z.array(z.object({ game: gameIdSchema, puzzle: z.unknown() })).min(1),
   record: dailyPuzzleRecordSchema.nullable(),
 });
 export type DailyPuzzleResponse = z.infer<typeof dailyPuzzleResponseSchema>;
