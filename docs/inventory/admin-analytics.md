@@ -228,6 +228,8 @@
 | `tournament_cta_viewed` | 画面 `apps/web/src/features/tournaments/ResultTournamentCard.tsx:84`、`apps/web/src/features/tournaments/TournamentLobbyBand.tsx:39`、Worker 同上 | `blob3` 大会のゲーム。`blob6` 大会番号。`blob7` 置き場所（`room_result`・`practice_result`・`general_lobby`）。`blob8` 大会の状態（`upcoming`・`active`）。`blob9` 本人のエントリー状態（`entered`・`not_entered`・`unknown`） |
 | `tournament_cta_clicked` | 画面 `apps/web/src/features/tournaments/ResultTournamentCard.tsx:99`、`apps/web/src/features/tournaments/TournamentLobbyBand.tsx:100`、Worker 同上 | `blob3`・`blob6`〜`blob8` は表示と同じ。`blob9` 押した操作（`entry`・`join`・`detail`。`join` は開催中だけ） |
 | `tournament_entered` | 画面 `apps/web/src/features/tournaments/useTournament.ts:765`、Worker 同上 | `blob3` 大会のゲーム。`blob6` 大会番号。`blob7` 入口（3 つの置き場所、`lobby`、`detail`） |
+| `tutorial_started` | 画面 `apps/web/src/features/practice/FourShogiTutorialView.tsx:39`、Worker 同上 | `blob3` ゲーム、`blob7` 入口 |
+| `tutorial_completed` | 画面 `apps/web/src/features/practice/FourShogiTutorialView.tsx:49`、Worker 同上 | `blob3` ゲーム、`blob7` 入口 |
 | `daily_puzzle_opened` | 画面 `apps/web/src/features/dailyPuzzle/DailyPuzzlePage.tsx:58`、Worker 同上 | `blob6` 回数。`blob7` 入口（`?ref=share` なら `share`、ほかは `direct`） |
 | `daily_puzzle_started` | 画面 `apps/web/src/features/dailyPuzzle/useDailyPuzzleRecord.ts:230`、Worker 同上 | `blob3` 最初に指したゲーム。`blob6` 回数 |
 | `daily_puzzle_completed` | 画面 `apps/web/src/features/dailyPuzzle/useDailyPuzzleRecord.ts:246`、Worker 同上 | `blob6` 回数。`double1` クリア数（0〜配信ゲーム数） |
@@ -248,7 +250,7 @@
 - 画面の種類（`blob7`）は `general-lobby`（`/`）、`lobby`（`/games/*`）、`practice`（`/games/{ゲーム}/practice`）、`room`（`/rooms/*`）、`replay`（`/account/matches/*`、`/matches/*`）、`setup`（`/account/setup`）、`login`、`account`（`/account`）、`other` です。
 - `page_viewed` は、クエリやハッシュだけの変化と `/privacy`・`/terms`・`/admin` では送りません。最初の画面は `visit_started` で数えます。
 - `client_error` は、メッセージが `Script error.` のもの、別オリジンのファイルで起きたもの、同じ画面で一度送った種類とメッセージの組を送りません。
-- デイリーパズルのイベントは集計も管理画面への表示もありません。`board_preview_viewed`、`client_error`、`page_viewed`、入室の段階、`guest_created`、`room_closed_unstarted` も KPI の計算には使っていません。
+- デイリーパズルとチュートリアルのイベントは集計も管理画面への表示もありません。`board_preview_viewed`、`client_error`、`page_viewed`、入室の段階、`guest_created`、`room_closed_unstarted` も KPI の計算には使っていません。
 - 対局の開始・参加・終了に使う識別（ブラウザ ID、アカウント ID、テスト、ゲスト）は、ルームの Durable Object の KV に `analytics-player:{playerId}` で、進行中の局は `analytics-active`、未開始のルームの待ち始めは `analytics-waiting-room` で持ちます。キー名は進行中の局を引き継ぐため変えていません。
 - **根拠**: `apps/worker/src/usageEvents/events.ts:11`、`apps/worker/src/usageEvents/events.ts:110`、`apps/worker/src/usageEvents/events.ts:167`、`packages/protocol/src/funnelEvents.ts:6`、`packages/protocol/src/funnelEvents.ts:104`、`packages/protocol/src/funnelEventSchema.ts:47`、`packages/protocol/src/registrationAnalytics.ts:3`、`apps/worker/src/usageEvents/acquisition.ts:13`、`apps/worker/src/usageEvents/acquisition.ts:60`、`apps/worker/src/usageEvents/matches.ts:23`、`apps/worker/src/flows/matchmakingRoom/prepareStorage.ts:53`、`apps/worker/src/flows/tournamentRoom/prepareStorage.ts:56`、`packages/protocol/src/matchKinds.ts:4`
 - **区分**: Tetra 共通候補（計測）。対局・マッチング・大会・デイリーパズル・ローカル CPU のイベントは TetraBoard 固有

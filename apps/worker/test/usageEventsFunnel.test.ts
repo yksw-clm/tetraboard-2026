@@ -106,6 +106,8 @@ test.each([
     [],
     "44",
   ],
+  [{ name: "tutorial_started", game: "four-shogi", source: "auto" }, ["auto"], [], ""],
+  [{ name: "tutorial_completed", game: "four-shogi", source: "button" }, ["button"], [], ""],
   [{ name: "daily_puzzle_opened", number: 12, source: "share" }, ["share"], [], "12"],
   [{ name: "daily_puzzle_opened", number: 12, source: "direct" }, ["direct"], [], "12"],
   ...dailyPuzzleGameIds.map(
@@ -214,6 +216,8 @@ test.each([
   ["大会の表示にアカウントIDを追加", { ...tournamentView, accountId: "example" }],
   ["大会番号が文字列", { ...tournamentView, tournamentId: "42" }],
   ["大会番号が0", { ...tournamentView, tournamentId: 0 }],
+  ["チュートリアルの不正な入口", { name: "tutorial_started", game: "four-shogi", source: "other" }],
+  ["チュートリアルの不正なゲーム", { name: "tutorial_completed", game: "shogi", source: "button" }],
   ["デイリーパズルの回数が0", { name: "daily_puzzle_share_clicked", number: 0 }],
   ["デイリーパズルの回数に小数を指定", { name: "daily_puzzle_share_clicked", number: 1.5 }],
   [

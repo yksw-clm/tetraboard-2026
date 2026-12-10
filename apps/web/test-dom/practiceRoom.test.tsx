@@ -22,6 +22,7 @@ const originalBeacon = Object.getOwnPropertyDescriptor(navigator, "sendBeacon");
 const originalWorker = Object.getOwnPropertyDescriptor(globalThis, "Worker");
 beforeEach(() => {
   resetFunnelEventsForTest();
+  localStorage.setItem("tetraboard:four-shogi-tutorial:seen", "1");
   Object.defineProperty(navigator, "sendBeacon", { configurable: true, value: undefined });
   Object.defineProperty(globalThis, "Worker", { configurable: true, value: undefined });
 });

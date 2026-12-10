@@ -105,6 +105,7 @@ const groupClasses = {
 
 export type FourShogiBoardLayoutProps<A extends FourShogiAction = LegacyAction> = {
   boardRef?: Ref<HTMLDivElement>;
+  highlights?: readonly { square: Position; tone: 0 | 1 | "hint" }[];
   game: ShogiBoardView;
   eliminatedHands?: EliminatedHands;
   pendingAction?: A;
@@ -127,6 +128,7 @@ export type FourShogiBoardLayoutProps<A extends FourShogiAction = LegacyAction> 
 
 export function FourShogiBoardLayout({
   boardRef,
+  highlights = [],
   game,
   eliminatedHands = {},
   standard = false,
@@ -507,6 +509,9 @@ export function FourShogiBoardLayout({
             const position = shogiBoardPosition({ x, y }, viewerSide);
             const squareName = shogiSquareName(position);
             const highlightBounds = `absolute top-px left-px ${x === 8 ? "right-px" : "right-0"} ${y === 8 ? "bottom-px" : "bottom-0"} pointer-events-none`;
+            const tutorialHighlight = highlights.findLast((entry) =>
+              shogiSamePosition(entry.square, position),
+            );
             const piece = game.board[position.y][position.x];
             const dead = !standard && piece !== null && eliminated.includes(piece.side);
             const canSelect =
@@ -636,6 +641,27 @@ export function FourShogiBoardLayout({
                   />
                 )}
                 <ShogiBoardSquareLines x={x} y={y} />
+                {tutorialHighlight && (
+                  <span
+                    aria-hidden="true"
+                    data-tutorial-highlight={tutorialHighlight.tone}
+                    className={`${highlightBounds} z-10 box-border border-[3px]`}
+                    style={{
+                      borderColor:
+                        tutorialHighlight.tone === "hint"
+                          ? "#a21caf"
+                          : tutorialHighlight.tone === 0
+                            ? "#075fc5"
+                            : "#ae3a00",
+                      backgroundColor:
+                        tutorialHighlight.tone === "hint"
+                          ? "#a21caf33"
+                          : tutorialHighlight.tone === 0
+                            ? "#075fc533"
+                            : "#ae3a0033",
+                    }}
+                  />
+                )}
               </button>
             );
           })}

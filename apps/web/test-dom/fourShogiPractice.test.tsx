@@ -2,12 +2,15 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { getLegalActions, type FourShogiAction } from "@tetraboard/four-shogi/game";
 import { fourShogiPracticePath, gameCatalog } from "@tetraboard/protocol/games";
 import { createMemoryRouter, RouterProvider } from "react-router";
+import { StrictMode } from "react";
 import { AccountLayout } from "../src/features/account/AccountSession";
 import FourShogiPracticeView from "../src/features/practice/FourShogiPracticeView";
 import type { FourShogiCpuActionRequest } from "../src/features/practice/fourShogiCpuClient";
 import { CpuChunkLoadError } from "../src/features/practice/cpuClient";
 import * as storage from "../src/features/practice/fourShogiPracticeStorage";
 import { fourShogiPractice } from "../src/features/practice/fourShogiPracticeGame";
+import { restartTutorial } from "../src/features/practice/fourShogiTutorial";
+import { FourShogiRoomBoard } from "../src/features/room/FourShogiRoomBoard";
 import type { PracticeViewProps } from "../src/features/practice/practiceViews";
 import { readPracticeMatch } from "../src/features/practice/fourShogiPracticeStorage";
 import { practiceStorageKey } from "../src/features/practice/practiceStorage";
@@ -16,7 +19,18 @@ import { ActiveTournamentProvider } from "../src/features/tournaments/ActiveTour
 import { resetFunnelEventsForTest } from "../src/shared/funnelEvents";
 import { localCpuMaxDurationMs } from "@tetraboard/protocol/funnel-events";
 import { profile } from "../test/fixtures/account";
-import { act, clock, denyStorage, flush, press, render, renderHook, requests } from "./harness";
+import {
+  act,
+  clock,
+  denyStorage,
+  flush,
+  mockMobileLobby,
+  press,
+  render,
+  renderHook,
+  requests,
+  rerender,
+} from "./harness";
 import { installSocket, Socket } from "./socket";
 
 const lobbyPath = gameCatalog["four-shogi"].lobbyPath;
@@ -26,6 +40,7 @@ const originalBeacon = Object.getOwnPropertyDescriptor(navigator, "sendBeacon");
 let beacon: ReturnType<typeof mock<(url: string, body: Blob) => boolean>>;
 beforeEach(() => {
   resetFunnelEventsForTest();
+  localStorage.setItem("tetraboard:four-shogi-tutorial:seen", "1");
   beacon = mock((_url: string, _body: Blob) => true);
   Object.defineProperty(navigator, "sendBeacon", { configurable: true, value: beacon });
 });
@@ -474,4 +489,193 @@ test.each([
     random.mockRestore();
     router.dispose();
   }
+});
+
+test("初回はチュートリアルを自動開始し、次回は練習対局を表示する", async () => {
+  await import("../src/features/practice/FourShogiTutorialView");
+  localStorage.removeItem("tetraboard:four-shogi-tutorial:seen");
+  const first = renderPractice();
+  await flush();
+  expect(first.view.textContent).toContain("初期配置");
+  expect(localStorage.getItem("tetraboard:four-shogi-tutorial:seen")).toBe("1");
+  expect(await sent()).toContainEqual({
+    name: "tutorial_started",
+    game: "four-shogi",
+    source: "auto",
+  });
+  first.router.dispose();
+  first.view.remove();
+  const second = renderPractice();
+  await flush();
+  expect(second.view.textContent).toContain("遊び方");
+  expect(second.view.textContent).not.toContain("初期配置");
+  second.router.dispose();
+});
+
+test("自動開始の読み込み中に離れたら既読も開始イベントも残さない", async () => {
+  localStorage.removeItem("tetraboard:four-shogi-tutorial:seen");
+  const { router, view } = renderPractice();
+  rerender(view, null);
+  router.dispose();
+  await flush();
+  expect(localStorage.getItem("tetraboard:four-shogi-tutorial:seen")).toBeNull();
+  expect((await sent()).filter((event) => event.name === "tutorial_started")).toHaveLength(0);
+});
+
+test("StrictMode でも表示時の開始イベントは一度だけ送る", async () => {
+  const { default: Tutorial } = await import("../src/features/practice/FourShogiTutorialView");
+  localStorage.removeItem("tetraboard:four-shogi-tutorial:seen");
+  render(
+    <StrictMode>
+      <Tutorial source="auto" onExit={() => {}}>
+        {({ panel }) => panel}
+      </Tutorial>
+    </StrictMode>,
+  );
+  expect(localStorage.getItem("tetraboard:four-shogi-tutorial:seen")).toBe("1");
+  expect((await sent()).filter((event) => event.name === "tutorial_started")).toEqual([
+    { name: "tutorial_started", game: "four-shogi", source: "auto" },
+  ]);
+});
+
+test("遊び方の途中で戻ると保存と盤面を保つ", async () => {
+  const random = spyOn(Math, "random").mockReturnValue(0.99);
+  const { router, view } = renderPractice();
+  try {
+    await flush();
+    const saved = (await readPracticeMatch()).match;
+    const board = view.querySelector('[data-square="E7"]')?.getAttribute("aria-label");
+    press(view, "遊び方");
+    await flush();
+    expect(view.textContent).toContain("初期配置");
+    expect(view.querySelector('[data-square="E7"] [data-tutorial-highlight="0"]')).not.toBeNull();
+    expect(view.querySelector('[data-square="E1"] [data-tutorial-highlight="1"]')).not.toBeNull();
+    expect(view.textContent).not.toContain("やり直す");
+    press(view, "スキップ");
+    expect((await readPracticeMatch()).match).toEqual(saved);
+    expect(view.querySelector('[data-square="E7"]')?.getAttribute("aria-label")).toBe(board);
+    expect(await sent()).toContainEqual({
+      name: "tutorial_started",
+      game: "four-shogi",
+      source: "button",
+    });
+  } finally {
+    random.mockRestore();
+    router.dispose();
+  }
+});
+
+test("保存領域が読めないとき自動開始しない", async () => {
+  const denied = spyOn(localStorage, "getItem").mockImplementation(() => {
+    throw new Error("storage denied");
+  });
+  try {
+    const { router, view } = renderPractice();
+    await flush();
+    expect(view.textContent).not.toContain("初期配置");
+    expect(view.textContent).toContain("遊び方");
+    router.dispose();
+  } finally {
+    denied.mockRestore();
+  }
+});
+
+test("遊び方のヒントを見て3手順を完了する", async () => {
+  const { router, view } = renderPractice();
+  const square = (name: string) =>
+    act(() => view.querySelector<HTMLButtonElement>(`[data-square="${name}"]`)!.click());
+  const move = (from: string, to: string) => {
+    square(from);
+    square(to);
+  };
+  try {
+    press(view, "遊び方");
+    await flush();
+    expect(view.querySelectorAll("[data-tutorial-highlight]").length).toBeGreaterThan(0);
+    move("G9", "H8");
+    expect(view.textContent).toContain("ヒント:");
+    expect(
+      view.querySelector('[data-square="E7"] [data-tutorial-highlight="hint"]'),
+    ).not.toBeNull();
+    expect(
+      view.querySelector('[data-square="E6"] [data-tutorial-highlight="hint"]'),
+    ).not.toBeNull();
+    move("E7", "E6");
+    expect(view.querySelectorAll("[data-tutorial-highlight]")).toHaveLength(0);
+    expect(view.textContent).not.toContain("あなた（南）の駒");
+    for (let i = 0; i < 3; i++) clock.advance(600);
+    press(view, "次へ");
+    move("H6", "H5");
+    clock.advance(600);
+    press(view, "次へ");
+    move("H6", "I6");
+    for (let i = 0; i < 2; i++) clock.advance(600);
+    expect(view.querySelectorAll("[data-tutorial-highlight]")).toHaveLength(0);
+    expect(view.textContent).not.toContain("南の飛車と銀");
+    move("E6", "E5");
+    expect(view.querySelectorAll("[data-tutorial-highlight]")).toHaveLength(0);
+    await flush();
+    expect(view.textContent).toContain("練習対局に戻る");
+    expect(await sent()).toContainEqual({
+      name: "tutorial_completed",
+      game: "four-shogi",
+      source: "button",
+    });
+  } finally {
+    router.dispose();
+  }
+});
+
+test("スマートフォンでは盤タブ内にチュートリアルの説明を置く", async () => {
+  const mobile = mockMobileLobby();
+  const { router, view } = renderPractice();
+  try {
+    press(view, "遊び方");
+    await flush();
+    const board = view.querySelector('[data-testid="shogi-board-layout"]')!;
+    expect(board.querySelector('[aria-label="遊び方"]')).not.toBeNull();
+    expect(board.getAttribute("data-with-status")).toBe("true");
+  } finally {
+    router.dispose();
+    mobile.mockRestore();
+  }
+});
+
+test("回転しても強調表示は指定されたマスを示す", () => {
+  const state = restartTutorial().state;
+  const room = fourShogiPractice.toRoomView({
+    id: "tutorial",
+    game: "four-shogi",
+    mode: state.mode,
+    humanSide: "south",
+    state,
+    eliminatedHands: {},
+    level: 1,
+    startedAtMs: 0,
+    entry: "direct",
+    endReported: false,
+    events: [],
+  });
+  const board = (viewerRotation: 0 | 1) => (
+    <FourShogiRoomBoard
+      room={room}
+      game={state}
+      selfPlayerId={state.players.south}
+      canPlay={true}
+      onAction={() => true}
+      viewerRotation={viewerRotation}
+      highlights={[{ square: { x: 4, y: 6 }, tone: 0 }]}
+    />
+  );
+  const view = render(board(0));
+  const first = [...view.querySelectorAll("[data-square]")].findIndex(
+    (square) => square.getAttribute("data-square") === "E7",
+  );
+  expect(view.querySelector('[data-square="E7"] [data-tutorial-highlight="0"]')).not.toBeNull();
+  rerender(view, board(1));
+  const rotated = [...view.querySelectorAll("[data-square]")].findIndex(
+    (square) => square.getAttribute("data-square") === "E7",
+  );
+  expect(rotated).not.toBe(first);
+  expect(view.querySelector('[data-square="E7"] [data-tutorial-highlight="0"]')).not.toBeNull();
 });

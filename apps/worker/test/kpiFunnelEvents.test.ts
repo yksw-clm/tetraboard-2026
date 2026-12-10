@@ -109,6 +109,8 @@ test("テストの判定の問い合わせは、段階のイベントをすべ�
     "tournament_cta_viewed",
     "tournament_cta_clicked",
     "tournament_entered",
+    "tutorial_started",
+    "tutorial_completed",
     "daily_puzzle_opened",
     "daily_puzzle_started",
     "daily_puzzle_completed",

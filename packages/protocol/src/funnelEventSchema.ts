@@ -116,6 +116,13 @@ export const funnelEventInputSchema = z.discriminatedUnion("name", [
     name: z.literal("tournament_entered"),
     source: z.enum(tournamentEntrySources),
   }),
+  ...(["tutorial_started", "tutorial_completed"] as const).map((name) =>
+    z.strictObject({
+      name: z.literal(name),
+      game: z.literal("four-shogi"),
+      source: z.enum(["auto", "button"]),
+    }),
+  ),
   z.strictObject({
     name: z.literal("daily_puzzle_opened"),
     number: dailyPuzzleNumberSchema,
