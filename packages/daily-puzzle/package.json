@@ -10,8 +10,12 @@
   },
   "scripts": {
     "count:four-gomoku": "bun generator/fourGomokuCli.ts",
+    "count:four-shogi": "bun generator/fourShogiCli.ts count",
+    "count:shogi": "bun generator/shogiCli.ts count",
     "generate:four-gomoku": "bun generator/fourGomokuCli.ts generate",
+    "generate:four-shogi": "bun generator/fourShogiCli.ts",
     "generate:gomoku": "bun generator/gomokuCli.ts",
+    "generate:shogi": "bun generator/shogiCli.ts",
     "lint": "oxlint .",
     "format:check": "oxfmt --check .",
     "typecheck": "bun ../../scripts/checkBunVersion.ts && bun check --no-script --all",
@@ -20,6 +24,7 @@
     "check": "bun run format:check && bun run lint && bun run typecheck && bun run test"
   },
   "devDependencies": {
+    "@tetraboard/shogi-ui": "workspace:*",
     "@types/bun": "^1.4.2",
     "typescript": "^5.5.2"
   },

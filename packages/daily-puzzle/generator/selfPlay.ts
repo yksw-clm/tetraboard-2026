@@ -13,6 +13,20 @@ import {
   type Position,
 } from "@tetraboard/gomoku";
 import { chooseCpuMove as chooseGomokuMove } from "@tetraboard/gomoku/cpu";
+import {
+  applyAction as applyFourShogi,
+  createInitialState as createFourShogi,
+  type FourShogiAction,
+  type FourShogiState,
+} from "@tetraboard/four-shogi/game";
+import { chooseCpuAction as chooseFourShogiAction } from "@tetraboard/four-shogi/cpu";
+import {
+  applyAction as applyShogi,
+  chooseCpuAction as chooseShogiAction,
+  createInitialState as createShogi,
+  type ShogiAction,
+  type ShogiState,
+} from "@tetraboard/shogi";
 import { placeStone, points } from "./board";
 
 type GameState = GomokuState | FourGomokuState;
@@ -84,4 +98,67 @@ export function selfPlayFourGomoku(
     randomRate,
     visit,
   );
+}
+
+export function selfPlayShogi(
+  random: () => number,
+  randomRate: number,
+  visit: Visit<ShogiState>,
+): void {
+  selfPlayShogiGame(
+    createShogi({ players: { south: "s", north: "n" } }),
+    chooseShogiAction,
+    applyShogi,
+    random,
+    randomRate,
+    visit,
+  );
+}
+
+export function selfPlayFourShogi(
+  random: () => number,
+  randomRate: number,
+  visit: Visit<FourShogiState>,
+): void {
+  selfPlayShogiGame(
+    createFourShogi({
+      mode: "singles",
+      players: { south: "s", west: "w", north: "n", east: "e" },
+      threePlayerAttackProhibited: true,
+    }),
+    chooseFourShogiAction,
+    applyFourShogi,
+    random,
+    randomRate,
+    visit,
+  );
+}
+
+function selfPlayShogiGame<
+  State extends ShogiState | FourShogiState,
+  Action extends ShogiAction | FourShogiAction,
+>(
+  initial: State,
+  chooseAction: (state: State, level: 1 | 2, random: () => number) => Action | null,
+  apply: (
+    state: State,
+    side: Extract<State, { status: "playing" }>["turn"],
+    action: Action,
+  ) => { ok: true; state: State } | { ok: false; reason: string },
+  random: () => number,
+  randomRate: number,
+  visit: Visit<State>,
+): void {
+  const openingMoves = 2 + Math.floor(random() * 5);
+  let state = initial;
+  while (state.status === "playing") {
+    const playing = state as Extract<State, { status: "playing" }>;
+    if (visit(playing) === false) return;
+    const level = state.moveNumber < openingMoves || random() < randomRate ? 1 : 2;
+    const action = chooseAction(state, level, random);
+    if (!action) throw new Error("No CPU move in a playing position");
+    const result = apply(state, playing.turn, action);
+    if (!result.ok) throw new Error(`Illegal self-play move: ${result.reason}`);
+    state = result.state;
+  }
 }

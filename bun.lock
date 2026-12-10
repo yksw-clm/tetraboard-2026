@@ -273,6 +273,7 @@
         "@tetraboard/shogi": "workspace:*",
       },
       "devDependencies": {
+        "@tetraboard/shogi-ui": "workspace:*",
         "@types/bun": "^1.4.2",
         "typescript": "^5.5.2",
       },
