@@ -68,7 +68,10 @@ export const files: Record<string, { body: string; type: string }> = {
   ),
 };
 
-export function assetFixture(bindings: Partial<AuthEnv> = {}) {
+export function assetFixture(
+  bindings: Partial<AuthEnv> = {},
+  executionContext: () => ExecutionContext = () => ({}) as ExecutionContext,
+) {
   const calls: Request[] = [];
   const assets = {
     async fetch(request: Request) {
@@ -97,7 +100,7 @@ export function assetFixture(bindings: Partial<AuthEnv> = {}) {
       worker.fetch(
         new Request(`${configured.APP_ORIGIN}${path}`, options),
         configured,
-        {} as ExecutionContext,
+        executionContext(),
       ),
   };
 }

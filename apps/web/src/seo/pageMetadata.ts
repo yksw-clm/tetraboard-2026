@@ -68,8 +68,22 @@ function setPageTitle(title: string, roomInstanceId?: string): void {
   document.title = roomJoinNoticeTitle?.value ?? title;
 }
 
+function dailyCanonicalPath(): string | undefined {
+  const canonical = document.head.querySelector('link[rel="canonical"]')?.getAttribute("href");
+  if (!canonical) return undefined;
+  try {
+    return new URL(canonical, window.location.href).pathname;
+  } catch {
+    return undefined;
+  }
+}
+
 function isServerPage(path: string): boolean {
-  return path === tournamentListPath || /^\/(?:tournaments|posts)\/[^/]+$/.test(path);
+  return (
+    path === tournamentListPath ||
+    /^\/(?:tournaments|posts)\/[^/]+$/.test(path) ||
+    (/^\/daily(?:\/[1-9]\d*)?$/.test(path) && dailyCanonicalPath() === path)
+  );
 }
 
 export function isInitialServerPage(path: string): boolean {
