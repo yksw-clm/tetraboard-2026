@@ -31,6 +31,19 @@ const before = (first: Node, second: Node) =>
   expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
 test("ホームは旧チャットを取得せず、幅変更で大会と最近の対局の順を変えて取得済み一覧を保持する", async () => {
+  await act(async () => {
+    await import("../src/features/dailyPuzzle/DailyPuzzleCard");
+  });
+  let dailyRequested!: () => void;
+  const dailyRequest = new Promise<void>((resolve) => (dailyRequested = resolve));
+  const fetch = globalThis.fetch;
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(((
+    ...args: Parameters<typeof fetch>
+  ) => {
+    const response = fetch(...args);
+    if (String(args[0]) === "/api/daily-puzzles/today") dailyRequested();
+    return response;
+  }) as typeof fetch);
   let mobile = false;
   const events = new window.EventTarget();
   const matchMedia = spyOn(window, "matchMedia").mockImplementation(
@@ -75,6 +88,11 @@ test("ホームは旧チャットを取得せず、幅変更で大会と最近�
       .find(({ url }) => url.startsWith("/api/lobby/matches?"))!
       .respond({ matches: [match(1)] });
     await flush();
+    await dailyRequest;
+    const daily = requests.find(({ url }) => url === "/api/daily-puzzles/today");
+    expect(daily).toBeDefined();
+    daily!.respond(null, 404);
+    await flush();
     expect(view.querySelector('[aria-labelledby="public-chat-title"]')).toBeNull();
     expect(requests.some(({ url }) => url.startsWith("/api/lobby/chat"))).toBe(false);
     for (const section of [rooms, list, recent])
@@ -108,6 +126,7 @@ test("ホームは旧チャットを取得せず、幅変更で大会と最近�
   } finally {
     router.dispose();
     matchMedia.mockRestore();
+    fetchSpy.mockRestore();
   }
 });
 

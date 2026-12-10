@@ -76,6 +76,7 @@ export function Component() {
       number={number}
       account={account}
       onOpened={onOpened}
+      initialGame={dailyPuzzleTabs.find(([game]) => game === params.get("game"))?.[0]}
     />
   );
 }
@@ -88,10 +89,12 @@ function DailyPuzzlePage({
   number,
   account,
   onOpened,
+  initialGame,
 }: {
   number?: string;
   account: string | null;
   onOpened: (roundNumber: number) => void;
+  initialGame?: GameId;
 }) {
   const [revision, setRevision] = useState(0);
   const [loaded, setLoaded] = useState<{ revision: number; state: LoadState }>();
@@ -183,7 +186,14 @@ function DailyPuzzlePage({
   if (!load) return <DailyPuzzleLoading />;
   if (load.type === "preload-error") throw load.error;
   if (load.type === "ready") {
-    return <PuzzleRound key={load.data.round.number} account={account} {...load.data} />;
+    return (
+      <PuzzleRound
+        key={load.data.round.number}
+        account={account}
+        initialGame={initialGame}
+        {...load.data}
+      />
+    );
   }
   if (load.type === "error") {
     return (
@@ -207,13 +217,14 @@ function PuzzleRound({
   puzzles,
   initialRecord,
   account,
-}: RoundData & { account: string | null }) {
+  initialGame,
+}: RoundData & { account: string | null; initialGame?: GameId }) {
   const { results, stats, lastGame, start, finish, select } = useDailyPuzzleRecord(
     round,
     account,
     initialRecord,
   );
-  const [selection, setSelection] = useState<GameId | null>(null);
+  const [selection, setSelection] = useState<GameId | null>(initialGame ?? null);
   const [visited, setVisited] = useState<GameId[]>([]);
   const [wrongMoveGame, setWrongMoveGame] = useState<GameId | null>(null);
   const resultsHeading = useRef<HTMLHeadingElement>(null);
