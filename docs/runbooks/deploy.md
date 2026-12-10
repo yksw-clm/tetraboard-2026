@@ -133,6 +133,30 @@ TB-254（ルーム名）より前の Worker へ戻す場合も、`0063_room_name
 
 開発環境では `--env development` と `APP_ORIGIN=https://tetraboard-dev.chaossi-lab.workers.dev` を使います。削除 API は保存状態から名前のキーを取り除き、索引の名前を `NULL` にします。閉鎖したルームも索引の名前が `NULL` になります。
 
+## Cloudflare のレート制限ルール
+
+本番のゾーン（`tetraboard.net`）に、ルームの作成・入室・WebSocket を IP ごとに抑えるレート制限ルールを 1 本置いています（TB-334、2026-12-10 に作成）。リポジトリの設定からは作られないので、作り直すときはこの節の値を使います。開発環境（`tetraboard-dev.chaossi-lab.workers.dev`）はゾーンの外なので、このルールは効きません。
+
+| 項目 | 値 |
+| --- | --- |
+| ruleset | `http_ratelimit` フェーズの entrypoint（ID `d0f8ff7a56574da68daa7fe3755558bc`） |
+| ルール ID | `8acaf049ff4e4e76a7c06cbfa3644e25` |
+| 式 | `(http.request.uri.path eq "/api/rooms") or (starts_with(http.request.uri.path, "/api/rooms/") and (ends_with(http.request.uri.path, "/players") or ends_with(http.request.uri.path, "/ws")))` |
+| 数える単位（`characteristics`） | `ip.src`、`cf.colo.id` |
+| 期間（`period`） | 10 秒 |
+| 回数（`requests_per_period`） | 60 |
+| ブロックの長さ（`mitigation_timeout`） | 10 秒 |
+| 動作（`action`） | `block` |
+| 応答 | 状態 429、`application/json`、本文 `{"error":"rate_limited"}` |
+
+- 対象は `/api/rooms`（作成と公開ルームの一覧）、`/api/rooms/<ID>/players`（入室）、`/api/rooms/<ID>/ws`（WebSocket）です。Free プランではルールは 1 本だけで、式にメソッドを使えないので、`GET /api/rooms` も一緒に数えます。
+- 計測（`/api/visits`、`/api/funnel-events`、`/api/client-errors` など）は対象にしていません。計測の送りすぎでルームの作成と接続が止まらないようにするためです。計測の守りは TB-340 で扱います。
+- 応答を JSON にしているのは、Web の作成と入室が `rate_limited` を「しばらく待ってから、もう一度お試しください。」と表示するためです。既定の HTML の応答では汎用のエラーになります。
+- 数はデータセンターごとに数え、正確ではありません。
+- 作成後の確かめ: 1 台から並列 120 件の `POST /api/rooms` を送り、109 件が 429 になり、約 10 秒で解除されました。WebSocket の昇格の要求が数えられるかは未確認です。
+
+外すときは、Cloudflare のダッシュボードの「セキュリティ → WAF → レート制限ルール」でこのルールを消すか、Cloudflare API で上の ruleset からこのルール ID を消します。
+
 ## 本番AIと4ゲーム同時公開
 
 2026-11-11の開発者指示により、本番専用AI 4コンテナと4ゲームのレート戦を同時公開する構成です。本番の外部AIはレート戦だけで使い、通常ルーム・大会のCPU、ルール・時計・レート計算は変更しません。設定追加と実際の公開を区別し、以下の確認・承認が終わるまでmainへ取り込みません。
