@@ -59,6 +59,7 @@ export function FourGomokuRoomBoard({
       <GomokuBoard
         motion={motion}
         label="四人五目並べの盤面"
+        fitBoardSize={!showPlayerCards}
         game={replay?.frame?.game ?? game}
         rotation={viewerRotation}
         canPlay={canPlay && !replay?.frame}

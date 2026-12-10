@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import type { GameId } from "@tetraboard/protocol/games";
+import { gameCatalog, type GameId } from "@tetraboard/protocol/games";
 import type { DailyPuzzle } from "@tetraboard/daily-puzzle";
 import { dailyPuzzleDate, dailyPuzzleDayStartMs } from "@tetraboard/daily-puzzle/schedule";
 import type { DailyPuzzleRecord } from "@tetraboard/protocol/daily-puzzles";
@@ -12,18 +12,21 @@ import { AppPageLoading, AppPageState } from "../../shared/ui/AppPageState";
 import { preloadRecovery } from "../../shared/preloadRecovery";
 import { useAccount } from "../account/useAccount";
 import { DailyPuzzleSummary } from "./DailyPuzzleSummary";
+import { DailyPuzzleResultIcon } from "./DailyPuzzleResultIcon";
 import { fetchDailyPuzzle, type DailyPuzzleRound } from "./dailyPuzzleApi";
-import {
-  dailyPuzzleResultLabels,
-  dailyPuzzleResultMarks,
-  dailyPuzzleTabs,
-  puzzleDateLabel,
-} from "./dailyPuzzleRecord";
+import { dailyPuzzleResultLabels, dailyPuzzleTabs, puzzleDateLabel } from "./dailyPuzzleRecord";
 import { useDailyPuzzleRecord } from "./useDailyPuzzleRecord";
 
 const Panel = lazy(async () => ({
   default: (await import("./DailyPuzzlePanel")).DailyPuzzlePanel,
 }));
+
+const tabAppearances = {
+  selected: "border-brand bg-entry-selection-surface text-ink ring-1 ring-inset ring-brand",
+  cleared: "border-entry-selection-line bg-surface-input text-ink hover:bg-entry-selection-surface",
+  gave_up: "border-input bg-surface-muted text-ink-secondary hover:bg-surface-hover",
+  unfinished: "border-input bg-surface-input text-ink hover:bg-surface-hover",
+};
 
 type RoundData = {
   round: DailyPuzzleRound;
@@ -73,7 +76,7 @@ export function Component() {
 }
 
 function DailyPuzzleLoading() {
-  return <AppPageLoading message="デイリーパズルを読み込んでいます…" />;
+  return <AppPageLoading message="今日のパズルを読み込んでいます…" />;
 }
 
 function DailyPuzzlePage({
@@ -180,7 +183,7 @@ function DailyPuzzlePage({
   if (load.type === "error") {
     return (
       <AppPageState>
-        <p role="alert">デイリーパズルを読み込めませんでした。</p>
+        <p role="alert">今日のパズルを読み込めませんでした。</p>
       </AppPageState>
     );
   }
@@ -227,26 +230,28 @@ function PuzzleRound({
         <AccountMenu />
       </AppHeader>
       <main className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-        <div className="mx-auto flex h-full max-w-[540px] flex-col gap-2">
+        <div className="mx-auto flex h-full max-w-[660px] flex-col gap-2">
           <h1 className="m-0 flex shrink-0 items-baseline gap-3 px-1 text-xl font-bold leading-7">
-            デイリー #{round.number}{" "}
+            今日のパズル #{round.number}{" "}
             <time className="text-sm font-medium text-muted" dateTime={round.date}>
               {puzzleDateLabel(round.date)}
             </time>
           </h1>
           <div
-            className="grid shrink-0 grid-cols-6 gap-1 rounded-control bg-surface-muted p-1"
+            className="grid shrink-0 grid-cols-3 gap-1 min-[680px]:grid-cols-6"
             role="group"
             aria-label="ゲーム"
           >
-            {dailyPuzzleTabs.map(([game, label]) => {
+            {dailyPuzzleTabs.map(([game]) => {
+              const label = gameCatalog[game].name;
               const result = results[game];
               const selected = !showResults && game === activeGame;
+              const appearance = tabAppearances[selected ? "selected" : (result ?? "unfinished")];
               return (
                 <button
                   key={game}
                   type="button"
-                  className={`flex min-h-10 w-full min-w-0 cursor-pointer appearance-none items-center justify-center gap-0.5 rounded-control border-0 px-0 text-xs font-semibold whitespace-nowrap select-none focus-visible:outline-[3px] focus-visible:outline-focus focus-visible:outline-offset-[-3px] ${selected ? "bg-primary text-primary-foreground shadow-action hover:bg-primary-hover" : "bg-surface-muted text-muted hover:bg-surface-hover hover:text-ink"}`}
+                  className={`flex min-h-10 w-full min-w-0 cursor-pointer appearance-none items-center justify-center gap-1 rounded-control border border-solid px-1 text-xs font-semibold whitespace-nowrap select-none focus-visible:outline-[3px] focus-visible:outline-focus focus-visible:outline-offset-[-3px] ${appearance}`}
                   aria-pressed={selected}
                   aria-label={result ? `${label}（${dailyPuzzleResultLabels[result]}）` : label}
                   onClick={() => {
@@ -256,11 +261,7 @@ function PuzzleRound({
                   }}
                 >
                   {label}
-                  {result && (
-                    <span className="text-[10px]" aria-hidden="true">
-                      {dailyPuzzleResultMarks[result]}
-                    </span>
-                  )}
+                  {result && <DailyPuzzleResultIcon result={result} />}
                 </button>
               );
             })}

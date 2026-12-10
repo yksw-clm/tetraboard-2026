@@ -123,8 +123,8 @@ export function DailyPuzzlePanel<Game extends DailyPuzzleGameId>({
   return (
     <div className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)_auto] gap-2">
       <p className="m-0 px-1 text-sm font-semibold leading-6">{puzzle.prompt}</p>
-      {/* 将棋では盤の上下にある持ち駒とその余白も、高さの計算に含めます。 */}
-      <div className="relative grid min-h-0 min-w-0 [container-type:size] [--shogi-puzzle-width-cap:73cqw] [--shogi-compact-width:min(var(--shogi-puzzle-width-cap),max(0px,calc((100cqh_-_28px)_/_1.25)))] [@media(max-width:767px)]:[--shogi-puzzle-width-cap:100cqw]">
+      {/* 問題文・解説・操作の行を確保した残りの寸法を、盤と駒台に渡します。 */}
+      <div className="relative grid min-h-0 min-w-0 [container-type:size] [--shogi-compact-height:100cqh]">
         <Suspense
           fallback={
             <p className="self-center text-center text-sm" role="status">

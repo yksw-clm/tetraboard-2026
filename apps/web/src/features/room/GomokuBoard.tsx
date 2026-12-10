@@ -29,6 +29,7 @@ export function GomokuBoard({
   onPlaceStone,
   label = "五目並べの盤面",
   motion,
+  fitBoardSize = false,
 }: {
   motion?: BoardMotionContext | null;
   game: GomokuState | FourGomokuState;
@@ -38,6 +39,7 @@ export function GomokuBoard({
   onPlaceStone: (position: Position) => void;
   label?: string;
   legalMoves?: Position[];
+  fitBoardSize?: boolean;
 }) {
   const boardRef = useBoardMotion({
     context: motion,
@@ -49,8 +51,11 @@ export function GomokuBoard({
   const pending = useBoardAppearancePending();
   const palette = getGomokuPalette(appearance ?? selection) ?? gomokuPalettes.classic;
   const stoneGradientId = useId();
+  const sizeClass = fitBoardSize ? "w-[var(--board-size)] place-self-center" : "w-full";
   if (pending && appearance === undefined) {
-    return <BoardAppearancePlaceholder className="[grid-area:board] aspect-square w-full" />;
+    return (
+      <BoardAppearancePlaceholder className={`[grid-area:board] aspect-square ${sizeClass}`} />
+    );
   }
   const display = (x: number, y: number) =>
     boardPositionForDisplay({ x, y }, boardSize, ((4 - rotation) % 4) as QuarterTurn);
@@ -75,7 +80,7 @@ export function GomokuBoard({
       ref={boardRef}
       role="group"
       aria-label={label}
-      className="relative aspect-square w-full overflow-hidden rounded-md shadow-md [grid-area:board]"
+      className={`relative aspect-square overflow-hidden rounded-md shadow-md [grid-area:board] ${sizeClass}`}
     >
       <GomokuBoardSvg
         palette={palette}
