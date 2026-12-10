@@ -228,8 +228,8 @@
 | `tournament_cta_viewed` | 画面 `apps/web/src/features/tournaments/ResultTournamentCard.tsx:84`、`apps/web/src/features/tournaments/TournamentLobbyBand.tsx:39`、Worker 同上 | `blob3` 大会のゲーム。`blob6` 大会番号。`blob7` 置き場所（`room_result`・`practice_result`・`general_lobby`）。`blob8` 大会の状態（`upcoming`・`active`）。`blob9` 本人のエントリー状態（`entered`・`not_entered`・`unknown`） |
 | `tournament_cta_clicked` | 画面 `apps/web/src/features/tournaments/ResultTournamentCard.tsx:99`、`apps/web/src/features/tournaments/TournamentLobbyBand.tsx:100`、Worker 同上 | `blob3`・`blob6`〜`blob8` は表示と同じ。`blob9` 押した操作（`entry`・`join`・`detail`。`join` は開催中だけ） |
 | `tournament_entered` | 画面 `apps/web/src/features/tournaments/useTournament.ts:765`、Worker 同上 | `blob3` 大会のゲーム。`blob6` 大会番号。`blob7` 入口（3 つの置き場所、`lobby`、`detail`） |
-| `tutorial_started` | 画面 `apps/web/src/features/practice/FourShogiPracticeView.tsx:56`、Worker 同上 | `blob3` ゲーム、`blob7` 入口 |
-| `tutorial_completed` | 画面 `apps/web/src/features/practice/FourShogiTutorialView.tsx:36`、Worker 同上 | `blob3` ゲーム、`blob7` 入口 |
+| `tutorial_started` | 画面 `apps/web/src/features/practice/FourShogiTutorialView.tsx:39`、Worker 同上 | `blob3` ゲーム、`blob7` 入口 |
+| `tutorial_completed` | 画面 `apps/web/src/features/practice/FourShogiTutorialView.tsx:49`、Worker 同上 | `blob3` ゲーム、`blob7` 入口 |
 | `daily_puzzle_opened` | 画面 `apps/web/src/features/dailyPuzzle/DailyPuzzlePage.tsx:58`、Worker 同上 | `blob6` 回数。`blob7` 入口（`?ref=share` なら `share`、ほかは `direct`） |
 | `daily_puzzle_started` | 画面 `apps/web/src/features/dailyPuzzle/useDailyPuzzleRecord.ts:230`、Worker 同上 | `blob3` 最初に指したゲーム。`blob6` 回数 |
 | `daily_puzzle_completed` | 画面 `apps/web/src/features/dailyPuzzle/useDailyPuzzleRecord.ts:246`、Worker 同上 | `blob6` 回数。`double1` クリア数（0〜配信ゲーム数） |

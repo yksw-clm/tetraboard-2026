@@ -25,6 +25,19 @@ export default function FourShogiTutorialView({
   const [progress, setProgress] = useState(restartTutorial);
   const [hint, setHint] = useState(false);
   const reported = useRef(false);
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    if (source === "auto") {
+      try {
+        localStorage.setItem("tetraboard:four-shogi-tutorial:seen", "1");
+      } catch {
+        // 保存できなくても操作を続けます。
+      }
+    }
+    sendFunnelEvent({ name: "tutorial_started", game: "four-shogi", source });
+  }, [source]);
   useEffect(() => {
     if (!progress.pendingCpuMoves.length) return;
     const timer = setTimeout(() => setProgress(playTutorialCpuMove), 600);

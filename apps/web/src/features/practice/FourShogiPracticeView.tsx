@@ -7,7 +7,6 @@ import {
   type ReactNode,
 } from "react";
 import { AppButton } from "../../shared/ui/AppButton";
-import { sendFunnelEvent } from "../../shared/funnelEvents";
 import type { FourShogiAction } from "@tetraboard/four-shogi/game";
 import type { FourShogiRoom } from "@tetraboard/protocol";
 import { AppPageLoading } from "../../shared/ui/AppPageState";
@@ -35,6 +34,13 @@ export default function FourShogiPracticeView(props: PracticeViewProps) {
   } | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const autoStarted = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [auto] = useState(() => {
     try {
       return localStorage.getItem("tetraboard:four-shogi-tutorial:seen") === null;
@@ -46,17 +52,12 @@ export default function FourShogiPracticeView(props: PracticeViewProps) {
     setLoadFailed(false);
     void import("./FourShogiTutorialView")
       .then(({ default: component }) => {
-        if (source === "auto") {
-          try {
-            localStorage.setItem("tetraboard:four-shogi-tutorial:seen", "1");
-          } catch {
-            /* 操作は続けられます。 */
-          }
-        }
-        sendFunnelEvent({ name: "tutorial_started", game: "four-shogi", source });
+        if (!mounted.current) return;
         setTutorial({ source, component });
       })
-      .catch(() => setLoadFailed(true));
+      .catch(() => {
+        if (mounted.current) setLoadFailed(true);
+      });
   }, []);
   useEffect(() => {
     if (auto && !autoStarted.current) {

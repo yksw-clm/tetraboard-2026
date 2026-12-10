@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { getLegalActions, type FourShogiAction } from "@tetraboard/four-shogi/game";
 import { fourShogiPracticePath, gameCatalog } from "@tetraboard/protocol/games";
 import { createMemoryRouter, RouterProvider } from "react-router";
+import { StrictMode } from "react";
 import { AccountLayout } from "../src/features/account/AccountSession";
 import FourShogiPracticeView from "../src/features/practice/FourShogiPracticeView";
 import type { FourShogiCpuActionRequest } from "../src/features/practice/fourShogiCpuClient";
@@ -509,6 +510,32 @@ test("初回はチュートリアルを自動開始し、次回は練習対局�
   expect(second.view.textContent).toContain("遊び方");
   expect(second.view.textContent).not.toContain("初期配置");
   second.router.dispose();
+});
+
+test("自動開始の読み込み中に離れたら既読も開始イベントも残さない", async () => {
+  localStorage.removeItem("tetraboard:four-shogi-tutorial:seen");
+  const { router, view } = renderPractice();
+  rerender(view, null);
+  router.dispose();
+  await flush();
+  expect(localStorage.getItem("tetraboard:four-shogi-tutorial:seen")).toBeNull();
+  expect((await sent()).filter((event) => event.name === "tutorial_started")).toHaveLength(0);
+});
+
+test("StrictMode でも表示時の開始イベントは一度だけ送る", async () => {
+  const { default: Tutorial } = await import("../src/features/practice/FourShogiTutorialView");
+  localStorage.removeItem("tetraboard:four-shogi-tutorial:seen");
+  render(
+    <StrictMode>
+      <Tutorial source="auto" onExit={() => {}}>
+        {({ panel }) => panel}
+      </Tutorial>
+    </StrictMode>,
+  );
+  expect(localStorage.getItem("tetraboard:four-shogi-tutorial:seen")).toBe("1");
+  expect((await sent()).filter((event) => event.name === "tutorial_started")).toEqual([
+    { name: "tutorial_started", game: "four-shogi", source: "auto" },
+  ]);
 });
 
 test("遊び方の途中で戻ると保存と盤面を保つ", async () => {
