@@ -1,7 +1,36 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { onMount } from "svelte";
+  import { afterNavigate } from "$app/navigation";
+  import { page } from "$app/state";
+  import { isExcludedVisitPath } from "@tetraboard/protocol/visit-html";
+  import { visitContract } from "@tetraboard/protocol/visits";
+  import { pageViewed } from "#lib/client/funnelEvents.ts";
+  import { loadSession } from "#lib/client/session.svelte.ts";
+  import SiteFooter from "#lib/components/SiteFooter.svelte";
+  import SiteHeader from "#lib/components/SiteHeader.svelte";
 
   let { children }: { children: Snippet } = $props();
+
+  // 訪問の目印。HTML を返す Worker が、正常な応答で計測の対象のパスにだけ付ける（ADR 0014）。
+  const markVisit = $derived(page.status < 400 && !isExcludedVisitPath(page.url.pathname));
+
+  onMount(() => {
+    void loadSession();
+  });
+  afterNavigate(({ from, to }) => {
+    if (to) pageViewed(from?.url.pathname, to.url.pathname);
+  });
 </script>
 
-{@render children()}
+<svelte:head>
+  {#if markVisit}
+    <meta name={visitContract.meta.name} content={visitContract.meta.content} />
+  {/if}
+</svelte:head>
+
+<SiteHeader />
+<main>
+  {@render children()}
+</main>
+<SiteFooter />

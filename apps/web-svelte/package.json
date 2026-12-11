@@ -21,6 +21,9 @@
     "deploy:dry-run": "bun run build:production && bun scripts/verifyDeployConfig.ts production && wrangler deploy --dry-run",
     "check:deployment": "bun scripts/checkDeployment.ts"
   },
+  "dependencies": {
+    "@tetraboard/protocol": "workspace:*"
+  },
   "devDependencies": {
     "@sveltejs/adapter-cloudflare": "^9.1.0",
     "@sveltejs/kit": "^3.5.2",

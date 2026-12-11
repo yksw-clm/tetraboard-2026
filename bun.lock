@@ -106,6 +106,9 @@
     },
     "apps/web-svelte": {
       "name": "@tetraboard/web-svelte",
+      "dependencies": {
+        "@tetraboard/protocol": "workspace:*",
+      },
       "devDependencies": {
         "@sveltejs/adapter-cloudflare": "^9.1.0",
         "@sveltejs/kit": "^3.5.2",
