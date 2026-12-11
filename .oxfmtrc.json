@@ -9,7 +9,7 @@
   "ignorePatterns": ["README.md", "docs/**", "apps/*/README.md", "**/worker-configuration.d.ts"],
   "overrides": [
     {
-      "files": ["apps/worker/wrangler.jsonc"],
+      "files": ["apps/worker/wrangler.jsonc", "apps/web-svelte/wrangler.jsonc"],
       "options": { "trailingComma": "none" }
     }
   ]

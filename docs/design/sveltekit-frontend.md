@@ -2,7 +2,7 @@
 
 利用者向けの画面（今の `apps/web`）を SvelteKit で作り直すときの、Worker の構成、ページごとの描画方式、移す順番、タスクの分け方をまとめます。決定の理由と却下した案は [ADR 0026](../adr/0026-sveltekit-client-worker.md) にあります。
 
-- 状態: 提案（2026-12-11、TB-348）。ADR 0026 と一緒に承認を得ます。
+- 状態: 承認済み（2026-12-11）。ADR 0026 と一緒に承認されました。開発者の決定は最後の「決定済み（2026-12-11）」にあります。
 - 対象は `develop` の 31585907 です。今の仕様の棚卸しは [docs/inventory/](../inventory/README.md) にあります。
 - UI のデザインとページの構成はここでは決めません。中身は開発者が後で示します。この文書は、どのデザインになっても変わらない土台と、移し方だけを決めます。
 - 「未確認」と書いた外部仕様は、実装の最初のタスクで確かめます。
@@ -65,8 +65,8 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 | 盤面のあるページ（ルーム、練習対局、棋譜、今日のパズル）。盤面とゲームのルールは遅延読み込みのまま除く | 240 | 120 |
 
 - 根拠: Svelte はコンパイルされた部品の分だけを送るので、React、react-router、HeroUI の 161〜170 KiB に当たる固定の部分がほぼなくなります。今のアプリのコード（28〜92 KiB）と共有の型が残っても、公開ページは 80 KiB に収まる見込みです。
-- Svelte の runtime と SvelteKit のクライアントの大きさは**未計測**です。最初のタスク（下の T1）で空のページを測り、この案より小さくできるなら小さい値で確定します。この案より上げることはしません。
-- zod の扱い: 公開ページでは応答の検査を省くか、軽い読み込み方（`zod/mini` など、今の依存の中の入口）にします。どちらにするかは T1 で測ってから決めます。新しい依存は足しません。
+- T1 で空のページを測り、案のまま確定しました（最後の「T1 で確かめたこと」）。この予算より上げることはしません。
+- zod の扱い: 公開ページでは応答の検査を省くか、軽い読み込み方（`zod/mini` など、今の依存の中の入口）にします。どちらにするかは、画面から初めて API の応答を読む T4 で測ってから決めます。新しい依存は足しません。
 - 今と同じく、予算を超えたらビルドを失敗させるプラグインを、SvelteKit の Vite の設定に入れます。
 
 ## 2. 2 Worker の構成
@@ -141,14 +141,14 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 - `robots.txt`、`/sitemap.xml`、`/sitemap-posts.xml` は SvelteKit の `+server.ts` で返します。静的な 9 件と大会、投稿は、今のサーバーの Worker の処理（`apps/worker/src/sitemap.ts`、`tournamentPages.ts:205`、`boardPages.ts:157`）と同じ内容を、API 経由で読んで組み立てます。サーバーに sitemap 用の読み取り API がなければ足します。
 - 今日のパズルの共有画像 `/daily/:n/og.png` は R2 と画像の合成を使うので、サーバーの Worker に残します。画面の Worker はそのまま渡します。
 - 固定の OGP 画像 7 枚は、今のファイルを SvelteKit の `static/` へ移します。作り直す手順と素材はリポジトリにありません（[findings.md](../inventory/findings.md)）。
-- `generatePublicLobbies.ts`、`renderPublicLobby.tsx`、サーバーの Worker の HTML の書き換えは、対応するページを移し終えたら消します（下の T21）。
+- `generatePublicLobbies.ts`、`renderPublicLobby.tsx`、サーバーの Worker の HTML の書き換えは、対応するページを移し終えたら消します（T23）。
 
 ### 計測用 Cookie と訪問の目印
 
 - 今は、サーバーの Worker が画面の HTML を返すときに、計測用 Cookie（`tetraboard-2026.analytics`）を発行し、`<meta name="tetraboard-visit">` を足しています（`apps/worker/src/usageEvents/visit.ts:63`、[admin-analytics.md](../inventory/admin-analytics.md)）。
 - 新しい構成でも、HTML を返すのは画面の Worker の `handle` にします。同じ条件で Cookie と目印を付けます。判定の関数はサーバーの Worker から共有のパッケージへ移して、両方から使います。
 - そのため、初めは事前生成のページも静的アセットにはせず、画面の Worker が返します（下の「描画方式」）。静的アセットとして返すと `handle` を通らず、Cookie を発行できないからです。
-- 事前生成のページを Worker なしで配りたい場合は、Cookie の発行を `POST /api/visits` の応答へ移す必要があります。計測の仕様の変更なので、開発者の判断が要ります（最後の「未決」）。
+- 事前生成のページを Worker なしで配りたい場合は、Cookie の発行を `POST /api/visits` の応答へ移す必要があります。計測の仕様の変更なので、開発者の判断が要ります。2026-12-11 の決定では移さず、第一案のままにしました（最後の「決定済み」）。
 
 ### 静的アセット
 
@@ -166,7 +166,7 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 | Service Binding `API` | なし（`127.0.0.1:8787` へ） | `tetraboard-dev` | `tetraboard-2026` |
 | サーバーの Worker | `wrangler dev`（8787） | `tetraboard-dev`。`APP_ORIGIN` を開発の公開 URL へ変える | `tetraboard-2026`。名前、D1、R2、Durable Object は変えない |
 
-- 画面の Worker の `wrangler.jsonc` は、`main` に SvelteKit の出力、`assets` に出力のディレクトリと `ASSETS` の binding を書き、`services` に `API` を書きます。SvelteKit の公式文書は、Wrangler に代わる `cloudflare.config.ts` も案内しています（<https://svelte.dev/docs/kit/adapter-cloudflare>）。どちらを使うかは T1 で確かめます。サーバーの Worker と揃えて `wrangler.jsonc` にするのが第一案です。
+- 画面の Worker の設定は、サーバーの Worker と揃えて `wrangler.jsonc` にしました（`apps/web-svelte/wrangler.jsonc`）。`assets` の `ASSETS` の binding と、`services` の `API` を書きます。`main` と出力のディレクトリは adapter がビルドの時に決めます（最後の「T1 で確かめたこと」）。
 - 画面の Worker が使う binding は `API` と `ASSETS` だけにします。D1、R2、Durable Object、Analytics Engine には直接触りません。データはすべてサーバーの API を通します。
 - 開発環境の公開 URL が変わると、サーバーの Worker の `APP_ORIGIN`、Better Auth の `baseURL`、Google、Discord、X の OAuth のコールバック URL の登録、`scripts/checkDeployment.ts` の確認先、CI の `DEPLOY_URL`（`.github/workflows/ci.yml:172`）を変える必要があります。
 - サーバーの Worker の `workers.dev` の URL（`tetraboard-dev.chaossi-lab.workers.dev`）を直接開いたときは、画面の Worker の URL へ転送します。本番は今の転送（`apps/worker/src/worker.ts:111`）がそのまま効きます。
@@ -189,7 +189,7 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 - `deploy:dry-run` を画面の Worker の分も行います。
 - `deploy` のジョブは、サーバーの Worker のデプロイの後に、画面の Worker のデプロイと確認を足します。
 - 移行中は `apps/web` のビルドとテストも続けます。React のページはサーバーの Worker のアセットとして出し続けます（`scripts/buildAssets.ts`）。
-- Svelte の部品のテストの方法（`bun test` で `.svelte` を読めるか、Vitest を足すか）は**未確認**です。新しい依存を足すなら、T1 で理由を添えて承認を得ます。テストの層の決まりは [docs/testing.md](../testing.md) に合わせて更新します。
+- Svelte の部品のテストの方法（`bun test` で `.svelte` を読めるか、Vitest を足すか）は**未確認**です。T1 では部品がないので決めていません。部品のテストが要るタスクで決め、テストの層の決まりは [docs/testing.md](../testing.md) に合わせて更新します。
 - CI の目標の時間（[ADR 0008](../adr/0008-ci-single-job.md)）を超えないかを T1 で測ります。
 
 ### 費用
@@ -264,42 +264,11 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 2. サーバーの Worker から、画面の HTML の処理を消します（`publicAssets.ts`、`htmlAssets.ts`、`loginProviderHtml.ts`、`roomShareHtml.ts`、`tournamentPages.ts`、`boardPages.ts` の HTML の部分、`sitemap.ts`）。`run_worker_first` と `assets` は管理画面の分だけにします。
 3. `apps/web` と `packages/shogi-ui` を消します。ルートの `package.json` の `build` と `dev`、`scripts/buildAssets.ts`、CI の手順から外します。
 4. `docs/architecture.md`、`docs/development.md`、`docs/testing.md`、`docs/runbooks/deploy.md`、`docs/runbooks/local-dev.md` を新しい構成に合わせます。
-5. 管理画面（`apps/admin`）は React のまま残ります。React の依存を全部なくすかは未決です（最後の「未決」）。
+5. 管理画面（`apps/admin`）は React のまま残ります。React の依存はリポジトリに残ります（最後の「決定済み」）。
 
-## 5. タスクの一覧（案）
+## 5. タスク
 
-Notion にはまだ起票しません。承認後に起票し、起票したらこの節は消します（計画はリポジトリに置かない決まりのため）。1 タスク 1 PR の大きさにしています。
-
-| # | タスク | 内容 | 依存 |
-| --- | --- | --- | --- |
-| T1 | SvelteKit のアプリの雛形 | 新しいアプリを作る（場所と名前は下の未決）。adapter-cloudflare、`wrangler.jsonc`（開発、本番）、Service Binding、すべてをサーバーへ渡す `handle`、初回の JS の予算のプラグイン、`bun run check` への組み込み。空のページの JS を測り、予算を確定する | ADR 0026 の承認 |
-| T2 | 開発環境への配信と確認 | CI の dry-run と開発環境へのデプロイを足す。Service Binding 越しの WebSocket、ヘッダー、`Set-Cookie`、CPU 時間を確かめ、結果をこの文書に書く | T1 |
-| T3 | 開発環境の公開 URL の切り替え | サーバーの Worker の `APP_ORIGIN`、OAuth のコールバック URL、確認スクリプト、CI の `DEPLOY_URL` を画面の Worker の URL に揃える | T2、開発者の判断 |
-| T4 | 共通の殻 | レイアウト、ヘッダー、フッター、ログイン状態の取得、計測（ビーコン、訪問、funnel、エラー）、SEO の部品、計測用 Cookie と目印、末尾スラッシュと 404 の扱い。見た目は仮のもの | T1 |
-| T5 | 本番の入口の切り替え | 画面の Worker を本番へ出し、`tetraboard.net` の入口にする。平日の日中に行う | T2、T3、T4 |
-| T6 | 四人将棋のルールと利用ガイド | 事前生成のページ 2 つ | T5、デザイン |
-| T7 | 利用規約とプライバシーポリシー | 事前生成のページ 2 つ | T5、デザイン |
-| T8 | robots と sitemap | `+server.ts` に移し、サーバーの Worker と `generatePublicLobbies.ts` の該当部分を消す | T5 |
-| T9 | 総合ロビー | `/` | T5、デザイン |
-| T10 | ゲームロビーの共通部分 | 6 ゲームで共有する部品と 1 ゲーム目 | T9 |
-| T11 | 残りのゲームロビー | 残りの 5 ゲーム。レート戦のダイアログを含む | T10 |
-| T12 | 大会の一覧と詳細 | エントリー、待機、大会チャットを含む。大きければ一覧と詳細で分ける | T5、デザイン |
-| T13 | 掲示板 | 一覧 2 つと投稿の詳細 | T5、デザイン |
-| T14 | プレイヤーページとお知らせ | | T5、デザイン |
-| T15 | ログインとアカウント | `/login`、`/account`、`/account/setup`。ゲストの作成とログイン方法の追加を含む | T5、デザイン |
-| T16 | アカウント設定、退会、フィードバック | | T15 |
-| T17 | 盤面の部品（将棋、四人将棋） | `packages/shogi-ui` に当たるものを Svelte で作る。棋譜の再生で使う | T5、デザイン |
-| T18 | 盤面の部品（リバーシ 2 種、五目並べ 2 種） | | T17 |
-| T19 | 棋譜と今日のパズル | `/matches/:id`、`/account/matches/:id`、`/daily` | T17、T18 |
-| T20 | 練習対局 | 6 ゲームの CPU を Web Worker で動かす今の仕組みを移す | T19 |
-| T21 | ルーム（殻と通信） | WebSocket の接続、再接続、待機、観戦、チャット | T20 |
-| T22 | ルーム（対局と結果） | 6 ゲームの対局、結果、再戦、大会への導線。local-ai-widget の扱いもここで決める | T21 |
-| T23 | サーバーの Worker の HTML の処理を消す | 上の「全部を移した後の削除」の 2 | T22 |
-| T24 | `apps/web` と `packages/shogi-ui` を消す | 上の 1 と 3 | T23 |
-| T25 | 文書の更新 | 上の 4。ADR 0026 を承認済みにし、この文書を仕様と構成の文書へ移す | T24 |
-
-- T6〜T16 は、デザインが出た順に入れ替えてかまいません。ルーム（T21、T22）は最後にします。
-- 各ページのタスクの受け入れ条件には、初回の JS の予算、title、canonical、robots、OGP が今と同じこと（変えるなら仕様の承認）、React の側のリンクの付け替えを入れます。
+タスクは Notion の「TetraBoardタスク管理」に TB-349〜TB-373 として起票済みで、Notion が正本です（計画はリポジトリに置かない決まりのため）。この文書の T1〜T25 の番号は、その起票の元にした分け方です。
 
 ## 6. リスク
 
@@ -310,17 +279,35 @@ Notion にはまだ起票しません。承認後に起票し、起票したら�
 - **SEO の変化**: HTML の中身が変わると、検索の順位が動く可能性があります。title、canonical、構造化データは変えず、本文の変化はデザインの承認のときに確かめます。
 - **local-ai-widget**: ルームを移すと動かなくなります（[cpu-ai-tools.md](../inventory/cpu-ai-tools.md)）。
 - **テストの移し替え**: 今の `apps/web` の DOM のテスト（`test-dom`）は React に依存しています。ページを移すたびに、同じ振る舞いを Svelte の側のテストで確かめ直す必要があります（テストを消すときの決まり）。
-- **依存の追加**: SvelteKit、Svelte、adapter-cloudflare、svelte-check と、必要ならテストの道具を足します。主要な依存技術の採用なので、ADR 0026 の承認に含めて判断してもらいます。
+- **依存の追加**: SvelteKit、Svelte、adapter-cloudflare、svelte-check と、必要ならテストの道具を足します。ADR 0026 の承認に含めて認められました（2026-12-11）。
 
-## 7. 未決（開発者に聞くこと）
+## 7. 決定済み（2026-12-11）
 
-1. **ADR 0026 の承認**: 0012 を置き換え、Service Binding で画面の Worker を入口にする構成でよいか。
-2. **新しいアプリの場所と名前**: `apps/client`、`apps/web-svelte`、または移行後に `apps/web` の名前を引き継ぐ形のどれにするか。Worker の名前（`tetraboard-web`、`tetraboard-web-dev` の案）も含む。
-3. **開発環境の公開 URL**: 画面の Worker の `workers.dev` にするか、開発用の独自ドメイン（例: `dev.tetraboard.net`）を用意するか。どちらでも OAuth のコールバック URL の登録を変える必要がある。
-4. **計測用 Cookie の発行場所**: 事前生成のページを Worker なしの静的アセットで配るために、Cookie の発行を `POST /api/visits` の応答へ移すか。移さないなら、事前生成のページも画面の Worker が返す（この文書の第一案）。
-5. **初回の JS の予算**: 公開ページ 80 KiB、ログインして使うページ 100 KiB、盤面のあるページ 120 KiB の案でよいか。T1 で測って小さくできれば小さくする前提。
-6. **ページのデザインが出る順番**: どのページから出すか。土台（T1〜T5）はデザインを待たずに進めてよいか。
-7. **管理画面**: `apps/admin` は React のまま残すか、これも作り直すか。残すなら React の依存はリポジトリに残る。
-8. **local-ai-widget**: ルームを移した後も使い続けるか。続けるなら、依存している `aria-label` と URL の形を契約として残す。
-9. **今は noindex のページ**: プレイヤーページ、お知らせ、掲示板の一覧を SSR にした後も noindex のままにするか（変えるなら仕様の承認）。
-10. **料金のプラン**: アカウントが Workers の Standard の料金か（旧 Bundled、Unbound だと Service Binding のリクエストも数えられる）。
+開発者が、提案していた未決をすべて第一案どおりに決めました。
+
+1. **ADR 0026**: 承認。0012 を置き換え、Service Binding `API` で画面の Worker を入口にします。
+2. **新しいアプリの場所と名前**: 全部を移し終えたら `apps/web` の名前を引き継ぎます。移行中は `apps/web-svelte`（パッケージ名 `@tetraboard/web-svelte`）に置きます（下の「T1 で確かめたこと」）。Worker の名前は `tetraboard-web-dev`（開発）と `tetraboard-web`（本番）です。
+3. **開発環境の公開 URL**: `dev.tetraboard.net`。開発の画面の Worker の Custom Domain にします（T3）。
+4. **計測用 Cookie の発行場所**: 第一案のとおり、事前生成のページも画面の Worker が返し、`handle` で発行します。
+5. **初回の JS の予算**: 公開ページ 80 KiB、ログインして使うページ 100 KiB、盤面のあるページ 120 KiB で確定しました。T1 で空のページを測った結果は下の「T1 で確かめたこと」にあります。
+6. **ページのデザイン**: 開発者が後で示します。土台（T1〜T4）はデザインを待たずに進め、見た目は仮のものにします。
+7. **管理画面**: `apps/admin` は React のまま残します。
+8. **local-ai-widget、noindex のページ、料金のプラン**: ほかの未決と同じく第一案で進め、該当するタスク（ルームの移行、各ページの移行）で確かめます。
+9. **React の UI パッケージ**: `@tetraboard/shogi-ui` などは最終的に消して SvelteKit のアプリの中にまとめます（全部を移した後）。
+
+## 8. T1 で確かめたこと（2026-12-11、TB-349）
+
+- 版: `@sveltejs/kit` 3.5、`svelte` 5.60、`@sveltejs/adapter-cloudflare` 9.1、`@sveltejs/vite-plugin-svelte` 7.3、`svelte-check` 4.7、`vite` 8、`wrangler` 4.162。
+- **adapter の版**: adapter-cloudflare 10 は `wrangler.jsonc` を読まず、`cloudflare.config.ts` と、まだ rc の `@cloudflare/vite-plugin` 2 と `cf` の CLI が必須です。9 系は `wrangler.jsonc` を読み、`wrangler deploy` で出せるので、サーバーの Worker と揃えて 9 系にしました。10 系へ上げるかは、Cloudflare 側が正式版になってから判断します。
+- **環境の選び方**: adapter 9 系は Cloudflare の Vite プラグインを使い、ビルドの時に環境を決めます。`CLOUDFLARE_ENV=development vite build` で出力した設定（`.svelte-kit/cloudflare/worker/wrangler.json`）を、`wrangler deploy` が `--env` なしで読みます（`apps/web-svelte/package.json` の `deploy:*`）。
+- **binding の読み方**: SvelteKit 3 と adapter 9 系では `event.platform` が渡されません。`import { env } from "cloudflare:workers"` で `env.API` を読みます。
+- **すべてを渡す処理**: `hooks.server.ts` の `handle` で、`event.route.id` が `null`（自分のルートにない）なら `env.API.fetch(event.request)` を返します。`event.request` は Worker が受け取った Request そのものです。
+- **SvelteKit が handle より前に行う処理**:
+  - Origin の検査（他サイトからのフォームの送信を 403 にする）は、本文のない POST なども対象にし、API へ渡すリクエストまで拒否します。設定 `csrf.trustedOrigins: ["*"]` で外し、同じ条件の検査を自分のルートの分だけ `handle` で行います（`src/lib/server/passThrough.ts`）。
+  - `x-sveltekit-` で始まるクエリを 400 にし、`/__data.json` と `/__route.js` で終わるパスを自分の処理に使います。今のサーバーの Worker と React の画面はこの名前を使っていません。
+- **ルートが 1 つもないと SvelteKit は動きません**。画面の Worker 自身の死活確認として `GET /_web/healthz` を置きました。ほかの URL はすべてサーバーの Worker へ渡ります。
+- **静的アセット**: SvelteKit の出力は `/_app/*` です。今の React の画面のアセット（`/assets/*`、`/favicon.ico` など）とは重なりません。`static/` に置いたファイルは Worker より先に返るので、React の画面と同じパスのファイルは、そのページを移すまで置きません。
+- **ローカル開発**: `bun run --cwd apps/web-svelte dev`（`http://localhost:5175`）。サーバーの Worker を `wrangler dev` で動かしておくと、wrangler の dev registry を通じて Service Binding がつながり、`/api/*` がサーバーの Worker へ届くことを確かめました。`vite preview` ではつながりませんでした（原因は未確認）。
+- **空のページの初回の JS**: ルートのレイアウトと空のページだけで 28.92 KiB（Brotli 品質 11）です。SvelteKit が HTML で `modulepreload` する範囲（`vite preview` で返った HTML と一致）を数えました。
+- **予算の確定**: 空のページで 29 KiB を使うので、公開ページの 80 KiB に残るのは約 51 KiB です。今の公開ページのアプリのコード（28〜92 KiB）と共有の型（14〜16 KiB）を考えると、80 KiB より小さくする余裕はありません。案の 80 / 100 / 120 KiB のまま確定しました。予算と、ルート ID からページの種類を決める規則は `apps/web-svelte/build/pageBudgets.ts`、ビルドで数えて超えたら失敗させるプラグインは `build/initialJsBudget.ts` です。
+- **テスト**: 今は `.svelte` の部品がないので、Svelte の部品のテストの道具（Vitest など）は足していません。純粋な TypeScript の関数は `bun test` で確かめます。部品のテストが要るタスクで、道具を足すかを判断します。

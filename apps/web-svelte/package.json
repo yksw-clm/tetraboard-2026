@@ -1,0 +1,34 @@
+{
+  "name": "@tetraboard/web-svelte",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#lib": "./src/lib",
+    "#lib/*": "./src/lib/*"
+  },
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "build:development": "CLOUDFLARE_ENV=development vite build",
+    "build:production": "CLOUDFLARE_ENV=production vite build",
+    "preview": "vite preview",
+    "sync": "svelte-kit sync",
+    "typecheck": "bun ../../scripts/checkBunVersion.ts && CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false CLOUDFLARE_INCLUDE_PROCESS_ENV=false wrangler types && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && bun check --no-script --all -p test/tsconfig.json",
+    "lint": "oxlint .",
+    "test": "bun test ./test && bun run build",
+    "deploy:development": "bun run build:development && wrangler deploy",
+    "deploy:dry-run:development": "bun run build:development && wrangler deploy --dry-run",
+    "deploy:dry-run": "bun run build:production && wrangler deploy --dry-run"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-cloudflare": "^9.1.0",
+    "@sveltejs/kit": "^3.5.2",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@types/node": "^24.13.3",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
+    "typescript": "~6.0.2",
+    "vite": "^8.3.0",
+    "wrangler": "^4.162.0"
+  }
+}
