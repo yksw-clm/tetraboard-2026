@@ -4,7 +4,7 @@
 
 ## 概要
 
-developは `https://tetraboard-dev.chaossi-lab.workers.dev` へCI成功後に自動公開します。Workerは `tetraboard-dev`、D1は `tetraboard-dev-db`、R2は `tetraboard-dev-objects` とし、対局状態・アカウント・画像・棋譜を本番と分離します。本番データをコピーせず空の状態から開始します。誰でも利用できますがHTTPとHTMLのnoindexで検索対象外にします。canonicalは開発URL、サイトマップは空とし、robots.txtからサイトマップを案内しません。本番ドメイン・データ・検索設定は維持します。
+developは `https://dev.tetraboard.net` へCI成功後に自動公開します。入口は SvelteKit の画面の Worker `tetraboard-web-dev`（`dev.tetraboard.net` の Custom Domain）で、自分のルートにないリクエストを Service Binding でサーバーの Worker `tetraboard-dev` へ渡します（[ADR 0026](../adr/0026-sveltekit-client-worker.md)）。`tetraboard-dev.chaossi-lab.workers.dev` を直接開いた画面は `https://dev.tetraboard.net` へ308転送し、`/api` はそのまま受けます。サーバーの Workerは `tetraboard-dev`、D1は `tetraboard-dev-db`、R2は `tetraboard-dev-objects` とし、対局状態・アカウント・画像・棋譜を本番と分離します。本番データをコピーせず空の状態から開始します。誰でも利用できますがHTTPとHTMLのnoindexで検索対象外にします。canonicalは開発URL、サイトマップは空とし、robots.txtからサイトマップを案内しません。本番ドメイン・データ・検索設定は維持します。
 
 本番URLは `https://tetraboard.net`、Worker名は `tetraboard-2026`、D1名は `tetraboard-2026-prod-db` です。Worker 1つでWeb画面・管理画面・HTTP API・WebSocketを配信します。GitHub ActionsはmainのCI成功後にD1マイグレーションとデプロイを行います。CloudflareのGit連携による別の自動公開は設定しません。
 
@@ -32,7 +32,7 @@ developは `https://tetraboard-dev.chaossi-lab.workers.dev` へCI成功後に自
 
 ## 開発環境の準備と移行
 
-`env.development` はWorker `tetraboard-dev`、URL `https://tetraboard-dev.chaossi-lab.workers.dev`、D1 `tetraboard-dev-db`、R2 `tetraboard-dev-objects` を使います。GAME_ROOMはこのWorker専用のSQLite Durable Objectです。本番からデータをコピーせず、アカウントも新規登録します。
+`env.development` はWorker `tetraboard-dev`、公開URL `https://dev.tetraboard.net`（`APP_ORIGIN`）、D1 `tetraboard-dev-db`、R2 `tetraboard-dev-objects` を使います。GAME_ROOMはこのWorker専用のSQLite Durable Objectです。本番からデータをコピーせず、アカウントも新規登録します。
 
 1. 初回のみ最新mainからdevelopを作成します。初回ブランチ作成は直接push禁止の例外です。そこから作業ブランチを作り、設定変更はdevelop向けPRにします。
 2. Cloudflareの認証を用意し、`apps/worker` で `bunx wrangler d1 create tetraboard-dev-db --location apac` と `bunx wrangler r2 bucket create tetraboard-dev-objects` を実行します。返されたD1 IDを `env.development.d1_databases` に記録します。ゼロ始まりIDは未準備の印で、開発用リモートmigration・deployコマンドは停止します。dry-runは実リソースの存在や権限を保証しません。
@@ -41,7 +41,7 @@ developは `https://tetraboard-dev.chaossi-lab.workers.dev` へCI成功後に自
 5. 検証結果と差分の承認後、developへマージして初回公開します。開発環境で登録した本人のIDをADMIN_ACCOUNT_IDSに設定し、ログイン・画像・棋譜・ルーム・WebSocket再接続・管理画面と本番データとの分離を確認します。
 6. 開発環境の動作確認後、GitHubの既定ブランチをdevelopへ変更します。未マージPRがあれば差分を確認してdevelop向けに変更します。その後develop→mainのリリースPRを提出し、CI成功と開発者承認後にマージします。
 
-開発用コマンドは `bun run build:development`、Workerの `deploy:dry-run:development`、`db:migrate:development`、`deploy:development` です。公開確認は `bun scripts/checkDeployment.ts https://tetraboard-dev.chaossi-lab.workers.dev development`。本番は既存コマンドを維持します。リモートmigrationは通常Actionsからのみ実行します。
+開発用コマンドは `bun run build:development`、Workerの `deploy:dry-run:development`、`db:migrate:development`、`deploy:development` です。公開確認は `bun scripts/checkDeployment.ts https://dev.tetraboard.net development`。本番は既存コマンドを維持します。リモートmigrationは通常Actionsからのみ実行します。
 
 開発ビルドはVITE_PUBLIC_ORIGINとVITE_SEARCH_INDEXABLEを設定し、初期HTMLと画面内遷移のcanonical・robotsを一致させます。開発Workerは101応答を除いてX-Robots-Tagを付与します。robots.txtはnoindexを読めるようクロールを許可し、サイトマップの案内を省きます。サイトマップは空のXMLです。本番のSEO確認は維持します。
 
@@ -63,7 +63,7 @@ CIの実行範囲は[CIの実行範囲](../testing.md#ciの実行範囲)を参�
 
 main・developのpushでは、`checks` ジョブが同じ実行の対象環境の成果物をデプロイジョブへ渡します。`ai` ジョブ（AIに関わる差分があるときとmainへのpushで実行）がlinux/amd64の3種類のイメージをビルドし、4コンテナを起動して全採用設定の合法手・版と4並列を検証します。`checks` の成功と、`ai` の成功またはskipを公開条件にします。成果物名は環境とSHAを含みます。対象ブランチの先頭SHAをD1マイグレーションの前後に確認し、古い実行なら公開をスキップします。mainはproduction、developはdevelopmentへ公開します。同時デプロイを環境別に禁止し、進行中のデプロイは途中キャンセルしません。先頭確認後の更新は次の実行で公開します。
 
-SvelteKit で作り直している画面の Worker（`apps/web-svelte`、[ADR 0026](../adr/0026-sveltekit-client-worker.md)）は、developへのpushでだけ、サーバーの Worker のデプロイと公開確認の後に `tetraboard-web-dev` へ出します（`bun run --cwd apps/web-svelte deploy:development`）。この Worker はビルドの時に環境を決め、出す前に `scripts/verifyDeployConfig.ts` で Worker の名前と Service Binding `API` の行き先が開発環境のものかを確かめます。公開後は `bun run --cwd apps/web-svelte check:deployment https://tetraboard-web-dev.chaossi-lab.workers.dev` で、画面の Worker 自身の応答と、Service Binding 越しの `/api/healthz` とトップページを確かめます。mainでは出しません。本番の入口の切り替え（T5）で手順を足します。
+SvelteKit で作り直している画面の Worker（`apps/web-svelte`、[ADR 0026](../adr/0026-sveltekit-client-worker.md)）は、developへのpushでだけ、サーバーの Worker のデプロイの後に `tetraboard-web-dev` へ出します（`bun run --cwd apps/web-svelte deploy:development`）。開発の公開 URL `https://dev.tetraboard.net` はこの Worker の Custom Domain なので、サーバーの Worker の公開確認（`scripts/checkDeployment.ts`）も、画面の Worker を出した後に行います。この Worker はビルドの時に環境を決め、出す前に `scripts/verifyDeployConfig.ts` で Worker の名前と Service Binding `API` の行き先が開発環境のものかを確かめます。公開後は `bun run --cwd apps/web-svelte check:deployment https://dev.tetraboard.net` で、画面の Worker 自身の応答と、Service Binding 越しの `/api/healthz` とトップページを確かめます。mainでは出しません。本番の入口の切り替え（T5）で手順を足します。
 
 独自ドメインの変更時はCD用APIトークンに対象Zoneの読み取り権限と、対象アカウントのWorkersルート・独自ドメインを更新できる権限があることを確認します。
 
@@ -133,11 +133,11 @@ TB-254（ルーム名）より前の Worker へ戻す場合も、`0063_room_name
 
    索引の書き込みが失敗して再送を待っている部屋は、保存状態に名前があっても索引に出ないため、この手順では見つけられません。D1 の障害と切り戻しが重なったときは、この手順で戻さず前進適用します（2026-12-01 に開発者が決定）。
 
-開発環境では `--env development` と `APP_ORIGIN=https://tetraboard-dev.chaossi-lab.workers.dev` を使います。削除 API は保存状態から名前のキーを取り除き、索引の名前を `NULL` にします。閉鎖したルームも索引の名前が `NULL` になります。
+開発環境では `--env development` と `APP_ORIGIN=https://dev.tetraboard.net` を使います。削除 API は保存状態から名前のキーを取り除き、索引の名前を `NULL` にします。閉鎖したルームも索引の名前が `NULL` になります。
 
 ## Cloudflare のレート制限ルール
 
-本番のゾーン（`tetraboard.net`）に、ルームの作成・入室・WebSocket を IP ごとに抑えるレート制限ルールを 1 本置いています（TB-334、2026-12-10 に作成）。リポジトリの設定からは作られないので、作り直すときはこの節の値を使います。開発環境（`tetraboard-dev.chaossi-lab.workers.dev`）はゾーンの外なので、このルールは効きません。
+本番のゾーン（`tetraboard.net`）に、ルームの作成・入室・WebSocket を IP ごとに抑えるレート制限ルールを 1 本置いています（TB-334、2026-12-10 に作成）。リポジトリの設定からは作られないので、作り直すときはこの節の値を使います。式にホスト名の条件がないので、同じゾーンの開発環境（`dev.tetraboard.net`）にも効きます。数える単位にホスト名を含まないので、同じ IP からの本番と開発の要求は同じ枠で数えます。サーバーの Worker の `tetraboard-dev.chaossi-lab.workers.dev` を直接呼ぶ API はゾーンの外なので効きません。
 
 | 項目 | 値 |
 | --- | --- |
@@ -273,7 +273,7 @@ Google Cloud の OAuth クライアントの「承認済みのリダイレクト
 
 | 環境 | Google | Discord |
 | --- | --- | --- |
-| 開発 | `https://tetraboard-dev.chaossi-lab.workers.dev/api/account/login-providers/callback/google` | `https://tetraboard-dev.chaossi-lab.workers.dev/api/account/login-providers/callback/discord` |
+| 開発 | `https://dev.tetraboard.net/api/account/login-providers/callback/google` | `https://dev.tetraboard.net/api/account/login-providers/callback/discord` |
 | 本番 | `https://tetraboard.net/api/account/login-providers/callback/google` | `https://tetraboard.net/api/account/login-providers/callback/discord` |
 
 ローカルで実認証を確認するときは同じパスを `http://localhost:5173` に登録します。環境の `APP_ORIGIN`、既存クライアントの ID・secret の組、登録 URI の一致を確認します。開発で両方向の追加、取消、使用中、ログアウト後の双方のログイン、退会時の両社解除を確認します。追加側の資格が失効したテスト用アカウントでは、その側でも認可を求め、取消後もログイン・記録が維持されることと、同じ資格を再認可してから退会が完了することを確かめてから本番に進みます。
@@ -336,7 +336,7 @@ X Developer Portal のアプリは環境ごとに分けます。種類はウェ�
 | 環境 | 通常ログイン・新規登録・ゲスト連携・退会の再認証 | ログイン方法の追加・退会の追加側の再認可 |
 | --- | --- | --- |
 | ローカル | `http://localhost:5173/api/auth/callback/twitter` | `http://localhost:5173/api/account/login-providers/callback/twitter` |
-| 開発 | `https://tetraboard-dev.chaossi-lab.workers.dev/api/auth/callback/twitter` | `https://tetraboard-dev.chaossi-lab.workers.dev/api/account/login-providers/callback/twitter` |
+| 開発 | `https://dev.tetraboard.net/api/auth/callback/twitter` | `https://dev.tetraboard.net/api/account/login-providers/callback/twitter` |
 | 本番 | `https://tetraboard.net/api/auth/callback/twitter` | `https://tetraboard.net/api/account/login-providers/callback/twitter` |
 
 本番用のアプリはリリースの前に別に作り、本番の callback だけを登録します。
@@ -401,7 +401,7 @@ D1 の `0082_x_login_credentials.sql` を Worker より先に適用してから�
 3. 運営者が、対象の Worker 名・D1・Stripe アカウントをそれぞれ確認し、開発環境の組み合わせであることを確かめます。開発 D1 の `payment_subscriptions`、`payment_accounts`、`payment_webhook_events` がすべて空であることも確認します。開発者の承認を受け、開発 Worker の `PAYMENT_ACCOUNT_SETUP_ID` に sandbox のアカウント ID `acct_1TbEGhGbboKpoPj5` を登録します。
 4. Google 管理者セッションを使い、同一 Origin から `POST /api/admin/payments/stripe-account` に JSON 本文 `{ "accountId": "acct_1TbEGhGbboKpoPj5", "confirm": true }` を送ります。API がアカウント ID と価格のモードを照合して D1 に記録します。
 5. 成功したら直ちに `mise exec -- bun run --cwd apps/worker wrangler secret delete PAYMENT_ACCOUNT_SETUP_ID --env development` で削除し、`mise exec -- bun run --cwd apps/worker wrangler secret list --env development` に名前が残っていないことを確かめます。Secret が残っている間は Webhook が503を返し、定期・管理照合も停止します。記録がない環境でも、設定済みの Webhook は受付を書き込まず503を返します。[Wrangler の Secret コマンド](https://developers.cloudflare.com/workers/wrangler/commands/workers/#secret-delete)
-6. Stripe の sandbox で snapshot イベントの送信先に `https://tetraboard-dev.chaossi-lab.workers.dev/api/payments/stripe/webhook` を登録し、API 版を `2026-11-18.endive` にします。次の7つを購読します。
+6. Stripe の sandbox で snapshot イベントの送信先に `https://tetraboard-dev.chaossi-lab.workers.dev/api/payments/stripe/webhook` を登録し（サーバーの Worker は `/api` を転送しないので、開発の公開 URL が `dev.tetraboard.net` になった後もこの URL で受けます）、API 版を `2026-11-18.endive` にします。次の7つを購読します。
    - `checkout.session.completed`
    - `customer.subscription.created`
    - `customer.subscription.updated`

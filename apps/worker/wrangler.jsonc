@@ -167,7 +167,7 @@
         "DAILY_PUZZLE_ENABLED": "true",
         "USAGE_EVENTS_DATASET": "tetraboard_usage_events_dev",
         "SUPPORTER_CHECKOUT_ENABLED": "false",
-        "APP_ORIGIN": "https://tetraboard-dev.chaossi-lab.workers.dev",
+        "APP_ORIGIN": "https://dev.tetraboard.net",
         "OAUTH_WRITE_DB_ID": "7b32f756-ba1c-4247-a544-e91cfe64b9d3",
         "MATCHMAKING_ENABLED": "true",
         "SHOGI_MATCHMAKING_ENABLED": "true",

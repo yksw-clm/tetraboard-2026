@@ -14,10 +14,11 @@
     "development": {
       "name": "tetraboard-web-dev",
       "services": [{ "binding": "API", "service": "tetraboard-dev" }],
-      "vars": { "APP_ORIGIN": "https://tetraboard-web-dev.chaossi-lab.workers.dev" },
-      "workers_dev": true,
+      "vars": { "APP_ORIGIN": "https://dev.tetraboard.net" },
+      // 開発環境の公開 URL は dev.tetraboard.net だけにする（ADR 0026、TB-351）。
+      "workers_dev": false,
       "preview_urls": false,
-      "routes": [],
+      "routes": [{ "pattern": "dev.tetraboard.net", "custom_domain": true }],
       "observability": { "enabled": true }
     },
     // 本番の入口の切り替え（T5）までは本番へデプロイしない。routes もそのときに足す。

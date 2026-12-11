@@ -117,7 +117,7 @@ export function supportedUrl(value: string): boolean {
     const u = new URL(value);
     return [
       "https://tetraboard.net",
-      "https://tetraboard-dev.chaossi-lab.workers.dev",
+      "https://dev.tetraboard.net",
       "http://localhost:5173",
       "http://127.0.0.1:5173",
     ].includes(u.origin);

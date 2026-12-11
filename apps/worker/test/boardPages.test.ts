@@ -477,7 +477,7 @@ test("開発環境では条件を満たす投稿もnoindexで、サイトマッ�
   const { id: accountId } = await accountFixture();
   const post = boardPostFixture({ accountId, postedAtMs: yesterday, text: "文".repeat(50) });
   await post.statement.run();
-  const APP_ORIGIN = "https://tetraboard-dev.chaossi-lab.workers.dev";
+  const APP_ORIGIN = "https://dev.tetraboard.net";
   const assets = assetFixture({ APP_ORIGIN });
   const path = postPath(await postNumber(post.id));
   const api = await boardRequest(path + indexableQuery, undefined, { ...env, APP_ORIGIN });

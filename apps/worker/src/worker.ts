@@ -104,6 +104,24 @@ const app = new Hono<{ Bindings: Env }>().route("/api", api).route("/", api);
 
 app.notFound((context) => context.text("Not Found", 404));
 
+const developmentOrigin = "https://dev.tetraboard.net";
+const developmentWorkerHost = "tetraboard-dev.chaossi-lab.workers.dev";
+
+// 開発環境の公開 URL は画面の Worker の dev.tetraboard.net（ADR 0026）。このWorkerの workers.dev を
+// 直接開いた画面は転送し、API（Stripe の Webhook、player-bot など）と WebSocket はそのまま受けます。
+function redirectDevelopmentPage(request: Request, url: URL, env: Env): Response | null {
+  if (
+    env.APP_ORIGIN !== developmentOrigin ||
+    url.hostname !== developmentWorkerHost ||
+    url.pathname === "/api" ||
+    url.pathname.startsWith("/api/") ||
+    (request.method !== "GET" && request.method !== "HEAD") ||
+    request.headers.has("Upgrade")
+  )
+    return null;
+  return Response.redirect(`${env.APP_ORIGIN}${url.pathname}${url.search}`, 308);
+}
+
 const worker = {
   async fetch(request: Request, env: Env, context: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -113,6 +131,8 @@ const worker = {
         (url.hostname === "tetraboard.net" && url.protocol === "http:"))
     )
       return Response.redirect(`${env.APP_ORIGIN}${url.pathname}${url.search}`, 308);
+    const developmentRedirect = redirectDevelopmentPage(request, url, env);
+    if (developmentRedirect) return developmentRedirect;
     // 画面・画像はアセットへ渡し、APIだけをHonoで処理します。
     if (env.ASSETS && url.pathname !== "/api" && !url.pathname.startsWith("/api/")) {
       const assetPath = normalizePublicAssetPath(url.pathname);
@@ -171,11 +191,7 @@ export default {
     const response = await withAccountSessionCookies(request, () =>
       worker.fetch(request, env, context),
     );
-    if (
-      env.APP_ORIGIN !== "https://tetraboard-dev.chaossi-lab.workers.dev" ||
-      response.status === 101
-    )
-      return response;
+    if (env.APP_ORIGIN !== developmentOrigin || response.status === 101) return response;
     const result = new Response(response.body, response);
     result.headers.set("X-Robots-Tag", "noindex, nofollow");
     return result;

@@ -18,9 +18,7 @@ const environment = process.argv[3] ?? "production";
 if (!["production", "development"].includes(environment)) throw new Error("Unknown environment");
 const searchIndexable = environment === "production";
 const tournamentIndexable = base.origin === "https://tetraboard.net";
-const publicOrigin = searchIndexable
-  ? "https://tetraboard.net"
-  : "https://tetraboard-dev.chaossi-lab.workers.dev";
+const publicOrigin = searchIndexable ? "https://tetraboard.net" : "https://dev.tetraboard.net";
 const lobbyCanonical = (game: (typeof gameIds)[number]) =>
   `${publicOrigin}${gameCatalog[game].lobbyPath}`;
 if (!["http:", "https:"].includes(base.protocol)) throw new Error("Expected an HTTP(S) URL");

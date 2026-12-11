@@ -174,7 +174,7 @@ test("共有情報の取得はDO状態・期限・alarmを変更せず、閉鎖�
 
 test("開発環境の共有画像とURLを本番へ向けず、noindexとエスケープを維持する", async () => {
   const entry = await fixtures.create({ name: "ホスト", quickPlay: false, game: "gomoku" });
-  const origin = "https://tetraboard-dev.chaossi-lab.workers.dev";
+  const origin = "https://dev.tetraboard.net";
   const response = await serve(origin).fetch(roomSharePath(entry.room));
   const html = await response.text();
   expect(html).toContain(`${origin}/assets/ogp/gomoku.png`);
