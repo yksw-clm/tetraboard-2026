@@ -12,8 +12,8 @@
 
   let { children }: { children: Snippet } = $props();
 
-  // 訪問の目印。HTML を返す Worker が、正常な応答で計測の対象のパスにだけ付ける（ADR 0014）。
-  const markVisit = $derived(page.status < 400 && !isExcludedVisitPath(page.url.pathname));
+  // 訪問の目印。HTML を返す Worker が、200 番台の応答で計測の対象のパスにだけ付ける（ADR 0014）。
+  const markVisit = $derived(page.status < 300 && !isExcludedVisitPath(page.url.pathname));
 
   onMount(() => {
     void loadSession();

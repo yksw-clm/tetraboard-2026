@@ -332,7 +332,7 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 - **計測**:
   - 訪問（`POST /api/visits`）とエラー（`/api/client-errors`）は `src/hooks.client.ts` の `init` で、画面の起動ごとに 1 回始めます。funnel の `page_viewed` は、レイアウトの `afterNavigate` で画面の中の遷移のときだけ送ります。どれも `apps/web/src/shared` の送り方を移したもので、送り先と本文は変えていません。React の側を消すまでは、同じ送り方が 2 か所にあります。
   - ルームのページを移すときは、`page_viewed` のゲームに、読み込んだルームのゲームも使います（React の側と同じ）。
-  - 訪問の目印（`<meta name="tetraboard-visit">`）は、レイアウトが正常な応答（`page.status < 400`）で計測の対象のパスにだけ出します。計測用 Cookie は `handle` が `@tetraboard/protocol/visit-html` で同じ条件で発行します。
+  - 訪問の目印（`<meta name="tetraboard-visit">`）は、レイアウトが 200 番台の応答（`page.status < 300`）で計測の対象のパスにだけ出します。計測用 Cookie は `handle` が `@tetraboard/protocol/visit-html` で同じ条件で発行します。
   - Cloudflare Web Analytics のビーコンは、`APP_ORIGIN` が `https://tetraboard.net` のときだけ、`handle` の `transformPageChunk` で `</head>` の前に入れます（トークンは React の側と同じ）。
 - **SEO**: `src/lib/components/Seo.svelte` が title、description、canonical、robots、OGP と Twitter の card（`@tetraboard/protocol/room-sharing` の `openGraphTags`）を出します。公開 URL と検索の対象にするかは、ルートのレイアウトの `+layout.server.ts` が画面の Worker の変数 `APP_ORIGIN` から返します。本番以外では、すべての HTML に `X-Robots-Tag: noindex, follow` と `<meta name="robots" content="noindex, follow">` を付けます。開発環境の `APP_ORIGIN` は、T3 までは `https://tetraboard-web-dev.chaossi-lab.workers.dev` です。
 - **末尾スラッシュと `/…/index.html`**: 画面の Worker のルートでは、末尾スラッシュを SvelteKit が 308 で外します（`Location` は相対の URL）。`/…/index.html` は `src/hooks.ts` の `reroute` でそのページのルートに当て、`handle` が正規の URL へ 308（絶対の URL、クエリを保つ）を返します。そのページが自分のルートになければ、元の URL のままサーバーの Worker へ渡ります。
