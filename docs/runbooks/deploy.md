@@ -63,6 +63,8 @@ CIの実行範囲は[CIの実行範囲](../testing.md#ciの実行範囲)を参�
 
 main・developのpushでは、`checks` ジョブが同じ実行の対象環境の成果物をデプロイジョブへ渡します。`ai` ジョブ（AIに関わる差分があるときとmainへのpushで実行）がlinux/amd64の3種類のイメージをビルドし、4コンテナを起動して全採用設定の合法手・版と4並列を検証します。`checks` の成功と、`ai` の成功またはskipを公開条件にします。成果物名は環境とSHAを含みます。対象ブランチの先頭SHAをD1マイグレーションの前後に確認し、古い実行なら公開をスキップします。mainはproduction、developはdevelopmentへ公開します。同時デプロイを環境別に禁止し、進行中のデプロイは途中キャンセルしません。先頭確認後の更新は次の実行で公開します。
 
+SvelteKit で作り直している画面の Worker（`apps/web-svelte`、[ADR 0026](../adr/0026-sveltekit-client-worker.md)）は、developへのpushでだけ、サーバーの Worker のデプロイと公開確認の後に `tetraboard-web-dev` へ出します（`bun run --cwd apps/web-svelte deploy:development`）。この Worker はビルドの時に環境を決め、出す前に `scripts/verifyDeployConfig.ts` で Worker の名前と Service Binding `API` の行き先が開発環境のものかを確かめます。公開後は `bun run --cwd apps/web-svelte check:deployment https://tetraboard-web-dev.chaossi-lab.workers.dev` で、画面の Worker 自身の応答と、Service Binding 越しの `/api/healthz` とトップページを確かめます。mainでは出しません。本番の入口の切り替え（T5）で手順を足します。
+
 独自ドメインの変更時はCD用APIトークンに対象Zoneの読み取り権限と、対象アカウントのWorkersルート・独自ドメインを更新できる権限があることを確認します。
 
 公開後は `scripts/checkDeployment.ts` でトップページのHTML、`/api/healthz` の応答、公開ルーム一覧のスキーマ、全16戦法の画像URLの成功応答・JPEGのContent-Type・ファイル先頭の識別バイトを検証します。実画像のデコードは行いません。各リクエストにはタイムアウトと最大5回の再試行を設けています。チェック・マイグレーション失敗時はデプロイへ進まず、公開後の確認失敗もActionsの失敗として残ります。
