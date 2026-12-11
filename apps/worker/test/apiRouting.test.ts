@@ -61,7 +61,7 @@ test("旧総合ロビーのタブが履歴・投稿・通報を要求しても40
 test("開発環境は本番へ転送せずHTML・API・エラーを検索対象外にする", async () => {
   const development = {
     ...env,
-    APP_ORIGIN: "https://tetraboard-dev.chaossi-lab.workers.dev" as const,
+    APP_ORIGIN: "https://dev.tetraboard.net" as const,
     ASSETS: { fetch: async () => new Response("development") } as unknown as Fetcher,
   };
   for (const path of ["/games/four-reversi", "/api/healthz", "/api/missing", "/admin"]) {
@@ -71,7 +71,7 @@ test("開発環境は本番へ転送せずHTML・API・エラーを検索対象�
       {} as ExecutionContext,
     );
     expect(response.headers.get("X-Robots-Tag")).toContain("noindex");
-    expect(response.headers.get("Location") ?? "").not.toContain("tetraboard.net");
+    expect(response.headers.get("Location")).toBeNull();
   }
   const response = await worker.fetch(
     new AcceptedGameRequest("https://tetraboard.net/api/healthz"),
@@ -80,6 +80,37 @@ test("開発環境は本番へ転送せずHTML・API・エラーを検索対象�
   );
   expect(response.status).toBe(200);
   expect(response.headers.get("X-Robots-Tag")).toBeNull();
+});
+
+test("開発のWorkerのworkers.devを直接開いた画面は公開URLへ転送し、APIとWebSocketは受ける", async () => {
+  const development = {
+    ...env,
+    APP_ORIGIN: "https://dev.tetraboard.net" as const,
+    ASSETS: { fetch: async () => new Response("development") } as unknown as Fetcher,
+  };
+  const direct = "https://tetraboard-dev.chaossi-lab.workers.dev";
+  for (const path of ["/", "/rooms/12345?invite=example", "/admin"]) {
+    const response = await worker.fetch(
+      new Request(`${direct}${path}`),
+      development,
+      {} as ExecutionContext,
+    );
+    expect(response.status).toBe(308);
+    expect(response.headers.get("Location")).toBe(`https://dev.tetraboard.net${path}`);
+  }
+  const api = await worker.fetch(
+    new Request(`${direct}/api/healthz`),
+    development,
+    {} as ExecutionContext,
+  );
+  expect(api.status).toBe(200);
+  expect(await api.json()).toEqual({ status: "ok" });
+  const upgrade = await worker.fetch(
+    new Request(`${direct}/rooms/12345`, { headers: { Upgrade: "websocket" } }),
+    development,
+    {} as ExecutionContext,
+  );
+  expect(upgrade.status).not.toBe(308);
 });
 
 test("旧公開URLをパス・クエリ付きで本番ドメインへ転送し、APIを実行しない", async () => {
@@ -137,10 +168,7 @@ test("旧WorkerのHTTPも一度の308転送で本番HTTPSへ移動する", async
 test("ローカル・開発環境・本番以外のホストのHTTPは本番HTTPSへ転送しない", async () => {
   for (const [origin, appOrigin] of [
     ["http://localhost:8787", "http://localhost:5173"],
-    [
-      "http://tetraboard-dev.chaossi-lab.workers.dev",
-      "https://tetraboard-dev.chaossi-lab.workers.dev",
-    ],
+    ["http://dev.tetraboard.net", "https://dev.tetraboard.net"],
     ["http://example.com", "https://tetraboard.net"],
   ] as const) {
     const response = await worker.fetch(

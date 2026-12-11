@@ -144,7 +144,7 @@ const description =
   "将棋の3手詰め、四人将棋の1手詰め、リバーシの終盤の最善手、五目並べの四を続けて勝つ手筋の4問。登録なしでブラウザから解けます。";
 test.each([
   ["https://tetraboard.net", true],
-  ["https://tetraboard-dev.chaossi-lab.workers.dev", false],
+  ["https://dev.tetraboard.net", false],
   ["http://localhost:5173", false],
 ] as const)("%s のHTMLは環境に合わせたrobotsと共有メタを返す", async (origin, indexable) => {
   const f = fixture({ APP_ORIGIN: origin });
@@ -168,7 +168,7 @@ test.each([
     expect(response.headers.get("X-Robots-Tag")).toBe(
       indexable
         ? null
-        : origin === "https://tetraboard-dev.chaossi-lab.workers.dev"
+        : origin === "https://dev.tetraboard.net"
           ? "noindex, nofollow"
           : "noindex, follow",
     );
@@ -205,9 +205,7 @@ test.each([
   for (const path of ["/daily/13", "/daily/99"]) {
     const response = await f.fetch(path);
     expect(response.headers.get("X-Robots-Tag")).toBe(
-      origin === "https://tetraboard-dev.chaossi-lab.workers.dev"
-        ? "noindex, nofollow"
-        : "noindex, follow",
+      origin === "https://dev.tetraboard.net" ? "noindex, nofollow" : "noindex, follow",
     );
     expect(await response.text()).toContain('<meta name="robots" content="noindex,follow">');
   }

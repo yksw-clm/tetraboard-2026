@@ -15,7 +15,7 @@ bun run --cwd apps/player-bot build:ai
 Chromeでは対象サイトのDevTools → Application → Storage → Cookiesから、`__Secure-tetraboard-2026.session_token`を確認します。HTTPのローカル環境では`__Secure-`が付きません。値だけをコピーし、次の非表示入力へ貼り付けます。[ChromeのCookie操作](https://developer.chrome.com/docs/devtools/application/cookies/)も参照してください。
 
 ```sh
-bun run --cwd apps/player-bot start auth bot1 --origin https://tetraboard-dev.chaossi-lab.workers.dev
+bun run --cwd apps/player-bot start auth bot1 --origin https://dev.tetraboard.net
 ```
 
 `bot1`〜`bot4`など、必要なプロフィールごとに取り込みます。同じプロフィールへの別アカウントの上書きは拒否します。認証切れは、同じアカウントで再ログインして再取り込みしてください。
@@ -63,7 +63,7 @@ bun run --cwd apps/player-bot start run \
 
 ```json
 {
-  "origin": "https://tetraboard-dev.chaossi-lab.workers.dev",
+  "origin": "https://dev.tetraboard.net",
   "game": "four-shogi",
   "profiles": ["bot1", "bot2", "bot3", "bot4"],
   "target": {

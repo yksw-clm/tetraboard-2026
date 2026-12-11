@@ -159,14 +159,14 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 | 項目 | ローカル | 開発 `development` | 本番 `production` |
 | --- | --- | --- | --- |
 | 画面の Worker の名前 | `vite dev` | `tetraboard-web-dev`（案） | `tetraboard-web`（案） |
-| 公開 URL | `http://localhost:5173` | 画面の Worker の `workers.dev`、または開発用の独自ドメイン（未決） | `https://tetraboard.net` |
+| 公開 URL | `http://localhost:5175` | `https://dev.tetraboard.net`（画面の Worker の Custom Domain） | `https://tetraboard.net` |
 | Service Binding `API` | なし（`127.0.0.1:8787` へ） | `tetraboard-dev` | `tetraboard-2026` |
 | サーバーの Worker | `wrangler dev`（8787） | `tetraboard-dev`。`APP_ORIGIN` を開発の公開 URL へ変える | `tetraboard-2026`。名前、D1、R2、Durable Object は変えない |
 
 - 画面の Worker の設定は、サーバーの Worker と揃えて `wrangler.jsonc` にしました（`apps/web-svelte/wrangler.jsonc`）。`assets` の `ASSETS` の binding と、`services` の `API` を書きます。`main` と出力のディレクトリは adapter がビルドの時に決めます（最後の「T1 で確かめたこと」）。
 - 画面の Worker が使う binding は `API` と `ASSETS` だけにします。D1、R2、Durable Object、Analytics Engine には直接触りません。データはすべてサーバーの API を通します。
 - 開発環境の公開 URL が変わると、サーバーの Worker の `APP_ORIGIN`、Better Auth の `baseURL`、Google、Discord、X の OAuth のコールバック URL の登録、`scripts/checkDeployment.ts` の確認先、CI の `DEPLOY_URL`（`.github/workflows/ci.yml:172`）を変える必要があります。
-- サーバーの Worker の `workers.dev` の URL（`tetraboard-dev.chaossi-lab.workers.dev`）を直接開いたときは、画面の Worker の URL へ転送します。本番は今の転送（`apps/worker/src/worker.ts:111`）がそのまま効きます。
+- サーバーの Worker の `workers.dev` の URL（`tetraboard-dev.chaossi-lab.workers.dev`）を直接開いた画面は、`https://dev.tetraboard.net` へ転送します。`/api` と WebSocket は転送せずにそのまま受けます（Stripe の Webhook など、この URL を登録している外部の送り元があるため）。本番は今の転送（`apps/worker/src/worker.ts`）がそのまま効きます。
 
 ### デプロイの順番と巻き戻し
 
@@ -319,7 +319,7 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 - **IP と `request.cf`**: サーバーの Worker が受け取った `CF-Connecting-IP` と `X-Real-IP` は、送り元の IP と一致しました。`request.cf` は 30 項目（`colo`、`country`、`asn`、`clientTcpRtt`、`tlsVersion` など）があり、直接サーバーの Worker を開いたときと同じでした。`cf-ray` も同じ値で引き継がれます。
 - **`Set-Cookie`**: ブラウザの User-Agent で `/` を開くと、サーバーの Worker が付けた計測用 Cookie（`tetraboard-2026.analytics`）がそのまま返りました。
 - **CPU 時間**: リクエストを渡すだけの画面の Worker の CPU 時間は、`/api/healthz` で 0〜3 ms（起動直後の 1 回目は 3 ms、実行時間 0.42 秒）、WebSocket の Upgrade で 6〜7 ms でした。
-- **CI とデプロイ**: `checks` で本番と開発の dry-run を行い、`develop` への push では、サーバーの Worker のデプロイと確認の後に、画面の Worker を開発環境へ出して `apps/web-svelte/scripts/checkDeployment.ts` で確かめます。本番（`main`）では画面の Worker を出しません（T5 まで）。出す前に `scripts/verifyDeployConfig.ts` で、ビルドした設定の Worker の名前と `API` の行き先が環境と一致することを確かめます。
+- **CI とデプロイ**: `checks` で本番と開発の dry-run を行い、`develop` への push では、サーバーの Worker のデプロイの後に、画面の Worker を開発環境へ出して `apps/web-svelte/scripts/checkDeployment.ts` で確かめます。本番（`main`）では画面の Worker を出しません（T5 まで）。出す前に `scripts/verifyDeployConfig.ts` で、ビルドした設定の Worker の名前と `API` の行き先が環境と一致することを確かめます。
 - **まだ確かめていないこと**: 画面の Worker のホスト名からの、Origin の検査があるサーバーの API（ルームの作成、ログインなど）。サーバーの Worker（開発）の `APP_ORIGIN` が `tetraboard-dev.chaossi-lab.workers.dev` のままなので、今は拒否されます。開発の公開 URL を揃える T3 で確かめます。確かめるために、開発環境にルーム 59497 を `tetraboard-dev` の URL から作りました。
 
 ## 10. T4 で作った共通の殻（2026-12-11、TB-352）
@@ -340,3 +340,21 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 - **試しのページ**: `/_web/dev/shell`、`/_web/dev/shell/next`、`/_web/dev/not-found`。本番（`APP_ORIGIN` が本番）では `handle` がサーバーの Worker へ渡すので、今と同じ 404 になります。
 - **初回の JS**: 殻を入れたページで 38.5 KiB（Brotli 品質 11）です。空のページ（28.9 KiB）から約 9.5 KiB 増えました。
 - **ローカルで確かめたこと**: `vite dev` とサーバーの Worker の `wrangler dev` で、試しのページの title、canonical、robots、OGP、訪問の目印、計測用 Cookie と `Cache-Control: private`、`X-Robots-Tag`、末尾スラッシュと `/…/index.html` の 308、404 のページ、ヘッダーのログイン状態を確かめました。Chrome（headless）で、`/api/visits`、画面の中の遷移の後の `/api/funnel-events`、未処理の例外の後の `/api/client-errors` が送られることを確かめました。
+
+## 11. T3 で揃えた開発環境の公開 URL（2026-12-11、TB-351）
+
+- 開発環境の公開 URL を `https://dev.tetraboard.net` にしました。画面の Worker（`tetraboard-web-dev`）の Custom Domain で、`workers_dev` は外しました。
+- サーバーの Worker（開発）の `APP_ORIGIN` を `https://dev.tetraboard.net` にしました。Better Auth の `baseURL` と `trustedOrigins`、Origin の検査、OAuth の callback の URL はこの値から決まります。
+- 揃えたもの: React の開発ビルドの `VITE_PUBLIC_ORIGIN`（ルートの `build:development` と CI）、`scripts/checkDeployment.ts` の開発の公開 URL、CI の `DEPLOY_URL`、画面の Worker の公開確認の URL、サーバーの Worker の開発の noindex の判定、`apps/local-ai-widget` の対象の URL、`apps/player-bot` の README の例。
+- サーバーの Worker の `tetraboard-dev.chaossi-lab.workers.dev` を直接開いた画面（`GET`、`HEAD`）は `https://dev.tetraboard.net` へ 308 で転送します。`/api` と WebSocket は転送しません。
+- `dev.tetraboard.net` は本番と同じゾーンにあるので、ゾーンの設定（ルームの作成・入室・WebSocket のレート制限ルールなど。[デプロイと環境](../runbooks/deploy.md#cloudflare-のレート制限ルール)）が開発環境にも効きます。
+- OAuth の callback として、開発者が Google、Discord、X の開発用のアプリに足す URL:
+
+| プロバイダー | 足す URL |
+| --- | --- |
+| Google（承認済みのリダイレクト URI） | `https://dev.tetraboard.net/api/auth/callback/google`、`https://dev.tetraboard.net/api/account/login-providers/callback/google` |
+| Discord（OAuth2 の Redirects） | `https://dev.tetraboard.net/api/auth/callback/discord`、`https://dev.tetraboard.net/api/account/login-providers/callback/discord` |
+| X（開発用のアプリの callback） | `https://dev.tetraboard.net/api/auth/callback/twitter`、`https://dev.tetraboard.net/api/account/login-providers/callback/twitter` |
+
+- 古い `https://tetraboard-dev.chaossi-lab.workers.dev/...` の callback は、画面の転送の後は使われません。消すかは開発者が決めます。
+- CI の `deploy` の順番: サーバーの Worker のデプロイ → 画面の Worker のデプロイ → 両方の公開確認。開発の公開 URL が画面の Worker の Custom Domain になったので、サーバーの Worker の確認も画面の Worker を出した後に行います。

@@ -334,7 +334,7 @@ test("開発の大会HTMLは検索除外と開発のcanonical・OGPを使い、�
   )
     .bind(settings.game, JSON.stringify(settings), key)
     .run();
-  const origin = "https://tetraboard-dev.chaossi-lab.workers.dev";
+  const origin = "https://dev.tetraboard.net";
   const assets = assetFixture({ APP_ORIGIN: origin });
   for (const path of ["/tournaments", "/tournaments/1"]) {
     const response = await assets.fetch(path);

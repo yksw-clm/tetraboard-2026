@@ -17,7 +17,7 @@
     {
       "matches": [
         "https://tetraboard.net/*",
-        "https://tetraboard-dev.chaossi-lab.workers.dev/*",
+        "https://dev.tetraboard.net/*",
         "http://localhost:5173/*",
         "http://127.0.0.1:5173/*"
       ],
@@ -28,7 +28,7 @@
     {
       "matches": [
         "https://tetraboard.net/*",
-        "https://tetraboard-dev.chaossi-lab.workers.dev/*",
+        "https://dev.tetraboard.net/*",
         "http://localhost:5173/*",
         "http://127.0.0.1:5173/*"
       ],
