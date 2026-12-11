@@ -3,7 +3,7 @@ import { z } from "zod";
 import { gameIds } from "@tetraboard/protocol/games";
 import { browserIdFromRequest } from "./browserId";
 import { readBody } from "./readBody";
-import { isBrowserUserAgent } from "./visit";
+import { isBrowserUserAgent } from "@tetraboard/protocol/visit-html";
 import { createUsageEventWriter } from "./writer";
 
 const inputSchema = z.strictObject({ game: z.enum(gameIds) });

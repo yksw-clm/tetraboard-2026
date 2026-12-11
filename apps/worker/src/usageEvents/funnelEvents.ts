@@ -4,7 +4,7 @@ import { funnelEventContract } from "@tetraboard/protocol/funnel-events";
 import { funnelEventInputSchema } from "@tetraboard/protocol/funnel-event-schema";
 import { browserIdFromRequest } from "./browserId";
 import { readBody } from "./readBody";
-import { isBrowserUserAgent } from "./visit";
+import { isBrowserUserAgent } from "@tetraboard/protocol/visit-html";
 import { createUsageEventWriter } from "./writer";
 
 // 訪問の開始と同じく、セッションを読まずにブラウザIDだけで記録します。

@@ -1,12 +1,46 @@
 import type { Handle } from "@sveltejs/kit/hooks";
 import { env } from "cloudflare:workers";
+import {
+  isVisitHtmlResponse,
+  shouldIssueAnalyticsCookie,
+  withAnalyticsCookie,
+} from "@tetraboard/protocol/visit-html";
 import { isCrossSiteSubmission, isPassThrough } from "#lib/server/passThrough.ts";
+import {
+  canonicalPath,
+  isDevelopmentOnlyRoute,
+  isProductionOrigin,
+  webAnalyticsSnippet,
+} from "#lib/server/site.ts";
 
 export const handle: Handle = async ({ event, resolve }) => {
+  const production = isProductionOrigin(env.APP_ORIGIN);
   // 自分のルートにないもの（/api、WebSocket、まだ移していない React のページ）は、
   // Request をそのままサーバーの Worker へ渡し、応答もそのまま返す（ADR 0026）。
-  if (isPassThrough(event.route.id)) return env.API.fetch(event.request);
+  // 試しのページも本番ではサーバーの Worker へ渡し、今と同じ 404 にする。
+  if (isPassThrough(event.route.id) || (production && isDevelopmentOnlyRoute(event.route.id)))
+    return env.API.fetch(event.request);
   if (isCrossSiteSubmission(event.request, event.url.origin))
     return new Response("Cross-site form submissions are forbidden", { status: 403 });
-  return resolve(event);
+
+  const { pathname, search } = event.url;
+  if (pathname.endsWith("/index.html") && !event.isDataRequest) {
+    const location = new URL(canonicalPath(pathname) + search, event.url);
+    return Response.redirect(location.href, 308);
+  }
+
+  let response = await resolve(event, {
+    transformPageChunk: production
+      ? ({ html }) => html.replace("</head>", `${webAnalyticsSnippet}</head>`)
+      : undefined,
+  });
+  if (
+    isVisitHtmlResponse(event.request, response, pathname) &&
+    shouldIssueAnalyticsCookie(event.request, pathname)
+  )
+    response = withAnalyticsCookie(response, crypto.randomUUID(), event.url);
+  // 開発環境は HTTP と HTML の両方で検索の対象から外す（docs/runbooks/deploy.md）。
+  if (!production && response.headers.get("Content-Type")?.startsWith("text/html"))
+    response.headers.set("X-Robots-Tag", "noindex, follow");
+  return response;
 };

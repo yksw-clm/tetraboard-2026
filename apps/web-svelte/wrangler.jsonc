@@ -7,11 +7,14 @@
   "compatibility_flags": ["nodejs_compat"],
   "assets": { "binding": "ASSETS" },
   "services": [{ "binding": "API", "service": "tetraboard-worker" }],
+  // 公開 URL。canonical と OGP の URL、検索の対象にするか（本番だけ）、Web Analytics を入れるか（本番だけ）を決める。
+  "vars": { "APP_ORIGIN": "http://localhost:5175" },
   "observability": { "enabled": true },
   "env": {
     "development": {
       "name": "tetraboard-web-dev",
       "services": [{ "binding": "API", "service": "tetraboard-dev" }],
+      "vars": { "APP_ORIGIN": "https://tetraboard-web-dev.chaossi-lab.workers.dev" },
       "workers_dev": true,
       "preview_urls": false,
       "routes": [],
@@ -21,6 +24,7 @@
     "production": {
       "name": "tetraboard-web",
       "services": [{ "binding": "API", "service": "tetraboard-2026" }],
+      "vars": { "APP_ORIGIN": "https://tetraboard.net" },
       "workers_dev": false,
       "preview_urls": false,
       "routes": [],
