@@ -105,10 +105,7 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
   - Service Binding は「追加の遅延なし、既定で同じサーバーの同じスレッドで動く」。1 つのリクエストで呼べる Worker は 32 個まで（<https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/>）。
   - Service Binding で別の Worker へ送ったリクエストに追加のリクエスト料金はかからず、CPU 時間は両方の合計で数える。ただし旧料金の Bundled、Unbound のプランでは通常のリクエストと同じに数える（<https://developers.cloudflare.com/workers/platform/pricing/#service-bindings>）。アカウントが Standard の料金かは**未確認**です。
   - Routes は途中にワイルドカードを書けない。同じホスト名では Custom Domain より Routes が先に動く（<https://developers.cloudflare.com/workers/configuration/routing/routes/>）。
-- **未確認**（T2 で開発環境で確かめる）:
-  - Service Binding 越しに WebSocket の `Upgrade` を渡し、サーバーの Worker が返した 101 をそのまま返せるか。画面の Worker の実行時間や課金に影響しないか。
-  - 渡したリクエストで `CF-Connecting-IP` などのヘッダーと `request.cf` が残るか。Better Auth の回数制限は IP のヘッダーを使います（[account-auth.md](../inventory/account-auth.md)）。
-  - WebSocket を渡せない場合の代わり: 本番だけ `tetraboard.net/api/rooms/*` の Route をサーバーの Worker に向けます。開発環境は独自ドメインが要るので、開発者に相談します。
+- 開発環境で確かめたこと（T2、2026-12-11）: WebSocket の `Upgrade` と 101、`CF-Connecting-IP` と `request.cf`、`Set-Cookie` は Service Binding 越しにそのまま届きます。画面の Worker の実行は 101 を返した時点で終わり、接続が続く間は動きません。結果の詳細は最後の「T2 で確かめたこと」にあります。
 
 ### SSR から API を呼ぶ方法
 
@@ -190,7 +187,7 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 - `deploy` のジョブは、サーバーの Worker のデプロイの後に、画面の Worker のデプロイと確認を足します。
 - 移行中は `apps/web` のビルドとテストも続けます。React のページはサーバーの Worker のアセットとして出し続けます（`scripts/buildAssets.ts`）。
 - Svelte の部品のテストの方法（`bun test` で `.svelte` を読めるか、Vitest を足すか）は**未確認**です。T1 では部品がないので決めていません。部品のテストが要るタスクで決め、テストの層の決まりは [docs/testing.md](../testing.md) に合わせて更新します。
-- CI の目標の時間（[ADR 0008](../adr/0008-ci-single-job.md)）を超えないかを T1 で測ります。
+- CI の時間（[ADR 0008](../adr/0008-ci-single-job.md)）: T1 の PR の `checks` は 4 分 29 秒で、直近の `develop` の 3 分 36 秒〜4 分 02 秒より少し長くなりました（1 回の比較）。
 
 ### 費用
 
@@ -198,7 +195,7 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
   - 画面の HTML: 今もサーバーの Worker の 1 リクエストです。新しい構成でも画面の Worker の 1 リクエストです。SSR から API を呼ぶ分は Service Binding なので追加の料金はかかりません。
   - `/api/*` と WebSocket: 画面の Worker の 1 リクエストになり、渡した先のサーバーの Worker は数えられません。WebSocket は今と同じく `Upgrade` の 1 回だけを数えます。
   - JS、CSS、画像: 今は `run_worker_first: true` で 1 件ずつ数えています。新しい構成の画面のアセットは無料になり、むしろ減ります。
-- CPU 時間は、SSR の分と、画面の Worker がリクエストを渡す分だけ増えます。リクエストを渡す処理は軽いので小さいと見込みますが、**未計測**です。T2 で開発環境の Workers の指標を見て確かめます。
+- CPU 時間は、SSR の分と、画面の Worker がリクエストを渡す分だけ増えます。開発環境で測った、リクエストを渡す分の画面の Worker の CPU 時間は 1 回 0〜7 ms です（最後の「T2 で確かめたこと」）。
 - 料金（2026-12-11、<https://developers.cloudflare.com/workers/platform/pricing/>）: Workers Paid は月 5 ドルから。リクエストは月 1,000 万件まで含み、超えると 100 万件ごとに 0.30 ドル。CPU 時間は月 3,000 万ミリ秒まで含み、超えると 100 万ミリ秒ごとに 0.02 ドル。
 
 ## 3. ページごとの描画方式
@@ -272,9 +269,9 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 
 ## 6. リスク
 
-- **WebSocket と Service Binding**: Service Binding 越しの WebSocket の受け渡しは未確認です。渡せないと、本番だけ Route を使う構成になり、開発環境との差が生まれます。T2 で最初に確かめます。
+- **WebSocket と Service Binding**: 開発環境では Service Binding 越しに受け渡せることを確かめました（T2）。本番の負荷のもとでの振る舞いは、入口の切り替え（T5）の後に確かめます。
 - **入口の切り替え**: Custom Domain の付け替えに空白が出ると、短い間サイトに届かなくなります。T5 の前に、Route を使う方法と比べて確かめます。
-- **IP のヘッダー**: Service Binding で `CF-Connecting-IP` が失われると、Better Auth の回数制限が全員で 1 つの枠になります。T2 で確かめます。
+- **IP のヘッダー**: Service Binding で `CF-Connecting-IP` が失われると、Better Auth の回数制限が全員で 1 つの枠になります。開発環境では失われないことを確かめました（T2）。
 - **2 つのヘッダーの共存**: 移行中は React と Svelte で見た目の違うヘッダーが並びます。期間が長いほど利用者が混乱します。デザインが出てからの移行を、間を空けずに進める必要があります。
 - **SEO の変化**: HTML の中身が変わると、検索の順位が動く可能性があります。title、canonical、構造化データは変えず、本文の変化はデザインの承認のときに確かめます。
 - **local-ai-widget**: ルームを移すと動かなくなります（[cpu-ai-tools.md](../inventory/cpu-ai-tools.md)）。
@@ -311,3 +308,16 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 - **空のページの初回の JS**: ルートのレイアウトと空のページだけで 28.92 KiB（Brotli 品質 11）です。SvelteKit が HTML で `modulepreload` する範囲（`vite preview` で返った HTML と一致）を数えました。
 - **予算の確定**: 空のページで 29 KiB を使うので、公開ページの 80 KiB に残るのは約 51 KiB です。今の公開ページのアプリのコード（28〜92 KiB）と共有の型（14〜16 KiB）を考えると、80 KiB より小さくする余裕はありません。案の 80 / 100 / 120 KiB のまま確定しました。予算と、ルート ID からページの種類を決める規則は `apps/web-svelte/build/pageBudgets.ts`、ビルドで数えて超えたら失敗させるプラグインは `build/initialJsBudget.ts` です。
 - **テスト**: 今は `.svelte` の部品がないので、Svelte の部品のテストの道具（Vitest など）は足していません。純粋な TypeScript の関数は `bun test` で確かめます。部品のテストが要るタスクで、道具を足すかを判断します。
+
+## 9. T2 で確かめたこと（2026-12-11、TB-350）
+
+画面の Worker（`tetraboard-web-dev`）を開発環境に出し、`https://tetraboard-web-dev.chaossi-lab.workers.dev` から確かめました。サーバーの Worker（`tetraboard-dev`）と画面の Worker の両方で `wrangler tail --format json` を取り、受け取ったリクエストと実行の記録を比べました。
+
+- **すべてを渡す処理**: `/api/healthz` はサーバーの Worker の応答、`/` は React の画面の HTML（`text/html`）、`/_web/healthz` は画面の Worker 自身の応答が返ります。サーバーの Worker が受け取る URL のホスト名は画面の Worker のもの（`tetraboard-web-dev.chaossi-lab.workers.dev`）のままです。
+- **WebSocket**: 画面の Worker 経由の `wss://…/api/rooms/<番号>/ws` に `101 Switching Protocols` が返りました。接続直後の `room.snapshot` と `room.chat.snapshot`、`room.auth` への `room.authenticated`、`room.ready.set` の後の `room.snapshot` が届き、35 秒つないだ後に 1000 で閉じました。接続の後のメッセージは、サーバーの Worker の Durable Object だけが受け、画面の Worker は動きません。
+- **WebSocket の課金と実行時間**: 画面の Worker の実行は 101 を返した時点で終わります（35 秒の接続で、画面の Worker の実行時間は 0.66 秒、CPU 時間は 6〜7 ms）。接続している間、画面の Worker の実行時間は増えません。
+- **IP と `request.cf`**: サーバーの Worker が受け取った `CF-Connecting-IP` と `X-Real-IP` は、送り元の IP と一致しました。`request.cf` は 30 項目（`colo`、`country`、`asn`、`clientTcpRtt`、`tlsVersion` など）があり、直接サーバーの Worker を開いたときと同じでした。`cf-ray` も同じ値で引き継がれます。
+- **`Set-Cookie`**: ブラウザの User-Agent で `/` を開くと、サーバーの Worker が付けた計測用 Cookie（`tetraboard-2026.analytics`）がそのまま返りました。
+- **CPU 時間**: リクエストを渡すだけの画面の Worker の CPU 時間は、`/api/healthz` で 0〜3 ms（起動直後の 1 回目は 3 ms、実行時間 0.42 秒）、WebSocket の Upgrade で 6〜7 ms でした。
+- **CI とデプロイ**: `checks` で本番と開発の dry-run を行い、`develop` への push では、サーバーの Worker のデプロイと確認の後に、画面の Worker を開発環境へ出して `apps/web-svelte/scripts/checkDeployment.ts` で確かめます。本番（`main`）では画面の Worker を出しません（T5 まで）。出す前に `scripts/verifyDeployConfig.ts` で、ビルドした設定の Worker の名前と `API` の行き先が環境と一致することを確かめます。
+- **まだ確かめていないこと**: 画面の Worker のホスト名からの、Origin の検査があるサーバーの API（ルームの作成、ログインなど）。サーバーの Worker（開発）の `APP_ORIGIN` が `tetraboard-dev.chaossi-lab.workers.dev` のままなので、今は拒否されます。開発の公開 URL を揃える T3 で確かめます。確かめるために、開発環境にルーム 59497 を `tetraboard-dev` の URL から作りました。
