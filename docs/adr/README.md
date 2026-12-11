@@ -25,7 +25,7 @@
 | [0009](0009-analytics-on-cloudflare.md) | 分析は Cloudflare の中で作り直す | 訪問の記録を 0014 で置き換え |
 | [0010](0010-contexts-and-shell.md) | 文脈の境界と Worker の殻の形 | 承認済み |
 | [0011](0011-game-contract.md) | ゲーム契約の形 | 承認済み |
-| [0012](0012-web-stays-react.md) | web は React のまま、効果のある所を直す | 凍結を解く時期を 0013 で置き換え |
+| [0012](0012-web-stays-react.md) | web は React のまま、効果のある所を直す | 凍結を解く時期を 0013 で、全体を 0026 で置き換え |
 | [0013](0013-lift-feature-freeze.md) | LCP の比較を待たずに機能凍結を解く | 承認済み |
 | [0014](0014-visit-from-client.md) | 訪問の開始は画面の起動後に画面から送る | 承認済み |
 | [0015](0015-board-post-pages.md) | 掲示板の投稿の詳細ページを、Worker が D1 から生成して検索に載せる | 承認済み |
@@ -39,4 +39,4 @@
 | [0023](0023-svg-logo.md) | ロゴを SVG ファイルにし、マークは img で、ワードマークは Inter の形をパスにして CSS の mask で塗る | 採用 |
 | [0024](0024-tournament-cta.md) | 大会への導線を、対局の結果画面のカードと総合ロビーの帯に置き、結果画面では開いたときに 1 回だけ取得する | 承認済み |
 | [0025](0025-premium-freeze.md) | Premium の公開を凍結し、凍結版の公開文書を本番と開発の両方に出す | 承認済み |
-| [0026](0026-sveltekit-client-worker.md) | 利用者向けの画面を SvelteKit で作り直し、画面の Worker を API の Worker の前に置く | 提案。承認されたら 0012 を置き換える |
+| [0026](0026-sveltekit-client-worker.md) | 利用者向けの画面を SvelteKit で作り直し、画面の Worker を API の Worker の前に置く | 承認済み |

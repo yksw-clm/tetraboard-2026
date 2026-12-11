@@ -144,6 +144,8 @@ CIの入口は `.github/workflows/ci.yml` です。設計判断は [ADR 0007](ad
 - `deploy` ジョブは、main・developへのpushで `checks` が成功し、`ai` が成功またはskipのときに走ります。本番AIのデプロイは、AIのパスに差分があるときだけ行います。
 - 差分の基準は、PRではPRのベース、pushではpush前のコミットです。マージ後のpushでも `checks` を再実行し、PRの成果物をデプロイへ流用しません。PR更新時には同じPRの古い検証を取り消します。
 
+SvelteKit で作り直している画面（`apps/web-svelte`、[設計](design/sveltekit-frontend.md)）は、`typecheck` で `svelte-check`、`test` で `bun test` とビルドを行います。ビルドは初回の JS の予算を超えると失敗します。`bun run check` と `checks` ジョブの両方に含まれます。
+
 ローカルの `bun run check` も `packages/ai` を含みません。AIに触れる変更では `bun run check:ai` も実行してください。
 
 非公開リポジトリの現行プランではブランチ保護を強制できないため、GitHub CIの成功と開発者のマージ承認を運用で維持します。

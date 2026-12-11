@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // 画面の Worker（ADR 0026）。main と assets.directory は adapter-cloudflare がビルド時に決める。
+  // ローカルの vite dev では、wrangler dev で動くサーバーの Worker へ Service Binding でつなぐ。
+  "name": "tetraboard-web-local",
+  "compatibility_date": "2026-09-25",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "binding": "ASSETS" },
+  "services": [{ "binding": "API", "service": "tetraboard-worker" }],
+  "observability": { "enabled": true },
+  "env": {
+    "development": {
+      "name": "tetraboard-web-dev",
+      "services": [{ "binding": "API", "service": "tetraboard-dev" }],
+      "workers_dev": true,
+      "preview_urls": false,
+      "routes": [],
+      "observability": { "enabled": true }
+    },
+    // 本番の入口の切り替え（T5）までは本番へデプロイしない。routes もそのときに足す。
+    "production": {
+      "name": "tetraboard-web",
+      "services": [{ "binding": "API", "service": "tetraboard-2026" }],
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [],
+      "observability": { "enabled": true }
+    }
+  }
+}

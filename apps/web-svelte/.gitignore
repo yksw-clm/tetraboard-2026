@@ -1,0 +1,5 @@
+.svelte-kit/
+.wrangler/
+.cloudflare/
+dist/
+worker-configuration.d.ts
