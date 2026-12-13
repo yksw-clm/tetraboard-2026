@@ -1,30 +1,47 @@
 <script lang="ts">
-  import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
-
-  // 仮のフッター。デザインは開発者が後で示す。
+  import BrandLogo from "#lib/components/BrandLogo.svelte";
+  import { footerLinks, officialXUrl } from "#lib/navigation.ts";
 </script>
 
 <footer class="site-footer" data-sveltekit-reload>
-  <nav aria-label="サイトの情報">
-    {#each publicLegalPages as page (page.path)}
-      <a href={page.path}>{page.label}</a>
-    {/each}
-    <a href="/feedback">フィードバック</a>
-  </nav>
+  <div class="inner">
+    <BrandLogo markSize={22} wordmarkHeight={16} />
+    <nav aria-label="フッター">
+      {#each footerLinks as link (link.href)}
+        <a href={link.href}>{link.label}</a>
+      {/each}
+      <a href={officialXUrl} target="_blank" rel="noopener noreferrer">公式X</a>
+    </nav>
+  </div>
 </footer>
 
 <style>
   .site-footer {
+    background: var(--tb-color-surface);
+    border-top: 1px solid var(--tb-color-line);
+  }
+  .inner {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem 1rem;
     align-items: center;
     justify-content: space-between;
-    padding: 0.75rem 1rem;
-    border-top: 1px solid #ddd;
+    gap: var(--tb-space-4);
+    padding: 28px var(--tb-gutter);
   }
   nav {
     display: flex;
-    gap: 1rem;
+    flex-wrap: wrap;
+    gap: 4px 20px;
+    font-size: 13px;
+  }
+  a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--tb-color-ink-muted);
+    text-decoration: none;
+  }
+  a:hover {
+    color: var(--tb-color-ink);
   }
 </style>

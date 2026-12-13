@@ -3,6 +3,7 @@
   import rook from "#lib/assets/shogi/up_rook.png";
   import silver from "#lib/assets/shogi/up_silver.png";
   import Seo from "#lib/components/Seo.svelte";
+  import SiteHeader from "#lib/components/SiteHeader.svelte";
   import Avatar from "#lib/components/ui/Avatar.svelte";
   import Badge from "#lib/components/ui/Badge.svelte";
   import BottomBar from "#lib/components/ui/BottomBar.svelte";
@@ -12,6 +13,7 @@
   import EmptyState from "#lib/components/ui/EmptyState.svelte";
   import Felt from "#lib/components/ui/Felt.svelte";
   import GameCard from "#lib/components/ui/GameCard.svelte";
+  import GameIcon from "#lib/components/ui/GameIcon.svelte";
   import HandStand, { type HandStandSlot } from "#lib/components/ui/HandStand.svelte";
   import IconButton from "#lib/components/ui/IconButton.svelte";
   import ListRow from "#lib/components/ui/ListRow.svelte";
@@ -26,6 +28,7 @@
   import Switch from "#lib/components/ui/Switch.svelte";
   import TextField from "#lib/components/ui/TextField.svelte";
   import TextLink from "#lib/components/ui/TextLink.svelte";
+  import { games } from "#lib/games.ts";
   import type { PageProps } from "./$types";
 
   // 共通の部品をモックの「コンポーネント」「デザイントークン（案）」と見比べるための試しのページ。
@@ -186,9 +189,7 @@
             <Chip pressed={filter === "all"} onclick={() => (filter = "all")}>すべて</Chip>
             <Chip pressed={filter === "two"} onclick={() => (filter = "two")}>2人</Chip>
             <Chip pressed={filter === "four-shogi"} onclick={() => (filter = "four-shogi")}>
-              {#snippet leading()}
-                <span class="game-dot" aria-hidden="true"></span>
-              {/snippet}
+              {#snippet leading()}<GameIcon game="four-shogi" size={14} />{/snippet}
               四人将棋
             </Chip>
           </div>
@@ -334,16 +335,8 @@
         <Panel>
           <h3>ゲームのカード</h3>
           <div class="demo">
-            <div class="card-box">
-              <GameCard
-                href="/games/four-shogi"
-                name="四人将棋"
-                capacity={4}
-                color="var(--tb-game-four-shogi)"
-              />
-            </div>
+            <div class="card-box"><GameCard game="four-shogi" /></div>
           </div>
-          <span class="label">サムネイルの画像は TB-380 でゲームの定義から渡す</span>
         </Panel>
         <Panel>
           <h3>数字のタイル</h3>
@@ -356,11 +349,11 @@
           <h3>リストの行</h3>
           <div class="demo column">
             <ListRow title="第10回 四人将棋大会" description="12月19日（土）20:00〜">
-              {#snippet leading()}<span class="game-square" aria-hidden="true"></span>{/snippet}
+              {#snippet leading()}<GameIcon game="four-shogi" />{/snippet}
               {#snippet trailing()}<Button variant="outline" size="sm">くわしく</Button>{/snippet}
             </ListRow>
             <ListRow title="第11回 四人将棋大会" description="12月26日（土）20:00〜">
-              {#snippet leading()}<span class="game-square" aria-hidden="true"></span>{/snippet}
+              {#snippet leading()}<GameIcon game="four-shogi" />{/snippet}
               {#snippet trailing()}<Button variant="outline" size="sm">くわしく</Button>{/snippet}
             </ListRow>
           </div>
@@ -378,7 +371,31 @@
     </section>
 
     <section class="sec">
+      <h2>ゲーム（ゲームの定義から並べる）</h2>
+      <div class="games">
+        {#each games as game (game.id)}
+          <GameCard game={game.id} />
+        {/each}
+      </div>
+      <Panel>
+        <div class="demo">
+          {#each games as game (game.id)}
+            <span class="icon-sample">
+              <GameIcon game={game.id} size={24} />
+              <GameIcon game={game.id} />
+              {game.name}
+            </span>
+          {/each}
+        </div>
+      </Panel>
+    </section>
+
+    <section class="sec">
       <h2>画面の骨組み</h2>
+      <Panel padding="0" class="header-sample">
+        <SiteHeader variant="intro" />
+      </Panel>
+      <span class="label">紹介ページ（/）のヘッダー。ほかのページのヘッダーはこのページの上にある</span>
       <div class="grid">
         <Panel>
           <h3>ページの中のタブ（スマホ）</h3>
@@ -597,18 +614,27 @@
     width: 100%;
     accent-color: var(--tb-color-primary);
   }
-  .game-dot {
-    width: 14px;
-    height: 14px;
-    border-radius: 4px;
-    background: var(--tb-game-four-shogi);
+  .games {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
   }
-  .game-square {
-    width: 36px;
-    height: 36px;
-    flex: none;
-    border-radius: 10px;
-    background: var(--tb-game-four-shogi);
+  @media (max-width: 860px) {
+    .games {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+  }
+  .icon-sample {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--tb-space-2);
+    margin-right: var(--tb-space-3);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .sec > :global(.header-sample) {
+    overflow: hidden;
   }
   .card-box {
     width: 180px;
