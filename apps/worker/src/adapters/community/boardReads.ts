@@ -18,6 +18,7 @@ import {
   boardReply,
   type BoardRow,
 } from "./boardRows";
+import { boardPinnedSql, readPinnedBoardPosts } from "./boardPins";
 
 const replyLimit = 50;
 const sitemapPageSize = 1_000;
@@ -48,6 +49,7 @@ export class D1BoardReader {
     viewer: string | null,
     limit: number,
     before?: BoardCursor,
+    separatePinned = false,
   ) {
     const { db } = this;
     const [posts, state] = await db.batch([
@@ -55,6 +57,7 @@ export class D1BoardReader {
         .prepare(`SELECT ${boardPostColumns} ${boardPostFrom}
  WHERE p.parent_id IS NULL ${gameId === null ? "" : "AND p.game_id=?2"}
  AND ((p.deleted_at_ms IS NULL AND d.id IS NULL) OR EXISTS(SELECT 1 ${boardLiveRepliesSql}))
+ ${separatePinned ? `AND NOT (${boardPinnedSql("p")})` : ""}
  ${before ? "AND (p.posted_at_ms,p.id)<(?,?)" : ""}
  ORDER BY p.posted_at_ms DESC,p.id DESC LIMIT ?`)
         .bind(
@@ -70,9 +73,12 @@ export class D1BoardReader {
       return post ? [post] : [];
     });
     const { items, nextCursor } = boardPage(visible, limit);
+    // 固定の投稿はゲームによらず、最初のページの別の欄で返します。
+    const pinned = separatePinned && !before ? await readPinnedBoardPosts(db, viewer) : undefined;
     return {
       posts: items,
       nextCursor,
+      ...(pinned ? { pinned } : {}),
       ...boardPostingState(state!.results[0] as PostingStateRow, Date.now),
     };
   }

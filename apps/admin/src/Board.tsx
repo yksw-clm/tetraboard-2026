@@ -3,6 +3,7 @@ import {
   boardPostIdSchema,
   boardReportReasonLabels,
   parseBoardPostNumber,
+  type BoardAdmin,
   type BoardAdminReport,
   type BoardModeration,
 } from "@tetraboard/protocol/board";
@@ -78,7 +79,54 @@ function BoardOperationById({ operate, disabled }: { operate: Operate; disabled:
         >
           投稿者を投稿停止
         </Button>
+        <Button
+          disabled={disabled || !target}
+          onClick={() => target && operate({ action: "pin", ...target }, "投稿を一覧の先頭に固定")}
+        >
+          先頭に固定
+        </Button>
       </div>
+      <p className="text-sm text-muted-foreground">
+        固定できるのは、管理者のアカウントで書いた公開中の投稿だけです。固定は 1
+        件で、別の投稿を固定すると前の固定は外れます。
+      </p>
+    </Card>
+  );
+}
+
+function PinnedPost({
+  post,
+  operate,
+  disabled,
+}: {
+  post: BoardAdmin["pinnedPost"];
+  operate: Operate;
+  disabled: boolean;
+}) {
+  return (
+    <Card className="gap-3 p-5">
+      <h2 className="text-lg font-bold">固定中の投稿</h2>
+      {!post && <p>固定中の投稿はありません。</p>}
+      {post && (
+        <>
+          <p>
+            {gameCatalog[post.gameId].name} · 投稿日時{" "}
+            {new Date(post.postedAtMs).toLocaleString("ja")}
+          </p>
+          <p className="whitespace-pre-wrap wrap-anywhere">{post.text}</p>
+          <a
+            href={boardPostPath(post.postNumber)}
+            className="justify-self-start text-primary underline"
+            target="_blank"
+            rel="noreferrer"
+          >
+            公開ページを開く
+          </a>
+          <Button disabled={disabled} onClick={() => operate({ action: "unpin" }, "固定を解除")}>
+            固定を解除
+          </Button>
+        </>
+      )}
     </Card>
   );
 }
@@ -221,6 +269,7 @@ export function Board() {
             ))}
           </Card>
           <BoardOperationById operate={operate} disabled={disabled} />
+          <PinnedPost post={data.pinnedPost} operate={operate} disabled={disabled} />
           <Card className="gap-3 p-5">
             <h2 className="text-lg font-bold">投稿停止中のアカウント</h2>
             {data.stoppedSenders.length === 0 && <p>投稿停止中のアカウントはありません。</p>}

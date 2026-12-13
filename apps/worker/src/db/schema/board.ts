@@ -27,6 +27,7 @@ export const boardPosts = sqliteTable(
     position: integer("position"),
     requestId: text("request_id"),
     bodyHash: text("body_hash"),
+    pinnedAtMs: integer("pinned_at_ms"),
   },
   (t) => [
     uniqueIndex("board_posts_account_request").on(t.accountId, t.requestId),

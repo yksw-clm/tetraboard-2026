@@ -83,6 +83,8 @@ export const boardCursorSchema = z
 export const boardTimelineSchema = boardPostingStateSchema.extend({
   posts: z.array(boardPostSchema).max(20),
   nextCursor: boardCursorSchema.nullable(),
+  // ?pinned=1 の最初のページだけ。運営が固定した投稿で、posts からは除きます。
+  pinned: z.array(boardPublishedPostSchema).max(1).optional(),
 });
 
 export const boardRepliesSchema = z.strictObject({
@@ -145,8 +147,17 @@ const boardAdminReportSchema = z.strictObject({
   authorWithdrawn: z.boolean(),
 });
 
+export const boardAdminPinnedPostSchema = z.strictObject({
+  postId: boardPostIdSchema,
+  postNumber: boardPostNumberSchema,
+  gameId: gameIdSchema,
+  text: z.string(),
+  postedAtMs: timestampSchema,
+});
+
 export const boardAdminSchema = z.strictObject({
   acceptingPosts: z.boolean(),
+  pinnedPost: boardAdminPinnedPostSchema.nullable(),
   reports: z.array(boardAdminReportSchema).max(500),
   stoppedSenders: z.array(z.strictObject({ accountId: boardAccountIdSchema, name: z.string() })),
 });
@@ -163,8 +174,12 @@ export const boardModerationSchema = z.union([
   z.strictObject({ action: z.literal("unstop"), accountId: boardAccountIdSchema }),
   z.strictObject({ action: z.literal("accepting"), accepting: z.boolean() }),
   z.strictObject({ action: z.literal("resolve"), reportId: boardReportIdSchema }),
+  z.strictObject({ action: z.literal("pin"), postId: boardPostIdSchema }),
+  z.strictObject({ action: z.literal("pin"), postNumber: boardPostNumberSchema }),
+  z.strictObject({ action: z.literal("unpin") }),
 ]);
 
+export type BoardAdmin = z.infer<typeof boardAdminSchema>;
 export type BoardAdminReport = z.infer<typeof boardAdminReportSchema>;
 export type BoardModeration = z.infer<typeof boardModerationSchema>;
 export type BoardAuthor = z.infer<typeof boardAuthorSchema>;

@@ -2,6 +2,7 @@ import { boardReportRetentionCutoff } from "@tetraboard/context-community";
 import type { BoardAdminReport, BoardModeration } from "@tetraboard/protocol/board";
 import { accountNotDeletedSql } from "../../db/deletionGuard";
 import { boardPublishedSql } from "./boardRows";
+import { pinBoardPost, readAdminPinnedPost, unpinBoardPosts } from "./boardPins";
 
 type ReportRow = Omit<BoardAdminReport, "postDeleted" | "authorStopped" | "authorWithdrawn"> & {
   postDeleted: number;
@@ -10,6 +11,7 @@ type ReportRow = Omit<BoardAdminReport, "postDeleted" | "authorStopped" | "autho
 };
 
 export async function readBoardModeration(db: D1Database, now: number) {
+  const pinnedPost = await readAdminPinnedPost(db);
   const [settings, reports, stoppedSenders] = await db.batch([
     db.prepare("SELECT accepting FROM board_settings WHERE id=1"),
     db
@@ -35,6 +37,7 @@ export async function readBoardModeration(db: D1Database, now: number) {
   const state = settings!.results[0] as { accepting: number } | undefined;
   return {
     acceptingPosts: Boolean(state?.accepting),
+    pinnedPost,
     reports: (reports!.results as ReportRow[]).map((row) => ({
       ...row,
       postDeleted: Boolean(row.postDeleted),
@@ -61,8 +64,17 @@ async function deleteBoardPost(db: D1Database, postId: string, now: number) {
   return existing!.results.length === 1;
 }
 
-export async function moderateBoard(db: D1Database, input: BoardModeration, now: number) {
+export async function moderateBoard(
+  db: D1Database,
+  input: BoardModeration,
+  now: number,
+  adminIds: readonly string[] = [],
+) {
   switch (input.action) {
+    case "unpin":
+      await unpinBoardPosts(db);
+      break;
+    case "pin":
     case "delete":
     case "stop": {
       const postId =
@@ -74,6 +86,7 @@ export async function moderateBoard(db: D1Database, input: BoardModeration, now:
               .first<string>("post_id");
       if (postId === null) return false;
       if (input.action === "delete") return deleteBoardPost(db, postId, now);
+      if (input.action === "pin") return pinBoardPost(db, postId, adminIds, now);
       const result = await db
         .prepare(`INSERT INTO board_senders(account_id,stopped)
  SELECT p.account_id,? FROM board_posts p

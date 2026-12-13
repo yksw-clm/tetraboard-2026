@@ -1,7 +1,7 @@
 import { boardAdminSchema, boardModerationSchema } from "@tetraboard/protocol/board";
 import { Hono } from "hono";
 import { moderateBoard, readBoardModeration } from "../adapters/community/boardModeration";
-import { adminIdentity } from "../admin/auth";
+import { adminAccountIds, adminIdentity } from "../admin/auth";
 import { readBoardJson } from "./boardInput";
 
 export const boardAdminRoutes = new Hono<{ Bindings: Env }>();
@@ -28,6 +28,10 @@ boardAdminRoutes.get(path, async (c) => {
 boardAdminRoutes.post(path, async (c) => {
   const input = boardModerationSchema.safeParse(await readBoardJson(c.req.raw, 4096));
   if (!input.success) return c.json({ message: "操作内容が正しくありません。" }, 400);
-  if (!(await moderateBoard(c.env.APP_DB, input.data, Date.now()))) return c.notFound();
+  const adminIds = adminAccountIds(c.env) ?? [];
+  if (!(await moderateBoard(c.env.APP_DB, input.data, Date.now(), adminIds)))
+    return input.data.action === "pin"
+      ? c.json({ message: "固定できるのは、管理者が書いた公開中の投稿だけです。" }, 404)
+      : c.notFound();
   return c.json({ message: "変更しました。" });
 });

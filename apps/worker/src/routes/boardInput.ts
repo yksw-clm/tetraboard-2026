@@ -17,6 +17,7 @@ export const boardTimelineQuery = z.object({
   before: boardPageCursor.optional(),
   limit: timelineLimit.prefault("20"),
   includeAttachments,
+  pinned: z.literal("1").optional(),
 });
 export const boardRepliesQuery = z.object({
   after: boardPageCursor.optional(),

@@ -54,6 +54,9 @@ test("0062 は既存の親投稿を安定順で採番し、返信・いいね・
   await applyD1Migrations(db, migrations.slice(cutoff, cutoff + 1));
 
   expect(await snapshot()).toEqual(before);
+  // 今のコードで読むため、0062 より後の migration も当てます。
+  await applyD1Migrations(db, migrations.slice(cutoff + 1));
+  const current = await snapshot();
   const numbers = async () =>
     (await db.prepare("SELECT number,post_id FROM board_post_numbers ORDER BY number").all())
       .results;
@@ -85,7 +88,7 @@ test("0062 は既存の親投稿を安定順で採番し、返信・いいね・
     ]),
   ).rejects.toThrow("board_post_numbers_safe_integer");
   expect(await numbers()).toEqual(migrated);
-  expect(await snapshot()).toEqual(before);
+  expect(await snapshot()).toEqual(current);
   await insert(5, 50).run();
   expect(await numbers()).toEqual([...migrated, { number: 4, post_id: id(5) }]);
   await db.prepare("DELETE FROM board_posts WHERE id=?").bind(id(5)).run();

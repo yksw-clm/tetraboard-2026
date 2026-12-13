@@ -78,17 +78,19 @@ function boardEntryResponse(c: Context<BoardEnv>, entry: BoardPost | BoardReply 
 async function readTimeline(c: Context<BoardEnv>, gameId: GameId | null) {
   const query = boardTimelineQuery.safeParse(c.req.query());
   if (!query.success || hasRepeatedQuery(c)) return invalidQuery(c);
-  const { limit, before } = query.data;
+  const { limit, before, pinned } = query.data;
   const page = await new D1BoardReader(c.env.APP_DB).timeline(
     gameId,
     c.get("user")?.id ?? null,
     limit,
     before,
+    pinned === "1",
   );
   return c.json(
     boardTimelineSchema.parse({
       ...page,
       posts: page.posts.map((post) => boardEntryResponse(c, post)),
+      ...(page.pinned ? { pinned: page.pinned.map((post) => boardEntryResponse(c, post)) } : {}),
     }),
   );
 }

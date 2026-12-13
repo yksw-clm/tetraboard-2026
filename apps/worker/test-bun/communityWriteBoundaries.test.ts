@@ -8,11 +8,20 @@ const boardDeletion = "adapters/community/boardDeletion.ts";
 const boardCleanup = "adapters/community/boardCleanup.ts";
 const boardModeration = "adapters/community/boardModeration.ts";
 const boardReports = "adapters/community/boardReports.ts";
+const boardPins = "adapters/community/boardPins.ts";
 const guestMerge = "adapters/community/guestMergeWrites.ts";
 
 const boundaries = {
   "INSERT board_posts": [boardPosting],
-  "UPDATE board_posts": [boardActions, boardDeletion, boardDeletion, boardModeration],
+  "UPDATE board_posts": [
+    boardActions,
+    boardDeletion,
+    boardDeletion,
+    boardModeration,
+    boardPins,
+    boardPins,
+    boardPins,
+  ],
   "DELETE board_posts": [],
   "INSERT board_senders": [boardPosting, boardModeration],
   "UPDATE board_senders": [boardPosting, boardModeration],

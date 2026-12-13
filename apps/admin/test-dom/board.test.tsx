@@ -27,6 +27,7 @@ const report: BoardAdminReport = {
 };
 const initial = {
   acceptingPosts: true,
+  pinnedPost: null,
   reports: [
     report,
     {
@@ -145,4 +146,26 @@ test("ID 欄は不正な入力を拒否し、ID または投稿 URL から正し
   await respond({ ...initial, reports: [] });
   enter(field, `${window.location.origin}/posts/${replyId}?ref=board`);
   await confirm(view, "投稿者を投稿停止", { action: "stop", postId: replyId, stopped: true });
+});
+
+test("番号か URL で投稿を先頭に固定し、固定中の投稿を表示して解除できる", async () => {
+  const view = render(<Board />);
+  await respond({ ...initial, reports: [] });
+  expect(view.textContent).toContain("固定中の投稿はありません。");
+  enter(view.querySelector("input")!, "/posts/413");
+  await confirm(view, "先頭に固定", { action: "pin", postNumber: 413 }, "投稿を一覧の先頭に固定");
+  await respond({
+    ...initial,
+    reports: [],
+    pinnedPost: {
+      postId,
+      postNumber: 413,
+      gameId: "four-shogi",
+      text: "運営の投稿",
+      postedAtMs: 1,
+    },
+  });
+  expect(view.textContent).toContain("四人将棋");
+  expect(view.textContent).toContain("運営の投稿");
+  await confirm(view, "固定を解除", { action: "unpin" });
 });

@@ -1,0 +1,1 @@
+ALTER TABLE `board_posts` ADD `pinned_at_ms` integer;
