@@ -1,0 +1,502 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>対局画面 PC・リバーシ（2人用）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&amp;family=Noto+Sans+JP:wght@400;500;700;900&amp;display=swap">
+<style>
+body{margin:0;background:#F1F6EE}
+.tb-grid{background-color:#F1F6EE;background-image:linear-gradient(rgba(21,32,26,0.05) 1px,transparent 1px),linear-gradient(90deg,rgba(21,32,26,0.05) 1px,transparent 1px);background-size:32px 32px,32px 32px}
+.tb-press{transition:transform .25s linear(0 0%,.44 18%,.77 32%,.97 40%,1.01 50%,1.005 65%,1 80%,1 100%),background-color .2s,box-shadow .2s;-webkit-tap-highlight-color:transparent}
+.tb-press:active{transform:scale(.95)}
+.tb-btn{border:0;border-radius:999px;font-family:inherit;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.tb-primary{background:#23891B;color:#FFFFFF;box-shadow:0 0 0 5px rgba(108,192,42,0.22)}
+.tb-outline{background:#FFFFFF;color:#15201A;box-shadow:inset 0 0 0 1.5px #A9BCA4,0 2px 3px -1.5px rgba(0,20,40,0.12)}
+.tb-icon{width:44px;height:44px;border:0;background:transparent;color:#15201A;display:flex;align-items:center;justify-content:center;border-radius:999px;cursor:pointer;flex:none}
+.tb-clock{font-family:'Space Grotesk',sans-serif;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-0.01em}
+</style>
+</head><body>
+
+<div class="tb-grid" style="height: 100vh; min-height: 820px; display: flex; flex-direction: column; color: #15201A; font-family: 'Noto Sans JP', 'Hiragino Sans', sans-serif; font-size: 14px; line-height: 1.6">
+
+<!-- 上のバー: 四人将棋と同じ -->
+<header style="height: 56px; flex: none; box-sizing: border-box; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 12px; background: #FFFFFF; border-bottom: 1px solid #D6E2D2">
+<button class="tb-press tb-btn tb-outline" type="button" style="height: 36px; padding: 0 14px 0 10px; font-size: 13px; gap: 6px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 16l-4-4 4-4"/><path d="M6 12h10"/></svg>退室</button>
+<span aria-hidden="true" style="width: 1px; height: 24px; background: #D6E2D2"></span>
+<span aria-hidden="true" style="width: 30px; height: 30px; border-radius: 9px; background: url(assets/thumb-reversi.jpg) 50.0% 50.0% / 617% auto no-repeat, linear-gradient(135deg, #B8EBDC, #2FA58A)"></span>
+<h1 style="margin: 0; font-size: 17px; font-weight: 900">リバーシ</h1>
+<div style="display: flex; gap: 6px">
+<span style="font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #E4F5D6; color: #1C6B13">レート戦</span><span style="font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #F1F6EE; color: #4A5A50">5分＋秒読み30秒</span>
+</div>
+<div style="margin-left: auto; display: flex; align-items: center; gap: 6px">
+<span class="tb-clock" style="font-size: 13px; color: #4A5A50; font-weight: 500; margin-right: 4px">ルーム 82063</span>
+<button class="tb-press tb-btn tb-outline" type="button" style="height: 36px; padding: 0 14px; font-size: 13px">共有</button>
+<button class="tb-icon tb-press" type="button" aria-label="盤の見た目と音の設定"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+</div>
+</header>
+
+<div style="flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,1fr) 380px">
+<!-- 盤と4人。並びは四人将棋と同じ風車の形。持ち駒台がないので台の場所は空けたまま（PCの配置は広げも詰めもしない） -->
+<main style="min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 16px">
+<div style="position: relative; width: 1020px; height: 708px; flex: none">
+
+
+
+
+<div role="img" aria-label="リバーシの盤面（8×8）。あなたは黒です。" style="position: absolute; left: 230px; top: 74px; width: 560px; height: 560px; box-sizing: border-box; padding: 14px; border-radius: 22px; background: #0F4D2C; box-shadow: 0 18px 36px -16px rgba(8,40,22,0.55), inset 0 0 0 1.5px rgba(181,235,124,0.18)">
+<div style="width: 100%; height: 100%; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(8, minmax(0, 1fr)); gap: 2px; padding: 2px; box-sizing: border-box; border-radius: 10px; background: #0B3D22">
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+<span style="width: 24%; height: 24%; border-radius: 999px; background: rgba(255,255,255,0.42)"></span>
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #FFFFFF, #EFEFE8 60%, #C9C9BF); box-shadow: 0 2px 3px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(0,0,0,0.12)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+<span style="width: 24%; height: 24%; border-radius: 999px; background: rgba(255,255,255,0.42)"></span>
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #6B7176, #1A1D1F 55%, #050607); box-shadow: 0 2px 3px rgba(0,0,0,0.4)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #FFFFFF, #EFEFE8 60%, #C9C9BF); box-shadow: 0 2px 3px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(0,0,0,0.12)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #FFFFFF, #EFEFE8 60%, #C9C9BF); box-shadow: 0 2px 3px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(0,0,0,0.12)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #6B7176, #1A1D1F 55%, #050607); box-shadow: 0 2px 3px rgba(0,0,0,0.4)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #6B7176, #1A1D1F 55%, #050607); box-shadow: 0 2px 3px rgba(0,0,0,0.4)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #6B7176, #1A1D1F 55%, #050607); box-shadow: 0 2px 3px rgba(0,0,0,0.4)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #FFFFFF, #EFEFE8 60%, #C9C9BF); box-shadow: 0 2px 3px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(0,0,0,0.12)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #FFFFFF, #EFEFE8 60%, #C9C9BF); box-shadow: 0 2px 3px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(0,0,0,0.12)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+<span style="width: 24%; height: 24%; border-radius: 999px; background: rgba(255,255,255,0.42)"></span>
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #6B7176, #1A1D1F 55%, #050607); box-shadow: 0 2px 3px rgba(0,0,0,0.4)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #FFFFFF, #EFEFE8 60%, #C9C9BF); box-shadow: 0 2px 3px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(0,0,0,0.12)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #6B7176, #1A1D1F 55%, #050607); box-shadow: 0 2px 3px rgba(0,0,0,0.4)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #6B7176, #1A1D1F 55%, #050607); box-shadow: 0 2px 3px rgba(0,0,0,0.4)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #6B7176, #1A1D1F 55%, #050607); box-shadow: 0 2px 3px rgba(0,0,0,0.4)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #FFFFFF, #EFEFE8 60%, #C9C9BF); box-shadow: 0 2px 3px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(0,0,0,0.12)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #6B7176, #1A1D1F 55%, #050607); box-shadow: 0 2px 3px rgba(0,0,0,0.4)"></span>
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+<span style="width: 24%; height: 24%; border-radius: 999px; background: rgba(255,255,255,0.42)"></span>
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+<span style="width: 24%; height: 24%; border-radius: 999px; background: rgba(255,255,255,0.42)"></span>
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+<span style="width: 82%; height: 82%; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #FFFFFF, #EFEFE8 60%, #C9C9BF); box-shadow: 0 2px 3px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(0,0,0,0.12)"></span>
+
+<span aria-hidden="true" style="position: absolute; width: 16%; height: 16%; border-radius: 999px; background: #FFD34D; box-shadow: 0 0 0 2px rgba(0,0,0,0.28)"></span>
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2C9254, #26844B); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+<div style="position: relative; border-radius: 4px; background: linear-gradient(145deg, #2F9A58, #288A4E); display: flex; align-items: center; justify-content: center">
+
+
+
+</div>
+
+</div>
+</div>
+
+
+
+
+
+<div style="position: absolute; left: 230px; top: 0px; width: 220px; height: 64px; box-sizing: border-box; padding: 8px 12px 8px 10px; background: #FFFFFF; border-radius: 14px; box-shadow: inset 0 0 0 1.5px #E2EBDF, 0 2px 3px -1.5px rgba(0,20,40,0.08); display: flex; align-items: center; gap: 10px">
+<span aria-hidden="true" style="width: 46px; height: 46px; flex: none; border-radius: 999px; background: linear-gradient(135deg, #9FD56B, #2D6B0C); box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3.5px #A9B0A8; display: flex; align-items: flex-end; justify-content: center; overflow: hidden"><svg width="34" height="34" viewBox="0 0 24 24" fill="rgba(255,255,255,0.85)"><circle cx="12" cy="9" r="4.5"/><path d="M3 24c0-5 4-8.5 9-8.5s9 3.5 9 8.5z"/></svg></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; line-height: 1.25">
+<span style="font-size: 13px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap">あかつきのしょうぎし</span>
+<div style="display: flex; align-items: center; gap: 6px; min-height: 24px">
+<span aria-label="白・8個" style="display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700"><span aria-hidden="true" style="width: 13px; height: 13px; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #FFFFFF, #EFEFE8 60%, #C9C9BF); box-shadow: 0 2px 3px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(0,0,0,0.12)"></span><span class="tb-clock" style="font-size: 13px">8</span></span>
+
+<span class="tb-clock" style="margin-left: auto; font-size: 20px; color: #15201A">04:12</span>
+</div>
+</div>
+</div>
+
+<div style="position: absolute; left: 570px; top: 644px; width: 220px; height: 64px; box-sizing: border-box; padding: 8px 12px 8px 10px; background: #FFFFFF; border-radius: 14px; box-shadow: inset 0 0 0 2.5px #23891B, 0 2px 3px -1.5px rgba(0,20,40,0.08); display: flex; align-items: center; gap: 10px">
+<span aria-hidden="true" style="width: 46px; height: 46px; flex: none; border-radius: 999px; background: linear-gradient(135deg, #FF8A88, #C80A08); box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3.5px #1A1D1F; display: flex; align-items: flex-end; justify-content: center; overflow: hidden"><svg width="34" height="34" viewBox="0 0 24 24" fill="rgba(255,255,255,0.85)"><circle cx="12" cy="9" r="4.5"/><path d="M3 24c0-5 4-8.5 9-8.5s9 3.5 9 8.5z"/></svg></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; line-height: 1.25">
+<span style="font-size: 13px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap">てとら</span>
+<div style="display: flex; align-items: center; gap: 6px; min-height: 24px">
+<span aria-label="黒・9個" style="display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700"><span aria-hidden="true" style="width: 13px; height: 13px; border-radius: 999px; background: radial-gradient(circle at 32% 28%, #6B7176, #1A1D1F 55%, #050607); box-shadow: 0 2px 3px rgba(0,0,0,0.4)"></span><span class="tb-clock" style="font-size: 13px">9</span></span>
+<span style="flex: none; white-space: nowrap; font-size: 11px; font-weight: 700; padding: 0 8px; border-radius: 999px; background: #E4F5D6; color: #1C6B13">手番</span>
+<span class="tb-clock" style="margin-left: auto; font-size: 20px; color: #15201A">03:55</span>
+</div>
+</div>
+</div>
+
+
+</div>
+
+<div style="width: 560px; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; box-sizing: border-box; background: #FFFFFF; border-radius: 999px; box-shadow: inset 0 0 0 1.5px #E2EBDF, 0 2px 3px -1.5px rgba(0,20,40,0.08)">
+<p style="margin: 0; flex: 1; font-size: 14px; font-weight: 700; color: #1C6B13">あなたの番です（黒）。置ける所に白い点を出しています</p>
+<button class="tb-press tb-btn tb-outline" type="button" aria-label="スタンプを送る" style="width: 40px; height: 40px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.3 2.2 2 3.5 2s2.5-.7 3.5-2"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
+<button class="tb-press tb-btn tb-outline" type="button" style="height: 40px; padding: 0 16px; font-size: 13px; color: #A30F0D">投了</button>
+</div>
+</main>
+
+<aside style="min-height: 0; background: #FFFFFF; border-left: 1px solid #D6E2D2; display: flex; flex-direction: column">
+<div role="tablist" aria-label="対局の情報" style="display: flex; gap: 4px; padding: 12px 12px 8px">
+<button class="tb-btn" role="tab" type="button" aria-selected="true" style="flex: 1; height: 40px; font-size: 13px; background: #E4F5D6; color: #1C6B13; box-shadow: inset 0 0 0 1.5px #23891B">チャット 2</button>
+<button class="tb-btn" role="tab" type="button" aria-selected="false" style="flex: 1; height: 40px; font-size: 13px; background: #FFFFFF; color: #4A5A50; box-shadow: inset 0 0 0 1.5px #D6E2D2">棋譜</button>
+<button class="tb-btn" role="tab" type="button" aria-selected="false" style="flex: 1; height: 40px; font-size: 13px; background: #FFFFFF; color: #4A5A50; box-shadow: inset 0 0 0 1.5px #D6E2D2">ルーム</button>
+</div>
+<ol style="list-style: none; margin: 0; padding: 8px 16px; flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 10px">
+
+<li style="align-self: center; max-width: 82%; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 11px; color: #4A5A50; text-align: left"></span>
+<span style="font-size: 14px; padding: 6px 12px; border-radius: 16px; background: transparent; color: #4A5A50; font-weight: 400">あかつきのしょうぎしさんが入室しました</span>
+</li>
+
+<li style="align-self: flex-start; max-width: 82%; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 11px; color: #4A5A50; text-align: left">あかつきのしょうぎし</span>
+<span style="font-size: 14px; padding: 6px 12px; border-radius: 16px; background: #F1F6EE; color: #15201A; font-weight: 400">よろしくお願いします</span>
+</li>
+
+<li style="align-self: flex-end; max-width: 82%; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 11px; color: #4A5A50; text-align: right">あなた</span>
+<span style="font-size: 14px; padding: 6px 12px; border-radius: 16px; background: #23891B; color: #FFFFFF; font-weight: 400">よろしくお願いします</span>
+</li>
+
+</ol>
+<div style="display: flex; gap: 8px; padding: 6px 12px 14px">
+<label style="flex: 1; min-width: 0"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">メッセージ</span><input type="text" placeholder="メッセージ（100文字まで）" style="width: 100%; box-sizing: border-box; height: 44px; border: 0; border-radius: 999px; padding: 0 16px; font-family: inherit; font-size: 14px; background: #F1F6EE; box-shadow: inset 0 0 0 1.5px #D6E2D2; color: #15201A"></label>
+<button class="tb-press tb-btn tb-primary" type="button" style="height: 44px; padding: 0 18px; font-size: 14px; box-shadow: none">送る</button>
+</div>
+</aside>
+</div>
+</div>
+</body></html>
