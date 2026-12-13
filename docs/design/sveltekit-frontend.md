@@ -444,3 +444,18 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 
 - 古い `https://tetraboard-dev.chaossi-lab.workers.dev/...` の callback は、画面の転送の後は使われません。消すかは開発者が決めます。
 - CI の `deploy` の順番: サーバーの Worker のデプロイ → 画面の Worker のデプロイ → 両方の公開確認。開発の公開 URL が画面の Worker の Custom Domain になったので、サーバーの Worker の確認も画面の Worker を出した後に行います。
+
+## 12. TB-379 で作った共通の部品（2026-12-13）
+
+UI のモック（2026-12-13 に開発者が実装の基準として了承）の「デザイントークン（案）」と「コンポーネント」に合わせました。
+
+- **トークン**: 色、ゲームの色、文字、角の丸み、余白、影、ヘッダーの高さを `src/lib/styles/global.css` の CSS 変数（`--tb-*`）にしました。ルートのレイアウトが読み込みます。部品は色や角の丸みの値を直接書かず、この変数を使います。
+- **文字**（開発者の決定、2026-12-13）: 日本語はウェブフォントを読まず、端末のフォント（Noto Sans JP、ヒラギノ、游ゴシック、メイリオの順）を使います。数字だけ Space Grotesk の latin の可変フォント（woff2、22 KB、OFL）を `src/lib/assets/fonts/` に置き、`.tb-number` で使います。Google Fonts などの外部サービスは使いません。
+- **部品**: `src/lib/components/ui/` に置きました。ボタン（`Button`、`IconButton`、`TextLink`）、選ぶ・入れる部品（`Chip`、`SegmentedControl`、`ChoiceRow`、`Switch`、`TextField`、`PageTabs`）、印（`Badge`、`RankTile`）、カードと枠（`Panel`、`Felt`、`GameCard`、`StatTile`、`ListRow`、`EmptyState`）、プレイヤー（`Avatar`、`PlayerCard`）、持ち駒台の枠（`HandStand`）、画面の骨組み（`PageContainer`、`BottomBar`、`Modal`）です。
+  - プレイヤーのアイコンはどこでも円形です（開発者の指示）。席の色は外側の縁で見せます。
+  - プレイヤーのカードは、名前（1〜10 文字）を省略・折り返しせずに出し、「手番」を名前の下、持ち時間の左に置きます。PC は 220×64px、スマホは 182×52px です。ホストの王冠と接続の印は、ルームを移すタスクで足します。
+  - シートとダイアログは `<dialog>` の `showModal` を使います。
+  - 対局画面の上のバーは、ルームを移すタスクで作ります。ヘッダー、フッター、スマホのメニューは TB-380 で作ります。
+- **試しのページ**: `/_web/dev/components`。ほかの試しのページと同じく、本番ではサーバーの Worker へ渡します。
+- **初回の JS**: 試しのページ（全部の部品を読む）で 50.8 KiB、殻だけのページで 42.4 KiB です（Brotli 品質 11）。トークンは CSS なので初回の JS に入りません。
+- **部品のテスト**: 部品のテストの道具はまだ足していません。見た目は試しのページを Chrome（headless）で撮ってモックと見比べました。
