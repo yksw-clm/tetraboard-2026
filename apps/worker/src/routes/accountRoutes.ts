@@ -1,6 +1,14 @@
 import { Hono, type Context } from "hono";
-import { accountSessionSchema } from "@tetraboard/protocol";
-import { GuestLinkError, saveProfile } from "@tetraboard/context-account";
+import { accountSessionSchema, usernameSchema } from "@tetraboard/protocol";
+import {
+  GuestLinkError,
+  createTemporaryUsername,
+  isGuestUsernameCollision,
+  keptSetupUsername,
+  saveProfile,
+  temporaryUsernameAttempts,
+  type SetupUsernamePolicy,
+} from "@tetraboard/context-account";
 import { legalVersion } from "@tetraboard/protocol/privacy";
 import { writeProfileCompletionUsage } from "../usageEvents/registration";
 import { finishAvatarUpload } from "../adapters/privacy/avatarUploads";
@@ -32,6 +40,25 @@ export type AccountRouteContext = Context<{
 }>;
 export const accountRoutes = new Hono<{ Bindings: AuthEnv; Variables: { user: StoredProfile } }>();
 const error = (message: string) => ({ message });
+// ゲストから連携した人の guest_ の ID を、ID を省いた初回設定で仮の ID に付け替えるか。
+const setupUsernamePolicy: SetupUsernamePolicy = {
+  replaceGuestUsername: true,
+  isValidUsername: (username) => usernameSchema.safeParse(username).data === username,
+};
+function randomBelow(max: number) {
+  return crypto.getRandomValues(new Uint32Array(1))[0]! % max;
+}
+// ID が決まっていなければ仮の ID を作り、ほかの人と重なったら作り直します。
+async function saveWithUsername<T>(kept: string | null, save: (username: string) => Promise<T>) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await save(kept ?? createTemporaryUsername(randomBelow));
+    } catch (err) {
+      if (kept !== null || !isGuestUsernameCollision(err) || attempt >= temporaryUsernameAttempts)
+        throw err;
+    }
+  }
+}
 accountRoutes.use("*", async (c, next) => {
   if (/\/(auth|account)(\/|$)/.test(new URL(c.req.url).pathname))
     c.header("Cache-Control", "no-store");
@@ -102,7 +129,7 @@ accountRoutes.on(["POST", "PATCH"], "/account/:action", async (c) => {
     return c.json(error("設定状態が変わりました。ページを開き直してください。"), 409);
   const data = await readProfileForm(c, action);
   if (data instanceof Response) return data;
-  const parsed = parseProfileForm(c, data);
+  const parsed = parseProfileForm(c, data, action);
   if (parsed instanceof Response) return parsed;
   const avatar = await prepareProfileAvatar(c, user, data);
   if (avatar instanceof Response) return avatar;
@@ -120,27 +147,33 @@ async function persistProfile(
 ) {
   const { uploadedKey } = avatar;
   const publicProfileId = user.publicProfileId ?? crypto.randomUUID();
+  const kept =
+    parsed.input.username ?? keptSetupUsername(user.username ?? null, setupUsernamePolicy);
   let saved: StoredProfile | null;
   try {
-    saved = await saveProfile(new D1ProfileWriter(c.env.APP_DB), {
-      user,
-      input: parsed.input,
-      details: parsed.details,
-      ...avatar,
-      publicProfileId,
-      expectedCompleted,
-      registration: registration
-        ? { id: registration.id, session_id: registration.session_id }
-        : undefined,
-      consent: data.get("consentVersion") === legalVersion,
-      uploadedKey,
-      now: Date.now(),
-    });
+    saved = await saveWithUsername(kept, (username) =>
+      saveProfile(new D1ProfileWriter(c.env.APP_DB), {
+        user,
+        input: { name: parsed.input.name, username },
+        details: parsed.details,
+        ...avatar,
+        publicProfileId,
+        expectedCompleted,
+        registration: registration
+          ? { id: registration.id, session_id: registration.session_id }
+          : undefined,
+        consent: data.get("consentVersion") === legalVersion,
+        uploadedKey,
+        now: Date.now(),
+      }),
+    );
   } catch (err) {
     if (uploadedKey) {
       await finishAvatarUpload(c.env, user.id, uploadedKey);
       await c.env.OBJECT_STORAGE.delete(uploadedKey);
     }
+    if (kept === null && isGuestUsernameCollision(err))
+      return c.json(error("IDを用意できませんでした。時間をおいてもう一度お試しください。"), 503);
     if (err instanceof Error && /unique/i.test(err.message))
       return c.json(error("このIDはすでに使われています。"), 409);
     throw err;

@@ -44,11 +44,18 @@ export async function readProfileForm(c: AccountRouteContext, action: string) {
     return c.json(error("規約と年齢条件を確認してください。"), 403);
   return data;
 }
-export function parseProfileForm(c: AccountRouteContext, data: FormData) {
-  const input = profileInputSchema.safeParse({
-    name: data.get("name"),
-    username: data.get("username"),
-  });
+// 初回のプロフィール作成では ID の欄を省けます（username は null。仮の ID はあとで決めます）。
+function parseProfileInput(data: FormData, action: string) {
+  if (action === "setup" && !data.has("username")) {
+    const name = profileInputSchema.shape.name.safeParse(data.get("name"));
+    return name.success
+      ? { success: true as const, data: { name: name.data, username: null } }
+      : name;
+  }
+  return profileInputSchema.safeParse({ name: data.get("name"), username: data.get("username") });
+}
+export function parseProfileForm(c: AccountRouteContext, data: FormData, action: string) {
+  const input = parseProfileInput(data, action);
   if (!input.success)
     return c.json(error("名前は1〜10文字、IDは半角英数字と_の3〜20文字にしてください。"), 400);
   let favoriteGames: unknown;
