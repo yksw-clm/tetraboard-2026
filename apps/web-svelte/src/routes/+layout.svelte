@@ -9,6 +9,7 @@
   import { loadSession } from "#lib/client/session.svelte.ts";
   import SiteFooter from "#lib/components/SiteFooter.svelte";
   import SiteHeader from "#lib/components/SiteHeader.svelte";
+  import "#lib/styles/global.css";
 
   let { children }: { children: Snippet } = $props();
 

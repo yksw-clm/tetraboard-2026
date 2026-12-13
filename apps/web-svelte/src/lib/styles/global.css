@@ -1,0 +1,200 @@
+/*
+ * デザイントークンと全ページに効く土台。値は UI のモックの「デザイントークン（案）」と「コンポーネント」に合わせる。
+ * 部品は自分のスタイルの中でこの変数だけを使い、色や角の丸みの値を直接書かない。
+ */
+
+/* 数字用の Space Grotesk（可変フォント、latin だけ、OFL）。日本語は端末のフォントを使う。 */
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("../assets/fonts/space-grotesk-latin.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  /* 色 */
+  --tb-color-bg: #f1f6ee;
+  --tb-color-surface: #ffffff;
+  --tb-color-surface-muted: #f7faf5;
+  --tb-color-line: #d6e2d2;
+  --tb-color-line-soft: #e2ebdf;
+  --tb-color-line-strong: #a9bca4;
+  --tb-color-line-hover: #7d9478;
+  --tb-color-ink: #15201a;
+  --tb-color-ink-muted: #4a5a50;
+  --tb-color-felt: #0f4d2c;
+  --tb-color-primary: #23891b;
+  --tb-color-primary-hover: #1c7514;
+  --tb-color-turf: #6cc02a;
+  --tb-color-lime: #b5eb7c;
+  --tb-color-lime-hover: #c6f293;
+  --tb-color-link: #2a7f16;
+  --tb-color-link-hover: #0f5c37;
+  /* 選んだもの（チップ、選択肢、手番の印）の地と文字 */
+  --tb-color-selected-bg: #e4f5d6;
+  --tb-color-selected-ink: #1c6b13;
+  --tb-color-stone-red: #ff1512;
+  --tb-color-stone-blue: #0f8be4;
+  --tb-color-gold: #f2bc3b;
+  --tb-color-danger: #a30f0d;
+  --tb-color-danger-bg: #fce3e2;
+  --tb-color-alert: #c80a08;
+  --tb-color-award-bg: #fff3cf;
+  --tb-color-award-ink: #6b4a00;
+  --tb-color-award-icon: #8a5f00;
+  --tb-color-off: #c9d6c5;
+  --tb-color-scrim: rgb(12 36 24 / 45%);
+
+  /* ゲームの色（サムネイルの下地、小さいアイコンの代わり） */
+  --tb-game-four-shogi: linear-gradient(135deg, #ffe7a3, #f2bc3b);
+  --tb-game-four-reversi: linear-gradient(135deg, #c9efa8, #5db21e);
+  --tb-game-gomoku: linear-gradient(135deg, #e3d6ff, #8b5cf6);
+  --tb-game-shogi: linear-gradient(135deg, #f6e1b5, #d9a75a);
+  --tb-game-reversi: linear-gradient(135deg, #b8ebdc, #2fa58a);
+  --tb-game-four-gomoku: linear-gradient(135deg, #ffd0e3, #f0508a);
+
+  /* 文字 */
+  --tb-font-body:
+    "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic",
+    Meiryo, sans-serif;
+  --tb-font-number: "Space Grotesk", var(--tb-font-body);
+  --tb-text-display: 52px;
+  --tb-text-h1: clamp(30px, 2.4vw + 18px, 36px);
+  --tb-text-h2: 18px;
+  --tb-text-body: 15px;
+  --tb-text-small: 12px;
+
+  /* 角の丸み */
+  --tb-radius-filter: 12px;
+  --tb-radius-tile: 16px;
+  --tb-radius-card: 24px;
+  --tb-radius-board: 28px;
+  --tb-radius-pill: 999px;
+
+  /* 余白の段階 */
+  --tb-space-1: 4px;
+  --tb-space-2: 8px;
+  --tb-space-3: 12px;
+  --tb-space-4: 16px;
+  --tb-space-5: 24px;
+  --tb-space-6: 32px;
+  --tb-space-7: 48px;
+  /* 画面の左右の内側の余白（PC 20px、スマホ 16px） */
+  --tb-gutter: 20px;
+
+  /* 影 */
+  --tb-shadow-card: 0 2px 3px -1.5px rgb(0 20 40 / 8%), inset 0 0 0 1.5px var(--tb-color-line-soft);
+  --tb-shadow-card-hover:
+    0 2px 3px -1.5px rgb(0 20 40 / 8%), inset 0 0 0 1.5px var(--tb-color-line-strong);
+  --tb-shadow-outline:
+    inset 0 0 0 1.5px var(--tb-color-line-strong), 0 2px 3px -1.5px rgb(0 20 40 / 12%);
+  --tb-shadow-outline-hover:
+    inset 0 0 0 1.5px var(--tb-color-line-hover), 0 2px 3px -1.5px rgb(0 20 40 / 12%);
+  --tb-shadow-floating: 0 8px 20px -8px rgb(0 20 40 / 30%);
+  --tb-ring-primary: 0 0 0 5px rgb(108 192 42 / 22%);
+  --tb-ring-lime: 0 0 0 5px rgb(181 235 124 / 22%);
+
+  /* ヘッダーの高さ（PC 48px、スマホ 44px） */
+  --tb-header-height: 48px;
+
+  /* 押すと少し縮む動き */
+  --tb-ease-press: linear(0 0%, 0.44 18%, 0.77 32%, 0.97 40%, 1.01 50%, 1.005 65%, 1 80%, 1 100%);
+}
+
+@media (max-width: 860px) {
+  :root {
+    --tb-header-height: 44px;
+  }
+}
+
+@media (max-width: 600px) {
+  :root {
+    --tb-gutter: 16px;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--tb-color-bg);
+  color: var(--tb-color-ink);
+  font-family: var(--tb-font-body);
+  font-size: var(--tb-text-body);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--tb-color-link);
+}
+
+a:hover {
+  color: var(--tb-color-link-hover);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--tb-color-primary);
+  outline-offset: 2px;
+}
+
+/* 押せるもの共通の動き。部品の class に足す。 */
+.tb-press {
+  transition:
+    transform 0.25s var(--tb-ease-press),
+    background-color 0.2s,
+    box-shadow 0.2s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tb-press:active {
+  transform: scale(0.95);
+}
+
+/* 数字（レート、持ち時間、順位） */
+.tb-number {
+  font-family: var(--tb-font-number);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 下地の盤の目 */
+.tb-board-grid {
+  background-color: var(--tb-color-bg);
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgb(181 235 124 / 35%), transparent 60%),
+    linear-gradient(rgb(21 32 26 / 5%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(21 32 26 / 5%) 1px, transparent 1px);
+  background-size:
+    auto,
+    32px 32px,
+    32px 32px;
+}
+
+.tb-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tb-press,
+  .tb-press:active {
+    transition: none;
+    transform: none;
+  }
+}
