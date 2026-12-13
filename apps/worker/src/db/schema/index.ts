@@ -19,3 +19,4 @@ export * from "./paymentInvestigations";
 export * from "./paymentWithdrawals";
 export * from "./profileHeaders";
 export * from "./dailyPuzzles";
+export * from "./gameFavorites";

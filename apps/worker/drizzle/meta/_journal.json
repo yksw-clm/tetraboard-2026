@@ -183,6 +183,13 @@
       "when": 1796829890231,
       "tag": "0025_daily_puzzles",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797137352030,
+      "tag": "0026_game_favorites",
+      "breakpoints": true
     }
   ]
 }

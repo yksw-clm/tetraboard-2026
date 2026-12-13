@@ -31,6 +31,7 @@ import {
 import { guestSeatTransferStatement } from "../../adapters/room/guestMergeWrites";
 import { guestTournamentTransferStatements } from "../../adapters/tournament/guestMergeWrites";
 import { mergeNotificationStatements } from "../../adapters/community/notifications";
+import { guestGameFavoriteTransferStatements } from "../../adapters/account/gameFavorites";
 import {
   clearGuestSession,
   guestIdentity,
@@ -144,6 +145,7 @@ export async function mergeGuestAccounts(env: Env, flow: GuestMergeFlow) {
       ...guestTournamentTransferStatements(db, guestId, targetId),
       ...guestPrivacyTransferStatements(db, guestId, targetId),
       ...guestBadgeTransferStatements(db, guestId, targetId),
+      ...guestGameFavoriteTransferStatements(db, guestId, targetId),
       ...account.prepareFinalWrites(),
     ].flat(),
   );
