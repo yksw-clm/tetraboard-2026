@@ -7,14 +7,24 @@
   "compatibility_flags": ["nodejs_compat"],
   "assets": { "binding": "ASSETS" },
   "services": [{ "binding": "API", "service": "tetraboard-worker" }],
-  // 公開 URL。canonical と OGP の URL、検索の対象にするか（本番だけ）、Web Analytics を入れるか（本番だけ）を決める。
-  "vars": { "APP_ORIGIN": "http://localhost:5175" },
+  // APP_ORIGIN: 公開 URL。canonical と OGP の URL、検索の対象にするか（本番だけ）、Web Analytics を入れるか（本番だけ）を決める。
+  // PAGE_RELEASES: ページの公開スイッチ。まとまり（src/lib/routeGroups.ts）ごとに true で画面の Worker が描画し、
+  // false ならサーバーの Worker へ渡して今の React のページを出す。withheldRoutes のルート ID はページ単位で渡す。
+  // vars は環境ごとに引き継がれないので、各環境に全部を書く。
+  "vars": {
+    "APP_ORIGIN": "http://localhost:5175",
+    "PAGE_RELEASES": { "public": true, "account": true, "board": true, "withheldRoutes": [] }
+  },
   "observability": { "enabled": true },
   "env": {
     "development": {
       "name": "tetraboard-web-dev",
       "services": [{ "binding": "API", "service": "tetraboard-dev" }],
-      "vars": { "APP_ORIGIN": "https://dev.tetraboard.net" },
+      // 開発環境では、作ったページから順に確かめられるよう全部オンにする。
+      "vars": {
+        "APP_ORIGIN": "https://dev.tetraboard.net",
+        "PAGE_RELEASES": { "public": true, "account": true, "board": true, "withheldRoutes": [] }
+      },
       // 開発環境の公開 URL は dev.tetraboard.net だけにする（ADR 0026、TB-351）。
       "workers_dev": false,
       "preview_urls": false,
@@ -25,7 +35,11 @@
     "production": {
       "name": "tetraboard-web",
       "services": [{ "binding": "API", "service": "tetraboard-2026" }],
-      "vars": { "APP_ORIGIN": "https://tetraboard.net" },
+      // 本番は、まとまりの中のページを全部作り終えてから、オーナーの承認を得て一度にオンにする。
+      "vars": {
+        "APP_ORIGIN": "https://tetraboard.net",
+        "PAGE_RELEASES": { "public": false, "account": false, "board": false, "withheldRoutes": [] }
+      },
       "workers_dev": false,
       "preview_urls": false,
       "routes": [],

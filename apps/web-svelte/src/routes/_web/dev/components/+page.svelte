@@ -32,7 +32,7 @@
   import type { PageProps } from "./$types";
 
   // 共通の部品をモックの「コンポーネント」「デザイントークン（案）」と見比べるための試しのページ。
-  // 本番ではサーバーの Worker へ渡す（hooks.server.ts の isDevelopmentOnlyRoute）。
+  // 本番ではサーバーの Worker へ渡す（src/lib/routeGroups.ts の development）。
   let { data }: PageProps = $props();
 
   let filter = $state<"all" | "two" | "four-shogi">("all");

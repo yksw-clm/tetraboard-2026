@@ -1,16 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { isCrossSiteSubmission, isPassThrough } from "../src/lib/server/passThrough.ts";
+import { isCrossSiteSubmission } from "../src/lib/server/passThrough.ts";
 
 const origin = "https://tetraboard.net";
 const request = (method: string, headers: Record<string, string> = {}) =>
   new Request(`${origin}/form`, { method, headers });
-
-describe("isPassThrough", () => {
-  test("自分のルートにないリクエストだけをサーバーの Worker へ渡す", () => {
-    expect(isPassThrough(null)).toBe(true);
-    expect(isPassThrough("/_web/healthz")).toBe(false);
-  });
-});
 
 describe("isCrossSiteSubmission", () => {
   test("他サイトからのフォームの送信を拒否する", () => {

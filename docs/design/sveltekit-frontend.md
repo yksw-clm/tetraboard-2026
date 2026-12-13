@@ -430,3 +430,18 @@ ADR 0027 により、今の React の画面のヘッダーとフッターに作�
 - **ロゴ**: `apps/web/public/assets/brand` の mark と wordmark の SVG をそのまま `src/lib/assets/brand/` に写し、React の画面と同じく wordmark は Tetra と Board の 2 枚を墨と緑のマスクで重ねます。CSS から読むので初回の JS に入りません。
 - **ゲームのサムネイル**: モックの 6 枚（五目並べ 2 種は `-v2`）を `src/lib/assets/games/<ゲーム ID>.jpg` に置きました。`src/lib/games.ts` が `@tetraboard/protocol/games` の名前・人数・行き先とサムネイル・ゲームの色・小さいアイコンの切り抜き位置（モックの各画面の `background-position` と `background-size`）を合わせ、`satisfies Record<GameId, …>` でゲームを足したときの書き忘れを型の検査で落とします。一覧は `games` から作り、`GameCard` と `GameIcon` はゲーム ID だけを受け取ります。
 - **初回の JS**: ヘッダーとメニューを入れた殻だけのページで 45.9 KiB（TB-379 の時点から 3.5 KiB 増）、全部の部品を読む試しのページで 53.7 KiB です（Brotli 品質 11）。
+
+## 14. TB-381 で作ったページの公開スイッチ（2026-12-13）
+
+上の「本番への出し方」の公開スイッチです。
+
+- **まとまりの表**: 各ルートがどのまとまりに属するかを `src/lib/routeGroups.ts` の `routeGroups` だけで決めます。値は `public`、`account`、`board` のほか、公開スイッチによらず返す `always`（`/_web/healthz`）と、本番では渡す試しのページの `development`（`/_web/dev/*`）です。
+  - `satisfies Record<RouteId, …>`（SvelteKit が生成するルート ID の型）なので、ルートを足して表に書き忘れると型の検査が落ちます。`test/routeGroups.test.ts` も `src/routes` のファイルと表を突き合わせます。
+  - 初回の JS の予算の種類（`build/pageBudgets.ts`）も、この表から決めます。表にないルートはビルドが失敗します。前のパスの正規表現による分け方はなくしました。
+- **スイッチの持ち方**: 画面の Worker の変数 `PAGE_RELEASES`（`wrangler.jsonc` の `vars`、JSON の値）です。`{ "public": true, "account": false, "board": false, "withheldRoutes": [] }` の形で、まとまりごとに `true` で画面の Worker が描画します。`withheldRoutes` に書いたルート ID（`/games/[gameId]` など）は、まとまりがオンでもサーバーの Worker へ渡します（ページ単位の巻き戻し）。
+  - ローカルと開発環境はすべてオン、本番はすべてオフです。vars は環境ごとに引き継がれないので、各環境に全部を書きます。
+  - 変数がない、形が違うときはすべてオフとして扱い、今の React のページを出します。
+  - 判定は `src/lib/server/pageReleases.ts` の `shouldPassThrough` で、`hooks.server.ts` の `handle` の最初に行います。オフのルートは、URL もヘッダーも本文も変えずに `env.API.fetch` でサーバーの Worker へ渡します。
+- **切り替え方**: `wrangler.jsonc` の本番の `PAGE_RELEASES` を変える PR を作り、オーナーの承認を得て `main` へ出します（画面の Worker のデプロイが要ります）。急ぎの巻き戻しも同じ手順か、`wrangler rollback` で前の版へ戻します。Cloudflare のダッシュボードで変数を直接変えると、次のデプロイで `wrangler.jsonc` の値に戻るので使いません。
+  - KV などの実行時に読む置き場は、変更が PR に残らず、新しい binding（外部サービスの設定）も要るので採りませんでした。
+- **確かめたこと**: `test/pageReleases.test.ts` が `wrangler.jsonc` を読み、本番の設定ではまとまりの全部がオフで、オフのまとまりのページ（まだないので、まとまりごとに見本のルートを置いた表で確かめる）と試しのページがサーバーの Worker へ渡され、死活確認だけが画面の Worker で返ることを確かめます。ローカルと開発環境の設定では、どのページも画面の Worker が返します。本番の設定でのビルド（`deploy:dry-run`）で、デプロイの設定に `PAGE_RELEASES` がすべて `false` で入ることを確かめました。

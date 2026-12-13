@@ -5,20 +5,16 @@ import {
   shouldIssueAnalyticsCookie,
   withAnalyticsCookie,
 } from "@tetraboard/protocol/visit-html";
-import { isCrossSiteSubmission, isPassThrough } from "#lib/server/passThrough.ts";
-import {
-  canonicalPath,
-  isDevelopmentOnlyRoute,
-  isProductionOrigin,
-  webAnalyticsSnippet,
-} from "#lib/server/site.ts";
+import { parsePageReleases, shouldPassThrough } from "#lib/server/pageReleases.ts";
+import { isCrossSiteSubmission } from "#lib/server/passThrough.ts";
+import { canonicalPath, isProductionOrigin, webAnalyticsSnippet } from "#lib/server/site.ts";
 
 export const handle: Handle = async ({ event, resolve }) => {
   const production = isProductionOrigin(env.APP_ORIGIN);
-  // 自分のルートにないもの（/api、WebSocket、まだ移していない React のページ）は、
+  // 自分のルートにないもの（/api、WebSocket、まだ移していない React のページ）と、公開スイッチがオフのページは、
   // Request をそのままサーバーの Worker へ渡し、応答もそのまま返す（ADR 0026）。
   // 試しのページも本番ではサーバーの Worker へ渡し、今と同じ 404 にする。
-  if (isPassThrough(event.route.id) || (production && isDevelopmentOnlyRoute(event.route.id)))
+  if (shouldPassThrough(event.route.id, parsePageReleases(env.PAGE_RELEASES), production))
     return env.API.fetch(event.request);
   if (isCrossSiteSubmission(event.request, event.url.origin))
     return new Response("Cross-site form submissions are forbidden", { status: 403 });
