@@ -1,0 +1,659 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>対局画面 PC（ルーム・対局中。右の欄は押して切り替え）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&amp;family=Noto+Sans+JP:wght@400;500;700;900&amp;display=swap">
+<style>
+body{margin:0;background:#F1F6EE}
+.tb-grid{background-color:#F1F6EE;background-image:linear-gradient(rgba(21,32,26,0.05) 1px,transparent 1px),linear-gradient(90deg,rgba(21,32,26,0.05) 1px,transparent 1px);background-size:32px 32px,32px 32px}
+.tb-press{transition:transform .25s linear(0 0%,.44 18%,.77 32%,.97 40%,1.01 50%,1.005 65%,1 80%,1 100%),background-color .2s,box-shadow .2s;will-change:transform;-webkit-tap-highlight-color:transparent}
+.tb-press:active{transform:scale(.95)}
+.tb-primary{background:#23891B;color:#FFFFFF;box-shadow:0 0 0 5px rgba(108,192,42,0.22)}
+.tb-primary:hover{background:#1C7514}
+.tb-outline{background:#FFFFFF;color:#15201A;box-shadow:inset 0 0 0 1.5px #A9BCA4,0 2px 3px -1.5px rgba(0,20,40,0.12)}
+.tb-outline:hover{box-shadow:inset 0 0 0 1.5px #7D9478,0 2px 3px -1.5px rgba(0,20,40,0.12)}
+.tb-icon{width:44px;height:44px;border:0;background:transparent;color:#15201A;display:flex;align-items:center;justify-content:center;border-radius:999px;cursor:pointer;flex:none}
+.tb-icon:hover{background:#F1F6EE}
+.tb-clock{font-family:'Space Grotesk',sans-serif;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-0.01em}
+.tb-piece{display:flex;align-items:center;justify-content:center;clip-path:polygon(50% 0%,88% 18%,100% 100%,0% 100%,12% 18%);background:#F6E3B8;font-weight:900;line-height:1;box-sizing:border-box}
+.tb-card{background:#FFFFFF;border-radius:18px;padding:10px 14px}
+</style>
+</head><body>
+
+<div class="tb-grid" style="height: 100vh; min-height: 820px; display: flex; flex-direction: column; color: #15201A; font-family: 'Noto Sans JP', 'Hiragino Sans', sans-serif; font-size: 14px; line-height: 1.6">
+
+<!-- 上のバー: 対局中はサイトのメニューを出さない -->
+<header style="height: 56px; flex: none; box-sizing: border-box; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 12px; background: #FFFFFF; border-bottom: 1px solid #D6E2D2">
+<button class="tb-press tb-outline" type="button" style="height: 36px; padding: 0 14px 0 10px; border: 0; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 6px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 16l-4-4 4-4"/><path d="M6 12h10"/></svg>退室</button>
+<span aria-hidden="true" style="width: 1px; height: 24px; background: #D6E2D2"></span>
+<span aria-hidden="true" style="width: 30px; height: 30px; border-radius: 9px; background: url(assets/thumb-four-shogi.jpg) 68.7% 30.0% / 682% auto no-repeat, linear-gradient(135deg, #FFE7A3, #F2BC3B)"></span>
+<h1 style="margin: 0; font-size: 17px; font-weight: 900">四人将棋</h1>
+<div style="display: flex; gap: 6px">
+<span style="font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #E4F5D6; color: #1C6B13">レート戦</span><span style="font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #F1F6EE; color: #4A5A50">シングルス</span><span style="font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #F1F6EE; color: #4A5A50">5分＋秒読み30秒</span>
+</div>
+<div style="margin-left: auto; display: flex; align-items: center; gap: 6px">
+
+<span class="tb-clock" style="font-size: 13px; color: #4A5A50; font-weight: 500; margin-right: 4px">ルーム 69975</span>
+<button class="tb-press tb-outline" type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer">共有</button>
+
+<button class="tb-icon tb-press" type="button" aria-label="盤の見た目と音の設定"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+<a href="#feedback" style="min-height: 44px; display: flex; align-items: center; padding: 0 8px; font-size: 13px; font-weight: 700; color: #4A5A50; text-decoration: none">不具合を送る</a>
+</div>
+</header>
+
+<div style="flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,1fr) 380px">
+
+<!-- 盤のまわりに4人。各自の「プレイヤーカード」と「持ち駒台」を、その人の側に風車の形で置く（オーナーの手書き案）。カードは4枚とも同じ大きさ。持ち駒台は駒4種類ぶんの場所で、その人から見て左から 歩・銀・金・飛。持ち駒のないゲームでは台を消すが、ほかの配置は動かさない -->
+<main style="min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 16px">
+<div style="position: relative; width: 1020px; height: 708px; flex: none">
+<div role="img" aria-label="四人将棋の盤面。あなたは南（下）です。" style="position: absolute; left: 230px; top: 74px; width: 560px; height: 560px; box-sizing: border-box; padding: 1.3%; background: url(assets/board-wood.webp) center / cover; box-shadow: 0 8px 24px rgba(113,83,28,0.15)">
+<div style="width: 100%; height: 100%; display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); grid-template-rows: repeat(9, minmax(0, 1fr)); border-right: 1px solid #3b260c; border-bottom: 1px solid #3b260c; box-sizing: border-box">
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/down_gold.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/down_king2.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/down_gold.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/down_rook.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/down_silver.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/down_pawn.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/down_pawn.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_rook.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(270deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_gold.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(90deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_silver.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(90deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_pawn.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(270deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_gold.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(270deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_king2.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(90deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_pawn.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(90deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: rgba(255,214,90,0.55); display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_pawn.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(270deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_king2.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(270deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_gold.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(90deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_silver.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(270deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_gold.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(270deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_rook.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(90deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_pawn.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+<span aria-hidden="true" style="width: 28%; height: 28%; border-radius: 999px; background: rgba(35,137,27,0.75)"></span>
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_pawn.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 3px #23891B">
+<img src="assets/up_silver.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_rook.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+<span aria-hidden="true" style="width: 28%; height: 28%; border-radius: 999px; background: rgba(35,137,27,0.75)"></span>
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_gold.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_king2.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+<img src="assets/up_gold.png" alt="" style="width: 92%; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)">
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+<div style="border-left: 1px solid #3b260c; border-top: 1px solid #3b260c; background: transparent; display: flex; align-items: center; justify-content: center; box-shadow: none">
+
+
+</div>
+
+</div>
+</div>
+
+
+<div style="position: absolute; left: 230px; top: 0px; width: 220px; height: 64px; box-sizing: border-box; padding: 8px 12px 8px 10px; background: #FFFFFF; border-radius: 14px; box-shadow: inset 0 0 0 1.5px #E2EBDF, 0 2px 3px -1.5px rgba(0,20,40,0.08); display: flex; align-items: center; gap: 10px">
+<span aria-hidden="true" style="width: 46px; height: 46px; flex: none; border-radius: 999px; background: linear-gradient(135deg, #7A8580, #15201A); box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3.5px #15201A; display: flex; align-items: flex-end; justify-content: center; overflow: hidden"><svg width="34" height="34" viewBox="0 0 24 24" fill="rgba(255,255,255,0.85)"><circle cx="12" cy="9" r="4.5"/><path d="M3 24c0-5 4-8.5 9-8.5s9 3.5 9 8.5z"/></svg></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; line-height: 1.25">
+<span style="font-size: 13px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap">もも</span>
+<div style="display: flex; align-items: center; gap: 6px; min-height: 24px">
+
+<span class="tb-clock" style="margin-left: auto; font-size: 20px; color: #15201A">04:40</span>
+</div>
+</div>
+</div>
+
+<div aria-label="ももの持ち駒" style="position: absolute; left: 460px; top: 0px; width: 240px; height: 64px; box-sizing: border-box; padding: 4px; border-radius: 12px; background: url(assets/board-wood.webp) center / cover; box-shadow: inset 0 0 0 1.5px rgba(59,38,12,0.35); display: flex; flex-direction: row-reverse; gap: 2px">
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+
+</div>
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+
+</div>
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+
+</div>
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+
+</div>
+
+</div>
+
+
+<div style="position: absolute; left: 800px; top: 74px; width: 220px; height: 64px; box-sizing: border-box; padding: 8px 12px 8px 10px; background: #FFFFFF; border-radius: 14px; box-shadow: inset 0 0 0 1.5px #E2EBDF, 0 2px 3px -1.5px rgba(0,20,40,0.08); display: flex; align-items: center; gap: 10px">
+<span aria-hidden="true" style="width: 46px; height: 46px; flex: none; border-radius: 999px; background: linear-gradient(135deg, #9FD56B, #2D6B0C); box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3.5px #2D6B0C; display: flex; align-items: flex-end; justify-content: center; overflow: hidden"><svg width="34" height="34" viewBox="0 0 24 24" fill="rgba(255,255,255,0.85)"><circle cx="12" cy="9" r="4.5"/><path d="M3 24c0-5 4-8.5 9-8.5s9 3.5 9 8.5z"/></svg></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; line-height: 1.25">
+<span style="font-size: 13px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap">あかつきのしょうぎし</span>
+<div style="display: flex; align-items: center; gap: 6px; min-height: 24px">
+
+<span class="tb-clock" style="margin-left: auto; font-size: 20px; color: #A30F0D">00:28</span>
+</div>
+</div>
+</div>
+
+<div aria-label="あかつきのしょうぎしの持ち駒" style="position: absolute; left: 800px; top: 148px; width: 64px; height: 240px; box-sizing: border-box; padding: 4px; border-radius: 12px; background: url(assets/board-wood.webp) center / cover; box-shadow: inset 0 0 0 1.5px rgba(59,38,12,0.35); display: flex; flex-direction: column-reverse; gap: 2px">
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+
+</div>
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+<img src="assets/up_silver.png" alt="銀" style="width: 44px; aspect-ratio: 140 / 148; display: block; transform: rotate(270deg)"><span style="position: absolute; right: 2px; bottom: 2px; font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 999px; background: #15201A; color: #FFFFFF">1</span>
+</div>
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+
+</div>
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+
+</div>
+
+</div>
+
+
+<div style="position: absolute; left: 570px; top: 644px; width: 220px; height: 64px; box-sizing: border-box; padding: 8px 12px 8px 10px; background: #FFFFFF; border-radius: 14px; box-shadow: inset 0 0 0 2.5px #23891B, 0 2px 3px -1.5px rgba(0,20,40,0.08); display: flex; align-items: center; gap: 10px">
+<span aria-hidden="true" style="width: 46px; height: 46px; flex: none; border-radius: 999px; background: linear-gradient(135deg, #FF8A88, #C80A08); box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3.5px #C80A08; display: flex; align-items: flex-end; justify-content: center; overflow: hidden"><svg width="34" height="34" viewBox="0 0 24 24" fill="rgba(255,255,255,0.85)"><circle cx="12" cy="9" r="4.5"/><path d="M3 24c0-5 4-8.5 9-8.5s9 3.5 9 8.5z"/></svg></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; line-height: 1.25">
+<span style="font-size: 13px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap">てとら</span>
+<div style="display: flex; align-items: center; gap: 6px; min-height: 24px">
+<span style="flex: none; white-space: nowrap; font-size: 11px; font-weight: 700; padding: 0 8px; border-radius: 999px; background: #E4F5D6; color: #1C6B13">手番</span>
+<span class="tb-clock" style="margin-left: auto; font-size: 20px; color: #15201A">03:55</span>
+</div>
+</div>
+</div>
+
+<div aria-label="てとらの持ち駒" style="position: absolute; left: 320px; top: 644px; width: 240px; height: 64px; box-sizing: border-box; padding: 4px; border-radius: 12px; background: url(assets/board-wood.webp) center / cover; box-shadow: inset 0 0 0 1.5px rgba(59,38,12,0.35); display: flex; flex-direction: row; gap: 2px">
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+<img src="assets/up_pawn.png" alt="歩" style="width: 44px; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)"><span style="position: absolute; right: 2px; bottom: 2px; font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 999px; background: #15201A; color: #FFFFFF">1</span>
+</div>
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+<img src="assets/up_silver.png" alt="銀" style="width: 44px; aspect-ratio: 140 / 148; display: block; transform: rotate(0deg)"><span style="position: absolute; right: 2px; bottom: 2px; font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 999px; background: #15201A; color: #FFFFFF">1</span>
+</div>
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+
+</div>
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+
+</div>
+
+</div>
+
+
+<div style="position: absolute; left: 0px; top: 570px; width: 220px; height: 64px; box-sizing: border-box; padding: 8px 12px 8px 10px; background: #FFFFFF; border-radius: 14px; box-shadow: inset 0 0 0 1.5px #E2EBDF, 0 2px 3px -1.5px rgba(0,20,40,0.08); display: flex; align-items: center; gap: 10px">
+<span aria-hidden="true" style="width: 46px; height: 46px; flex: none; border-radius: 999px; background: linear-gradient(135deg, #7CC3F5, #0866B8); box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3.5px #0866B8; display: flex; align-items: flex-end; justify-content: center; overflow: hidden"><svg width="34" height="34" viewBox="0 0 24 24" fill="rgba(255,255,255,0.85)"><circle cx="12" cy="9" r="4.5"/><path d="M3 24c0-5 4-8.5 9-8.5s9 3.5 9 8.5z"/></svg></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; line-height: 1.25">
+<span style="font-size: 13px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap">あお</span>
+<div style="display: flex; align-items: center; gap: 6px; min-height: 24px">
+
+<span class="tb-clock" style="margin-left: auto; font-size: 20px; color: #15201A">04:12</span>
+</div>
+</div>
+</div>
+
+<div aria-label="あおの持ち駒" style="position: absolute; left: 156px; top: 320px; width: 64px; height: 240px; box-sizing: border-box; padding: 4px; border-radius: 12px; background: url(assets/board-wood.webp) center / cover; box-shadow: inset 0 0 0 1.5px rgba(59,38,12,0.35); display: flex; flex-direction: column; gap: 2px">
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+<img src="assets/up_pawn.png" alt="歩" style="width: 44px; aspect-ratio: 140 / 148; display: block; transform: rotate(90deg)"><span style="position: absolute; right: 2px; bottom: 2px; font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 999px; background: #15201A; color: #FFFFFF">1</span>
+</div>
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+
+</div>
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+
+</div>
+
+<div style="flex: 1; position: relative; display: flex; align-items: center; justify-content: center">
+
+</div>
+
+</div>
+
+
+</div>
+
+<div style="width: 560px; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; box-sizing: border-box; background: #FFFFFF; border-radius: 999px; box-shadow: inset 0 0 0 1.5px #E2EBDF, 0 2px 3px -1.5px rgba(0,20,40,0.08)">
+<p style="margin: 0; flex: 1; font-size: 14px; font-weight: 700; color: #1C6B13">あなたの番です。銀の動ける先を出しています</p>
+
+<button class="tb-icon tb-press tb-outline" type="button" aria-label="スタンプを送る" style="width: 40px; height: 40px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.3 2.2 2 3.5 2s2.5-.7 3.5-2"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
+
+
+<button class="tb-press tb-outline" type="button" style="height: 40px; padding: 0 16px; border: 0; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 700; color: #A30F0D; cursor: pointer">投了</button>
+</div>
+</main>
+
+<!-- 右: ルームはチャット・棋譜・ルーム、練習は練習の設定 -->
+<aside style="min-height: 0; background: #FFFFFF; border-left: 1px solid #D6E2D2; display: flex; flex-direction: column">
+
+<div role="tablist" aria-label="対局の情報" style="display: flex; gap: 4px; padding: 12px 12px 8px">
+
+<button class="tb-press" role="tab" type="button" aria-selected="true" onClick="function () { self.setState({ tab: x[0] }); }" style="flex: 1; height: 40px; border: 0; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; background: #E4F5D6; color: #1C6B13; box-shadow: inset 0 0 0 1.5px #23891B">チャット 2</button>
+
+<button class="tb-press" role="tab" type="button" aria-selected="false" onClick="function () { self.setState({ tab: x[0] }); }" style="flex: 1; height: 40px; border: 0; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; background: #FFFFFF; color: #4A5A50; box-shadow: inset 0 0 0 1.5px #D6E2D2">棋譜</button>
+
+<button class="tb-press" role="tab" type="button" aria-selected="false" onClick="function () { self.setState({ tab: x[0] }); }" style="flex: 1; height: 40px; border: 0; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; background: #FFFFFF; color: #4A5A50; box-shadow: inset 0 0 0 1.5px #D6E2D2">ルーム</button>
+
+</div>
+
+
+<ol style="list-style: none; margin: 0; padding: 8px 16px; flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 10px">
+
+<li style="align-self: center; max-width: 82%; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 11px; color: #4A5A50; text-align: left"></span>
+<span style="font-size: 14px; padding: 6px 12px; border-radius: 16px; background: transparent; color: #4A5A50; font-weight: 400">ももさんが入室しました</span>
+</li>
+
+<li style="align-self: flex-start; max-width: 82%; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 11px; color: #4A5A50; text-align: left">もも</span>
+<span style="font-size: 14px; padding: 6px 12px; border-radius: 16px; background: #F1F6EE; color: #15201A; font-weight: 400">よろしくお願いします</span>
+</li>
+
+<li style="align-self: flex-start; max-width: 82%; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 11px; color: #4A5A50; text-align: left">あお</span>
+<span style="font-size: 14px; padding: 6px 12px; border-radius: 16px; background: #E4F5D6; color: #1C6B13; font-weight: 700">よろしく！</span>
+</li>
+
+<li style="align-self: flex-end; max-width: 82%; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 11px; color: #4A5A50; text-align: right">あなた</span>
+<span style="font-size: 14px; padding: 6px 12px; border-radius: 16px; background: #23891B; color: #FFFFFF; font-weight: 400">よろしくお願いします</span>
+</li>
+
+<li style="align-self: flex-start; max-width: 82%; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 11px; color: #4A5A50; text-align: left">あかつきのしょうぎし</span>
+<span style="font-size: 14px; padding: 6px 12px; border-radius: 16px; background: #E4F5D6; color: #1C6B13; font-weight: 700">ナイス</span>
+</li>
+
+</ol>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px">
+<button class="tb-press tb-outline" type="button" style="height: 34px; padding: 0 12px; border: 0; border-radius: 999px; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer">よろしく！</button><button class="tb-press tb-outline" type="button" style="height: 34px; padding: 0 12px; border: 0; border-radius: 999px; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer">ナイス</button><button class="tb-press tb-outline" type="button" style="height: 34px; padding: 0 12px; border: 0; border-radius: 999px; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer">ありがとう</button><button class="tb-press tb-outline" type="button" style="height: 34px; padding: 0 12px; border: 0; border-radius: 999px; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer">おつかれさま</button>
+</div>
+<div style="display: flex; gap: 8px; padding: 6px 12px 14px">
+<label style="flex: 1; min-width: 0"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">メッセージ</span><input type="text" placeholder="メッセージ（100文字まで）" style="width: 100%; box-sizing: border-box; height: 44px; border: 0; border-radius: 999px; padding: 0 16px; font-family: inherit; font-size: 14px; background: #F1F6EE; box-shadow: inset 0 0 0 1.5px #D6E2D2; color: #15201A"></label>
+<button class="tb-press tb-primary" type="button" style="height: 44px; padding: 0 18px; border: 0; border-radius: 999px; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: none">送る</button>
+</div>
+
+
+
+
+
+
+
+
+</aside>
+</div>
+</div>
+</body></html>
