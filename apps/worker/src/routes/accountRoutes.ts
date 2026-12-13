@@ -42,7 +42,7 @@ export const accountRoutes = new Hono<{ Bindings: AuthEnv; Variables: { user: St
 const error = (message: string) => ({ message });
 // ゲストから連携した人の guest_ の ID を、ID を省いた初回設定で仮の ID に付け替えるか。
 const setupUsernamePolicy: SetupUsernamePolicy = {
-  replaceGuestUsername: false,
+  replaceGuestUsername: true,
   isValidUsername: (username) => usernameSchema.safeParse(username).data === username,
 };
 function randomBelow(max: number) {

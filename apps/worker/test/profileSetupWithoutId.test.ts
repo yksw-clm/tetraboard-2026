@@ -80,14 +80,21 @@ test("仮の ID がほかの人と重なったら作り直し、5 回重なっ�
   expect(await usernameOf(unlucky.id)).toBeNull();
 });
 
-test("ゲストから連携した人が ID を省くと、今の ID をそのまま使う", async () => {
+test("ゲストから連携した人が ID を省くと、guest_ の ID を仮の ID に付け替える", async () => {
   const user = await accountFixture(false);
   const guestUsername = `guest_${crypto.randomUUID().replaceAll("-", "").slice(0, 14)}`;
   await env.APP_DB.prepare("UPDATE user SET username=? WHERE id=?")
     .bind(guestUsername, user.id)
     .run();
   expect((await setup(user)).status).toBe(200);
-  expect(await usernameOf(user.id)).toBe(guestUsername);
+  expect(await usernameOf(user.id)).toMatch(/^tetra_\d{6}$/);
+
+  const legacy = await accountFixture(false);
+  await env.APP_DB.prepare("UPDATE user SET username='old_player' WHERE id=?")
+    .bind(legacy.id)
+    .run();
+  expect((await setup(legacy)).status).toBe(200);
+  expect(await usernameOf(legacy.id)).toBe("old_player");
 });
 
 test("ID を送れば今までどおり使い、省けるのは初回設定だけ", async () => {
