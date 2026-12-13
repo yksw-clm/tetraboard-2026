@@ -9,7 +9,9 @@ import {
   lobbyMatchesSchema,
   lobbyGameRatingsSchema,
 } from "@tetraboard/protocol/general-lobby";
-import { ratedMatchmakingGameIds } from "@tetraboard/protocol";
+import { lobbyGamesSchema, ratedMatchmakingGameIds } from "@tetraboard/protocol";
+import { readGameFavorites } from "../adapters/account/gameFavorites";
+import { readGamePopularity, readRecommendation } from "../adapters/record/lobbyGameTrends";
 import { accountIdentity } from "../adapters/account/auth";
 import {
   ratedMatchmakingPolicy,
@@ -46,6 +48,17 @@ generalLobbyRoutes.get("/lobby/game-ratings", async (c) => {
       games: Object.fromEntries(entries),
     }),
   );
+});
+generalLobbyRoutes.get("/lobby/games", async (c) => {
+  const db = c.env.APP_DB;
+  const now = Date.now();
+  const user = await accountIdentity(c.req.raw, c.env);
+  const [popularity, recommendation, favorites] = await Promise.all([
+    readGamePopularity(db, now),
+    user ? readRecommendation(db, user.id, now) : null,
+    user ? readGameFavorites(db, user.id) : [],
+  ]);
+  return c.json(lobbyGamesSchema.parse({ ...popularity, recommendation, favorites }));
 });
 generalLobbyRoutes.get("/lobby/rooms", async (c) => {
   const query = lobbyRoomsQuerySchema.safeParse(c.req.query());

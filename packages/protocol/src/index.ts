@@ -328,6 +328,7 @@ export * from "./registrationAnalytics";
 export * from "./kpi";
 export * from "./dailyPuzzles";
 export * from "./gameFavorites";
+export * from "./lobbyGames";
 export * from "./supporter";
 
 export * from "./avatarFrames";
