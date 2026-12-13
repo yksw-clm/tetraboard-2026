@@ -9,6 +9,7 @@
   import { loadSession } from "#lib/client/session.svelte.ts";
   import SiteFooter from "#lib/components/SiteFooter.svelte";
   import SiteHeader from "#lib/components/SiteHeader.svelte";
+  import { headerVariant } from "#lib/navigation.ts";
   import "#lib/styles/global.css";
 
   let { children }: { children: Snippet } = $props();
@@ -30,8 +31,21 @@
   {/if}
 </svelte:head>
 
-<SiteHeader />
-<main>
-  {@render children()}
-</main>
-<SiteFooter />
+<div class="site">
+  <SiteHeader variant={headerVariant(page.route.id)} />
+  <main>
+    {@render children()}
+  </main>
+  <SiteFooter />
+</div>
+
+<style>
+  .site {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+  }
+  main {
+    flex: 1;
+  }
+</style>

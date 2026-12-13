@@ -10,6 +10,9 @@
     exit: ["M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4", "M10 16l-4-4 4-4", "M6 12h10"],
     home: ["M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"],
     trophy: ["M7 4h10v5a5 5 0 0 1-10 0z", "M12 14v3M8.5 20h7l-1-3h-5z"],
+    cup: ["M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"],
+    grid: ["M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"],
+    board: ["M4 5h16v11H8l-4 4z"],
   } as const;
 
   export type IconName = keyof typeof strokePaths | "more" | "star";

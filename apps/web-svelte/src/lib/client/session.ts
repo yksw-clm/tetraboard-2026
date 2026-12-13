@@ -1,7 +1,10 @@
 import type { AccountProfile } from "@tetraboard/protocol";
 
 /** ヘッダーなど殻に要る項目だけ。ページで本人の詳細が要るときは、そのページで読み直す。 */
-export type SessionUser = Pick<AccountProfile, "name" | "isGuest" | "profileCompleted">;
+export type SessionUser = Pick<AccountProfile, "name" | "isGuest" | "profileCompleted"> & {
+  /** アイコンの画像。ないときは null（ヘッダーはプリセットの色を出す） */
+  avatarUrl: string | null;
+};
 export type SessionState =
   | { status: "loading" }
   | { status: "signed-out" }
@@ -19,12 +22,16 @@ export function parseSession(body: unknown): SessionState {
   const { user } = body as { user: unknown };
   if (user === null) return { status: "signed-out" };
   if (typeof user !== "object") return { status: "error" };
-  const { name, isGuest, profileCompleted } = user as Record<string, unknown>;
+  const { name, isGuest, profileCompleted, avatarUrl } = user as Record<string, unknown>;
   if (
     typeof name !== "string" ||
+    (avatarUrl !== undefined && avatarUrl !== null && typeof avatarUrl !== "string") ||
     typeof profileCompleted !== "boolean" ||
     (isGuest !== undefined && typeof isGuest !== "boolean")
   )
     return { status: "error" };
-  return { status: "signed-in", user: { name, profileCompleted, isGuest } };
+  return {
+    status: "signed-in",
+    user: { name, profileCompleted, isGuest, avatarUrl: avatarUrl ?? null },
+  };
 }

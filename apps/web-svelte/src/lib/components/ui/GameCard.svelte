@@ -1,31 +1,22 @@
 <script lang="ts">
-  // ゲームのカード（紹介ページ・ロビー・ゲーム一覧）。サムネイルの画像がないときはゲームの色を出す。
-  let {
-    href,
-    name,
-    capacity,
-    thumbnail,
-    color,
-  }: {
-    href: string;
-    name: string;
-    capacity: 2 | 4;
-    /** サムネイルの画像の URL */
-    thumbnail?: string;
-    /** ゲームの色（CSS の background。画像の下地にもなる） */
-    color: string;
-  } = $props();
+  import type { GameId } from "@tetraboard/protocol/games";
+  import { gameDefinition, gameThumbnailBackground } from "#lib/games.ts";
 
-  const background = $derived(
-    thumbnail ? `url("${thumbnail}") center / cover no-repeat, ${color}` : color,
-  );
+  // ゲームのカード（紹介ページ・ロビー・ゲーム一覧）。名前・人数・行き先・サムネイルはゲームの定義から出す。
+  let { game }: { game: GameId } = $props();
+
+  const definition = $derived(gameDefinition(game));
 </script>
 
-<a class="game-card" {href}>
-  <span class="thumbnail" style:background aria-hidden="true"></span>
+<a class="game-card" href={definition.href}>
+  <span
+    class="thumbnail"
+    style:background={gameThumbnailBackground(definition)}
+    aria-hidden="true"
+  ></span>
   <span class="caption">
-    <strong>{name}</strong>
-    <span class="capacity">{capacity}人</span>
+    <strong>{definition.name}</strong>
+    <span class="capacity">{definition.capacity}人</span>
   </span>
 </a>
 
