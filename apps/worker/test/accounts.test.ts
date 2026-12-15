@@ -69,6 +69,16 @@ test("未認証・期限切れ・改ざんCookieを拒否し、Googleログア�
     await (await request("/account/session", { headers: { Cookie: expired.cookie } })).json(),
   ).toEqual({ user: null });
 });
+test("初回設定でIDを省くと入力エラーを返す", async () => {
+  const user = await accountFixture(false);
+  const data = form("名前", "valid_id");
+  data.delete("username");
+  const result = await write(user.cookie, data, true);
+  expect(result.status).toBe(400);
+  expect(await result.json()).toEqual({
+    message: "名前は1〜10文字、IDは半角英数字と_の3〜20文字にしてください。",
+  });
+});
 test("初回設定、名前とIDの境界、正規化、重複、更新状態、CSRFを検証する", async () => {
   const user = await accountFixture(false);
   expect((await write(user.cookie, form("名前", "valid_id"))).status).toBe(409);
