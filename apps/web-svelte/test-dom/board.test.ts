@@ -268,7 +268,7 @@ test("再接続後に同じ局面の合法手を確認してから成りを復�
   expect(document.querySelector('[aria-label="成りの選択"]')).toBeNull();
 });
 
-test("両ゲームの見本を並べて、それぞれの成りの選択を独立して操作できる", async () => {
+test("6ゲームの見本を並べて、成りの選択と着石を独立して操作できる", async () => {
   let cancelled = 0;
   const animation = spyOn(window.HTMLElement.prototype, "animate").mockImplementation(
     () =>
@@ -291,7 +291,7 @@ test("両ゲームの見本を並べて、それぞれの成りの選択を独�
   for (let n = 0; n < 4; n++) await tick();
   act();
   expect(target.querySelectorAll('[data-testid="shogi-board"]')).toHaveLength(20);
-  const sections = target.querySelectorAll("section");
+  const sections = target.querySelectorAll('section:has([data-testid="shogi-board"])');
   expect(sections).toHaveLength(2);
   for (const section of sections) {
     expect(section.querySelector('[data-square="E7"][data-selected]')).not.toBeNull();
@@ -305,6 +305,23 @@ test("両ゲームの見本を並べて、それぞれの成りの選択を独�
   expect(animation).toHaveBeenCalledTimes(2);
   act(() => document.dispatchEvent(new Event("visibilitychange")));
   expect(cancelled).toBe(2);
+  for (const [name, count] of [
+    ["リバーシ", 6],
+    ["四人リバーシ", 8],
+    ["五目並べ", 6],
+    ["四人五目並べ", 8],
+  ] as const) {
+    const boards = target.querySelectorAll(`[aria-label="${name}の盤面"]`);
+    expect(boards).toHaveLength(count);
+    const board = boards[0]!;
+    const stones = () => board.querySelectorAll("[data-board-piece]").length;
+    const initial = stones();
+    const point = board.querySelector<HTMLButtonElement>("button:not([disabled])")!;
+    act(() => point.click());
+    expect(stones()).toBe(initial + 1);
+    act(() => board.parentElement!.querySelector("button")!.click());
+    expect(stones()).toBe(initial);
+  }
 });
 
 test("王手、脱落した持ち駒、未確定の手、陣形を表示し、三人攻撃の手を送信しない", () => {

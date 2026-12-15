@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { provideBoardStatus } from "./context.ts";
+  import { provideBoardStatus } from "./status.ts";
   let props: { status?: Snippet; overlay?: Snippet; children: Snippet } = $props();
   provideBoardStatus({
     get status() {
