@@ -77,14 +77,13 @@ test("プレイヤーとお知らせは公開ページで、index.html も動的
     expect(isIndexAlias(path)).toBe(false);
 });
 
-test("練習ページは将棋と2人・4人の五目並べとリバーシだけを盤面のルートに通す", async () => {
+test("練習ページは6ゲームだけを盤面のルートに通す", async () => {
   const { params } = await import("../src/params.ts");
   const { gameIds } = await import("@tetraboard/protocol/games");
   expect(routeGroup("/games/[gameId=practiceGame]/practice")).toBe("board");
   for (const game of [...gameIds, "unknown", "GOMOKU", ""]) {
     const result = await params.practiceGame["~standard"].validate(game);
-    if (["shogi", "gomoku", "reversi", "four-gomoku", "four-reversi"].includes(game))
-      expect(result).toMatchObject({ value: game });
+    if (gameIds.some((id) => id === game)) expect(result).toMatchObject({ value: game });
     else expect(result.issues).toBeDefined();
   }
 });

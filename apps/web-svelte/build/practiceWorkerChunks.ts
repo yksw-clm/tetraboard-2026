@@ -1,6 +1,7 @@
 import type { Plugin } from "vite";
 
 const workers = {
+  fourShogi: "four-shogi",
   shogi: "shogi",
   gomoku: "gomoku",
   reversi: "reversi",

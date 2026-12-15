@@ -16,16 +16,7 @@ import type { Side } from "@tetraboard/four-shogi";
 import type { Color } from "@tetraboard/four-reversi";
 import { impassePoints } from "@tetraboard/shogi";
 import { shogiReasons } from "./shogiResult.ts";
-
-const endReasons = {
-  last_player: "最後の1人になったため",
-  no_survivors: "全員が脱落したため",
-  no_humans: "人間のプレイヤーがいなくなったため",
-  repetition: "千日手のため",
-  agreement: "全員の合意による引き分け",
-  team_eliminated: "チームのプレイヤーが脱落したため",
-  simultaneous_mate: "両チームが同時に詰んだため",
-};
+import { endReasons } from "./fourShogiResult.ts";
 
 export type Participant = {
   id: string;

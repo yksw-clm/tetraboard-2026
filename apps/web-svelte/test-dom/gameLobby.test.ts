@@ -724,29 +724,30 @@ test("四人将棋のランキングは対局モードで集計項目と成績�
   await tick();
   expect(button("レート").getAttribute("aria-selected")).toBe("true");
 });
-test("四人リバーシは常にレート戦を表示し、練習のモードとレベルを保存する", async () => {
-  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
-  const key = "tetraboard:practice-options:four-reversi";
-  sessionStorage.setItem(key, JSON.stringify({ level: 2, mode: "singles" }));
-  render(false, "four-reversi");
-  button("レート戦");
-  button("CPUと遊ぶ").click();
-  await dialog("CPUと遊ぶ");
-  expect(document.activeElement).toBe(target.querySelector('input[name="mode"]:checked'));
-  target.querySelector<HTMLInputElement>('input[value="doubles"]')!.click();
-  await tick();
-  button("対局を始める").click();
-  expect(JSON.parse(sessionStorage.getItem(key)!)).toEqual({ level: 2, mode: "doubles" });
-  expect(assign).not.toHaveBeenCalled();
-  expect(goto).toHaveBeenCalledWith("/games/four-reversi/practice", {
-    state: { entry: "lobby", level: 2, mode: "doubles" },
+for (const game of ["four-reversi", "four-shogi"] as const)
+  test(game + "は練習のモードとレベルを保存する", async () => {
+    const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+    const key = "tetraboard:practice-options:" + game;
+    sessionStorage.setItem(key, JSON.stringify({ level: 2, mode: "singles" }));
+    render(false, game);
+    if (game === "four-reversi") button("レート戦");
+    button("CPUと遊ぶ").click();
+    await dialog("CPUと遊ぶ");
+    expect(document.activeElement).toBe(target.querySelector('input[name="mode"]:checked'));
+    target.querySelector<HTMLInputElement>('input[value="doubles"]')!.click();
+    await tick();
+    button("対局を始める").click();
+    expect(JSON.parse(sessionStorage.getItem(key)!)).toEqual({ level: 2, mode: "doubles" });
+    expect(assign).not.toHaveBeenCalled();
+    expect(goto).toHaveBeenCalledWith("/games/" + game + "/practice", {
+      state: { entry: "lobby", level: 2, mode: "doubles" },
+    });
+    button("キャンセル").click();
+    await tick();
+    button("CPUと遊ぶ").click();
+    await dialog("CPUと遊ぶ");
+    expect(document.activeElement).toBe(target.querySelector('input[value="doubles"]'));
   });
-  button("キャンセル").click();
-  await tick();
-  button("CPUと遊ぶ").click();
-  await dialog("CPUと遊ぶ");
-  expect(document.activeElement).toBe(target.querySelector('input[value="doubles"]'));
-});
 for (const [game, heading] of [
   ["reversi", "相手の石を挟んで返そう"],
   ["gomoku", "禁手ルールを選べます"],

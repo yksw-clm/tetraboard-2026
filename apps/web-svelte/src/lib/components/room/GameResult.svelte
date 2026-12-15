@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { GameId } from "@tetraboard/protocol/games";
   import type { Participant, ResultGroup } from "./gameResult.ts";
+  import Button from "../ui/Button.svelte";
   import PlayerAvatar from "../players/PlayerAvatar.svelte";
   import StoneCount from "./StoneCount.svelte";
   import PlayerRankBadge from "./PlayerRankBadge.svelte";
@@ -11,8 +12,15 @@
     settings,
     reason,
     detail,
-  }: { game: GameId; groups: ResultGroup[]; settings?: string; reason?: string; detail?: string } =
-    $props();
+    knockoutStatus,
+  }: {
+    knockoutStatus?: { loading: boolean; error: string | null; retry(): void };
+    game: GameId;
+    groups: ResultGroup[];
+    settings?: string;
+    reason?: string;
+    detail?: string;
+  } = $props();
   const list = $derived(game === "four-reversi" || game === "four-shogi");
 </script>
 
@@ -73,7 +81,14 @@
             </div>
             {#if row.targets}
               <div aria-label="撃破したプレイヤー" class="flex flex-col gap-2 min-w-0 text-xs">
-                {#each row.targets as target}{@render participant(target)}{:else}なし{/each}
+                {#if knockoutStatus?.error}
+                  <span role="alert">撃破情報を取得できませんでした。</span>
+                  <Button size="compact" appearance="secondary" onclick={knockoutStatus.retry}>再試行</Button>
+                {:else if knockoutStatus?.loading}
+                  <span role="status">読み込み中…</span>
+                {:else}
+                  {#each row.targets as target}{@render participant(target)}{:else}なし{/each}
+                {/if}
               </div>
             {/if}
           </li>

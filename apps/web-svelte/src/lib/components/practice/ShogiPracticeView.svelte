@@ -8,7 +8,7 @@
   import { shogiPractice } from "#lib/practice/shogiPracticeGame.ts";
   import { createShogiCpuClient } from "#lib/practice/shogiCpuClient.ts";
   import { shogiPracticeStorage } from "#lib/practice/shogiPracticeStorage.ts";
-  import type { ShogiReplayFrame } from "#lib/replay/standardShogiReplayV1.ts";
+  import { practiceReplay } from "./practiceReplay.svelte.ts";
   import GameResult from "../room/GameResult.svelte";
   import { shogiResult as result } from "../room/shogiResult.ts";
   import ShogiRoomAppearance from "../room/ShogiRoomAppearance.svelte";
@@ -36,44 +36,15 @@
       shogiPractice.toRoomView,
     ),
   );
-  let replay = $state.raw<{
-    id: string;
-    frames: ShogiReplayFrame[];
-    error: string | null;
-  }>();
-  let attempt = $state(0);
-  function retry() {
-    replay = undefined;
-    attempt++;
-  }
-  $effect(() => {
-    const finished = match;
-    if (!finished || finished.state.status !== "finished") {
-      replay = undefined;
-      return;
-    }
-    void attempt;
-    const controller = new AbortController();
-    const { signal } = controller;
-    void (async () => {
-      try {
-        const { buildShogiPracticeReplay } = await import("#lib/practice/shogiPracticeReplay.ts");
-        signal.throwIfAborted();
-        const frames = await buildShogiPracticeReplay(finished, signal);
-        if (!signal.aborted) replay = { id: finished.id, frames, error: null };
-      } catch {
-        if (!signal.aborted)
-          replay = {
-            id: finished.id,
-            frames: [],
-            error: "棋譜を取得できませんでした。再度お試しください。",
-          };
-      }
-    })();
-    return () => controller.abort();
-  });
-  const loaded = $derived(replay?.id === match?.id ? replay : undefined);
-  const frames = $derived(loaded?.frames ?? []);
+  const replay = practiceReplay(
+    () => match,
+    async (finished, signal) => {
+      const { buildShogiPracticeReplay } = await import("#lib/practice/shogiPracticeReplay.ts");
+      signal.throwIfAborted();
+      return buildShogiPracticeReplay(finished, signal);
+    },
+  );
+  const frames = $derived(replay.frames);
 </script>
 
 {#if match && room}
@@ -86,10 +57,10 @@
         {frames}
         {match}
         inCheck={room.status === "playing" && room.checkState[room.game.turn]}
-        replayStatus={{ loading: !!room.lastRound && !loaded, error: loaded?.error ?? null, retry }}
+        replayStatus={replay.status}
       >
-        {#snippet shogiResult(round)}
-          <GameResult game="shogi" {...result(round)} />
+        {#snippet shogiResult()}
+          {#if room.lastRound}<GameResult game="shogi" {...result(room.lastRound)} />{/if}
         {/snippet}
         {#snippet turnActions()}
           <ShogiDeclarationDialog
