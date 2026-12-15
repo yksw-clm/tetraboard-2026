@@ -8,11 +8,13 @@
     theme,
     onclose,
     children,
+    showStampSetting = true,
     showAppearance = false,
   }: {
     theme: AppTheme;
     onclose: () => void;
     children?: Snippet;
+    showStampSetting?: boolean;
     showAppearance?: boolean;
   } = $props();
   let state = $state(browserSettings.getSnapshot());
@@ -27,10 +29,12 @@
 <Modal open compact {theme} title="表示・サウンド設定" {onclose}>
   <div class="divide-y divide-line">
     {#each fields as [key, label]}
-      <Switch
-        {label}
-        bind:checked={() => state[key], (value) => browserSettings.update({ [key]: value })}
-      />
+      {#if showStampSetting || key !== "stampsVisible"}
+        <Switch
+          {label}
+          bind:checked={() => state[key], (value) => browserSettings.update({ [key]: value })}
+        />
+      {/if}
     {/each}
   </div>
   {@render children?.()}

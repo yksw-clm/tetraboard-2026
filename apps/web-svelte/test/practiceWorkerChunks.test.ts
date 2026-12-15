@@ -12,6 +12,7 @@ function checkBundle(entry: string, modules: Record<string, { code: string }>) {
     "cpu.js": { type: "chunk", isEntry: false, modules },
   };
   const context = {
+    info() {},
     error(message: string) {
       throw new Error(message);
     },
@@ -40,4 +41,12 @@ test("練習対局の Worker が入口でなければゲームが混ざってい
     "/packages/gomoku/src/cpu.ts": { code: "gomoku();" },
     [reversiCpu]: { code: "reversi();" },
   });
+});
+
+test("リバーシの Worker に五目並べの実装が混ざるとエラーにする", () => {
+  const entry = "/apps/web-svelte/src/lib/practice/reversiCpuWorker.ts";
+  const cpu = "/packages/gomoku/src/cpu.ts";
+  expect(() => checkBundle(entry, { [cpu]: { code: "chooseAction();" } })).toThrow(
+    `reversi practice CPU Worker loads ${cpu}`,
+  );
 });

@@ -10,12 +10,14 @@
   import Button from "../ui/Button.svelte";
   import { formatClock } from "./presentation.ts";
   let {
+    localCpuLevel,
     roomId,
     heading = "ルーム情報",
     roomName,
     settings,
     children,
   }: {
+    localCpuLevel?: 1 | 2;
     roomId?: string;
     heading?: string;
     roomName?: string;
@@ -79,15 +81,24 @@
       </div>
     {/if}
 
-    {#each [{ label: "持ち時間", ms: settings.timeControl.mainTimeMs }, { label: "秒読み", ms: settings.timeControl.byoyomiMs }] as { label, ms }}
+    {#if localCpuLevel}
       <div>
-        <Icon name="clock" />
+        <Icon name="robot" />
         <div>
-          <dt>{label}</dt>
-          <dd>{ms ? formatClock(ms) : "なし"}</dd>
+          <dt>CPUレベル</dt>
+          <dd>CPU Lv{localCpuLevel}</dd>
         </div>
       </div>
-    {/each}
+    {:else}
+      {#each [{ label: "持ち時間", ms: settings.timeControl.mainTimeMs }, { label: "秒読み", ms: settings.timeControl.byoyomiMs }] as { label, ms }}
+        <div>
+          <Icon name="clock" />
+          <div>
+            <dt>{label}</dt>
+            <dd>{ms ? formatClock(ms) : "なし"}</dd>
+          </div>
+        </div>
+      {/each}{/if}
   </dl>
   {#if settings.game === "gomoku"}<p class="text-xs text-muted">
       禁手ルール：{settings.forbiddenRules ? "ON" : "OFF"}
@@ -102,6 +113,7 @@
     <Settings
       theme={gameThemes[settings.game]}
       onclose={() => (open = false)}
+      showStampSetting={localCpuLevel === undefined}
       showAppearance={appearance?.available}
     >
       {#if appearance?.available}

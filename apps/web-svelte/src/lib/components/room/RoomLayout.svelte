@@ -6,6 +6,8 @@
   import Icon from "../ui/Icon.svelte";
   import Tabs from "../ui/Tabs.svelte";
   let {
+    compactDesktop = false,
+    myTurn = false,
     board,
     info,
     status,
@@ -16,6 +18,8 @@
     showChatTab = true,
     tab = $bindable("board"),
   }: {
+    compactDesktop?: boolean;
+    myTurn?: boolean;
     board: Snippet;
     info: Snippet;
     status: Snippet<[boolean]>;
@@ -26,18 +30,20 @@
     showChatTab?: boolean;
     tab?: string;
   } = $props();
-  const desktop = new MediaQuery("(min-width: 1280px)");
+  const wide = new MediaQuery("(min-width: 1280px)");
+  const tablet = new MediaQuery("(min-width: 768px)");
+  const desktop = $derived(compactDesktop ? tablet.current : wide.current);
   const items = $derived([
     { value: "board", label: "盤面" },
     { value: "room", label: "ルーム" },
     ...(showChatTab && chat ? [{ value: "chat", label: "チャット" }] : []),
   ]);
   const appearance = useBoardAppearance();
-  $effect(() => appearance?.setVisible(desktop.current || tab === "board"));
+  $effect(() => appearance?.setVisible(desktop || tab === "board"));
 </script>
 
 {#snippet desktopStatus()}{@render status(true)}{/snippet}
-{#if desktop.current}
+{#if desktop}
   <div
     class="flex-1 min-w-0 min-h-0 p-3 gap-3 grid grid-cols-[minmax(0,1fr)_360px] grid-rows-[minmax(0,1fr)]"
   >
@@ -77,6 +83,12 @@
         name={item.value === "room" ? "user" : item.value === "chat" ? "chat" : "board"}
         class="size-4"
       />{item.label}
+      {#if item.value === "board" && myTurn && tab !== "board"}<span
+          class="rounded-full bg-[#fff0cc] px-1 text-[10px] font-bold text-[#805000]"
+          aria-hidden="true"
+        >
+          手番
+        </span>{/if}
     {/snippet}
     {#snippet children(active)}
       {#if active === "board"}

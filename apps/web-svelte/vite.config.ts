@@ -17,8 +17,13 @@ export default defineConfig({
                 {
                   name: "shell-ui",
                   test: (id) =>
-                    /\/src\/lib\/(?:pageShell|notifications\/centerContext)\.ts$/.test(id) ||
-                    /\/src\/lib\/client\/(?:profileSetup|session(?:\.svelte)?)\.ts$/.test(id) ||
+                    id.endsWith("/src/params/practiceGame.ts") ||
+                    /\/src\/lib\/(?:appTheme|pageShell|notifications\/centerContext)\.ts$/.test(
+                      id,
+                    ) ||
+                    /\/src\/lib\/client\/(?:createUuid|visits|profileSetup|session(?:\.svelte)?)\.ts$/.test(
+                      id,
+                    ) ||
                     /\/src\/lib\/components\/(?:(?:BrandLogo|SiteFooter|ui\/(?:Avatar|Button|Popup|Toast))\.svelte|ui\/(?:focus|positionPopup)\.ts)$/.test(
                       id,
                     ),

@@ -1,3 +1,4 @@
+import { gomokuSummary, reversiSummary, timeSummary } from "./stoneResult.ts";
 import {
   cpuPlayerAppearance,
   isFourGomokuMatch,
@@ -14,7 +15,7 @@ import type { Side } from "@tetraboard/four-shogi";
 import type { Color } from "@tetraboard/four-reversi";
 import { impassePoints } from "@tetraboard/shogi";
 import { colorNames } from "#lib/board/stonePresentation.ts";
-import { formatClock, shogiEliminationLabels, standingReasons } from "./presentation.ts";
+import { shogiEliminationLabels, standingReasons } from "./presentation.ts";
 
 const shogiReasons = {
   ...shogiEliminationLabels,
@@ -57,35 +58,11 @@ export type ResultGroup = { heading?: string; rows: ResultRow[] };
 
 function summary(match: ReplayMatch): { reason?: string; settings?: string; detail?: string } {
   if (isShogiMatch(match)) return { reason: shogiReasons[match.game.result.reason] };
-  if (isReversiMatch(match)) {
-    const { reason } = match.game.result;
-    return {
-      reason:
-        reason === "board_full"
-          ? "盤が埋まりました。"
-          : reason === "all_passed"
-            ? "双方が石を置けなくなりました。"
-            : "投了・退室・時間切れ・通信切れにより終局しました。",
-    };
-  }
-  if (isGomokuMatch(match) || isFourGomokuMatch(match)) {
-    const clock = match.settings.timeControl;
-    const time =
-      "・持ち時間：" + formatClock(clock.mainTimeMs) + "・秒読み：" + formatClock(clock.byoyomiMs);
+  if (isReversiMatch(match)) return reversiSummary(match);
+  if (isGomokuMatch(match)) return gomokuSummary(match, true);
+  if (isFourGomokuMatch(match)) {
+    const time = timeSummary(match.settings.timeControl);
     const last = match.replay.steps.at(-1)?.action;
-    if (isGomokuMatch(match))
-      return {
-        settings: "禁手ルール：" + (match.settings.forbiddenRules ? "ON" : "OFF") + time,
-        reason: {
-          five: "五連が成立しました。",
-          board_full: "満盤で引き分けです。",
-          no_legal_moves: "黒の合法手なし：白の勝ちです。",
-          last_player:
-            last?.type === "eliminate"
-              ? colorNames[last.color] + " " + standingReasons[last.reason]
-              : "外部敗北",
-        }[match.game.result.reason],
-      };
     const result = match.game.result;
     if (result.mode === "singles") return { settings: "シングルス" + time };
     return {

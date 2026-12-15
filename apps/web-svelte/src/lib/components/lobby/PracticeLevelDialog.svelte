@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { goto } from "$app/navigation";
+  import { loadPracticeView } from "../practice/practiceViews.ts";
+  import { match } from "../../../params/practiceGame.ts";
+  import { readPracticeOptions, savePracticeOptions } from "#lib/practice/practicePreferences.ts";
   import { onMount, tick } from "svelte";
   import { gameCatalog, practicePath, type GameId } from "@tetraboard/protocol/games";
   import { gameThemes } from "#lib/appTheme.ts";
@@ -10,25 +14,23 @@
   let mode = $state("singles");
   let level = $state("1");
   let form: HTMLFormElement;
-  const key = $derived("tetraboard:practice-options:" + game);
   onMount(() => {
-    try {
-      const saved = JSON.parse(sessionStorage.getItem(key) ?? "null");
-      if (hasModes && saved?.mode === "doubles") mode = "doubles";
-      if (saved?.level === 2) level = "2";
-    } catch {
-      /* 保存先が使えないときは初期値。 */
-    }
+    // 先読みが失敗した場合はページの表示時に再試行します。
+    if (match(game)) void loadPracticeView(game).catch(() => {});
+    const saved = readPracticeOptions(game);
+    mode = saved.mode;
+    level = String(saved.level);
     void tick().then(() => form?.querySelector<HTMLInputElement>("input:checked")?.focus());
   });
   function start(event: SubmitEvent) {
     event.preventDefault();
-    try {
-      sessionStorage.setItem(key, JSON.stringify({ level: Number(level), mode }));
-    } catch {
-      /* 保存できなくても対局を始めます。 */
-    }
-    window.location.assign(practicePath(game));
+    const options = {
+      level: level === "2" ? 2 : 1,
+      mode: mode === "doubles" ? "doubles" : "singles",
+    } as const;
+    savePracticeOptions(game, options);
+    if (match(game)) void goto(practicePath(game), { state: { entry: "lobby", ...options } });
+    else window.location.assign(practicePath(game));
   }
 </script>
 

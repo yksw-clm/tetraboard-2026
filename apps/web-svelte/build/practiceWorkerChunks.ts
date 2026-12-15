@@ -24,6 +24,7 @@ export function practiceWorkerChunks(): Plugin {
             this.error(`${game} practice CPU Worker loads ${id}`);
         }
       }
+      this.info(`Checked ${game} practice CPU Worker: ${chunks.length} chunk(s)`);
     },
   };
 }

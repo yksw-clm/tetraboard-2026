@@ -30,6 +30,7 @@ const legalRoutes = Object.fromEntries(
 export const routeGroups = {
   ...legalRoutes,
   "/": "public",
+  "/games/[gameId=practiceGame]/practice": "board",
   "/login": "account",
   "/matches/[matchId]": "public",
   "/account/matches/[matchId]": "account",
