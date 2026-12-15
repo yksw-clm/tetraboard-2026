@@ -17,7 +17,13 @@ import {
 } from "#lib/client/socialProviders.ts";
 
 export function socialSignIn(
-  entry: "account-link" | "rated-match" | "login-page" | "room-result",
+  entry:
+    | "guest-account"
+    | "profile-edit"
+    | "account-link"
+    | "rated-match"
+    | "login-page"
+    | "room-result",
   game: GameId | null,
   path: () => string | RegistrationReturn | null,
   saveDraft?: () => void,

@@ -1,19 +1,26 @@
 <script lang="ts">
-  import type { EarnedBadge, GameId } from "@tetraboard/protocol";
-  let { game, b }: { game: GameId; b: EarnedBadge } = $props();
+  import type { BadgeId, BadgeTier, GameId } from "@tetraboard/protocol";
+  let {
+    game,
+    b,
+    size = 56,
+  }: { game: GameId; b: { id: BadgeId; tier: BadgeTier; value: number }; size?: number } = $props();
   const width = $derived(game === "four-reversi" ? 51 : 52);
 </script>
 
 <span
+  style:width={size + "px"}
   aria-hidden="true"
-  class="relative inline-block shrink-0 align-middle w-14 max-w-full aspect-square [container-type:inline-size]"
+  class="relative inline-block shrink-0 align-middle max-w-full aspect-square [container-type:inline-size]"
 >
   <img
     src={`/assets/badges/${game}/${b.id}-star-${b.tier || 1}.webp`}
     alt=""
     draggable="false"
-    width="56"
-    height="56"
+    width={size}
+    height={size}
+    class:grayscale={b.tier === 0}
+    class:opacity-35={b.tier === 0}
     class="block h-auto w-full select-none object-contain"
   />
   {#if b.tier === 3}

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { page } from "$app/state";
+  import { followWithState } from "#lib/client/linkState.ts";
   import { untrack } from "svelte";
   import { gameCatalog, gameNameWithAlias } from "@tetraboard/protocol/games";
   import type { ReplayData } from "#lib/replay/frames.ts";
@@ -65,7 +67,14 @@
     {#snippet board()}<ReplayBoard {data} {index} {rotation} />{/snippet}
     {#snippet info()}
       <RoomInfo roomId={match.roomId} settings={match.settings}>
-        <Button block size="compact" href={match.selfPlayerId ? "/account" : catalog.lobbyPath}>
+        <Button
+          block
+          size="compact"
+          href={match.selfPlayerId ? "/account" : catalog.lobbyPath}
+          onclick={match.selfPlayerId
+            ? (event) => followWithState(event, "/account", page.state)
+            : undefined}
+        >
           {match.selfPlayerId ? "マイページへ戻る" : "ロビーへ戻る"}
         </Button>
       </RoomInfo>

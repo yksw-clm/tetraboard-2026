@@ -15,8 +15,8 @@
     type GameId,
   } from "@tetraboard/protocol";
   import { legalAcknowledgement, legalVersion } from "@tetraboard/protocol/legal-consent";
-  import { gameAccentClasses } from "#lib/appTheme.ts";
-  import { convertAvatar, saveProfile } from "#lib/client/profile.ts";
+  import { gameAccentClasses, type AppTheme } from "#lib/appTheme.ts";
+  import { convertAvatar, saveProfile, saveGuestName } from "#lib/client/profile.ts";
   import { latestSessionCheck } from "#lib/client/session.svelte.ts";
   import { replaceReactPage } from "#lib/client/reactNavigation.ts";
   import Avatar from "../ui/Avatar.svelte";
@@ -26,11 +26,29 @@
   import PrivacyLinks from "../PrivacyLinks.svelte";
   import LobbyBoardPreview from "../lobby/LobbyBoardPreview.svelte";
 
+  import { loginProviders } from "../../client/socialProviders.ts";
+
   let {
+    theme,
+    viewer,
+    src,
+    frame,
+    onBusyChange,
+    onLinkedSave,
     user,
     setup,
     onSaved,
-  }: { user: AccountProfile; setup: boolean; onSaved?: (saved: AccountProfile) => void } = $props();
+  }: {
+    theme?: AppTheme;
+    viewer?: string;
+    src?: string;
+    frame?: "gold";
+    onBusyChange?: (busy: boolean) => void;
+    onLinkedSave?: (saved: AccountProfile) => void;
+    user: AccountProfile;
+    setup: boolean;
+    onSaved?: (saved: AccountProfile) => void;
+  } = $props();
   // ファイル選択から戻ったときの本人再確認で編集中の入力を上書きしません。
   const initial = untrack(() => user);
   let name = $state(initial.name);
@@ -42,7 +60,7 @@
     | { action: "preset"; id: AvatarPresetId }
     | { action: "replace"; blob: Blob; preview: string };
   let avatar = $state.raw<AvatarChange>({ action: "keep" });
-  let fileInput: HTMLInputElement;
+  let fileInput = $state<HTMLInputElement>();
   let processing = $state(false);
   let saving = $state(false);
   let submitted = $state(false);
@@ -51,11 +69,47 @@
   onDestroy(() => {
     active = false;
   });
-  const busy = $derived(processing || saving);
+  let linkFeature = $state<string>();
+  let linking = $state(false);
+  const guest = $derived(!!user.isGuest);
+  const choices = $derived(
+    guest && $loginProviders.includes("twitter") ? "Google、XまたはDiscord" : "GoogleまたはDiscord",
+  );
+  const busy = $derived(processing || saving || linking);
+  $effect(() => onBusyChange?.(busy));
+  function requireLink(feature: string) {
+    if (!busy && guest) linkFeature = feature;
+  }
+  function linkOnKey(event: KeyboardEvent, feature: string) {
+    if (guest && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      requireLink(feature);
+    }
+  }
+  async function saveGuest() {
+    const saved = await saveGuestName(name, avatar.action === "preset" ? avatar.id : undefined);
+    if (!active || (user.profileId && saved.profileId !== user.profileId))
+      throw new Error("アカウントが変わりました。プロフィールを開き直してください。");
+    return saved;
+  }
+  async function prepare() {
+    submitted = true;
+    if (nameInvalid) throw new Error("名前は1〜10文字で入力してから連携してください。");
+    const check = latestSessionCheck();
+    if ((check?.pending && !(await check.promise)) || !active)
+      throw new Error("現在のログイン状態を確認してから、もう一度連携してください。");
+    const saved = await saveGuest();
+    name = saved.name;
+    avatar = { action: "keep" };
+    submitted = false;
+    onLinkedSave?.(saved);
+  }
   const nameLength = $derived(countCharacters(name.trim()));
   const nameInvalid = $derived(nameLength < 1 || nameLength > 10);
-  const usernameInvalid = $derived(!usernameSchema.safeParse(username).success);
-  const messageInvalid = $derived(!profileMessageSchema.safeParse(profileMessage).success);
+  const usernameInvalid = $derived(!guest && !usernameSchema.safeParse(username).success);
+  const messageInvalid = $derived(
+    !guest && !profileMessageSchema.safeParse(profileMessage).success,
+  );
   const image = $derived.by(() => {
     switch (avatar.action) {
       case "keep":
@@ -85,7 +139,7 @@
       error = cause instanceof Error ? cause.message : "画像を読み込めませんでした。";
     } finally {
       processing = false;
-      if (active) fileInput.value = "";
+      if (active) fileInput!.value = "";
     }
   }
   function toggleFavorite(game: GameId) {
@@ -99,12 +153,18 @@
     submitted = true;
     error = undefined;
     const details = profileDetailsSchema.safeParse({ profileMessage, favoriteGames });
-    if (nameInvalid || usernameInvalid || !details.success) return;
+    if (nameInvalid || usernameInvalid || (!guest && !details.success)) return;
     saving = true;
     try {
       const check = latestSessionCheck();
       if (check?.pending && !(await check.promise)) return;
       if (!active) return;
+      if (guest) {
+        const saved = await saveGuest();
+        if (active) onSaved?.(saved);
+        return;
+      }
+      if (!details.success) return;
       const data = new FormData();
       if (setup) data.set("consentVersion", legalVersion);
       data.set("name", name);
@@ -116,6 +176,8 @@
       if (avatar.action === "replace") data.set("avatar", avatar.blob, "avatar.webp");
       const saved = await saveProfile(setup, data);
       if (!active) return;
+      if (!setup && user.profileId && saved.profileId !== user.profileId)
+        throw new Error("アカウントが変わりました。プロフィールを開き直してください。");
       if (setup) replaceReactPage("/account", {});
       else onSaved?.(saved);
     } catch (cause) {
@@ -126,16 +188,29 @@
   }
 </script>
 
+{#if !setup && !guest && viewer}
+  {#await import("./HeaderEntry.svelte") then header}<header.default
+      {viewer}
+      {src}
+      {busy}
+    />{/await}
+{/if}
 <form onsubmit={submit} novalidate class="flex flex-col gap-6">
   <div class="flex flex-col items-center gap-3">
     <div class="relative size-24">
-      <Avatar src={image} label="アイコンのプレビュー" class="size-24 [&_svg]:size-10" />
+      <Avatar
+        frame={!saving && !error ? frame : undefined}
+        src={image}
+        label="アイコンのプレビュー"
+        class="size-24 [&_svg]:size-10"
+      />
       <Button
         appearance="quiet"
         label="アイコン画像を選択"
         disabled={busy}
         class="absolute! left-1/2 top-1/2 size-11 min-h-11! -translate-x-1/2 -translate-y-1/2 rounded-full! border-0! bg-black/50! p-0! text-white! enabled:hover:bg-black/65! enabled:hover:text-white!"
-        onclick={() => fileInput.click()}
+        hasPopup={guest}
+        onclick={() => (guest ? requireLink("画像のアップロード") : fileInput?.click())}
       >
         <Icon name="camera" class="size-6" />
       </Button>
@@ -174,28 +249,31 @@
         appearance="quiet"
         size="compact"
         disabled={busy}
-        onclick={() => (avatar = { action: "remove" })}
+        onclick={() => (guest ? requireLink("画像の削除") : (avatar = { action: "remove" }))}
       >
         アップロード画像を削除
       </Button>
     {/if}
-    <input
-      bind:this={fileInput}
-      type="file"
-      class="sr-only"
-      tabindex="-1"
-      aria-label="アイコン画像"
-      accept="image/jpeg,image/png,image/webp"
-      disabled={busy}
-      onchange={(event) => {
-        const file = event.currentTarget.files?.[0];
-        if (file) void selectImage(file);
-      }}
-    />
+    {#if !guest}<input
+        bind:this={fileInput}
+        type="file"
+        class="sr-only"
+        tabindex="-1"
+        aria-label="アイコン画像"
+        accept="image/jpeg,image/png,image/webp"
+        disabled={busy}
+        onchange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          if (file) void selectImage(file);
+        }}
+      />{/if}
     <p class="text-center text-xs text-muted">
       JPEG・PNG・WebP、5MB以下。中央を正方形に切り抜きます。<br
       />変更・削除はプロフィールの保存で反映されます。
     </p>
+    {#if !setup && !guest && viewer}
+      {#await import("./FrameSetting.svelte") then setting}<setting.default {viewer} />{/await}
+    {/if}
     {#if processing}<p role="status" class="text-sm text-muted">画像を読み込んでいます…</p>{/if}
   </div>
   <TextField
@@ -204,27 +282,46 @@
     bind:value={name}
     autocomplete="nickname"
     disabled={busy}
-    description="1〜10文字。前後の空白は除きます。"
+    description={"1〜10文字。前後の空白は除きます。" +
+      (guest ? "本名・連絡先は入力しないでください。" : "")}
     showDescriptionOnError
     error={submitted && nameInvalid ? "名前は1〜10文字で入力してください。" : undefined}
   />
+  {#snippet lock()}{#if guest}<Icon name="lock" class="ml-1 inline-block size-3.5" />{/if}{/snippet}
   <TextField
+    labelSuffix={lock}
     label="ID（@ID）"
     name="username"
-    bind:value={username}
-    autocomplete="username"
+    value={guest && username ? "@" + username : username}
+    readonly={guest}
+    aria-haspopup={guest ? "dialog" : undefined}
+    onclick={() => requireLink("IDの変更")}
+    onkeydown={(e) => linkOnKey(e, "IDの変更")}
+    oninput={(e) => {
+      if (!guest) username = e.currentTarget.value;
+    }}
+    autocomplete={guest ? undefined : "username"}
     autocapitalize="none"
     spellcheck={false}
     disabled={busy}
-    description="英数字・_の3〜20文字。大文字は小文字になり、@を付けて表示します。他の人と同じIDは使えません。"
+    description={guest
+      ? "画像アップロード・ID変更・ひとこと・お気に入りゲームの設定には、" +
+        choices +
+        "との連携が必要です。"
+      : "英数字・_の3〜20文字。大文字は小文字になり、@を付けて表示します。他の人と同じIDは使えません。"}
     showDescriptionOnError
     error={submitted && usernameInvalid
       ? "IDは英数字・_の3〜20文字で入力してください。"
       : undefined}
   />
   <TextField
+    labelSuffix={lock}
     label="ひとこと（任意）"
     name="profileMessage"
+    readonly={guest}
+    aria-haspopup={guest ? "dialog" : undefined}
+    onclick={() => requireLink("ひとことの設定")}
+    onkeydown={(e) => linkOnKey(e, "ひとことの設定")}
     bind:value={profileMessage}
     disabled={busy}
     placeholder="よろしくお願いします！"
@@ -234,12 +331,14 @@
       : undefined}
   >
     {#snippet description()}
-      プロフィールカードに公開されます。改行なし・30文字以内。
+      プロフィールカードに公開されます。改行なし・30文字以内。{guest
+        ? " " + choices + "との連携で設定できます。"
+        : ""}
       <span class="mt-1 block tabular-nums">{countCharacters(profileMessage.trim())} / 30文字</span>
     {/snippet}
   </TextField>
   <fieldset disabled={busy} class="flex min-w-0 flex-col gap-2">
-    <legend class="mb-2 text-[13px] font-semibold">お気に入りゲーム（任意）</legend>
+    <legend class="mb-2 text-[13px] font-semibold">お気に入りゲーム（任意）{@render lock()}</legend>
     <div
       aria-label="お気に入りゲームの選択"
       role="group"
@@ -252,7 +351,8 @@
           size="compact"
           pressed={selected}
           disabled={busy || (!selected && favoriteGames.length >= 3)}
-          onclick={() => toggleFavorite(game)}
+          hasPopup={guest}
+          onclick={() => (guest ? requireLink("お気に入りゲームの設定") : toggleFavorite(game))}
           class="{gameAccentClasses[
             game
           ]} min-h-12! w-full min-w-0 justify-start! gap-1.5! border-2! border-transparent! bg-[color-mix(in_srgb,var(--game-accent)_8%,white)]! px-2! text-[var(--game-accent)]! shadow-none! aria-pressed:border-[var(--game-accent)]! enabled:hover:border-[var(--game-accent)]! enabled:hover:bg-[color-mix(in_srgb,var(--game-accent)_12%,white)]! disabled:opacity-75!"
@@ -266,7 +366,11 @@
         </Button>
       {/each}
     </div>
-    <p class="text-xs text-muted">3つまで選べます。プロフィールカードに公開されます。</p>
+    <p class="text-xs text-muted">
+      3つまで選べます。プロフィールカードに公開されます。{guest
+        ? " " + choices + "との連携で設定できます。"
+        : ""}
+    </p>
   </fieldset>
   {#if setup}<p class="text-xs leading-relaxed text-muted">{legalAcknowledgement}</p>{/if}
   {#if error}<p role="alert" class="text-sm text-danger">{error}</p>{/if}
@@ -275,3 +379,16 @@
   </Button>
   {#if setup}<PrivacyLinks newTab />{/if}
 </form>
+
+{#if linkFeature}
+  {#await import("./GuestLink.svelte") then link}
+    <link.default
+      feature={linkFeature}
+      {theme}
+      {choices}
+      {prepare}
+      onbusy={(value) => (linking = value)}
+      onclose={() => (linkFeature = undefined)}
+    />
+  {/await}
+{/if}

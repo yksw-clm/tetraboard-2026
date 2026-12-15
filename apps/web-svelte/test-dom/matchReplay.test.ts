@@ -5,7 +5,9 @@ import { session } from "../src/lib/client/session.svelte.ts";
 import PlayerAvatar from "../src/lib/components/players/PlayerAvatar.svelte";
 import PlayerCard from "../src/lib/components/ui/PlayerCard.svelte";
 import MatchReplayPage from "../src/lib/components/room/MatchReplayPage.svelte";
+import { mockKit } from "./kit.ts";
 
+mockKit({ state: {} }, { async goto() {} });
 const original = globalThis.fetch;
 const user = {
   profileId: "player",

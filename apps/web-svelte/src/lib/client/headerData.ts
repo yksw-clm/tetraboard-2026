@@ -104,14 +104,20 @@ export function watchTournaments(update: (active?: ActiveTournament) => void) {
   };
 }
 export const ownFrame = writable<SupporterAvatarFrame | undefined>();
+export const savingFrameViewer = writable<string | undefined>();
 export function watchFrame(viewer: string, update: (frame?: SupporterAvatarFrame) => void) {
   let pending: AbortController | undefined;
   let expiry: ReturnType<typeof setTimeout>;
-  function publish(frame?: SupporterAvatarFrame) {
-    ownFrame.set(frame);
-    update(frame);
-  }
+  let saving = false;
+  const stopSaving = savingFrameViewer.subscribe((owner) => {
+    saving = owner === viewer;
+    if (saving) {
+      pending?.abort();
+      pending = undefined;
+    }
+  });
   async function load() {
+    if (saving) return;
     if (document.hidden || !navigator.onLine) {
       pending?.abort();
       pending = undefined;
@@ -129,14 +135,15 @@ export function watchFrame(viewer: string, update: (frame?: SupporterAvatarFrame
       const value: SupporterAvatarFrame | null = response.ok ? await response.json() : null;
       if (controller.signal.aborted) return;
       clearTimeout(expiry);
-      publish(value?.viewerRef === viewer ? value : undefined);
-      expiry = setTimeout(() => publish(), start + avatarFrameMaxAgeMs - Date.now());
+      ownFrame.set(value?.viewerRef === viewer ? value : undefined);
+      expiry = setTimeout(() => ownFrame.set(undefined), start + avatarFrameMaxAgeMs - Date.now());
     } catch {
       /* 期限を過ぎた枠は表示しません。 */
     } finally {
       if (controller === pending) pending = undefined;
     }
   }
+  const unsubscribe = ownFrame.subscribe(update);
   void load();
   const timer = setInterval(load, avatarFrameRefreshMs);
   const events = ["focus", "online", "offline", "pageshow"];
@@ -145,6 +152,8 @@ export function watchFrame(viewer: string, update: (frame?: SupporterAvatarFrame
   return () => {
     pending?.abort();
     clearInterval(timer);
+    stopSaving();
+    unsubscribe();
     ownFrame.set(undefined);
     clearTimeout(expiry);
     for (const event of events) window.removeEventListener(event, load);

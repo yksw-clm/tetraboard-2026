@@ -12,7 +12,6 @@ const page = reactiveProps({
   data: { passThroughRouteIds: [] as string[] },
 });
 const goto = mock(async () => {});
-mock.module("$app/paths", () => ({ match: async () => ({ id: "/games/[gameId=lobbyGame]" }) }));
 mockKit(page, { goto });
 const { default: Login } = await import("../src/routes/login/+page.svelte");
 const target = document.createElement("div");

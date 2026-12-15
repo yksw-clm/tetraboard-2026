@@ -10,6 +10,11 @@ export function mockKit(
     refreshAll?: () => Promise<void>;
   },
 ) {
+  mock.module("$app/paths", () => ({
+    match: async (url: URL) => ({
+      id: url.pathname.startsWith("/games/") ? "/games/[gameId=lobbyGame]" : url.pathname,
+    }),
+  }));
   mock.module("$app/state", () => ({ page, navigating: {} }));
   mock.module("$app/navigation", () => ({
     beforeNavigate() {},

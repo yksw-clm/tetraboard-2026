@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { page } from "$app/state";
-  import { defaultGameId, type GameId } from "@tetraboard/protocol/games";
+  import { defaultGameId, isGameId, type GameId } from "@tetraboard/protocol/games";
   import type { SupporterAvatarFrame } from "@tetraboard/protocol";
   import { session } from "../client/session.svelte.ts";
   import { lastLobbyGame } from "../client/lastLobbyGame.ts";
@@ -27,6 +27,13 @@
   let menuAttempt = $state(0);
   let settings = $state(false);
   const preload = () => import("./BrowserSettings.svelte");
+  const settingsTheme = $derived.by(() => {
+    if (!settings || page.url.pathname !== "/account") return theme;
+    const game =
+      (page.state as { accountSelection?: { game: GameId } }).accountSelection?.game ??
+      window.history.state?.usr?.accountSelection?.game;
+    return isGameId(game) ? gameThemes[game] : theme;
+  });
   onMount(() => {
     const sync = () => {
       last = lastLobbyGame.getSnapshot();
@@ -126,6 +133,6 @@
 </header>
 <SiteNavigation mobile {last} {frame} />
 {#if settings}{#await preload() then { default: Settings }}<Settings
-      {theme}
+      theme={settingsTheme}
       onclose={() => (settings = false)}
     />{/await}{/if}

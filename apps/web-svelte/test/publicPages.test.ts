@@ -236,7 +236,7 @@ test("大会の index.html は Worker に渡し、プレイヤーとお知らせ
   }
 });
 
-test("ログインと初回設定の初回 HTML は訪問の目印と索引除外を含み、本人を取得しない", async () => {
+test("ログインと初回設定、マイページの初回 HTML は訪問の目印と索引除外を含み、本人を取得しない", async () => {
   const { visitContract } = await import("@tetraboard/protocol/visits");
   const { render } = await server.ssrLoadModule("svelte/server");
   const { page } = await server.ssrLoadModule("$app/state");
@@ -247,6 +247,7 @@ test("ログインと初回設定の初回 HTML は訪問の目印と索引除�
     for (const path of [
       "/login",
       "/login?error=state_mismatch",
+      "/account",
       "/account/setup",
       "/account/setup?guestMerge=1",
     ]) {
@@ -268,6 +269,11 @@ test("ログインと初回設定の初回 HTML は訪問の目印と索引除�
       expect(body).toContain("ログイン状態を確認しています…");
       expect(body).not.toContain("Googleで続ける");
       expect(body).not.toContain("プロフィールを作成");
+      if (id === "/account") {
+        expect(body).toContain('aria-label="プロフィールのゲーム"');
+        expect(body).not.toContain("プロフィールを編集");
+        expect(body).not.toContain("profileMessage");
+      }
       expect(body).not.toContain("profileCompleted");
       expect(body).not.toContain("username");
       expect(body).toContain(
