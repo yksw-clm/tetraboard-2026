@@ -104,7 +104,7 @@ function input(changes: Partial<Submission> = {}): Submission {
 let now = 0;
 beforeEach(() => {
   // 別のテストで送ったイベントを1分あたりの上限に含めません。
-  now += 61000;
+  now = Math.max(performance.now(), now) + 61_000;
   const clock = spyOn(performance, "now").mockReturnValue(now);
   cleanup.push(() => clock.mockRestore());
   Object.defineProperty(navigator, "sendBeacon", { configurable: true, value: undefined });
