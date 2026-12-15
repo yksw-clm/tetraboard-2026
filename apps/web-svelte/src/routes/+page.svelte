@@ -6,7 +6,7 @@
   import Seo from "#lib/components/Seo.svelte";
   import SiteFooter from "#lib/components/SiteFooter.svelte";
   import { footerLinks } from "#lib/navigation.ts";
-  import mark from "#lib/assets/brand/tetraboard-mark.svg";
+  import mark from "#lib/assets/brand/tetraboard-mark.svg?no-inline";
   import LobbyGames from "#lib/components/lobby/LobbyGames.svelte";
   import GeneralLobbyRooms from "#lib/components/lobby/GeneralLobbyRooms.svelte";
   import TournamentList from "#lib/components/tournaments/TournamentList.svelte";

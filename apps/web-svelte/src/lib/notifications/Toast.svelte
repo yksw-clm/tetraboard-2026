@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Icon from "./Icon.svelte";
-  import type { ToastContent } from "../../notifications/toastQueue.ts";
-  import { appThemeClasses } from "../../appTheme.ts";
+  import Icon from "../components/ui/Icon.svelte";
+  import type { ToastContent } from "./toastQueue.ts";
+  import { appThemeClasses } from "../appTheme.ts";
   let {
     title,
     description,
@@ -61,7 +61,7 @@
         {#if typeof title === "string"}{title}{:else}{@render title()}{/if}
       </div>
       <div class={["toast__description wrap-anywhere whitespace-pre-wrap", centered && "w-full"]}>
-        {#if typeof description === "string"}{description}{:else if typeof description === "function"}{@render description()}{:else}{#await import("../../notifications/BadgeDetails.svelte") then { default: Details }}<Details
+        {#if typeof description === "string"}{description}{:else if typeof description === "function"}{@render description()}{:else}{#await import("./BadgeDetails.svelte") then { default: Details }}<Details
               {...description}
             />{/await}{/if}
       </div>

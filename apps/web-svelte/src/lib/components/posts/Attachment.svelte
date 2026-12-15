@@ -1,14 +1,15 @@
 <script lang="ts">
   import type { BoardAttachment } from "@tetraboard/protocol/board";
-  import Position from "./Position.svelte";
   import { near, type Media } from "./media.ts";
   let { media, attachment }: { media: Media; attachment: BoardAttachment } = $props();
   let nearby = $state(false);
   const selected = $derived(
     nearby
-      ? media
-          .attachment(attachment.matchId)
-          .then((data) => data.frameAt(attachment.position))
+      ? Promise.all([media.attachment(attachment.matchId), import("./Position.svelte")])
+          .then(([data, { default: Position }]) => ({
+            pos: data.frameAt(attachment.position),
+            Position,
+          }))
           .catch(() => null)
       : undefined,
   );
@@ -27,8 +28,9 @@
   {#if selected}
     {#await selected}
       {@render loading()}
-    {:then pos}
-      {#if pos}
+    {:then result}
+      {#if result?.pos}
+        {@const { pos, Position } = result}
         <Position {pos} />
         <a
           href="/matches/{attachment.matchId}?position={attachment.position}"

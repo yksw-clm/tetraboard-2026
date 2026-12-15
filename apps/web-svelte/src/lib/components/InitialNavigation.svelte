@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { GameId } from "@tetraboard/protocol/games";
   import { gameDefinition } from "../games.ts";
-  import mark from "../assets/brand/tetraboard-mark.svg";
+  import mark from "../assets/brand/tetraboard-mark.svg?no-inline";
   import BrandLogo from "./BrandLogo.svelte";
   import Icon from "./ui/Icon.svelte";
 

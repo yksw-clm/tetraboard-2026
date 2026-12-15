@@ -1,7 +1,6 @@
-import { defaultGameId, gameCatalog, gameIds, type GameId } from "@tetraboard/protocol/games";
-import { signedOut } from "./session.svelte.ts";
+import { gameCatalog, gameIds, type GameId } from "@tetraboard/protocol/games";
 import { createUuid } from "./createUuid.ts";
-const returnKey = "tetraboard:registration-return";
+export const returnKey = "tetraboard:registration-return";
 // React 側でも登録復帰先の検証を行います。
 function canReturnAfterLogin(path: string) {
   if (["/", "/supporter", "/posts", "/posts/"].includes(path)) return true;
@@ -46,33 +45,4 @@ export function beginLogin(entry: "mobile-navigation" | "account-menu", game: Ga
     body: JSON.stringify(context),
     keepalive: true,
   }).catch(() => {});
-}
-export async function logout() {
-  const response = await fetch("/api/auth/sign-out", {
-    method: "POST",
-    credentials: "same-origin",
-    cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    body: "{}",
-  });
-  if (!response.ok) {
-    const body: unknown = await response.json().catch(() => null);
-    throw new Error(
-      body && typeof body === "object" && "message" in body && typeof body.message === "string"
-        ? body.message
-        : "通信に失敗しました。もう一度お試しください。",
-    );
-  }
-  try {
-    for (const key of [
-      returnKey,
-      "tetraboard:supporter-checkout",
-      "tetraboard:supporter-setup-return",
-    ])
-      sessionStorage.removeItem(key);
-  } catch {
-    /* Cookie は失効しています。 */
-  }
-  signedOut();
-  location.replace(gameCatalog[defaultGameId].lobbyPath);
 }

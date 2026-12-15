@@ -10,7 +10,6 @@
   import { gameThemes, appThemeClasses, type AppTheme } from "../appTheme.ts";
   import BrandLogo from "./BrandLogo.svelte";
   import SiteNavigation from "./SiteNavigation.svelte";
-  import AccountMenu from "./AccountMenu.svelte";
   import NotificationBell from "../notifications/NotificationBell.svelte";
   import Button from "./ui/Button.svelte";
   import Icon from "./ui/Icon.svelte";
@@ -25,6 +24,7 @@
   const frame = $derived(supporter?.available && supporter.enabled ? ("gold" as const) : undefined);
   const id = $props.id();
   const premiumId = $derived(supporter?.available ? id : undefined);
+  let menuAttempt = $state(0);
   let settings = $state(false);
   const preload = () => import("./BrowserSettings.svelte");
   onMount(() => {
@@ -97,7 +97,17 @@
           </span>
         </a>
       {/if}
-      <div class="[@media(max-width:767px)]:hidden"><AccountMenu {frame} /></div>
+      <div class="[@media(max-width:767px)]:hidden">
+        {#key menuAttempt}
+          {#await import("./AccountMenu.svelte")}
+            <span class="text-xs text-muted" role="status">確認中…</span>
+          {:then { default: AccountMenu }}
+            <AccountMenu {frame} />
+          {:catch}
+            <Button appearance="quiet" size="compact" onclick={() => menuAttempt++}>再試行</Button>
+          {/await}
+        {/key}
+      </div>
       <NotificationBell />
       <Button
         appearance="quiet"

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { session } from "../client/session.svelte.ts";
-  import Toast from "../components/ui/Toast.svelte";
+  import Toast from "./Toast.svelte";
   import { useAppToastQueue } from "./toastContext.ts";
   const queue = useAppToastQueue();
   let entries = $state.raw(queue.visibleToasts);

@@ -13,7 +13,7 @@
   import Icon from "#lib/components/ui/Icon.svelte";
   import Popover from "#lib/components/ui/Popover.svelte";
   import Tooltip from "#lib/components/ui/Tooltip.svelte";
-  import Toast from "#lib/components/ui/Toast.svelte";
+  import Toast from "#lib/notifications/Toast.svelte";
   import Spinner from "#lib/components/ui/Spinner.svelte";
   import Menu from "#lib/components/ui/Menu.svelte";
   import Modal from "#lib/components/ui/Modal.svelte";
