@@ -54,11 +54,12 @@ const uniqueNames = new Set(
     .filter((name) => name !== undefined),
 );
 
-test("全 migration の 112 テーブルを適用します", () => {
+test("全 migration の 113 テーブルを適用します", () => {
   const tables = tableNames(migrated);
-  expect(tables).toHaveLength(112);
+  expect(tables).toHaveLength(113);
   expect(tables).toEqual(
     expect.arrayContaining([
+      "account_game_favorites",
       "daily_puzzles",
       "daily_puzzle_results",
       "payment_badge_history",

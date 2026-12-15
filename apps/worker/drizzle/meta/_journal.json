@@ -190,13 +190,6 @@
       "when": 1797137352030,
       "tag": "0026_game_favorites",
       "breakpoints": true
-    },
-    {
-      "idx": 27,
-      "version": "6",
-      "when": 1797316091385,
-      "tag": "0027_drop_game_favorites",
-      "breakpoints": true
     }
   ]
 }
