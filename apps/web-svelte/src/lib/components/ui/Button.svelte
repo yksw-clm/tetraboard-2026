@@ -22,6 +22,7 @@
   let {
     label,
     expanded,
+    pressed,
     onfocus,
     onpointerenter,
     appearance,
@@ -38,6 +39,7 @@
     class: className,
   }: {
     label?: string;
+    pressed?: boolean;
     expanded?: boolean;
     onfocus?: () => void;
     onpointerenter?: () => void;
@@ -99,6 +101,7 @@
 {:else}
   <button
     {type}
+    aria-pressed={pressed}
     aria-label={label}
     aria-haspopup={expanded === undefined ? undefined : "dialog"}
     aria-expanded={expanded}

@@ -1,3 +1,6 @@
+import { tournamentClock } from "./tournamentClock.ts";
+import { loadSession } from "./session.svelte.ts";
+import { sameFetchedValue } from "./fetchStore.ts";
 import {
   avatarFrameMaxAgeMs,
   avatarFrameRefreshMs,
@@ -14,29 +17,35 @@ export function watchTournaments(update: (active?: ActiveTournament) => void) {
   const endpoint = new URL("lobby", api);
   endpoint.search = new URLSearchParams({ view: "sections", game: "all" }).toString();
   let data: TournamentLobbySections | undefined;
-  let received = 0;
+  let offset = 0;
+  let previous: ActiveTournament | undefined;
   let pending: AbortController | undefined;
   let deadline: ReturnType<typeof setTimeout>;
   function tick() {
     clearTimeout(deadline);
     if (!data || document.hidden) return;
-    const now = data.serverTimeMs + performance.now() - received;
+    const now = performance.now() + offset;
+    tournamentClock.set({ sections: data, now });
     const active = data.current.filter(
       (t) => t.status === "active" && t.startsAtMs <= now && now < t.endsAtMs,
     );
     const first = active[0];
-    update(
-      first
-        ? {
-            id: first.id,
-            name: first.name,
-            game: getTournamentSettings(first).game,
-            others: active.length - 1,
-          }
-        : undefined,
-    );
+    const current = first
+      ? {
+          id: first.id,
+          name: first.name,
+          game: getTournamentSettings(first).game,
+          others: active.length - 1,
+        }
+      : undefined;
+    if (!sameFetchedValue(previous, current)) {
+      previous = current;
+      update(current);
+    }
     const next = Math.min(
-      ...data.current.flatMap((t) => [t.startsAtMs, t.endsAtMs]).filter((time) => time > now),
+      ...[...data.current, ...data.upcoming]
+        .flatMap((t) => [t.startsAtMs, t.endsAtMs])
+        .filter((time) => time > now),
     );
     if (Number.isFinite(next))
       deadline = setTimeout(tick, Math.min(Math.ceil(next - now), 2147483647));
@@ -55,10 +64,19 @@ export function watchTournaments(update: (active?: ActiveTournament) => void) {
         cache: "no-store",
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
       });
+      if (response.status === 401) void loadSession();
+      if (!response.ok) return;
       const value = tournamentLobbySectionsSchema.parse(await response.json());
       if (!controller.signal.aborted) {
+        offset = value.serverTimeMs - performance.now();
+        if (
+          data &&
+          sameFetchedValue(data.current, value.current) &&
+          sameFetchedValue(data.upcoming, value.upcoming)
+        ) {
+          return;
+        }
         data = value;
-        received = performance.now();
         tick();
       }
     } catch {
@@ -73,10 +91,13 @@ export function watchTournaments(update: (active?: ActiveTournament) => void) {
   }
   void load();
   const timer = setInterval(load, 5000);
+  const clock = setInterval(tick, 1000);
   document.addEventListener("visibilitychange", visibility);
   return () => {
     pending?.abort();
     clearInterval(timer);
+    clearInterval(clock);
+    tournamentClock.set(undefined);
     clearTimeout(deadline);
     document.removeEventListener("visibilitychange", visibility);
   };
