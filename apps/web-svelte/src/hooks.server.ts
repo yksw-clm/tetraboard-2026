@@ -20,7 +20,11 @@ export const handle: Handle = async ({ event, resolve }) => {
     return new Response("Cross-site form submissions are forbidden", { status: 403 });
 
   const { pathname, search } = event.url;
-  if (pathname.endsWith("/index.html") && !event.isDataRequest) {
+  if (
+    pathname !== "/posts/index.html" &&
+    pathname.endsWith("/index.html") &&
+    !event.isDataRequest
+  ) {
     const location = new URL(canonicalPath(pathname) + search, event.url);
     return Response.redirect(location.href, 308);
   }
