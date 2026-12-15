@@ -13,6 +13,7 @@ import {
   validateDeploymentGeneralLobbyHtml,
   validateDeploymentLobbyHtml,
 } from "./deploymentLobbyHtml";
+import { validateDeploymentTournamentListHtml } from "./deploymentTournamentListHtml";
 
 const origin = process.argv[2];
 if (!origin) throw new Error("Usage: bun scripts/checkDeployment.ts <origin>");
@@ -175,13 +176,7 @@ await check("/sitemap.xml", async (response) => {
 await check("/tournaments", async (response) => {
   if (response.status !== 200 || !response.headers.get("content-type")?.includes("text/html"))
     throw new Error("Expected tournament list HTML");
-  const html = await response.text();
-  const robots = tournamentIndexable ? "index,follow" : "noindex,follow";
-  if (
-    !html.includes(`<meta name="robots" content="${robots}">`) ||
-    !html.includes("<h1>大会一覧</h1>")
-  )
-    throw new Error("Missing tournament list heading or expected robots metadata");
+  validateDeploymentTournamentListHtml(await response.text(), { indexable: tournamentIndexable });
 });
 await check("/api/healthz", async (response) => {
   healthzContract.response.parse(await response.json());
