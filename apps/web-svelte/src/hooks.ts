@@ -7,7 +7,7 @@ export function isIndexAlias(path: string) {
   return (
     path.endsWith("/index.html") &&
     path !== "/posts/index.html" &&
-    !/^\/(players|users|updates)\//.test(path)
+    !/^\/(players|users|updates|matches|account\/matches)\//.test(path)
   );
 }
 

@@ -13,6 +13,7 @@
     triggerContent,
     triggerClass,
     popoverClass,
+    placement,
     keyboardHighlightOnly = false,
     option,
   }: {
@@ -25,10 +26,12 @@
     triggerContent?: Snippet;
     triggerClass?: string;
     popoverClass?: string;
+    placement?: Parameters<typeof positionPopup>[2];
     keyboardHighlightOnly?: boolean;
     option?: Snippet<[Item]>;
   } = $props();
   const id = $props.id();
+  const selected = $derived(select ? items.find((item) => item.value === value) : undefined);
   let trigger: HTMLButtonElement;
   let popup: HTMLDivElement;
   let open = $state(false);
@@ -36,7 +39,7 @@
   let keyboard = $state(false);
 
   function position() {
-    if (open) positionPopup(trigger, popup, select ? "bottom-start" : "bottom-end");
+    if (open) positionPopup(trigger, popup, placement ?? (select ? "bottom-start" : "bottom-end"));
   }
   function focus(index: number, fromKeyboard = true) {
     keyboard = fromKeyboard;
@@ -108,8 +111,14 @@
 <button
   bind:this={trigger}
   type="button"
-  aria-label={select ? undefined : label}
-  aria-labelledby={select ? id + "-label " + id + "-value" : undefined}
+  aria-label={select
+    ? selected?.accessibleLabel
+      ? label + " " + selected.accessibleLabel
+      : undefined
+    : label}
+  aria-labelledby={select && !selected?.accessibleLabel
+    ? id + "-label " + id + "-value"
+    : undefined}
   popovertarget="{id}-popup"
   aria-controls={id}
   aria-expanded={open}
@@ -117,7 +126,8 @@
   data-open={open || undefined}
   {disabled}
   class={select
-    ? "select__trigger w-full min-w-0 min-h-11 items-center bg-surface-muted text-sm"
+    ? (triggerClass ??
+      "select__trigger w-full min-w-0 min-h-11 items-center bg-surface-muted text-sm")
     : (triggerClass ??
       "dropdown__trigger relative z-10 ml-auto grid size-11 min-h-11 min-w-11 shrink-0 cursor-pointer place-items-center rounded-control border-0 bg-transparent p-0 text-muted hover:bg-surface-muted active:bg-surface-muted focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2")}
   onkeydown={triggerKey}
@@ -129,7 +139,7 @@
 >
   {#if select}
     <span class="select__value" id="{id}-value">
-      {items.find((item) => item.value === value)?.label}
+      {selected?.label}
     </span>
     <svg
       aria-hidden="true"
@@ -174,6 +184,7 @@
         tabindex="-1"
         id="{id}-{i}"
         role={select ? "option" : "menuitem"}
+        aria-label={item.accessibleLabel}
         aria-selected={select ? value === item.value : undefined}
         data-selected={(select && value === item.value) || undefined}
         data-slot={select ? "list-box-item" : "menu-item"}

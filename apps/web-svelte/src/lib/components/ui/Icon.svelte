@@ -52,14 +52,15 @@
 <script lang="ts">
   let {
     name,
+    size = 20,
     strokeWidth = 1.8,
     class: className,
-  }: { name: IconName; strokeWidth?: number; class?: string } = $props();
+  }: { name: IconName; size?: number; strokeWidth?: number; class?: string } = $props();
 </script>
 
 <svg
-  width="20"
-  height="20"
+  width={size}
+  height={size}
   viewBox="0 0 24 24"
   fill="none"
   stroke="currentColor"

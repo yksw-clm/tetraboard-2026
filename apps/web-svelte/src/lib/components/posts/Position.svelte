@@ -1,8 +1,7 @@
 <script lang="ts">
   import { gameCatalog } from "@tetraboard/protocol/games";
-  import type { loadAttachmentFrames } from "./frames.ts";
-  type Frames = Awaited<ReturnType<typeof loadAttachmentFrames>>;
-  let { pos }: { pos: NonNullable<ReturnType<Frames["frameAt"]>> } = $props();
+  import type { ReplayData } from "../../replay/frames.ts";
+  let { pos }: { pos: NonNullable<ReturnType<ReplayData["frameAt"]>> } = $props();
   const label = $derived(gameCatalog[pos.game].name + "の盤面");
 </script>
 

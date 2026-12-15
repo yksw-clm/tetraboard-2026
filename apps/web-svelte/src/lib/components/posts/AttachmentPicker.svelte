@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import { gameThemes } from "../../appTheme.ts";
   import { BoardRequestError } from "./requestError.ts";
-  import { loadAttachmentFrames } from "./frames.ts";
+  import { loadFrames, type ReplayData } from "../../replay/frames.ts";
   import { readBoardMatch } from "./mediaRequests.ts";
   import type { Media } from "./media.ts";
   import Position from "./Position.svelte";
@@ -49,7 +49,7 @@
   let url = $state("");
   let invalid = $state(false);
   let target = $state.raw<Target | null>(untrack(() => attachment));
-  let preview = $state.raw<Awaited<ReturnType<typeof loadAttachmentFrames>>>();
+  let preview = $state.raw<ReplayData>();
   let position = $state(0);
   let error = $state<string>();
   let focus = $state<HTMLElement>();
@@ -76,7 +76,7 @@
           error = "この掲示板と同じゲームの棋譜を選んでください。";
           return;
         }
-        const frames = await loadAttachmentFrames(match, signal);
+        const frames = await loadFrames(match, signal);
         signal.throwIfAborted();
         const last = frames.positions.length - 1;
         const index =

@@ -3,10 +3,10 @@ import type { RouteId } from "$app/types";
 
 /**
  * ページを本番へ出すまとまり（2026-12-13 のオーナーの決定）。まとまりごとに一度に本番へ出す。
- * 初回の JS の予算の種類（build/pageBudgets.ts）も同じ分け方にする。
+ * 棋譜は公開範囲で分け、初回 JS の予算だけ盤面のあるページに合わせる。
  * - public: 公開ページ一式
  * - account: ログインして使うページ
- * - board: 盤面のあるページ（棋譜、練習対局、ルーム）
+ * - board: 盤面のあるページ（練習対局、ルーム）
  */
 export const releaseGroups = ["public", "account", "board"] as const;
 export type ReleaseGroup = (typeof releaseGroups)[number];
@@ -31,6 +31,8 @@ export const routeGroups = {
   ...legalRoutes,
   "/": "public",
   "/login": "account",
+  "/matches/[matchId]": "public",
+  "/account/matches/[matchId]": "account",
   "/players/[profileId]": "public",
   "/users/[handle]": "public",
   "/updates": "public",
