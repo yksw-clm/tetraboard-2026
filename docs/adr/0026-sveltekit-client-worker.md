@@ -1,6 +1,6 @@
 # 0026 利用者向けの画面を SvelteKit で作り直し、画面の Worker を API の Worker の前に置く
 
-- 状態: 承認済み（2026-12-11）。[0012](0012-web-stays-react.md) を置き換えます。設計の詳細は [docs/design/sveltekit-frontend.md](../design/sveltekit-frontend.md) にあります。
+- 状態: 承認済み（2026-12-11）。[0012](0012-web-stays-react.md) を置き換えます。「ページの構成と UI も作り直します」は [0027](0027-keep-current-ui-on-sveltekit.md) で置き換えました（2026-12-15）。設計の詳細は [docs/design/sveltekit-frontend.md](../design/sveltekit-frontend.md) にあります。
 
 ## 状況
 
