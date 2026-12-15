@@ -44,8 +44,9 @@
   <td
     class="px-1 py-2 text-right whitespace-nowrap tabular-nums [@media(max-width:400px)]:px-0.5"
   >
-    <strong class="text-base font-bold">{tournamentPoints(row.pointsUnits)}</strong>
-    <span class="ml-0.5 text-[10px] text-muted">点</span>
+    <strong class="text-base font-bold">{tournamentPoints(row.pointsUnits)}</strong><span
+      class="ml-0.5 text-[10px] text-muted"
+    >点</span>
   </td>
   {#each stats as [label, value]}
     <td class="px-1 py-2 text-right tabular-nums [@media(max-width:767px)]:hidden">

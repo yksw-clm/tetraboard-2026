@@ -47,8 +47,7 @@
               {index === 0 ? "優勝" : `${index + 1}位`}
             </span>
             <strong class="mt-1 block text-xl">
-              {point}
-              <span class="ml-0.5 text-xs font-normal">点</span>
+              {point}<span class="ml-0.5 text-xs font-normal">点</span>
             </strong>
           </div>
         {/each}

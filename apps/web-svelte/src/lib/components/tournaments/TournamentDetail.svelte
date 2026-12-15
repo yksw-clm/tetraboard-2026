@@ -1,22 +1,18 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { gameCatalog } from "@tetraboard/protocol/games";
-  import {
-    tournamentDate,
-    type TournamentPageInfo,
-  } from "@tetraboard/protocol/tournament-pages";
+  import { tournamentDate, type TournamentPageInfo } from "@tetraboard/protocol/tournament-pages";
   import {
     getTournamentSettings,
-    tournamentDetailSchema,
     tournamentSettingsDescription,
     tournamentTimeDescription,
-    type TournamentDetail,
     type TournamentSettings,
     type TournamentStanding,
   } from "@tetraboard/protocol";
   import { appThemeClasses, gameThemes } from "#lib/appTheme.ts";
   import { session, loadSession } from "#lib/client/session.svelte.ts";
   import { provideProfiles } from "../players/profiles.svelte.ts";
+  import { updatesLink } from "#lib/navigation.ts";
   import SiteFooter from "../SiteFooter.svelte";
   import Button from "../ui/Button.svelte";
   import Card from "../ui/Card.svelte";
@@ -27,8 +23,21 @@
   import TournamentStandings from "./TournamentStandings.svelte";
   import TournamentPlayer from "./TournamentPlayer.svelte";
   import { tournamentRemaining, tournamentPoints } from "./tournamentPresentation.ts";
-  import { request } from "./tournamentApi.ts";
-  import { poll } from "./poll.ts";
+  import { page } from "$app/state";
+  import { untrack } from "svelte";
+  import {
+    tournamentEntrySources,
+    type TournamentEntrySource,
+  } from "@tetraboard/protocol/funnel-events";
+  import { readGuestName } from "#lib/client/guestName.ts";
+  import { browserSettings } from "#lib/client/browserSettings.ts";
+  import { activateEntrySound, playEntrySound } from "#lib/client/entrySound.ts";
+  import { participation } from "./participation.svelte.ts";
+  import Modal from "../ui/Modal.svelte";
+  import RoomIdentityFields from "../lobby/RoomIdentityFields.svelte";
+  import TournamentMatched from "./TournamentMatched.svelte";
+  import TournamentPlay from "./TournamentPlay.svelte";
+  import TournamentChat from "./TournamentChat.svelte";
   let {
     id,
     initialGame = "four-shogi",
@@ -39,54 +48,179 @@
     onUpdate: (value: TournamentPageInfo) => void;
   } = $props();
   provideProfiles();
-  let detail = $state.raw<TournamentDetail>();
-  let error = $state<string>();
-  const viewer = $derived(
-    session.current.status === "signed-in"
-      ? (session.current.user.profileId ??
-          session.current.user.username ??
-          session.current.user.entryRef)
-      : null,
+
+  const user = $derived(session.current.status === "signed-in" ? session.current.user : null);
+  const identity = $derived(user?.profileCompleted ? (user.profileId ?? user.username) : undefined);
+  const unavailable = $derived(
+    session.current.status === "loading" || session.current.status === "error",
   );
+  const initial = untrack(() => page.state ?? {}) as {
+    tournamentEntryRequested?: boolean;
+    tournamentEntrySource?: string;
+    tournamentReturn?: { reason: string };
+    registrationReturn?: {
+      path: string;
+      tournamentEntry: number;
+      createdAt: number;
+      oauthStarted: boolean;
+    };
+  };
+  const reason = initial.tournamentReturn?.reason ?? page.url.searchParams.get("return");
+  const source = tournamentEntrySources.find((value) => value === initial.tournamentEntrySource);
+
+  const play = $derived(
+    participation(
+      id,
+      identity,
+      () => user?.username,
+      !!initial.tournamentReturn || reason !== null,
+      (value) =>
+        onUpdate({ ...value.tournament, game: getTournamentSettings(value.tournament).game }),
+    ),
+  );
+  $effect(() => play.start());
+  const detail = $derived(play.detail);
   const game = $derived(detail ? getTournamentSettings(detail.tournament).game : initialGame);
   const lobbyPath = $derived(gameCatalog[game].lobbyPath);
-  let current: AbortController | undefined;
-  async function refresh() {
-    current?.abort();
-    const controller = new AbortController();
-    current = controller;
-    try {
-      const result = tournamentDetailSchema.safeParse(
-        await request(`/${id}?includeProfiles=1`, controller.signal),
-      );
-      if (controller.signal.aborted) return;
-      if (!result.success)
-        throw new Error("大会情報の応答を確認できません。もう一度お試しください。");
-      detail = result.data;
-      error = undefined;
-      onUpdate({ ...detail.tournament, game: getTournamentSettings(detail.tournament).game });
-    } catch (e) {
-      if (!controller.signal.aborted)
-        error = e instanceof Error ? e.message : "大会を取得できませんでした。";
-    } finally {
-      if (current === controller) current = undefined;
+  const error = $derived(play.error ?? play.message);
+  const disabled = $derived(play.loading || !!play.pending || unavailable);
+  const available = $derived(
+    detail?.tournament.status === "upcoming" || detail?.tournament.status === "active",
+  );
+  let name = $state(readGuestName());
+  let entrySource: TournamentEntrySource = "detail";
+  function enter(from: TournamentEntrySource = "detail") {
+    if (unavailable) return;
+    if (user && !user.profileCompleted && !user.isGuest) {
+      try {
+        sessionStorage.setItem(
+          "tetraboard:registration-return",
+          JSON.stringify({
+            path: "/tournaments/" + id,
+            createdAt: Date.now(),
+            oauthStarted: true,
+            tournamentEntry: id,
+          }),
+        );
+      } catch {
+        /* 保存できなくてもプロフィールの設定へ進みます。 */
+      }
+      window.location.assign("/account/setup");
+      return;
+    }
+    entrySource = from;
+    play.open();
+  }
+  let resumed = false;
+  $effect(() => {
+    if (resumed || !detail || !play.ready || unavailable) return;
+    const back = initial.registrationReturn;
+    const age = typeof back?.createdAt === "number" ? Date.now() - back.createdAt : NaN;
+    const returning =
+      identity &&
+      back?.oauthStarted === true &&
+      back.path === "/tournaments/" + id &&
+      back.tournamentEntry === id &&
+      age >= 0 &&
+      age < 3600000;
+    if (!returning && initial.tournamentEntryRequested !== true) return;
+    resumed = true;
+    void goto(page.url.pathname, { replaceState: true, state: {} });
+    if (available) enter(initial.tournamentEntryRequested ? source : undefined);
+    else play.ended();
+  });
+  async function leave(navigate: () => void) {
+    if (play.pending) return;
+    const cancellation = play.cancel(true);
+    if (!cancellation || (await cancellation)) navigate();
+  }
+  function headerClick(event: MouseEvent) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.shiftKey ||
+      !(event.target instanceof Element)
+    )
+      return;
+    const link = event.target.closest<HTMLAnchorElement>(
+      "header a[href], nav[data-sveltekit-reload] a[href]",
+    );
+    if (!link || link.target || link.origin !== window.location.origin) return;
+    const logo = link.matches("header > div > a:first-child");
+    if (!logo && !play.pending && (!play.owned || play.data.status === "playing")) return;
+    event.preventDefault();
+    void leave(() => (logo ? void goto(lobbyPath) : window.location.assign(link.href)));
+  }
+  let activated = false;
+  function activate(event: Event) {
+    if (event.isTrusted && !document.hidden && browserSettings.getSnapshot().soundEnabled) {
+      activated = true;
+      activateEntrySound();
     }
   }
+  const matched = $derived(
+    play.room && play.data.status === "matched"
+      ? identity + ":" + play.data.operationId + ":" + play.data.matchId + ":" + play.data.roomId
+      : null,
+  );
+  const seen = new Set<string>();
   $effect(() => {
-    void viewer;
-    detail = undefined;
-    error = undefined;
-    const stop = poll(() => {
-      if (!current) void refresh();
-    });
+    const key = matched;
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    if (document.visibilityState === "visible") return;
+    if (activated) playEntrySound(true);
+    const title = document.title;
+    const prefixed = "【対戦相手が集まりました】" + title;
+    document.title = prefixed;
+    function restore() {
+      if (document.title === prefixed) document.title = title;
+    }
+    function visible() {
+      if (document.visibilityState === "visible") restore();
+    }
+    document.addEventListener("visibilitychange", visible);
     return () => {
-      stop();
-      current?.abort();
-      current = undefined;
+      document.removeEventListener("visibilitychange", visible);
+      restore();
     };
   });
+  function enterRoom() {
+    void play.claim(false);
+  }
 </script>
 
+<svelte:window
+  onpointerup={activate}
+  onkeydown={activate}
+  onclick={(event) => {
+    activate(event);
+    headerClick(event);
+  }}
+/>
+{#snippet entry()}
+  <div class="flex w-full flex-col items-start gap-2 md:w-auto md:max-w-[360px] md:items-end">
+    <Button
+      disabled={disabled || play.data.entered}
+      pending={play.pending === "entry"}
+      appearance={play.data.entered ? "secondary" : "primary"}
+      class="w-full min-h-11! whitespace-normal! text-center md:w-auto"
+      onclick={() => enter(source)}
+    >
+      {#if !play.data.entered}<Icon name="join" class="size-4" />{/if}
+      {play.data.entered
+        ? "エントリー済み"
+        : !user
+          ? "ゲストでエントリー"
+          : detail?.tournament.status === "active"
+            ? "エントリーして参加"
+            : "エントリー"}
+    </Button>
+  </div>
+{/snippet}
 {#snippet personal(
   row: TournamentStanding | null,
   game: TournamentSettings["game"],
@@ -124,9 +258,19 @@
   <main
     class="mx-auto max-w-[1148px] px-6 [@media(max-width:650px)]:px-5 flex flex-col gap-5 py-6 max-sm:gap-4"
   >
-    <Button onclick={() => void goto(lobbyPath)} appearance="quiet" class="self-start px-0!">
+    <Button
+      onclick={() => void leave(() => void goto(lobbyPath))}
+      appearance="quiet"
+      class="self-start px-0!"
+    >
       <Icon name="arrow" class="rotate-180" />{gameCatalog[game].name}ロビーへ
     </Button>
+    {#if reason === "unavailable"}<p role="status" class="text-sm text-muted">
+        接続がそろわず対局が成立しませんでした。待機状況を確認し、もう一度対局できます。
+      </p>
+    {:else if reason === "transferred"}<p role="status" class="text-sm text-muted">
+        別のタブへ操作を引き継ぎました。
+      </p>{/if}
     {#if session.current.status === "error"}
       <p role="alert" class="text-sm text-danger">
         ログイン状態を確認できません。再試行してください。<Button
@@ -140,7 +284,7 @@
     {/if}
     {#if error}
       <p role="alert" class="text-sm text-danger">
-        {error}<Button appearance="quiet" size="compact" onclick={() => void refresh()}>
+        {error}<Button appearance="quiet" size="compact" onclick={() => void play.refresh()}>
           再取得
         </Button>
       </p>
@@ -176,11 +320,9 @@
             >
               {#if tournament.status === "active" || tournament.status === "upcoming"}
                 <span>現在</span>
-              {/if}
-              <strong class="text-[36px] leading-none font-bold text-ink tabular-nums">
+              {/if}<strong class="text-[36px] leading-none font-bold text-ink tabular-nums">
                 {tournament.entryCount}
-              </strong>
-              <span>
+              </strong><span>
                 {tournament.status === "active"
                   ? "人が参加中"
                   : tournament.status === "upcoming"
@@ -188,6 +330,7 @@
                     : "人がエントリー"}
               </span>
             </p>
+            {#if tournament.status === "upcoming"}{@render entry()}{/if}
           </div>
         </div>
         <div
@@ -201,9 +344,7 @@
           <span>途中参加OK</span>
         </div>
         {#if tournament.description}
-          <p
-            class="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-ink-secondary"
-          >
+          <p class="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-ink-secondary">
             {tournament.description}
           </p>
         {/if}
@@ -238,6 +379,7 @@
       {#if tournament.status === "active" || tournament.status === "settling"}
         <div class="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
           <div class="flex min-w-0 flex-col gap-5">
+            <TournamentPlay state={play} {disabled} {entry} />
             {@render personal(detail.self, game, false)}
           </div>
           <TournamentStandings {detail} />
@@ -275,6 +417,38 @@
       {/if}
       <TournamentRules description={tournament.rulesDescription} {settings} />
 
+      <TournamentChat {id} {available} {disabled} enter={() => enter(source)} />
+      {#if play.dialog}
+        <Modal
+          open
+          compact
+          title="大会にエントリー"
+          theme={gameThemes[game]}
+          busy={play.pending === "entry"}
+          onclose={play.close}
+        >
+          <p class="mb-3 text-sm font-bold">{tournament.name}</p>
+          <p class="mb-3 text-sm">{tournamentSettingsDescription(settings)}</p>
+          <RoomIdentityFields bind:name busy={play.pending === "entry"} />
+          {#if error}<p role="alert" class="mt-3 text-sm text-danger">
+              {play.message ?? error}
+            </p>{/if}
+          <Button
+            class="mt-5 w-full"
+            pending={play.pending === "entry"}
+            disabled={!!play.pending || unavailable || !available}
+            onclick={() => void play.confirm(name, entrySource)}
+          >
+            エントリーする
+          </Button>
+        </Modal>
+      {/if}
+      {#if matched}{#key matched}<TournamentMatched
+            theme={gameThemes[game]}
+            message={play.message}
+            {unavailable}
+            enter={enterRoom}
+          />{/key}{/if}
       {#if tournament.status === "finished"}
         <Card wrapContent={false} class="items-start gap-2">
           <h2 class="text-base font-bold">また、四人将棋で会いましょう。</h2>
@@ -295,6 +469,6 @@
     {:else if !error}
       <p role="status">大会を読み込んでいます…</p>
     {/if}
-    <SiteFooter />
+    <SiteFooter links={[updatesLink]} />
   </main>
 </div>

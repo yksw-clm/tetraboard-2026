@@ -1,6 +1,10 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { PlayerAppearance, PlayerProfileTarget } from "@tetraboard/protocol";
+  import type {
+    PlayerAppearance,
+    PlayerProfileTarget,
+    AvatarFrameTarget,
+  } from "@tetraboard/protocol";
 
   import Icon from "../ui/Icon.svelte";
   import Avatar from "../ui/Avatar.svelte";
@@ -13,7 +17,7 @@
     playerCard = false,
   }: {
     appearance: PlayerAppearance;
-    target?: PlayerProfileTarget | null;
+    target?: PlayerProfileTarget | Extract<AvatarFrameTarget, { source: "chat" }> | null;
     class: string;
     label?: string;
     playerCard?: boolean;
@@ -28,7 +32,7 @@
     let active = true;
     let stop: (() => void) | undefined;
     void import("./avatarFrames.ts").then(({ frameTarget, watchAvatarFrame }) => {
-      const id = frameTarget(value);
+      const id = value?.source === "chat" ? value : frameTarget(value);
       if (active && id) stop = watchAvatarFrame(id, (value) => (frame = value));
     });
     return () => {

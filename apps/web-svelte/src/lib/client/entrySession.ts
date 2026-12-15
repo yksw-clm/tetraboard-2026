@@ -68,11 +68,16 @@ export function matchesRoomEntrySession(previous: SessionState, next: SessionSta
 
 let pending: ReturnType<typeof readSession> | undefined;
 
+// 大会ではエントリーが成功してから画面の本人を切り替えます。
+export async function tournamentGuest(name: string, waitCurrent: () => Promise<void>) {
+  return (await ensureGuest(name, undefined, waitCurrent)).state;
+}
+
 function ensureGuest(
   name: string,
   avatarPresetId: AvatarPresetId | undefined,
   waitCurrent: () => Promise<void>,
-  checkIdentity: (state: SessionState) => void,
+  checkIdentity?: (state: SessionState) => void,
 ) {
   const parsed = profileInputSchema.shape.name.safeParse(name);
   if (!parsed.success) throw new Error("ニックネームを1〜10文字で入力してください。");
@@ -81,7 +86,7 @@ function ensureGuest(
     await waitCurrent();
     const current = await readSession();
     await waitCurrent();
-    checkIdentity(current.state);
+    checkIdentity?.(current.state);
     if (entryProfile(current.user)) return current;
     const { body, status } = await request("/api/account/guest", {
       method: "POST",
