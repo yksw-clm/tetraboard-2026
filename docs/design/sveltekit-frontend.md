@@ -241,7 +241,8 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 | `/games/:gameId/practice` | CSR | ゲームページから進む。ブラウザの中だけで進む。検索の対象外 |
 | `/account/matches/:matchId` | CSR | 本人だけ。盤面と再生が中心 |
 | `/login` | SSR（殻と確認中の表示）＋ CSR | 初回 HTML に訪問マーカーと索引除外を入れ、本人確認は起動後に行う |
-| `/account`、`/account/setup`、`/account/settings`、`/account/deletion` | CSR | 本人だけ。Cookie を付けた SSR は要らない |
+| `/account/setup` | SSR（殻と確認中の表示）＋ CSR | 初回 HTML に訪問マーカーと索引除外を入れ、本人確認とプロフィール作成はブラウザーで行う |
+| `/account`、`/account/settings`、`/account/deletion` | CSR | 本人だけ。Cookie を付けた SSR は要らない |
 | `/feedback` | CSR | 送信のフォームだけ |
 | `/supporter`、`/account/supporter` | 移さない | 凍結中で 404（[ADR 0025](../adr/0025-premium-freeze.md)） |
 | `/robots.txt`、`/sitemap.xml`、`/sitemap-posts.xml` | `+server.ts` | 上の「OGP、sitemap、robots」と「title、description、sitemap」 |
@@ -567,11 +568,21 @@ TB-389 時点の Brotli 品質 11 で、部品の見本は 56.84 KiB、殻だけ
 
 - `/login` は `account` のページです。殻と確認中の表示を SSR し、訪問の記録が始まる前に初回 HTML に訪問マーカーと `noindex,follow` を入れます。HTTP ヘッダーも `X-Robots-Tag: noindex, follow` にします。サーバーでは本人情報を取得せず、ブラウザーで本人確認とログインフォームの表示を行います。
 - 設定済みの登録者は `/account` へ、管理画面向け（`destination=admin`）なら `/admin` へ、履歴を置き換えてページを読み直します。認証エラー時と管理画面の Google 再認証時はログイン画面に残ります。OAuth の戻り先は従来どおりサーバーで決めます。
-- 殻はログイン中で `profileCompleted` が偽なら、子ページに代わって `/account/setup` へ移します。`guestMerge` がクエリにあれば `?guestMerge=1` を付けます。初回設定への移動は殻だけが行い、React のページを読み直します。
+- 殻はログイン中で `profileCompleted` が偽なら、子ページに代わって `/account/setup` へ移します。`guestMerge` がクエリにあれば `?guestMerge=1` を付けます。初回設定への移動は殻だけが行い、履歴を置き換えてページを読み直します。
 - 除外条件は React の `AccountSession` と同じです。総合ロビー、初回設定、アカウント設定、退会、サポーターと決済からのマイページ復帰、練習、公開の規約類、遊び方、フィードバック、四人将棋のルール、大会詳細、掲示板、お知らせ、公開棋譜、公開プレイヤーページ、管理画面向けログインを除きます。末尾のスラッシュやクエリ、履歴の判定は `profileSetupPath` で行い、移行の有無に依存しません。
 - 公開の `GET /api/login-providers` は `getLoginProvidersContract` に従い、`{"providers":["google","discord"]}` を返します。サーバーの Worker の `twitterClientCredentials(env)` が認証情報を返すときだけ、中央に `"twitter"` が入ります。公開ロビーと同様に `Cache-Control: no-store` です。ログインページの読み込み時と、入室などで選択肢が必要になったときに取得し、表示中の部品で共有します。取得に失敗したら Google と Discord だけにします。React は従来の HTML の meta を使います。
 - 「元の画面へ戻る」は `sessionStorage` の `tetraboard:registration-return` を消し、復帰先を履歴に渡します。SvelteKit では `goto` の `state.registrationReturn` を再読み込み後も保ちます。未移行または公開スイッチで React に戻したページは、React Router の `history.state.usr.registrationReturn` に入れて読み直します。
 - 掲示板からの連携時は下書きに閲覧者の識別情報を添えます。認証失敗後に「元の画面へ戻る」を押したときは、未ログインやゲストのままでも、同じ閲覧者なら本文と添付を一度だけ復元します。React の既存レコードに識別情報がない場合はログイン画面を開いた時点の閲覧者と照合します。保存領域からの自動復元は登録・初回設定が済んだ場合だけです。
 - 両ロビーは SvelteKit と React Router の履歴を読みます。履歴が渡らなかった場合は、同じタブの既存レコードに `oauthStarted: true` と入室下書き `entry` があるときだけ補います。作成から 1 時間未満でクエリを含む復帰先が一致するものに限り、復元時に履歴から復帰情報を除き、対応する保存データも消します。戻る・進むで再適用しません。
 - React の保存形式では `entry` は `/games/` 以下に限られます。ゲームロビーは作成・参加のダイアログと入力を復元し、総合ロビーの `/` は復帰情報だけを消費します。終局後の `GuestRegistrationCompletion` は完了・中止時にルームへ結果を渡し、手続き終了後の「ロビーへ戻る」では復帰先を消します。
-- 初回の JS は Brotli 品質 11 で `/login` が 62.00 KiB（予算 100 KiB）、総合ロビーが 74.57 KiB、ゲームロビーが 64.64 KiB、殻の見本が 60.70 KiB（各 80 KiB）です。ログインフォームは通常セッションの確認後に、ゲスト引き継ぎの画面は該当する場合に読み込み、これらの遅延読み込み分は初回の計測に含みません。
+- 初回の JS は Brotli 品質 11 で `/login` が 61.70 KiB（予算 100 KiB）、総合ロビーが 74.24 KiB、ゲームロビーが 64.32 KiB、殻の見本が 60.39 KiB（各 80 KiB）です。ログインフォームは通常セッションの確認後に、ゲスト引き継ぎの画面は該当する場合に読み込み、これらの遅延読み込み分は初回の計測に含みません。
+
+## 27. 初回のプロフィール作成（TB-405）
+
+- `/account/setup` は `/login` と同じ `account` グループです。殻と確認中の表示を SSR し、初回 HTML に訪問マーカーと `noindex,follow`、応答に `X-Robots-Tag: noindex, follow` を入れます。サーバーでは本人情報を取得しません。
+- ブラウザーで殻がログイン状態を確認します。未ログインなら `sessionLost` を渡して `/login` へ、設定済みなら `/account` へ、履歴を置き換えて移ります。初回設定が必要な場合だけ、ページが `GET /api/account/session` でプロフィールの詳細を読み直します。ファイル選択から戻ったときは殻の再確認結果をページで受け取り、失敗しても入力を残して再試行できます。本人が変わった場合は下書きを引き継ぎません。
+- 殻は練習ページ以外で、`guestMerge=1` があり、ゲストではない利用者がログインしているときだけ `GuestMergeConfirmation` を遅延読み込みします。本人ごとに `GET /api/account/guest-merge` で保留を確認し、引き継ぐ場合は `POST`、断る場合やダイアログを閉じた場合は `DELETE` を送ります。確認に失敗した場合は再試行できます。
+- ゲスト登録の引き継ぎがある場合は `GuestRegistrationCompletion` が状態を確認し、プロフィールが必要なときにフォームを表示します。`linkGuest` でクエリに `guestMerge` がある場合は引き継ぎ画面を出しません。保存時には引き継ぎ情報を読み直し、残っていれば登録 ID と秘密値をヘッダーに付けます。
+- `ProfileForm` は初回設定のときに法的通知と別タブで開く規約類のリンクを表示し、名前、ID、アイコン、ひとこと、お気に入りゲームと同意の版を `FormData` で `POST /api/account/setup` に送ります。保存後は履歴を置き換えて React の `/account` を読み直し、登録後の復帰処理を引き継ぎます。
+- アイコンは端末内で中央を正方形に切り抜き、256 × 256 の WebP に変換します。Canvas で WebP を出力できない場合は、`apps/web-svelte/src/lib/client/images/webpEncoder.ts` を遅延読み込みします。
+- `/account/setup` の初回 JS は Brotli 品質 11 で 61.06 KiB（予算 100 KiB）です。起動後に読み込むフォームと検証処理、ゲスト引き継ぎの画面、WebP 変換の代替処理は初回の計測に含みません。
