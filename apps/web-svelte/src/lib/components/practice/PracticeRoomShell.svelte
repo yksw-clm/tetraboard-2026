@@ -5,12 +5,13 @@
     cpuDisplayName,
     type FourGomokuRoom,
     type FourReversiRoom,
+    type FourShogiRoom,
     type GomokuRoom,
     type ReversiRoom,
     type RoomMode,
     type ShogiRoom,
   } from "@tetraboard/protocol";
-  import { gameCatalog } from "@tetraboard/protocol/games";
+  import { gameCapacity, gameCatalog } from "@tetraboard/protocol/games";
   import { appThemeClasses, gameThemes } from "#lib/appTheme.ts";
   import { followWithState } from "#lib/client/linkState.ts";
   import Button from "../ui/Button.svelte";
@@ -47,25 +48,27 @@
     board: renderBoard,
     frames,
     turnActions,
+    tutorial,
     shogiResult,
     replayStatus,
     inCheck,
   }: {
     turnActions?: Snippet;
-    shogiResult?: Snippet<[NonNullable<ShogiRoom["lastRound"]>]>;
+    tutorial?: { board: Snippet; panel: Snippet };
+    shogiResult?: Snippet;
     inCheck?: boolean;
     replayStatus?: { loading: boolean; error: string | null; retry(): void };
-    room: ShogiRoom | GomokuRoom | ReversiRoom | FourGomokuRoom | FourReversiRoom;
+    room: FourShogiRoom | ShogiRoom | GomokuRoom | ReversiRoom | FourGomokuRoom | FourReversiRoom;
     registered: boolean;
     session: Session;
     match: { level: Level; mode: RoomMode };
     board: Snippet<[number]>;
     frames: readonly { label: string }[];
   } = $props();
-  function isFourPlayer(
+  function isFourStoneRound(
     round: NonNullable<typeof room.lastRound>,
   ): round is NonNullable<FourGomokuRoom["lastRound"] | FourReversiRoom["lastRound"]> {
-    return "mode" in round.game;
+    return !("eventCount" in round) && "mode" in round.game;
   }
   const game = $derived(room.settings.game);
   const theme = $derived(gameThemes[game]);
@@ -168,49 +171,61 @@
         </p>{/if}
     </div>
   {/if}
-  <RoomLayout compactDesktop statusBelowBoard showChatTab={false} myTurn={session.canPlay}>
-    {#snippet board()}{@render renderBoard(index)}{/snippet}
-    {#snippet status(desktop)}
-      <RoomStatusView
-        turn={turnName !== undefined ? { name: turnName, self: session.canPlay, inCheck } : undefined}
-        message={playing ? undefined : "終局"}
-        replay={!desktop && hasReplay ? mobileReplay : undefined}
-      >
-        {#if room.lastRound}
-          <Button size="compact" appearance="secondary" onclick={() => (dismissed = false)}>
-            対局結果
-          </Button>
-        {/if}
-        {#if playing && !session.finishing}
-          {@render turnActions?.()}
-          <Button
-            size="compact"
-            appearance="danger"
-            disabled={!session.canPlay}
-            onclick={() => (dialog = "resign")}
-          >
-            投了
-          </Button>
-          <Button
-            size="compact"
-            appearance="secondary"
-            onclick={() => {
-              nextLevel = match.level;
-              nextMode = match.mode;
-              dialog = "restart";
-            }}
-          >
-            やり直す
-          </Button>
-        {/if}
-      </RoomStatusView>
+  <RoomLayout
+    compactDesktop
+    statusBelowBoard
+    showChatTab={false}
+    myTurn={!tutorial && session.canPlay}
+    mobileBoardStatus={tutorial?.panel}
+  >
+    {#snippet board()}
+      {#if tutorial}{@render tutorial.board()}{:else}{@render renderBoard(index)}{/if}
     {/snippet}
-    {#snippet replay()}{@render replayCard(true)}{/snippet}
-    {#snippet overlay()}<PracticeBoardNotice
+    {#snippet status(desktop)}
+      {#if tutorial}
+        {#if desktop}{@render tutorial.panel()}{/if}
+      {:else}
+        <RoomStatusView
+          turn={turnName !== undefined ? { name: turnName, self: session.canPlay, inCheck } : undefined}
+          message={playing ? undefined : "終局"}
+          replay={!desktop && hasReplay ? mobileReplay : undefined}
+        >
+          {#if room.lastRound}
+            <Button size="compact" appearance="secondary" onclick={() => (dismissed = false)}>
+              対局結果
+            </Button>
+          {/if}
+          {#if playing && !session.finishing}
+            {@render turnActions?.()}
+            <Button
+              size="compact"
+              appearance="danger"
+              disabled={!session.canPlay}
+              onclick={() => (dialog = "resign")}
+            >
+              投了
+            </Button>
+            <Button
+              size="compact"
+              appearance="secondary"
+              onclick={() => {
+                nextLevel = match.level;
+                nextMode = match.mode;
+                dialog = "restart";
+              }}
+            >
+              やり直す
+            </Button>
+          {/if}
+        </RoomStatusView>
+      {/if}
+    {/snippet}
+    {#snippet replay()}{#if !tutorial}{@render replayCard(true)}{/if}{/snippet}
+    {#snippet overlay()}{#if !tutorial}<PracticeBoardNotice
         finishing={session.finishing}
         failure={session.cpuFailure}
         retry={() => session.retryCpu()}
-      />{/snippet}
+      />{/if}{/snippet}
     {#snippet chat()}<Card compact wrapContent={false} class="flex h-full flex-col">
         <h2 class="text-base font-bold">チャット</h2>
         <p class="text-xs text-muted">練習対局ではチャットを使えません。</p>
@@ -261,14 +276,14 @@
         </Button>
       </div>
     </Modal>
-  {:else if room.lastRound && !dismissed}
+  {:else if !tutorial && room.lastRound && !dismissed}
     <Modal open compact {theme} title="対局結果" onclose={() => (dismissed = true)}>
       {#if "eventCount" in room.lastRound}
-        {@render shogiResult?.(room.lastRound)}
+        {@render shogiResult?.()}
       {:else}
         <GameResult
           {game}
-          {...isFourPlayer(room.lastRound)
+          {...isFourStoneRound(room.lastRound)
             ? fourStoneResult(room.lastRound)
             : stoneResult(room.lastRound, false)}
         />
@@ -289,6 +304,13 @@
         >
           もう一局
         </Button>
+        {#if gameCapacity(game) === 4}
+          {#await import("../tournaments/ResultTournamentCard.svelte") then card}
+            <card.default {game} placement="practice_result" />
+          {:catch}
+            <!-- 大会案内を読み込めなくても結果は表示します。 -->
+          {/await}
+        {/if}
         <Button
           href={lobbyPath}
           onclick={(event) => followWithState(event, lobbyPath, { roomEntryIntent: "create" })}

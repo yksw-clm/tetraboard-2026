@@ -2,6 +2,7 @@ import type { GameId } from "@tetraboard/protocol/games";
 
 const games = [
   "shogi",
+  "four-shogi",
   "gomoku",
   "reversi",
   "four-gomoku",

@@ -14,6 +14,7 @@
     chat,
     replay,
     overlay,
+    mobileBoardStatus,
     statusBelowBoard = false,
     showChatTab = true,
     tab = $bindable("board"),
@@ -26,6 +27,7 @@
     chat?: Snippet;
     replay?: Snippet;
     overlay?: Snippet;
+    mobileBoardStatus?: Snippet;
     statusBelowBoard?: boolean;
     showChatTab?: boolean;
     tab?: string;
@@ -92,7 +94,7 @@
     {/snippet}
     {#snippet children(active)}
       {#if active === "board"}
-        <RoomBoardStatusProvider {overlay}>{@render board()}</RoomBoardStatusProvider>
+        <RoomBoardStatusProvider status={mobileBoardStatus} {overlay}>{@render board()}</RoomBoardStatusProvider>
       {:else if active === "room"}{@render info()}
       {:else}{@render chat?.()}{/if}
     {/snippet}

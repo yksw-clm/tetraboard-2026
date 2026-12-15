@@ -1,7 +1,6 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { loadPracticeView } from "../practice/practiceViews.ts";
-  import { match } from "../../../params/practiceGame.ts";
   import { readPracticeOptions, savePracticeOptions } from "#lib/practice/practicePreferences.ts";
   import { onMount, tick } from "svelte";
   import { gameCatalog, practicePath, type GameId } from "@tetraboard/protocol/games";
@@ -16,7 +15,7 @@
   let form: HTMLFormElement;
   onMount(() => {
     // 先読みが失敗した場合はページの表示時に再試行します。
-    if (match(game)) void loadPracticeView(game).catch(() => {});
+    void loadPracticeView(game).catch(() => {});
     const saved = readPracticeOptions(game);
     mode = saved.mode;
     level = String(saved.level);
@@ -29,8 +28,7 @@
       mode: mode === "doubles" ? "doubles" : "singles",
     } as const;
     savePracticeOptions(game, options);
-    if (match(game)) void goto(practicePath(game), { state: { entry: "lobby", ...options } });
-    else window.location.assign(practicePath(game));
+    void goto(practicePath(game), { state: { entry: "lobby", ...options } });
   }
 </script>
 

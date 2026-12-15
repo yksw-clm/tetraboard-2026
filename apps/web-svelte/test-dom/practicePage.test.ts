@@ -3,7 +3,10 @@ import { afterEach, beforeEach, expect, test, spyOn, mock } from "bun:test";
 import { mount, unmount, flushSync } from "svelte";
 import { mockKit } from "./kit.ts";
 import type { PracticeGame } from "../src/params/practiceGame.ts";
-
+import { detail } from "../test/tournamentFixtures.ts";
+import { session } from "../src/lib/client/session.svelte.ts";
+const seen = "tetraboard:four-shogi-tutorial:seen";
+const fourKey = "tetraboard:practice:four-shogi";
 const origin = "https://tetraboard.net";
 const page = { url: new URL(origin), state: {} };
 type Navigation = ({ type: "goto" } | { type: "popstate"; delta: number }) & {
@@ -40,6 +43,7 @@ beforeEach(() => {
   delete require.cache[
     require.resolve("../src/routes/games/[gameId=practiceGame]/practice/+page.svelte")
   ];
+  localStorage.setItem(seen, "1");
   target = document.createElement("div");
   document.body.append(target);
   spyOn(Element.prototype, "animate").mockImplementation(() => ({ cancel() {} }) as Animation);
@@ -53,7 +57,8 @@ afterEach(async () => {
   await unmount(component);
   target.remove();
   mock.restore();
-  for (const game of ["gomoku", "reversi", "four-reversi", "four-gomoku", "shogi"]) {
+  localStorage.removeItem(seen);
+  for (const game of ["gomoku", "reversi", "four-reversi", "four-gomoku", "shogi", "four-shogi"]) {
     sessionStorage.removeItem("tetraboard:practice:" + game);
     sessionStorage.removeItem("tetraboard:practice-options:" + game);
   }
@@ -67,8 +72,8 @@ function click(name: string, root?: ParentNode) {
   button(name, root).click();
   flushSync();
 }
-async function waitFor(predicate: () => boolean) {
-  for (let i = 0; i < 150 && !predicate(); i++) await Bun.sleep(10);
+async function waitFor(predicate: () => boolean, attempts = 150) {
+  for (let i = 0; i < attempts && !predicate(); i++) await Bun.sleep(10);
   expect(predicate()).toBe(true);
 }
 async function show(game: PracticeGame, type: "enter" | "goto" | "popstate") {
@@ -249,7 +254,7 @@ test("練習のチャット欄は見出しと説明をカード直下に並べ�
   );
 });
 
-for (const game of ["four-gomoku", "four-reversi"] as const) {
+for (const game of ["four-gomoku", "four-reversi", "four-shogi"] as const) {
   test(
     game + " のロビーからダブルスで入り、投了後にシングルスで再戦し、やり直しでも条件を変える",
     async () => {
@@ -270,7 +275,7 @@ for (const game of ["four-gomoku", "four-reversi"] as const) {
       click("投了");
       click("投了する");
       const result = target.querySelector('[aria-label="対局結果の詳細"]')!;
-      expect(result.textContent).toContain("白・青チーム");
+      expect(result.textContent).toContain(game === "four-shogi" ? "西・東チーム" : "白・青チーム");
       expect(result.textContent).toContain("勝利");
       expect(result.textContent).not.toContain("持ち時間");
       expect(button("ダブルス").getAttribute("aria-pressed")).toBe("true");
@@ -286,6 +291,7 @@ for (const game of ["four-gomoku", "four-reversi"] as const) {
     },
   );
 
+  if (game === "four-shogi") continue;
   test(game + " の順位確定後は操作を止め、CPU の失敗時に残りの対局を再試行できる", async () => {
     await show(game, "enter");
     let fail!: () => void;
@@ -503,3 +509,290 @@ test("将棋は再読み込みで角交換前の局面と成り選択を復元�
     sessionStorage.removeItem(`tetraboard:shogi-promotion:${id}:${players.south}`);
   }
 });
+
+function square(name: string) {
+  target.querySelector<HTMLButtonElement>(`[data-square="${name}"]`)!.click();
+  flushSync();
+}
+function saveFourShogi(moves: unknown[]) {
+  const id = crypto.randomUUID();
+  const players = {
+    south: crypto.randomUUID(),
+    west: crypto.randomUUID(),
+    north: crypto.randomUUID(),
+    east: crypto.randomUUID(),
+  };
+  sessionStorage.setItem(
+    fourKey,
+    JSON.stringify({
+      id,
+      players,
+      version: 2,
+      level: 1,
+      humanSide: "south",
+      startedAtMs: 123,
+      entry: "direct",
+      endReported: false,
+      moves,
+      resigned: false,
+    }),
+  );
+  return { id, players };
+}
+const savedFour = () => JSON.parse(sessionStorage.getItem(fourKey)!);
+test("四人将棋は版2をシングルスで復元し、成り選択を再読み込み後も保ちCPUへ手番を渡す", async () => {
+  const { default: View } =
+    await import("../src/lib/components/practice/FourShogiPracticeView.svelte");
+  const pos = (square: string) => ({ x: square.charCodeAt(0) - 65, y: Number(square[1]) - 1 });
+  const moves = [
+    "E7E6",
+    "A7B7",
+    "C1B2",
+    "G5F5",
+    "E6E5",
+    "A3B2",
+    "D2D3",
+    "I4H3",
+    "E5E4",
+    "B2A3",
+    "D1C1",
+    "I5I4",
+  ].map((pair) => ({ type: "movePiece", from: pos(pair), to: pos(pair.slice(2)), promote: false }));
+  const { id, players } = saveFourShogi(moves);
+  const resume = () => mount(View, { target, props: { resume: true, options: null } });
+  try {
+    component = resume();
+    await waitFor(() => !!target.querySelector('[data-square="I4"][data-last-move="to"]'));
+    square("E4");
+    square("E3");
+    expect(document.querySelector('[aria-label="成らない"]')).not.toBeNull();
+    await unmount(component);
+    component = resume();
+    await waitFor(() => !!document.querySelector('[aria-label="成る"]'));
+    document.querySelector<HTMLButtonElement>('[aria-label="成る"]')!.click();
+    flushSync();
+    expect(savedFour()).toMatchObject({ id, mode: "singles", version: 3 });
+    expect(savedFour().moves.at(-1)).toMatchObject({ promote: true, to: pos("E3") });
+    expect(button("投了").disabled).toBe(true);
+    expect(target.textContent).toContain("CPU Lv1の番です。");
+    await waitFor(() => savedFour().moves.length > moves.length + 1);
+  } finally {
+    sessionStorage.removeItem(`tetraboard:shogi-promotion:${id}:${players.south}`);
+  }
+});
+
+test("四人将棋の撃破後の持ち駒を打てる。投了後の順位と撃破相手を表示し、棋譜を戻せる", async () => {
+  const { default: View } =
+    await import("../src/lib/components/practice/FourShogiPracticeView.svelte");
+  const { fourShogiTutorialSteps } = await import("../src/lib/practice/fourShogiTutorial.ts");
+  const step = fourShogiTutorialSteps[2]!;
+  const first = step.exercises[0]!;
+  const moves = [
+    ...step.preparation.map((m) => m.action),
+    first.action,
+    ...first.cpuMoves.map((m) => m.action),
+  ];
+  const { players } = saveFourShogi(moves);
+  const resume = () => mount(View, { target, props: { resume: true, options: null } });
+  component = resume();
+  await waitFor(() => !!target.textContent?.includes("4位（詰み）"));
+  target.querySelector<HTMLButtonElement>('[data-side="south"] [data-hand-kind="gold"]')!.click();
+  flushSync();
+  square("E7");
+  expect(savedFour().moves.at(-1)).toEqual({
+    type: "dropPiece",
+    pieceKind: "gold",
+    to: { x: 4, y: 6 },
+  });
+  await unmount(component);
+  sessionStorage.setItem(fourKey, JSON.stringify({ ...savedFour(), moves }));
+  component = resume();
+  await waitFor(() => !!target.querySelector('[aria-label="対局状況"]'));
+  click("投了");
+  click("投了する");
+  const row = () => target.querySelector(`li [data-player-id="${players.south}"]`)?.closest("li");
+  await waitFor(
+    () =>
+      !!row()?.querySelector(
+        `[aria-label="撃破したプレイヤー"] [data-player-id="${players.east}"]`,
+      ),
+  );
+  expect(row()?.textContent).toContain("3位");
+  expect(savedFour().resigned).toBe(true);
+  target.querySelector("dialog")!.close();
+  await waitFor(() => !target.querySelector("dialog"));
+  if (!target.querySelector('[aria-label="棋譜"]')) click("棋譜");
+  expect(target.querySelector('[aria-label="棋譜"] button.select__trigger')?.textContent).toContain(
+    "投了",
+  );
+  target.querySelector<HTMLButtonElement>('[aria-label="棋譜を1つ戻る"]')!.click();
+  flushSync();
+  expect(
+    target.querySelector('[aria-label="棋譜"] button.select__trigger')?.textContent,
+  ).not.toContain("投了");
+});
+
+test("PCで終局した四人将棋を復元し、遊び方を閉じてから結果と棋譜を表示する", async () => {
+  const { default: View } =
+    await import("../src/lib/components/practice/FourShogiPracticeView.svelte");
+  const media = window.matchMedia("(min-width: 768px)");
+  Object.defineProperty(media, "matches", { value: true });
+  spyOn(window, "matchMedia").mockReturnValue(media);
+  localStorage.removeItem(seen);
+  saveFourShogi([]);
+  sessionStorage.setItem(fourKey, JSON.stringify({ ...savedFour(), resigned: true }));
+  component = mount(View, { target, props: { resume: true, options: null } });
+  await waitFor(() => !!target.querySelector('[aria-label="遊び方"]'));
+  expect(target.querySelector("dialog")).toBeNull();
+  expect(target.querySelector('[aria-label="棋譜"]')).toBeNull();
+  click("スキップ");
+  await waitFor(() => !!target.querySelector('[aria-label="棋譜"]'));
+  expect(target.querySelector("dialog")?.textContent).toContain("4位");
+});
+
+let eventTime = 0;
+function captureEvents() {
+  eventTime = Math.max(eventTime, performance.now()) + 61000;
+  spyOn(performance, "now").mockReturnValue(eventTime);
+  const events: Promise<{ name: string; [key: string]: unknown }>[] = [];
+  spyOn(navigator, "sendBeacon").mockImplementation((_, body) => {
+    events.push((body as Blob).text().then(JSON.parse));
+    return true;
+  });
+  return async (prefix: string) =>
+    (await Promise.all(events)).filter((e) => e.name.startsWith(prefix));
+}
+test("初回の遊び方で全段階を進め、練習に戻りボタンから再開できる", async () => {
+  localStorage.removeItem(seen);
+  const events = captureEvents();
+  const { default: View } =
+    await import("../src/lib/components/practice/FourShogiPracticeView.svelte");
+  component = mount(View, { target, props: { resume: false, options: null } });
+  const panel = () => target.querySelector('[aria-label="遊び方"]')?.textContent ?? "";
+  await waitFor(() => panel().includes("初期配置"));
+  expect(localStorage.getItem(seen)).toBe("1");
+  expect(target.querySelector('[aria-label="対局状況"]')).toBeNull();
+  square("G9");
+  square("H8");
+  expect(panel()).toContain("ヒント:");
+  square("E7");
+  square("E6");
+  await waitFor(() => panel().includes("次へ"), 250);
+  click("次へ");
+  expect(panel()).toContain("王手で手番が移る");
+  square("H6");
+  square("H5");
+  await waitFor(() => panel().includes("次へ"));
+  click("次へ");
+  expect(panel()).toContain("撃破");
+  square("H6");
+  square("I6");
+  await waitFor(() => panel().includes("脱落した東の歩"));
+  square("E6");
+  square("E5");
+  click("練習対局に戻る");
+  expect(savedFour().moves).toHaveLength(0);
+  expect(localStorage.getItem(seen)).toBe("1");
+  click("遊び方");
+  await waitFor(() => panel().includes("初期配置"));
+  click("スキップ");
+  expect(await events("tutorial_")).toEqual([
+    { name: "tutorial_started", game: "four-shogi", source: "auto" },
+    { name: "tutorial_completed", game: "four-shogi", source: "auto" },
+    { name: "tutorial_started", game: "four-shogi", source: "button" },
+  ]);
+});
+test("遊び方を読み込めなければ記録せず、練習から再試行できる", async () => {
+  localStorage.removeItem(seen);
+  const { default: View } =
+    await import("../src/lib/components/practice/FourShogiPracticeView.svelte");
+  let failed = false;
+  component = mount(View, {
+    target,
+    props: {
+      resume: false,
+      options: null,
+      loadTutorial: async () => {
+        if (!failed) {
+          failed = true;
+          throw new Error();
+        }
+        return import("../src/lib/components/practice/FourShogiTutorialView.svelte");
+      },
+    },
+  });
+  await waitFor(() => !!target.querySelector('[role="alert"]'));
+  expect(localStorage.getItem(seen)).toBeNull();
+  expect(target.textContent).toContain("遊び方を読み込めませんでした。");
+  click("遊び方");
+  await waitFor(() => !!target.querySelector('[aria-label="遊び方"]'));
+  click("スキップ");
+  expect(button("投了").disabled).toBe(false);
+});
+
+for (const game of [
+  "four-shogi",
+  "four-reversi",
+  "four-gomoku",
+  "shogi",
+  "reversi",
+  "gomoku",
+] as const) {
+  test(game + " の結果では4人対局だけ大会を案内し、表示と選択を計測する", async () => {
+    const events = captureEvents();
+    const previous = session.current;
+    const original = globalThis.fetch;
+    const requests: string[] = [];
+    const tournament = detail("active").tournament;
+    session.current = { status: "signed-out" };
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requests.push(String(input));
+      return Response.json({
+        current: [
+          {
+            ...tournament,
+            ruleVersion: 2,
+            settings: {
+              game,
+              mode: "singles",
+              timeControl: { mainTimeMs: 0, byoyomiMs: 30000 },
+              ...(game === "four-shogi" && { threePlayerAttackProhibited: true }),
+            },
+          },
+        ],
+        upcoming: [],
+        serverTimeMs: tournament.startsAtMs,
+      });
+    }) as typeof fetch;
+    try {
+      await show(game, "enter");
+      click("投了");
+      click("投了する");
+      await waitFor(() => !!target.querySelector('[aria-label="対局結果の詳細"]'));
+      const card = () => target.querySelector('dialog article[aria-label="開催中の大会"]');
+      if (!game.startsWith("four-")) {
+        await Bun.sleep(10);
+        expect(card()).toBeNull();
+        expect(requests).toHaveLength(0);
+        expect(await events("tournament_")).toEqual([]);
+        return;
+      }
+      await waitFor(() => !!card());
+      expect(requests).toEqual(["/api/tournaments/lobby?view=sections&game=" + game]);
+      expect(card()?.previousElementSibling?.textContent).toContain("もう一局");
+      expect(card()?.nextElementSibling?.textContent).toContain("友達とルームを作る");
+      click("ゲストでエントリー", card()!);
+      expect(goto).toHaveBeenCalledWith("/tournaments/7", {
+        state: { tournamentEntrySource: "practice_result", tournamentEntryRequested: true },
+      });
+      const common = { game, placement: "practice_result", status: "active", tournamentId: 7 };
+      expect(await events("tournament_")).toEqual([
+        { ...common, name: "tournament_cta_viewed", entryStatus: "not_entered" },
+        { ...common, name: "tournament_cta_clicked", action: "entry" },
+      ]);
+    } finally {
+      globalThis.fetch = original;
+      session.current = previous;
+    }
+  });
+}

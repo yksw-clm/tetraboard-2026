@@ -18,6 +18,7 @@ export function createPracticeStorage<Match extends { mode: RoomMode }>(
       signal?: AbortSignal,
     ) => Match | null | Promise<Match | null>;
   },
+  legacyKey?: string,
 ) {
   const key = practiceStorageKey(game);
   return {
@@ -43,10 +44,20 @@ export function createPracticeStorage<Match extends { mode: RoomMode }>(
       try {
         const source = storage ?? sessionStorage;
         const raw = source.getItem(key);
-        if (raw === null) return { match: null, failed: false };
+        if (raw === null) {
+          return {
+            match: null,
+            failed: legacyKey !== undefined && source.getItem(legacyKey) !== null,
+          };
+        }
         const snapshot: unknown = JSON.parse(raw);
-        if (!isRecord(snapshot) || snapshot.version !== version)
+        if (!isRecord(snapshot)) return { match: null, failed: true };
+        if (snapshot.version === 2 && game === "four-shogi" && !("mode" in snapshot)) {
+          // 版 2 で保存できた対局は四人将棋のシングルスだけです。
+          snapshot.mode = "singles";
+        } else if (snapshot.version !== version) {
           return { match: null, failed: true };
+        }
         const match = await codec.restore(snapshot, signal);
         return { match, failed: match === null };
       } catch {
@@ -56,6 +67,7 @@ export function createPracticeStorage<Match extends { mode: RoomMode }>(
 
     clearPracticeMatch(): void {
       try {
+        if (legacyKey !== undefined) sessionStorage.removeItem(legacyKey);
         sessionStorage.removeItem(key);
       } catch {
         // 保存領域を使えない場合も退室できます。
