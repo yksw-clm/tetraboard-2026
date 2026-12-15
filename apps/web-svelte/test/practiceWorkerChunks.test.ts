@@ -52,6 +52,7 @@ test("リバーシの Worker に五目並べの実装が混ざるとエラーに
 });
 
 for (const [worker, game] of [
+  ["shogi", "shogi"],
   ["fourGomoku", "four-gomoku"],
   ["fourReversi", "four-reversi"],
 ] as const) {

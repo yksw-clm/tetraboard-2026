@@ -5,7 +5,7 @@
   import { shogiSidePlacement } from "@tetraboard/shogi-ui/presentation";
   import type { Side } from "@tetraboard/four-shogi";
   import { rotatedShogiViewer, type QuarterTurn } from "#lib/board/rotation.ts";
-  import ShogiAppearanceProvider from "#lib/board/shogi/ShogiAppearanceProvider.svelte";
+  import ShogiRoomAppearance from "./ShogiRoomAppearance.svelte";
   import ShogiBoard from "#lib/board/shogi/FourShogiBoardLayout.svelte";
   import ReversiBoard from "#lib/board/reversi/FourReversiBoard.svelte";
   import GomokuBoard from "#lib/board/gomoku/GomokuBoard.svelte";
@@ -70,12 +70,7 @@
 {#snippet north()}{@render card("north")}{/snippet}
 {#snippet east()}{@render card("east")}{/snippet}
 {#if pos.game === "four-shogi" || pos.game === "shogi"}
-  <ShogiAppearanceProvider
-    standard={pos.game === "shogi"}
-    selected={appearance?.shogi ?? "classic"}
-    spritePlaceholder={loading}
-    boardPlaceholder={appearance?.pending ? loading : undefined}
-  >
+  <ShogiRoomAppearance standard={pos.game === "shogi"}>
     <ShogiBoard
       standard={pos.game === "shogi"}
       game={pos.frame.game}
@@ -88,7 +83,7 @@
       canPlay={false}
       onAction={() => {}}
     />
-  </ShogiAppearanceProvider>
+  </ShogiRoomAppearance>
 {:else}
   {@const Layout = seats.length === 2 ? ReversiBoardLayout : RoomBoardLayout}
   <Layout>

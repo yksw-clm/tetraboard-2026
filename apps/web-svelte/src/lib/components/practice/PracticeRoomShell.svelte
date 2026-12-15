@@ -8,6 +8,7 @@
     type GomokuRoom,
     type ReversiRoom,
     type RoomMode,
+    type ShogiRoom,
   } from "@tetraboard/protocol";
   import { gameCatalog } from "@tetraboard/protocol/games";
   import { appThemeClasses, gameThemes } from "#lib/appTheme.ts";
@@ -45,17 +46,22 @@
     match,
     board: renderBoard,
     frames,
+    turnActions,
+    shogiResult,
+    replayStatus,
+    inCheck,
   }: {
-    room: GomokuRoom | ReversiRoom | FourGomokuRoom | FourReversiRoom;
+    turnActions?: Snippet;
+    shogiResult?: Snippet<[NonNullable<ShogiRoom["lastRound"]>]>;
+    inCheck?: boolean;
+    replayStatus?: { loading: boolean; error: string | null; retry(): void };
+    room: ShogiRoom | GomokuRoom | ReversiRoom | FourGomokuRoom | FourReversiRoom;
     registered: boolean;
     session: Session;
     match: { level: Level; mode: RoomMode };
     board: Snippet<[number]>;
     frames: readonly { label: string }[];
   } = $props();
-  function result(round: NonNullable<typeof room.lastRound>) {
-    return isFourPlayer(round) ? fourStoneResult(round) : stoneResult(round, false);
-  }
   function isFourPlayer(
     round: NonNullable<typeof room.lastRound>,
   ): round is NonNullable<FourGomokuRoom["lastRound"] | FourReversiRoom["lastRound"]> {
@@ -66,11 +72,14 @@
   const lobbyPath = $derived(gameCatalog[game].lobbyPath);
   const playing = $derived(room.status === "playing");
   const turn = $derived(
-    playing && !session.finishing ? room.players.find((p) => p.color === room.game?.turn) : undefined,
+    playing && !session.finishing
+      ? room.players.find((p) => ("side" in p ? p.side : p.color) === room.game?.turn)
+      : undefined,
   );
   const turnName = $derived(
     turn?.kind === "cpu" ? (cpuDisplayName(turn) ?? "CPU Lv" + turn.level) : turn?.name,
   );
+  const hasReplay = $derived(frames.length > 0 || replayStatus?.loading || !!replayStatus?.error);
   let index = $derived(frames.length - 1);
   let dismissed = $state(false);
   let nextMode = $state(untrack(() => match.mode));
@@ -128,7 +137,19 @@
   </div>
 {/snippet}
 {#snippet mobileReplay()}
-  <ReplayCard {frames} bind:index />
+  {@render replayCard(false)}
+{/snippet}
+{#snippet replayCard(footer: boolean)}
+  {#if replayStatus?.error}
+    <div class="flex items-center gap-2 text-xs" role="alert">
+      {replayStatus.error}
+      <Button size="compact" onclick={replayStatus.retry}>再試行</Button>
+    </div>
+  {:else if replayStatus?.loading}
+    <p class="text-xs text-muted" role="status">棋譜を読み込んでいます…</p>
+  {:else if frames.length}
+    <ReplayCard {frames} bind:index {footer} />
+  {/if}
 {/snippet}
 <main
   class={[
@@ -151,9 +172,9 @@
     {#snippet board()}{@render renderBoard(index)}{/snippet}
     {#snippet status(desktop)}
       <RoomStatusView
-        turn={turnName !== undefined ? { name: turnName, self: session.canPlay } : undefined}
+        turn={turnName !== undefined ? { name: turnName, self: session.canPlay, inCheck } : undefined}
         message={playing ? undefined : "終局"}
-        replay={!desktop && frames.length ? mobileReplay : undefined}
+        replay={!desktop && hasReplay ? mobileReplay : undefined}
       >
         {#if room.lastRound}
           <Button size="compact" appearance="secondary" onclick={() => (dismissed = false)}>
@@ -161,6 +182,7 @@
           </Button>
         {/if}
         {#if playing && !session.finishing}
+          {@render turnActions?.()}
           <Button
             size="compact"
             appearance="danger"
@@ -183,7 +205,7 @@
         {/if}
       </RoomStatusView>
     {/snippet}
-    {#snippet replay()}{#if frames.length}<ReplayCard {frames} bind:index footer />{/if}{/snippet}
+    {#snippet replay()}{@render replayCard(true)}{/snippet}
     {#snippet overlay()}<PracticeBoardNotice
         finishing={session.finishing}
         failure={session.cpuFailure}
@@ -241,7 +263,16 @@
     </Modal>
   {:else if room.lastRound && !dismissed}
     <Modal open compact {theme} title="対局結果" onclose={() => (dismissed = true)}>
-      <GameResult {game} {...result(room.lastRound)} />
+      {#if "eventCount" in room.lastRound}
+        {@render shogiResult?.(room.lastRound)}
+      {:else}
+        <GameResult
+          {game}
+          {...isFourPlayer(room.lastRound)
+            ? fourStoneResult(room.lastRound)
+            : stoneResult(room.lastRound, false)}
+        />
+      {/if}
       <p class="my-2 text-xs text-muted">
         この対局は記録されていません。ログインしてオンラインで対局すると、戦績とレートが残ります。
         {#if !registered}<Button href="/login" size="compact" appearance="quiet">

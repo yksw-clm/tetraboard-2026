@@ -15,17 +15,8 @@ import { matchShareRows, shareTeamNames } from "@tetraboard/protocol/match-shari
 import type { Side } from "@tetraboard/four-shogi";
 import type { Color } from "@tetraboard/four-reversi";
 import { impassePoints } from "@tetraboard/shogi";
-import { shogiEliminationLabels } from "./presentation.ts";
+import { shogiReasons } from "./shogiResult.ts";
 
-const shogiReasons = {
-  ...shogiEliminationLabels,
-  perpetual_check: "連続王手の千日手",
-  impasse: "持将棋",
-  invalid_declaration: "入玉宣言の条件不成立",
-  repetition: "千日手",
-  declaration: "入玉宣言",
-  move_limit: "500手の上限",
-};
 const endReasons = {
   last_player: "最後の1人になったため",
   no_survivors: "全員が脱落したため",
