@@ -1,4 +1,4 @@
-import { fourShogiRulesMetadata } from "../src/seo/fourShogiRulesMetadata";
+import { fourShogiRulesMetadata } from "@tetraboard/protocol/four-shogi-rules-metadata";
 import { expect, test } from "bun:test";
 import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

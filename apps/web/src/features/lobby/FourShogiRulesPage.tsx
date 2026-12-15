@@ -1,6 +1,6 @@
 import { gameCatalog } from "@tetraboard/protocol/games";
 import { tournamentListPath } from "@tetraboard/protocol/tournament-pages";
-import { fourShogiRulesMetadata } from "../../seo/fourShogiRulesMetadata";
+import { fourShogiRulesMetadata } from "@tetraboard/protocol/four-shogi-rules-metadata";
 import type { ReactNode } from "react";
 import { AppHeader } from "../../shared/ui/AppHeader";
 import { Link } from "react-router";

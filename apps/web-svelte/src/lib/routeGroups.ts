@@ -29,6 +29,8 @@ const legalRoutes = Object.fromEntries(
  */
 export const routeGroups = {
   ...legalRoutes,
+  "/games/four-shogi/rules": "public",
+  "/how-to-play": "public",
   "/_web/healthz": "always",
   "/_web/dev/components": "development",
   "/_web/dev/not-found": "development",

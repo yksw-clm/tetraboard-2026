@@ -27,6 +27,8 @@ test("殻の既定ではフッターを隠し、開発用の見本では表示�
     homeLabel: "TetraBoard 総合ロビー",
     theme: "default",
     background: "none",
+    initialNavigation: false,
+    ownMain: false,
     footer: false,
   });
   const { load } = await server.ssrLoadModule("/src/routes/_web/dev/shell/+page.ts");
@@ -46,6 +48,8 @@ for (const { kind, path } of publicLegalPages) {
       homeLabel: "TetraBoard ロビー",
       theme: gameThemes[defaultGameId],
       background: "lobby",
+      initialNavigation: false,
+      ownMain: false,
       footer: false,
     });
     expect(headers.get("Cache-Control")).toBe("no-store");

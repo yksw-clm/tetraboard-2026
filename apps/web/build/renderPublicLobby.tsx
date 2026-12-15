@@ -1,6 +1,6 @@
 import type { RulesDiagramAssetResolver } from "../src/features/lobby/FourShogiRuleDiagrams";
-import { fourShogiRulesMetadata } from "../src/seo/fourShogiRulesMetadata";
-import { howToPlayMetadata, howToPlayPath } from "../src/seo/howToPlayMetadata";
+import { fourShogiRulesMetadata } from "@tetraboard/protocol/four-shogi-rules-metadata";
+import { howToPlayMetadata, howToPlayPath } from "@tetraboard/protocol/how-to-play-metadata";
 import { HowToPlayPage } from "../src/features/help/HowToPlayPage";
 import type { helpScreenshots } from "../src/features/help/helpScreenshots";
 import { appThemeClasses, gameThemes } from "../src/shared/ui/appTheme";
