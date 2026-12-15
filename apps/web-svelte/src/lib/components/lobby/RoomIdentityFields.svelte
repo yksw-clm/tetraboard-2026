@@ -14,7 +14,7 @@
     name = $bindable(),
     avatar = $bindable(),
     busy,
-  }: { name: string; avatar: AvatarPresetId; busy: boolean } = $props();
+  }: { name: string; avatar?: AvatarPresetId; busy: boolean } = $props();
   let announcement = $state("");
   let retrying = $state(false);
   const profile = $derived(
@@ -68,29 +68,30 @@
 {:else}
   <div class="flex flex-col gap-3">
     <div class="flex min-w-0 items-center gap-3">
-      <div class="relative shrink-0 pr-2 pb-2">
-        <Avatar src={avatarPresetUrl(avatar)} label={preset.name} size={56} />
-        <div class="absolute -right-1 -bottom-1">
-          <Tooltip label="アイコンをランダムに変更">
-            {#snippet children(id)}
-              <Button
-                appearance="quiet"
-                describedBy={id}
-                label="アイコンをランダムに変更"
-                disabled={busy}
-                class="size-11 min-h-11 rounded-full! p-0!"
-                onclick={shuffle}
-              >
-                <span
-                  class="grid size-7 place-items-center rounded-full border border-solid border-line bg-white shadow-panel"
+      {#if avatar}<div class="relative shrink-0 pr-2 pb-2">
+          <Avatar src={avatarPresetUrl(avatar)} label={preset.name} size={56} />
+          <div class="absolute -right-1 -bottom-1">
+            <Tooltip label="アイコンをランダムに変更">
+              {#snippet children(id)}
+                <Button
+                  appearance="quiet"
+                  describedBy={id}
+                  label="アイコンをランダムに変更"
+                  disabled={busy}
+                  class="size-11 min-h-11 rounded-full! p-0!"
+                  onclick={shuffle}
                 >
-                  <Icon name="shuffle" class="size-4" />
-                </span>
-              </Button>
-            {/snippet}
-          </Tooltip>
+                  <span
+                    class="grid size-7 place-items-center rounded-full border border-solid border-line bg-white shadow-panel"
+                  >
+                    <Icon name="shuffle" class="size-4" />
+                  </span>
+                </Button>
+              {/snippet}
+            </Tooltip>
+          </div>
         </div>
-      </div>
+      {/if}
       <div
         class="flex-1 min-w-0"
         {@attach (node) => {
@@ -110,7 +111,7 @@
         />
       </div>
     </div>
-    <p class="text-xs text-muted">アイコンは後からマイページで変更できます。</p>
+    {#if avatar}<p class="text-xs text-muted">アイコンは後からマイページで変更できます。</p>{/if}
     <span role="status" aria-live="polite" class="sr-only">{announcement}</span>
     <p class="text-xs text-muted">
       ゲストの名前と記録はこのブラウザで使えます。Cookieを削除すると復旧できません。Google{$loginProviders.includes(

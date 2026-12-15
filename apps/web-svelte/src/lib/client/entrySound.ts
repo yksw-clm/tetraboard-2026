@@ -25,8 +25,14 @@ export function activateEntrySound() {
     // 音声を使えなくても入室できます。
   }
 }
-export function playEntrySound() {
-  if (!context || !buffer || document.hidden || !browserSettings.getSnapshot().soundEnabled) return;
+export function playEntrySound(allowHidden = false) {
+  if (
+    !context ||
+    !buffer ||
+    (!allowHidden && document.hidden) ||
+    !browserSettings.getSnapshot().soundEnabled
+  )
+    return;
   try {
     const source = context.createBufferSource();
     source.buffer = buffer;

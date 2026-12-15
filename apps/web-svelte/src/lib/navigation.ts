@@ -6,10 +6,8 @@ import type { SessionState } from "./client/session.ts";
 
 export const home = "/";
 export const login = "/login";
-export const footerLinks = [
-  { href: "/feedback", label: "不具合・ご意見" },
-  { href: "/updates", label: "お知らせ" },
-];
+export const updatesLink = { href: "/updates", label: "お知らせ" };
+export const footerLinks = [{ href: "/feedback", label: "不具合・ご意見" }, updatesLink];
 export const legalLinks = publicLegalPages;
 export const tournamentPath = (id: number) => `/tournaments/${id}`;
 export function isGameViewPath(path: string) {

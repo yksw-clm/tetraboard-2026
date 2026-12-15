@@ -2,12 +2,20 @@ export async function lobbyRequest<T>(
   path: string,
   schema: { parse: (value: unknown) => T },
   signal?: AbortSignal,
+  body?: unknown,
 ): Promise<T> {
   const response = await fetch(`/api${path}`, {
     cache: "no-store",
     signal: signal
       ? AbortSignal.any([signal, AbortSignal.timeout(10000)])
       : AbortSignal.timeout(10000),
+    ...(body === undefined
+      ? {}
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
   });
   const result: unknown = await response.json();
   if (!response.ok)
