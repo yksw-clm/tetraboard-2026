@@ -8,7 +8,7 @@
   import Spinner from "../ui/Spinner.svelte";
   import type { Snippet } from "svelte";
 
-  import type { GameId } from "@tetraboard/protocol/games";
+  import { gameCatalog, type GameId } from "@tetraboard/protocol/games";
   let {
     game,
     emptyHint,
@@ -30,6 +30,12 @@
       [cards: Snippet<[limit?: number]>, overlay: Snippet, count: number, empty: boolean]
     >;
   } = $props();
+  const modes = [
+    ["all", "すべて"],
+    ["singles", "シングルス"],
+    ["doubles", "ダブルス"],
+  ] as const;
+  let mode = $state<(typeof modes)[number][0]>("all");
   let joinable = $state(false);
   let data = $state.raw<RoomData[]>();
   let error = $state<string>();
@@ -38,7 +44,11 @@
   let LobbyRoomList = $state<typeof import("./LobbyRoomList.svelte").default>();
   let request: AbortController | undefined;
   const rooms = $derived(
-    (data ?? []).filter((room) => !joinable || (room.status === "waiting" && room.openSeats > 0)),
+    (data ?? []).filter(
+      (room) =>
+        (mode === "all" || room.mode === mode) &&
+        (!joinable || (room.status === "waiting" && room.openSeats > 0)),
+    ),
   );
   async function refresh(manual = false) {
     if (document.visibilityState !== "visible") return;
@@ -113,9 +123,11 @@
       <h3 class="text-[15px]">
         {joinable
           ? "参加できる公開ルームはありません"
-          : capacity === "all"
-            ? "公開ルームはまだありません"
-            : (capacity === 4 ? "四人" : "二人") + "用の公開ルームはありません"}
+          : capacity !== "all"
+            ? (capacity === 4 ? "四人" : "二人") + "用の公開ルームはありません"
+            : mode !== "all"
+              ? (mode === "singles" ? "シングルス" : "ダブルス") + "の公開ルームはありません"
+              : "公開ルームはまだありません"}
       </h3>
       <p class="text-xs text-muted">
         {emptyHint}
@@ -173,7 +185,30 @@
         "[@media(max-width:767px)]:mb-1 [@media(max-width:767px)]:gap-x-2 [@media(max-width:767px)]:gap-y-0",
     ]}
   >
-    {@render filters?.()}
+    {#if game && gameCatalog[game].hasModes}
+      <div
+        role="group"
+        aria-label="公開ルームの対局モード"
+        class="inline-flex rounded-full bg-primary/5 p-1"
+      >
+        {#each modes as [value, label]}
+          <Button
+            size="compact"
+            appearance={mode === value ? "primary" : "quiet"}
+            pressed={mode === value}
+            class="min-h-9! rounded-full! px-4! text-xs"
+            onclick={() => {
+              onFilter();
+              mode = value;
+            }}
+          >
+            {label}
+          </Button>
+        {/each}
+      </div>
+    {:else}
+      {@render filters?.()}
+    {/if}
     <label
       class="ml-auto inline-flex min-h-11 cursor-pointer items-center gap-2 text-xs text-muted"
     >

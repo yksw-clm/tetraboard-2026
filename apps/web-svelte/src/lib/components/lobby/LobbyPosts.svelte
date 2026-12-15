@@ -286,7 +286,7 @@
         {/each}
       </ul>
     {:else if posts}<Card>
-        <div class="text-sm text-muted">
+        <div class="flex flex-col gap-1 text-sm text-muted">
           <p>まだ投稿はありません。</p>
           {#if accepting}<p>対局の感想や気になる局面を、最初に投稿してみませんか。</p>{/if}
         </div>

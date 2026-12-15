@@ -24,6 +24,16 @@ export type ObservedMatchmaking = ReturnType<typeof matchmakingStateSchema.parse
   legacy?: true;
 };
 
+export async function readRatedAvailability(game: RatedMatchmakingGame, signal: AbortSignal) {
+  return (
+    matchmakingStateSchema.parse(
+      await accountRequest(api(game), {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+      }),
+    ).enabled === true
+  );
+}
+
 export async function readMatchmaking(
   game: MatchmakingGame,
   controllerId: string,

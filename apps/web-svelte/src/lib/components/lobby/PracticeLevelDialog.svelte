@@ -1,17 +1,21 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { practicePath, type GameId } from "@tetraboard/protocol/games";
+  import { gameCatalog, practicePath, type GameId } from "@tetraboard/protocol/games";
   import { gameThemes } from "#lib/appTheme.ts";
   import Modal from "../ui/Modal.svelte";
   import RadioGroup from "../ui/RadioGroup.svelte";
   import Button from "../ui/Button.svelte";
   let { game, onclose }: { game: GameId; onclose: () => void } = $props();
+  const hasModes = $derived(gameCatalog[game].hasModes);
+  let mode = $state("singles");
   let level = $state("1");
   let form: HTMLFormElement;
   const key = $derived("tetraboard:practice-options:" + game);
   onMount(() => {
     try {
-      if (JSON.parse(sessionStorage.getItem(key) ?? "null")?.level === 2) level = "2";
+      const saved = JSON.parse(sessionStorage.getItem(key) ?? "null");
+      if (hasModes && saved?.mode === "doubles") mode = "doubles";
+      if (saved?.level === 2) level = "2";
     } catch {
       /* 保存先が使えないときは初期値。 */
     }
@@ -20,7 +24,7 @@
   function start(event: SubmitEvent) {
     event.preventDefault();
     try {
-      sessionStorage.setItem(key, JSON.stringify({ level: Number(level), mode: "singles" }));
+      sessionStorage.setItem(key, JSON.stringify({ level: Number(level), mode }));
     } catch {
       /* 保存できなくても対局を始めます。 */
     }
@@ -34,8 +38,27 @@
     <p>この対局は記録されません。</p>
   </div>
   <form bind:this={form} class="mt-[22px] flex flex-col gap-[22px]" onsubmit={start}>
-    <div class="flex flex-col gap-[10px] text-[13px] font-[650]">
-      CPUレベル
+    {#if hasModes}
+      <div class="flex flex-col gap-[10px] min-w-0">
+        <span class="label text-[13px] font-[650]!">モード</span>
+        <RadioGroup
+          label="モード"
+          name="mode"
+          cards
+          bind:value={mode}
+          items={[
+            { value: "singles", label: "シングルス", description: "CPU3人と順位を競います。" },
+            {
+              value: "doubles",
+              label: "ダブルス",
+              description: "味方のCPU1人と組み、CPU2人のチームと対戦します。",
+            },
+          ]}
+        />
+      </div>
+    {/if}
+    <div class="flex flex-col gap-[10px] min-w-0">
+      <span class="label text-[13px] font-[650]!">CPUレベル</span>
       <RadioGroup
         label="CPUレベル"
         name="cpu-level"

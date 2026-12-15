@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
+  import { readRatedAvailability } from "#lib/client/matchmaking/matchmakingApi.ts";
   import SiteFooter from "../SiteFooter.svelte";
   import { footerLinks } from "#lib/navigation.ts";
   import { tournamentClock } from "#lib/client/tournamentClock.ts";
@@ -29,7 +30,18 @@
   import LobbyPosts from "./LobbyPosts.svelte";
 
   let { game, children }: { game: LobbyGame; children?: Snippet } = $props();
+  const descriptions = {
+    "four-gomoku": "4色でつなぐ五連。ひとりでも、チームでも。",
+    gomoku: "五つの石をつなぐ、黒と白の真剣勝負。",
+    reversi: "黒と白で楽しむリバーシ。",
+    shogi: "先手と後手で楽しむ将棋。",
+    "four-reversi": "4色で楽しむリバーシ。",
+    "four-shogi": "4方向から楽しむ将棋。",
+  } satisfies Record<LobbyGame, string>;
+
   provideProfiles();
+  let available = $state(false);
+  const rated = $derived(game === "shogi" || game === "four-reversi" || available);
   const path = $derived(gameCatalog[game].lobbyPath);
   const media = window.matchMedia("(max-width: 767px)");
   let mobile = $state(media.matches);
@@ -120,11 +132,19 @@
     media.addEventListener("change", sync);
     const controller = new AbortController();
     const signal = controller.signal;
-    void fetch("/api/daily-puzzles/today", { signal })
-      .then(async (r) => {
-        if (r.ok) today = dailyPuzzleResponseSchema.safeParse(await r.json()).success;
-      })
-      .catch(() => {});
+    if (game === "reversi" || game === "four-shogi") {
+      void readRatedAvailability(game, signal)
+        .then((enabled) => {
+          if (!signal.aborted) available = enabled;
+        })
+        .catch(() => {});
+    }
+    if (game !== "four-reversi" && game !== "four-gomoku")
+      void fetch("/api/daily-puzzles/today", { signal })
+        .then(async (r) => {
+          if (r.ok) today = dailyPuzzleResponseSchema.safeParse(await r.json()).success;
+        })
+        .catch(() => {});
     void fetch("/api/announcements/lobby?game=" + game, { cache: "no-store", signal })
       .then(async (r) => {
         if (r.ok) entry = lobbyAnnouncementSchema.parse(await r.json()).announcement;
@@ -153,7 +173,7 @@
       <p
         class="mt-[6px]! text-sm text-muted [@media(max-width:767px)]:col-span-2 [@media(max-width:767px)]:row-start-2 [@media(max-width:767px)]:mt-0! [@media(max-width:767px)]:text-xs"
       >
-        ひとりでも、友達とでも。先手と後手で楽しむ将棋。
+        ひとりでも、友達とでも。{descriptions[game]}
       </p>
       <div class="flex flex-wrap items-center [@media(max-width:767px)]:justify-self-start">
         <Button
@@ -235,7 +255,10 @@
       {#if play}
         <section
           aria-label="対局を始める"
-          class="grid w-full max-w-[576px] grid-cols-2 gap-3 [@media(min-width:768px)]:w-[min(48%,28rem)] [@media(min-width:768px)]:shrink-0"
+          class={[
+            "grid w-full max-w-[576px] grid-cols-2 gap-3 [@media(min-width:768px)]:w-[min(48%,28rem)] [@media(min-width:768px)]:shrink-0",
+            !rated && "[@media(max-width:400px)]:grid-cols-1",
+          ]}
         >
           <Button
             class="w-full min-w-0 min-h-12! gap-2! px-3! whitespace-normal!"
@@ -251,10 +274,7 @@
           >
             <Icon name="plus" />公開ルームを作る
           </Button>
-          {#if isRatedMatchmakingGame(game)}<Button
-              class="col-span-full w-full min-h-12!"
-              onclick={matchmaking}
-            >
+          {#if rated}<Button class="col-span-full w-full min-h-12!" onclick={matchmaking}>
               <Icon name="shuffle" />レート戦
             </Button>{/if}
         </section>
