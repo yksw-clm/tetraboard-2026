@@ -240,7 +240,8 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 | `/rooms/:id` | SSR（meta）＋ CSR | 共有の meta だけ SSR。待機、対局、観戦は WebSocket で変わり続ける |
 | `/games/:gameId/practice` | CSR | ゲームページから進む。ブラウザの中だけで進む。検索の対象外 |
 | `/account/matches/:matchId` | CSR | 本人だけ。盤面と再生が中心 |
-| `/login`、`/account`、`/account/setup`、`/account/settings`、`/account/deletion` | CSR | 本人だけ。Cookie を付けた SSR は要らない |
+| `/login` | SSR（殻と確認中の表示）＋ CSR | 初回 HTML に訪問マーカーと索引除外を入れ、本人確認は起動後に行う |
+| `/account`、`/account/setup`、`/account/settings`、`/account/deletion` | CSR | 本人だけ。Cookie を付けた SSR は要らない |
 | `/feedback` | CSR | 送信のフォームだけ |
 | `/supporter`、`/account/supporter` | 移さない | 凍結中で 404（[ADR 0025](../adr/0025-premium-freeze.md)） |
 | `/robots.txt`、`/sitemap.xml`、`/sitemap-posts.xml` | `+server.ts` | 上の「OGP、sitemap、robots」と「title、description、sitemap」 |
@@ -488,11 +489,11 @@ TB-389 時点の Brotli 品質 11 で、部品の見本は 56.84 KiB、殻だけ
 - 総合ロビーの「参加」で `src/lib/components/lobby/RoomEntryDialog.svelte` と `src/lib/client/roomEntry.ts` を遅延読み込みします。
 - ゲームロビーの作成と番号での参加には T10 で同じダイアログをつなぎます。
 - 入室の前に本人を読み直し、ダイアログを開いたときと本人やセッション（ゲストは入室の参照、登録者は `viewerRef`）が違えば操作を破棄します（[room.md](../specs/room.md#本人と席)）。ログインしていない人がゲストを作った場合だけ、本人の切り替えを通します。
-- 設定の済んでいないプロフィールでの送信は、React と同じく何も出さずに戻ります。全体の初回設定への誘導は、ログインとアカウントのページを移すタスク（T15）で殻に入れます。
+- 設定の済んでいないプロフィールでの送信は、React と同じく何も出さずに戻ります。殻で初回設定へ移す条件は [26 節](#26-ログインと初回設定への誘導tb-363) にあります。
 - 本人の一致は、ログイン中ならプロフィール ID と上の参照が前後ともそろうときだけとみなします。名前やアバターだけの更新では操作を続けます。
 - 入室の途中にフォーカスなどで本人の確認が始まったら、最新の確認の結果を待ちます。照会より後の確認が済んでいれば、照会の応答で画面の本人を書き換えません。
 - 作成と参加の要求に `?snapshot=1` を付けません。ルームの画面への状態の引き渡しは、ルームの画面を移すタスクで決めます。
-- ゲストの連携先の案内で X を出すかどうかは、React ではサーバーの Worker が HTML に入れる `tetraboard-login-providers` の meta で決まります。画面の Worker の HTML にはまだ入らないので、X は出ません。渡し方は T15 で決めます。
+- ゲストの連携先の案内で X を出すかどうかは、[26 節のログイン方法の API](#26-ログインと初回設定への誘導tb-363) で決めます。
 
 ## 19. ゲームロビー（TB-358）
 
@@ -547,3 +548,16 @@ TB-389 時点の Brotli 品質 11 で、部品の見本は 56.84 KiB、殻だけ
 - 起動後にセッションを確認し、本人ならゲームとモードを履歴に入れて React の `/account` を開きます。他のプレイヤーにユーザー名があれば、クエリとハッシュを保って `/users/@ユーザー名` に置き換えます。旧 URL から移ったときはプロフィール ID も照合します。ヘッダー画像とサポーターバッジはブラウザーで更新します。
 - お知らせ一覧は `cursor` で次のページに進みます。本文を開くとヘッダーのベルと同じ通知センターで既読を保存します。
 - 初回の JS は Brotli 品質 11 でプレイヤーの両ルートが 73.20 KiB、お知らせの一覧と本文が 63.16 KiB です。
+
+## 26. ログインと初回設定への誘導（TB-363）
+
+- `/login` は `account` のページです。殻と確認中の表示を SSR し、訪問の記録が始まる前に初回 HTML に訪問マーカーと `noindex,follow` を入れます。HTTP ヘッダーも `X-Robots-Tag: noindex, follow` にします。サーバーでは本人情報を取得せず、ブラウザーで本人確認とログインフォームの表示を行います。
+- 設定済みの登録者は `/account` へ、管理画面向け（`destination=admin`）なら `/admin` へ、履歴を置き換えてページを読み直します。認証エラー時と管理画面の Google 再認証時はログイン画面に残ります。OAuth の戻り先は従来どおりサーバーで決めます。
+- 殻はログイン中で `profileCompleted` が偽なら、子ページに代わって `/account/setup` へ移します。`guestMerge` がクエリにあれば `?guestMerge=1` を付けます。初回設定への移動は殻だけが行い、React のページを読み直します。
+- 除外条件は React の `AccountSession` と同じです。総合ロビー、初回設定、アカウント設定、退会、サポーターと決済からのマイページ復帰、練習、公開の規約類、遊び方、フィードバック、四人将棋のルール、大会詳細、掲示板、お知らせ、公開棋譜、公開プレイヤーページ、管理画面向けログインを除きます。末尾のスラッシュやクエリ、履歴の判定は `profileSetupPath` で行い、移行の有無に依存しません。
+- 公開の `GET /api/login-providers` は `getLoginProvidersContract` に従い、`{"providers":["google","discord"]}` を返します。サーバーの Worker の `twitterClientCredentials(env)` が認証情報を返すときだけ、中央に `"twitter"` が入ります。公開ロビーと同様に `Cache-Control: no-store` です。ログインページの読み込み時と、入室などで選択肢が必要になったときに取得し、表示中の部品で共有します。取得に失敗したら Google と Discord だけにします。React は従来の HTML の meta を使います。
+- 「元の画面へ戻る」は `sessionStorage` の `tetraboard:registration-return` を消し、復帰先を履歴に渡します。SvelteKit では `goto` の `state.registrationReturn` を再読み込み後も保ちます。未移行または公開スイッチで React に戻したページは、React Router の `history.state.usr.registrationReturn` に入れて読み直します。
+- 掲示板からの連携時は下書きに閲覧者の識別情報を添えます。認証失敗後に「元の画面へ戻る」を押したときは、未ログインやゲストのままでも、同じ閲覧者なら本文と添付を一度だけ復元します。React の既存レコードに識別情報がない場合はログイン画面を開いた時点の閲覧者と照合します。保存領域からの自動復元は登録・初回設定が済んだ場合だけです。
+- 両ロビーは SvelteKit と React Router の履歴を読みます。履歴が渡らなかった場合は、同じタブの既存レコードに `oauthStarted: true` と入室下書き `entry` があるときだけ補います。作成から 1 時間未満でクエリを含む復帰先が一致するものに限り、復元時に履歴から復帰情報を除き、対応する保存データも消します。戻る・進むで再適用しません。
+- React の保存形式では `entry` は `/games/` 以下に限られます。ゲームロビーは作成・参加のダイアログと入力を復元し、総合ロビーの `/` は復帰情報だけを消費します。終局後の `GuestRegistrationCompletion` は完了・中止時にルームへ結果を渡し、手続き終了後の「ロビーへ戻る」では復帰先を消します。
+- 初回の JS は Brotli 品質 11 で `/login` が 64.39 KiB（予算 100 KiB）、総合ロビーが 76.98 KiB、ゲームロビーが 66.95 KiB、殻の見本が 63.02 KiB（各 80 KiB）です。ログインフォームは通常セッションの確認後に、ゲスト引き継ぎの画面は該当する場合に読み込み、これらの遅延読み込み分は初回の計測に含みません。

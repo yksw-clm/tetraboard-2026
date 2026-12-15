@@ -15,6 +15,7 @@
   import { provideProfiles } from "#lib/components/players/profiles.svelte.ts";
 
   import type { LobbyRoomCard } from "@tetraboard/protocol/general-lobby";
+  import { restoreRegistration } from "#lib/client/registrationRestore.ts";
   import type { Draft } from "#lib/client/roomEntry.ts";
   import { session } from "#lib/client/session.svelte.ts";
   import { gameThemes } from "#lib/appTheme.ts";
@@ -22,6 +23,11 @@
 
   let selected = $state.raw<LobbyRoomCard>();
   let draft = $state.raw<Draft>();
+  onMount(() =>
+    restoreRegistration((entry) => {
+      draft = entry.draft;
+    }),
+  );
   provideProfiles();
   let { data }: PageProps = $props();
   let mobile = $state(false);

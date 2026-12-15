@@ -15,6 +15,7 @@
   import { dailyPuzzleResponseSchema } from "@tetraboard/protocol/daily-puzzles";
   import type { LobbyGame } from "../../../params/lobbyGame.ts";
   import type { LobbyRoomCard } from "@tetraboard/protocol/general-lobby";
+  import { restoreRegistration } from "#lib/client/registrationRestore.ts";
   import type { Draft } from "#lib/client/roomEntry.ts";
   import { gameThemes } from "#lib/appTheme.ts";
   import { provideProfiles } from "../players/profiles.svelte.ts";
@@ -114,8 +115,15 @@
   let dialog = $state<"create" | "join" | "practice" | "rules" | undefined>(
     roomEntryIntent === "create" ? "create" : undefined,
   );
-  let room = $state.raw<LobbyRoomCard>();
+  let room = $state.raw<Pick<LobbyRoomCard, "id"> & { instanceId?: string }>();
   let draft = $state.raw<Draft>();
+  onMount(() =>
+    restoreRegistration((entry) => {
+      draft = entry.draft;
+      room = entry.selectedRoomId ? { id: entry.selectedRoomId } : undefined;
+      dialog = entry.intent;
+    }),
+  );
   function open(intent: "create" | "join" | "practice", selected?: LobbyRoomCard) {
     room = selected;
     dialog = intent;

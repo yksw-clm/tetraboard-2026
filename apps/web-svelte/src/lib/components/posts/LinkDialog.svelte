@@ -6,6 +6,7 @@
   import Button from "../ui/Button.svelte";
   import Icon from "../ui/Icon.svelte";
   import { untrack } from "svelte";
+  import { viewerKey } from "./board.svelte.ts";
   import { returnKey, type BoardDraft } from "./draft.svelte.ts";
   let {
     onclose,
@@ -15,6 +16,7 @@
     try {
       const serialized = JSON.stringify({
         ...destination,
+        boardDraftViewer: viewerKey(),
         createdAt: Date.now(),
         oauthStarted: true,
       });

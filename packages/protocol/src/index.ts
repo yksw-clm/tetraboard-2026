@@ -77,6 +77,7 @@ export {
   profileInputSchema,
   accountProfileSchema,
   accountSessionSchema,
+  getLoginProvidersContract,
   type AccountProfile,
 } from "./accounts";
 export type { HealthzResponse } from "./healthz";

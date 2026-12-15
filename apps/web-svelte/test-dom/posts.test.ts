@@ -2,6 +2,7 @@
 import { mock, test, expect, beforeEach, afterEach } from "bun:test";
 import { flushSync, mount, unmount } from "svelte";
 import archive from "../../../test-fixtures/matches/reversi-doubles-normal.json";
+import { viewerKey } from "../src/lib/components/posts/board.svelte.ts";
 import { session } from "../src/lib/client/session.svelte.ts";
 const page = {
   url: new URL("https://tetraboard.net/posts"),
@@ -376,7 +377,8 @@ test("未ログインでは通報の案内といいねのアカウント連携�
   heart().click();
   await waitFor(() => !!target.querySelector("dialog[open]"));
   expect(target.textContent).toContain("掲示板のアカウント連携");
-  expect(requests).toHaveLength(1);
+  expect(requests).toHaveLength(2);
+  expect(requests[1]?.path).toBe("/api/login-providers");
 });
 test("詳細で投稿を削除した後は公開番号で返信を取得し、構造化データを消す", async () => {
   own = true;
@@ -604,6 +606,7 @@ test("未ログインの連携直前に React 形式で保存し、一度だけ�
     path: "/posts",
     createdAt: expect.any(Number),
     oauthStarted: true,
+    boardDraftViewer: "signed-out",
     boardDraft: { kind: "post", text: "  下書き  ", game: "shogi" },
   });
   session.current = signedIn;
@@ -699,4 +702,76 @@ test("本人の対局から最終局面を添付し、変更のキャンセル�
   button("添付を外す").click();
   flushSync();
   expect(target.querySelector("select")!.disabled).toBe(false);
+});
+
+test("認証失敗後に未ログインで明示的に戻ると本文・投稿先・添付が一度だけ戻る", async () => {
+  const signedIn = session.current;
+  session.current = { status: "signed-out" };
+  page.state = {
+    boardReturnViewer: "signed-out",
+    registrationReturn: {
+      path: "/posts",
+      createdAt: Date.now(),
+      oauthStarted: true,
+      boardDraft: {
+        kind: "post",
+        game: "four-reversi",
+        text: "再開する投稿",
+        attachment: { matchId: match.id, position: 37 },
+      },
+    },
+    other: 1,
+  };
+  await show();
+  await waitFor(() => !!button("添付を外す"));
+  expect(target.querySelector("textarea")?.value).toBe("再開する投稿");
+  expect(target.querySelector("select")?.value).toBe("four-reversi");
+  expect(page.state).toEqual({ other: 1 });
+  session.current = signedIn;
+  await waitFor(() => target.querySelector("textarea")?.value === "");
+  expect(button("添付を外す")).toBeUndefined();
+});
+test("同じゲストの返信を復元し、別のゲストには渡さない", async () => {
+  const guest = {
+    name: "ゲスト",
+    profileCompleted: true,
+    avatarUrl: null,
+    isGuest: true,
+    profileId: "guest1",
+  };
+  session.current = { status: "signed-in", user: guest };
+  page.url = new URL("/posts/12", page.url);
+  page.state = {
+    boardReturnViewer: viewerKey(),
+    registrationReturn: {
+      path: "/posts/12",
+      createdAt: Date.now(),
+      oauthStarted: false,
+      boardDraft: { kind: "reply", text: "返信の続き" },
+    },
+  };
+  await show(12);
+  await waitFor(() => target.querySelector("textarea")?.value === "返信の続き");
+  session.current = { status: "signed-in", user: { ...guest, profileId: "guest2" } };
+  await waitFor(() => target.querySelector("textarea")?.value === "");
+  expect(page.state).toEqual({});
+});
+test("復帰前に本人が変わったらゲーム掲示板の本文と URL の添付を破棄する", async () => {
+  const path = "/games/four-reversi/posts?match=" + match.id + "&position=37";
+  page.url = new URL(path, page.url);
+  page.state = {
+    boardReturnViewer: "signed-out",
+    registrationReturn: {
+      path,
+      createdAt: Date.now(),
+      oauthStarted: false,
+      boardDraft: { kind: "post", text: "前の閲覧者" },
+    },
+  };
+  await show(null, "four-reversi");
+  await waitFor(() => !!button("投稿する"));
+  expect(target.querySelector("textarea")?.value).toBe("");
+  expect(button("添付を外す")).toBeUndefined();
+  expect(page.url.search).toBe("");
+  expect(page.state).toEqual({});
 });
