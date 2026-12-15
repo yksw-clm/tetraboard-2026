@@ -5,7 +5,7 @@
 
 <svelte:head>
   <title>{page.status === 404 ? "ページが見つかりません" : "エラー"} | TetraBoard</title>
-  <meta name="robots" content="noindex, follow" />
+  <meta name="robots" content="noindex,follow" />
 </svelte:head>
 
 <PageContainer>
