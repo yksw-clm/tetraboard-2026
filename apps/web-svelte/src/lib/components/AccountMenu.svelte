@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session, loadSession } from "../client/session.svelte.ts";
-  import { beginLogin, logout } from "../client/account.ts";
+  import { beginLogin } from "../client/account.ts";
+  import { logout } from "../client/logout.ts";
   import { login, accountItems } from "../navigation.ts";
   import Button from "./ui/Button.svelte";
   import Avatar from "./ui/Avatar.svelte";

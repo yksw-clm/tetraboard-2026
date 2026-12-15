@@ -5,13 +5,11 @@
   import { pageShell, provideFullscreen } from "#lib/pageShell.ts";
   import { isExcludedVisitPath } from "@tetraboard/protocol/visit-html";
   import { visitContract } from "@tetraboard/protocol/visits";
-  import { pageViewed } from "#lib/client/funnelEvents.ts";
   import { profileSetupPath } from "#lib/client/profileSetup.ts";
   import { session, watchSession } from "#lib/client/session.svelte.ts";
   import InitialNavigation from "#lib/components/InitialNavigation.svelte";
   import SiteFooter from "#lib/components/SiteFooter.svelte";
   import SiteHeader from "#lib/components/SiteHeader.svelte";
-  import ToastRegion from "#lib/notifications/ToastRegion.svelte";
   import { isGameViewPath, shouldReloadPage } from "#lib/navigation.ts";
   import { practiceGameForPath } from "@tetraboard/protocol/games";
   import { provideNotifications } from "#lib/notifications/centerContext.ts";
@@ -43,6 +41,16 @@
     if (setup) location.replace(setup);
   });
   let mounted = $state(false);
+  let toastAttempt = $state(0);
+  function retryToastOnReturn() {
+    const retry = () => toastAttempt++;
+    window.addEventListener("online", retry);
+    window.addEventListener("focus", retry);
+    return () => {
+      window.removeEventListener("online", retry);
+      window.removeEventListener("focus", retry);
+    };
+  }
   onMount(() => {
     mounted = true;
     return watchSession();
@@ -53,7 +61,10 @@
     location.href = to.url.href;
   });
   afterNavigate(({ from, to }) => {
-    if (to) pageViewed(from?.url.pathname, to.url.pathname);
+    if (!from || !to || from.url.pathname === to.url.pathname) return;
+    void import("#lib/client/funnelEvents.ts")
+      .then(({ pageViewed }) => pageViewed(from.url.pathname, to.url.pathname))
+      .catch(() => {});
   });
 </script>
 
@@ -92,7 +103,15 @@
       </main>
     {/if}
     {#if shell.footer}<SiteFooter />{/if}
-    {#if practiceGameForPath(page.url.pathname) === undefined}<ToastRegion />{/if}
+    {#if mounted && practiceGameForPath(page.url.pathname) === undefined}
+      {#key toastAttempt}
+        {#await import("#lib/notifications/ToastRegion.svelte") then { default: ToastRegion }}
+          <ToastRegion />
+        {:catch}
+          <span hidden {@attach retryToastOnReturn}></span>
+        {/await}
+      {/key}
+    {/if}
   </div>
 {/if}
 

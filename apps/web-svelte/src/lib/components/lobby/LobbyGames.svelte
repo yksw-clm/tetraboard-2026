@@ -5,7 +5,6 @@
   import { createFetchStore, watchFetchOnReturn } from "#lib/client/fetchStore.ts";
   import Button from "../ui/Button.svelte";
   import LobbyGameGrid from "./LobbyGameGrid.svelte";
-  import { lobbyRequest } from "./lobbyRequest.ts";
 
   let { placements }: { placements: Record<string, number> } = $props();
   const user = $derived(session.current.status === "signed-in" ? session.current.user : null);
@@ -30,7 +29,10 @@
     error: session.current.status === "error" || (!snapshot.data && snapshot.error),
   });
   async function read(signal: AbortSignal) {
-    const { lobbyGameRatingsSchema } = await import("@tetraboard/protocol/general-lobby");
+    const [{ lobbyGameRatingsSchema }, { lobbyRequest }] = await Promise.all([
+      import("@tetraboard/protocol/general-lobby"),
+      import("./lobbyRequest.ts"),
+    ]);
     signal.throwIfAborted();
     const data = await lobbyRequest("/lobby/game-ratings", lobbyGameRatingsSchema, signal);
     signal.throwIfAborted();

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import mark from "../assets/brand/tetraboard-mark.svg";
+  import mark from "../assets/brand/tetraboard-mark.svg?no-inline";
   let { premiumId }: { premiumId?: string } = $props();
 </script>
 
