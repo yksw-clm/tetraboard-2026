@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { afterNavigate, beforeNavigate } from "$app/navigation";
   import { page } from "$app/state";
+  import { pageShell } from "#lib/pageShell.ts";
   import { isExcludedVisitPath } from "@tetraboard/protocol/visit-html";
   import { visitContract } from "@tetraboard/protocol/visits";
   import { pageViewed } from "#lib/client/funnelEvents.ts";
@@ -18,6 +19,8 @@
 
   setAppToastQueue(new ToastQueue());
   let { children, data }: LayoutProps = $props();
+
+  const shell = $derived(pageShell(page.data.shell));
 
   // 訪問の目印。HTML を返す Worker が、200 番台の応答で計測の対象のパスにだけ付ける（ADR 0014）。
   const markVisit = $derived(page.status < 300 && !isExcludedVisitPath(page.url.pathname));
@@ -42,15 +45,16 @@
 <div
   class={[
     "site app-theme text-ink",
+    shell.background === "lobby" && "lobby-background",
     !isGameViewPath(page.url.pathname) &&
       "[@media(max-width:767px)]:pb-[calc(64px+env(safe-area-inset-bottom))]",
   ]}
 >
-  <SiteHeader />
+  <SiteHeader homeLabel={shell.homeLabel} theme={shell.theme} />
   <main>
     {@render children()}
   </main>
-  <SiteFooter />
+  {#if shell.footer}<SiteFooter />{/if}
   {#if practiceGameForPath(page.url.pathname) === undefined}<ToastRegion />{/if}
 </div>
 

@@ -1,3 +1,4 @@
+import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
 import type { RouteId } from "$app/types";
 
 /**
@@ -17,12 +18,17 @@ export type ReleaseGroup = (typeof releaseGroups)[number];
  */
 export type RouteGroup = ReleaseGroup | "always" | "development";
 
+const legalRoutes = Object.fromEntries(
+  publicLegalPages.map(({ path }) => [path, "public"]),
+) as Record<(typeof publicLegalPages)[number]["path"], "public">;
+
 /**
  * 各ルートがどのまとまりに属するかを決める、ただ 1 つの表。
  * ルートを足して表に書き忘れると、型の検査（`satisfies Record<RouteId, …>`）と
  * test/routeGroups.test.ts（src/routes のファイルと突き合わせる）が落ちる。
  */
 export const routeGroups = {
+  ...legalRoutes,
   "/_web/healthz": "always",
   "/_web/dev/components": "development",
   "/_web/dev/not-found": "development",

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { footerLinks, legalLinks } from "../navigation.ts";
+  import PrivacyLinks from "./PrivacyLinks.svelte";
+  import { footerLinks } from "../navigation.ts";
 </script>
 
 <footer
@@ -14,10 +15,6 @@
         {item.label}
       </a>{/each}
   </div>
-  <nav aria-label="規約とプライバシー" class="flex flex-wrap justify-center gap-4 text-sm">
-    {#each legalLinks as item}<a href={item.path} class="text-brand underline">
-        {item.label}
-      </a>{/each}
-  </nav>
+  <PrivacyLinks />
   <p class="mt-3">© 2026 chaossi · TetraBoard</p>
 </footer>
