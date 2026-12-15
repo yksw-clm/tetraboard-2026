@@ -586,3 +586,9 @@ TB-389 時点の Brotli 品質 11 で、部品の見本は 56.84 KiB、殻だけ
 - `ProfileForm` は初回設定のときに法的通知と別タブで開く規約類のリンクを表示し、名前、ID、アイコン、ひとこと、お気に入りゲームと同意の版を `FormData` で `POST /api/account/setup` に送ります。保存後は履歴を置き換えて React の `/account` を読み直し、登録後の復帰処理を引き継ぎます。
 - アイコンは端末内で中央を正方形に切り抜き、256 × 256 の WebP に変換します。Canvas で WebP を出力できない場合は、`apps/web-svelte/src/lib/client/images/webpEncoder.ts` を遅延読み込みします。
 - `/account/setup` の初回 JS は Brotli 品質 11 で 61.06 KiB（予算 100 KiB）です。起動後に読み込むフォームと検証処理、ゲスト引き継ぎの画面、WebP 変換の代替処理は初回の計測に含みません。
+
+## 29. 練習対局の進行と CPU（TB-368）
+
+- 五目並べとリバーシの進行、ルーム表示と棋譜への変換、保存、開始・終了の計測を `src/lib/practice/` に移しました。ページからはまだ読み込みません。`PracticeSession` はブラウザーで対局ごとに作り、画面を破棄するときに `dispose()` で復元と CPU の処理を中断します。明示的な退室のときだけ `leave()` で保存を消します。
+- React と同じタブの `sessionStorage` を使います。`tetraboard:practice:<game>` は版 3 で、局の識別情報、席、条件、計測用の情報と着手列を保存します。着手列は座標と投了を表す `"resigned"` からなり、復元時に初期局面から再生します。`tetraboard:practice-options:<game>` は `level` と `mode` です。
+- CPU はゲーム別の module Worker から既存のゲーム定義を呼び、Worker が使えない場合は同じ処理をメインスレッドに遅延読み込みします。手番の開始から 1 秒以上経ってから着手します。Vite の `practiceWorkerChunks` は対象の Worker の全 chunk を調べ、他のゲームの実装が含まれるとビルドを失敗させます。React と同じく対象の入口がない場合は検査を行いません。

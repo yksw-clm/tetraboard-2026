@@ -2,6 +2,7 @@ import adapter from "@sveltejs/adapter-cloudflare";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
+import { practiceWorkerChunks } from "./build/practiceWorkerChunks.ts";
 import { initialJsBudget } from "./build/initialJsBudget.ts";
 
 export default defineConfig({
@@ -32,6 +33,7 @@ export default defineConfig({
   build: {
     assetsInlineLimit: (file) => (file.includes("/assets/boards/") ? false : undefined),
   },
+  worker: { plugins: () => [practiceWorkerChunks()] },
   optimizeDeps: { exclude: ["@jsquash/webp"] },
   plugins: [
     tailwindcss(),
