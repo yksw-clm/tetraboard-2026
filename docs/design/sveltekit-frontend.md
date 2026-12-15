@@ -439,7 +439,7 @@ TB-389 時点の Brotli 品質 11 で、部品の見本は 56.84 KiB、殻だけ
 
 - 各ページの `load` が `shell` を返し、ルートのレイアウトが `page.data.shell` からホームリンクの読み上げ名、設定画面のテーマ、背景、フッターの有無を決めます。型と既定値は `src/lib/pageShell.ts` にあります。
 - `shell.initialNavigation` にゲーム ID を指定すると、起動前はそのゲームへのリンクを含む簡易ナビを表示し、起動後に共通ヘッダーへ切り替えます。ページ内で `<main>` を描画する場合は `shell.ownMain` を `true` にします。
-- フッターは既定では表示しません。総合ロビーで `shell: { footer: true }` を指定します。移行中は `/_web/dev/shell` で表示を確認できます。
+- フッターは既定では表示しません。レイアウトで表示する場合は `shell: { footer: true }` を指定します。移行中は `/_web/dev/shell` で表示を確認できます。
 - `SiteHeader.svelte` と `BrandLogo.svelte` は React 版の `AppHeader` と `HeaderBrand` に対応します。最大幅は 1148px、最小の高さは 68px、幅 767px 以下では 60px です。開催中の大会、アカウント、通知のベル、表示・サウンド設定を置きます。
 - `SiteNavigation.svelte` は `navigation.ts` からホーム、掲示板、直近のゲームを受け取ります。幅 767px 以下ではアカウントを加えた 4 項目を画面下部に固定します。練習、ルーム、棋譜ではナビを出しません。直近のゲームは React 版と同じ `tetraboard:last-lobby-game` に保存します。
 - `games.ts` は `@tetraboard/protocol/games` のゲーム定義に、React 版の `LobbyBoardPreview` と同じ盤面画像と寸法を合わせます。五目並べと四人五目並べは同じ WebP を使います。
@@ -472,3 +472,11 @@ TB-389 時点の Brotli 品質 11 で、部品の見本は 56.84 KiB、殻だけ
 - 共有するパッケージのソースは、画面より緩い型の設定（`noUncheckedIndexedAccess` なし）で書かれています。そのため `tsconfig.shogi.json` で型の宣言だけを作り、画面の型検査はその宣言を読みます。
 - 全ページで使う殻の部品が細かく分かれて初回 JS が増えないように、`vite.config.ts` で 1 つのチャンクにまとめています。
 - 開発用の見本 `/_web/dev/boards` の初回 JS は 62.64 KiB（Brotli 品質 11）です。表示後に盤、エンジン、追加の駒セットを読み込む JS は計 26.64 KiB です。
+
+## 17. 総合ロビー（TB-357）
+
+- `/` は `public` の SSR ページです。`shell: { ownMain: true }` を指定し、ページ側で `<main>` とその末尾の `<SiteFooter links={footerLinks} />` を描画します。
+- ブランド見出し、紹介文、公式 X、遊び方ガイド、6 ゲームへのリンク、フッターと、`generalLobbyMetadata` を使った検索・共有用のメタ情報、WebSite の構造化データを HTML に入れます。
+- ブラウザでレート、大会の帯と参加状態、公開ルーム、大会一覧、最近の対局を取得します。大会の帯はヘッダーと取得結果を共有します。幅 767px 以下では初回から CSS で最近の対局を大会一覧の前に置き、起動後は DOM の順もそろえます。
+- 共通部品は `src/lib/components/` の `lobby/`、`tournaments/`、`matches/`、`players/` に置きます。通常参加は `GeneralLobbyRooms` の `onJoin` に選んだルームを渡し、入室ダイアログは TB-395 でつなぎます。
+- 初回の JS は Brotli 品質 11 で 78.10 KiB です（公開ページの予算は 80 KiB）。

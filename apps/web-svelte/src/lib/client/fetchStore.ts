@@ -60,6 +60,13 @@ export function createFetchStore<T>(key: string) {
       return () => listeners.delete(listener);
     },
     load,
+    retry(fetchData: (signal: AbortSignal) => Promise<T>) {
+      if (!pending) {
+        invalidate();
+        publish(null, true, false);
+      }
+      return load(fetchData);
+    },
     remaining,
     cancel,
     invalidate,
