@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import { avatarPresets, avatarPresetUrl, type AvatarPresetId } from "@tetraboard/protocol";
   import { session, loadSession } from "../../client/session.svelte.ts";
+  import { loginProviders } from "../../client/socialProviders.ts";
   import { entryProfile } from "../../client/entrySession.ts";
   import { ownFrame } from "../../client/headerData.ts";
   import Avatar from "../ui/Avatar.svelte";
@@ -20,10 +21,6 @@
     session.current.status === "signed-in" ? entryProfile(session.current.user) : null,
   );
   const preset = $derived(avatarPresets.find((p) => p.id === avatar)!);
-  const twitter = document
-    .querySelector<HTMLMetaElement>('meta[name="tetraboard-login-providers"]')
-    ?.content.split(/\s+/)
-    .includes("twitter");
   function shuffle() {
     const candidates = avatarPresets.filter((p) => p.id !== avatar);
     avatar = candidates[Math.floor(Math.random() * candidates.length)]!.id;
@@ -116,7 +113,9 @@
     <p class="text-xs text-muted">アイコンは後からマイページで変更できます。</p>
     <span role="status" aria-live="polite" class="sr-only">{announcement}</span>
     <p class="text-xs text-muted">
-      ゲストの名前と記録はこのブラウザで使えます。Cookieを削除すると復旧できません。Google{twitter
+      ゲストの名前と記録はこのブラウザで使えます。Cookieを削除すると復旧できません。Google{$loginProviders.includes(
+        "twitter",
+      )
         ? "・X"
         : ""}・Discordに連携すると別端末でも使えます。
     </p>

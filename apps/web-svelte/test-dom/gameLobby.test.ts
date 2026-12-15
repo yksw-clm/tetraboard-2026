@@ -1,5 +1,6 @@
 /// <reference types="@sveltejs/kit" />
 import { mock, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
+import { mockKit } from "./kit.ts";
 import { mount, unmount, flushSync, tick } from "svelte";
 import { reactiveProps } from "./testProps.svelte.ts";
 import { gameCatalog, type GameId } from "@tetraboard/protocol/games";
@@ -15,16 +16,14 @@ const goto = mock(async (path: string | URL, opts?: { state?: Record<string, unk
   page.url = new URL(path, page.url);
   page.state = opts?.state ?? {};
 });
-mock.module("$app/state", () => ({ page, navigating: {} }));
 type Pop = { type: "popstate"; delta: number; to: { url: URL }; cancel: () => void };
 let navigate: (event: Pop) => void;
-mock.module("$app/navigation", () => ({
+mockKit(page, {
   goto,
-  refreshAll: async () => {},
   beforeNavigate: (callback: typeof navigate) => {
     navigate = callback;
   },
-}));
+});
 const { default: Lobby } = await import("../src/lib/components/lobby/GameLobby.svelte");
 const original = globalThis.fetch;
 let component: ReturnType<typeof mount>;
@@ -792,3 +791,78 @@ for (const [game, mobile] of [
     expect(section.textContent).toContain("ダブルスの公開ルームはありません");
   });
 }
+
+const registrationKey = "tetraboard:registration-return";
+function registrationReturn() {
+  return {
+    path: "/games/shogi",
+    createdAt: Date.now(),
+    oauthStarted: true,
+    entry: { intent: "join", name: "てとら", mode: "singles", roomCode: "54321" },
+  };
+}
+test("ログインから復元した入力と履歴は戻る・進むで再適用しない", async () => {
+  page.state = { registrationReturn: registrationReturn(), other: 1 };
+  render();
+  await dialog("ルーム番号で参加");
+  const values = [...target.querySelectorAll("dialog input")].map(
+    (input) => (input as HTMLInputElement).value,
+  );
+  expect(values).toContain("てとら");
+  expect(values).toContain("54321");
+  expect(page.state).toEqual({ other: 1 });
+  expect(goto.mock.calls[0]?.[1]).toMatchObject({ replace: true, shallow: true });
+  await unmount(component);
+  component = mount(Lobby, { target, props: { game: "shogi" } });
+  await tick();
+  expect(target.querySelector("dialog")).toBeNull();
+});
+test("React の履歴から選択した部屋を復元する", async () => {
+  const saved = registrationReturn();
+  window.history.replaceState(
+    {
+      usr: { registrationReturn: { ...saved, entry: { ...saved.entry, selectedRoomId: "12345" } } },
+    },
+    "",
+  );
+  try {
+    render();
+    await dialog("ルーム 12345 に参加");
+    expect(goto.mock.calls[0]?.[1]).toMatchObject({ replace: true, shallow: true, state: {} });
+  } finally {
+    window.history.replaceState(null, "");
+  }
+});
+test("履歴がなくても OAuth 開始済みの同じロビーの下書きだけを一度取り出す", async () => {
+  sessionStorage.setItem(registrationKey, JSON.stringify(registrationReturn()));
+  render();
+  await dialog("ルーム番号で参加");
+  expect(sessionStorage.getItem(registrationKey)).toBeNull();
+});
+test("総合ロビーへの復帰では履歴から戻り先だけを消し部屋を選ばない", async () => {
+  const { default: General } = await import("../src/routes/+page.svelte");
+  const { load } = await import("../src/routes/+page.server.ts");
+  page.url = new URL("/", url);
+  page.state = {
+    registrationReturn: { path: "/", createdAt: Date.now(), oauthStarted: true },
+    other: 1,
+  };
+  const originalMedia = globalThis.matchMedia;
+  globalThis.matchMedia = window.matchMedia.bind(window);
+  try {
+    component = mount(General, {
+      target,
+      props: {
+        params: {},
+        form: null,
+        data: { ...load(), origin: page.url.origin, indexable: false, passThroughRouteIds: [] },
+      },
+    });
+    flushSync();
+    await waitFor(() => !page.state.registrationReturn);
+    expect(page.state).toEqual({ other: 1 });
+    expect(target.querySelector("dialog")).toBeNull();
+  } finally {
+    globalThis.matchMedia = originalMedia;
+  }
+});

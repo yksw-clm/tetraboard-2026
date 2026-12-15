@@ -2,9 +2,8 @@
   import { legalAcknowledgement } from "@tetraboard/protocol/legal-consent";
   import {
     loginProviderNames,
-    xLoginEnabled,
-    providersWithX,
-    standardProviders,
+    loginProviders,
+    type SocialProvider,
   } from "#lib/client/socialProviders.ts";
   import type { socialSignIn } from "#lib/client/socialSignIn.svelte.ts";
   import googleIcon from "../assets/auth/google.png";
@@ -15,22 +14,40 @@
   let {
     signIn,
     responsive = false,
-  }: { signIn: ReturnType<typeof socialSignIn>; responsive?: boolean } = $props();
+    adminOnly = false,
+    consentAbove = false,
+    busy = false,
+    onSignIn,
+  }: {
+    signIn: ReturnType<typeof socialSignIn>;
+    responsive?: boolean;
+    adminOnly?: boolean;
+    consentAbove?: boolean;
+    busy?: boolean;
+    onSignIn?: (provider: SocialProvider) => void;
+  } = $props();
+  const providers: readonly SocialProvider[] = $derived(adminOnly ? ["google"] : $loginProviders);
   const id = $props.id();
 </script>
 
 <div class="@container w-full flex flex-col gap-3">
+  {#if consentAbove && !adminOnly}<p class="text-xs leading-relaxed text-muted">
+      {legalAcknowledgement}
+    </p>{/if}
   <div
-    class={["grid grid-cols-1 gap-2", responsive && !xLoginEnabled() && "@min-[480px]:grid-cols-2"]}
+    class={[
+      "grid grid-cols-1 gap-2",
+      responsive && providers.length === 2 && "@min-[480px]:grid-cols-2",
+    ]}
   >
-    {#each xLoginEnabled() ? providersWithX : standardProviders as provider}
+    {#each providers as provider}
       <Button
         appearance="secondary"
         class={`min-h-11! w-full gap-2.5! border-[#747775]! bg-white px-3! text-sm! font-medium! text-[#1f1f1f]! ${provider === "google" ? "[font-family:Google_Sans,Arial,sans-serif]" : ""}`}
-        describedBy={id}
-        disabled={!!signIn.pending}
+        describedBy={adminOnly || consentAbove ? undefined : id}
+        disabled={busy || !!signIn.pending}
         pending={signIn.pending === provider}
-        onclick={() => signIn.start(provider)}
+        onclick={() => (onSignIn ?? signIn.start)(provider)}
       >
         {#if provider === "google"}<span class="relative size-5 shrink-0 overflow-hidden">
             <img
@@ -56,6 +73,8 @@
       </Button>
     {/each}
   </div>
-  <p {id} class="text-xs leading-relaxed text-muted">{legalAcknowledgement}</p>
-  <PrivacyLinks newTab />
+  {#if !adminOnly}{#if !consentAbove}<p {id} class="text-xs leading-relaxed text-muted">
+        {legalAcknowledgement}
+      </p>
+    {/if}<PrivacyLinks newTab />{/if}
 </div>

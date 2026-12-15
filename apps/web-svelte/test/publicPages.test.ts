@@ -235,3 +235,34 @@ test("大会の index.html は Worker に渡し、プレイヤーとお知らせ
     expect(await response.text()).toBe(expected);
   }
 });
+
+test("ログインの初回 HTML は訪問の目印と索引除外を含み、本人を取得しない", async () => {
+  const { visitContract } = await import("@tetraboard/protocol/visits");
+  const { render } = await server.ssrLoadModule("svelte/server");
+  const { page } = await server.ssrLoadModule("$app/state");
+  const layout = await server.ssrLoadModule("/src/routes/+layout.svelte");
+  const route = await server.ssrLoadModule("/src/routes/login/+page.ts");
+  const login = await server.ssrLoadModule("/src/routes/login/+page.svelte");
+  const previous = { ...page };
+  try {
+    expect(route.ssr).not.toBe(false);
+    for (const path of ["/login", "/login?error=state_mismatch"]) {
+      const { headers, set } = environment(null);
+      const url = new URL(path, origin);
+      const data = await route.load({ url, setHeaders: set });
+      Object.assign(page, { status: 200, route: { id: "/login" }, url, data });
+      const { head, body } = await render(layout.default, {
+        props: { data, children: (renderer: unknown) => login.default(renderer, { data }) },
+      });
+      expect(headers.get("X-Robots-Tag")).toBe("noindex, follow");
+      expect(head).toContain('name="robots" content="noindex,follow"');
+      const { name, content } = visitContract.meta;
+      expect(head).toContain(`name="${name}" content="${content}"`);
+      expect(body).toContain("ログイン状態を確認しています…");
+      expect(body).not.toContain("Googleで続ける");
+      expect(body).toContain("mb-[calc(64px+env(safe-area-inset-bottom))]");
+    }
+  } finally {
+    Object.assign(page, previous);
+  }
+});

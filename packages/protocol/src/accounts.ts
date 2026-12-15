@@ -29,3 +29,16 @@ export const accountProfileSchema = z.object({
 });
 export const accountSessionSchema = z.object({ user: accountProfileSchema.nullable() });
 export type AccountProfile = z.infer<typeof accountProfileSchema>;
+
+export const getLoginProvidersContract = {
+  method: "GET",
+  path: "/login-providers",
+  response: z
+    .object({
+      providers: z.union([
+        z.tuple([z.literal("google"), z.literal("discord")]),
+        z.tuple([z.literal("google"), z.literal("twitter"), z.literal("discord")]),
+      ]),
+    })
+    .strict(),
+} as const;

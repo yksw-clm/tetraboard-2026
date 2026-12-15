@@ -6,7 +6,8 @@
   import { isExcludedVisitPath } from "@tetraboard/protocol/visit-html";
   import { visitContract } from "@tetraboard/protocol/visits";
   import { pageViewed } from "#lib/client/funnelEvents.ts";
-  import { watchSession } from "#lib/client/session.svelte.ts";
+  import { profileSetupPath } from "#lib/client/profileSetup.ts";
+  import { session, watchSession } from "#lib/client/session.svelte.ts";
   import InitialNavigation from "#lib/components/InitialNavigation.svelte";
   import SiteFooter from "#lib/components/SiteFooter.svelte";
   import SiteHeader from "#lib/components/SiteHeader.svelte";
@@ -34,6 +35,10 @@
   // 訪問の目印。HTML を返す Worker が、200 番台の応答で計測の対象のパスにだけ付ける（ADR 0014）。
   const markVisit = $derived(page.status < 300 && !isExcludedVisitPath(page.url.pathname));
 
+  const setup = $derived(profileSetupPath(session.current, page.url, page.state));
+  $effect(() => {
+    if (setup) location.replace(setup);
+  });
   let mounted = $state(false);
   onMount(() => {
     mounted = true;
@@ -55,34 +60,38 @@
   {/if}
 </svelte:head>
 
-<div
-  class={[
-    "site app-theme text-ink",
-    shell.background === "page" && "bg-page",
-    shell.background === "lobby" && "lobby-background",
-    !tournamentList &&
-      !isGameViewPath(page.url.pathname) &&
-      "[@media(max-width:767px)]:pb-[calc(64px+env(safe-area-inset-bottom))]",
-  ]}
->
-  {#if !mounted && shell.initialNavigation}
-    <InitialNavigation
-      game={shell.initialNavigation}
-      current={page.route?.id === "/games/[gameId=lobbyGame]"}
-    />
-  {:else if !hideHeader}
-    <SiteHeader homeTo={shell.homeTo} homeLabel={shell.homeLabel} theme={shell.theme} />
-  {/if}
-  {#if shell.ownMain || postError}
-    {@render children()}
-  {:else}
-    <main>
+{#if !setup}
+  <div
+    class={[
+      "site app-theme text-ink",
+      shell.background === "page" && "bg-page",
+      shell.background === "lobby" && "lobby-background",
+      page.route?.id === "/login"
+        ? "[@media(max-width:767px)]:mb-[calc(64px+env(safe-area-inset-bottom))]"
+        : !tournamentList &&
+          !isGameViewPath(page.url.pathname) &&
+          "[@media(max-width:767px)]:pb-[calc(64px+env(safe-area-inset-bottom))]",
+    ]}
+  >
+    {#if !mounted && shell.initialNavigation}
+      <InitialNavigation
+        game={shell.initialNavigation}
+        current={page.route?.id === "/games/[gameId=lobbyGame]"}
+      />
+    {:else if !hideHeader}
+      <SiteHeader homeTo={shell.homeTo} homeLabel={shell.homeLabel} theme={shell.theme} />
+    {/if}
+    {#if shell.ownMain || postError}
       {@render children()}
-    </main>
-  {/if}
-  {#if shell.footer}<SiteFooter />{/if}
-  {#if practiceGameForPath(page.url.pathname) === undefined}<ToastRegion />{/if}
-</div>
+    {:else}
+      <main>
+        {@render children()}
+      </main>
+    {/if}
+    {#if shell.footer}<SiteFooter />{/if}
+    {#if practiceGameForPath(page.url.pathname) === undefined}<ToastRegion />{/if}
+  </div>
+{/if}
 
 <style>
   .site {

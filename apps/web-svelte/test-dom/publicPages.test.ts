@@ -1,5 +1,6 @@
 /// <reference types="@sveltejs/kit" />
 import { mock, spyOn, test, expect, beforeEach, afterEach } from "bun:test";
+import { mockKit } from "./kit.ts";
 import { mount, unmount, flushSync } from "svelte";
 import { session } from "../src/lib/client/session.svelte.ts";
 import { playerPage } from "../src/lib/server/player.ts";
@@ -14,8 +15,7 @@ const page = reactiveProps({
 });
 const goto = mock(async (_path: string, _options: object) => {});
 const refreshAll = mock(async () => {});
-mock.module("$app/state", () => ({ page, navigating: {} }));
-mock.module("$app/navigation", () => ({ goto, refreshAll }));
+mockKit(page, { goto, refreshAll });
 const { default: Player } = await import("../src/lib/components/players/PublicPlayerPage.svelte");
 const { default: Updates } = await import("../src/lib/components/updates/UpdatesPage.svelte");
 const original = globalThis.fetch;

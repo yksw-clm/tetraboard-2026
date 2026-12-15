@@ -562,6 +562,7 @@ test("6ゲームの初回ゲストは作成でも参加でもプロフィール�
   }
 });
 test("一覧からの参加は選んだ番号と世代を送り、失敗後も入力を表示する", async () => {
+  respond({ providers: ["google", "twitter", "discord"] });
   const target = render({ intent: "join", game: "shogi", selectedRoomId: "12345", instanceId });
   enter(target.querySelector("input")!, "名前");
   respond({ user: null });
@@ -571,7 +572,9 @@ test("一覧からの参加は選んだ番号と世代を送り、失敗後も�
   flushSync();
   expect(target.querySelector('[role="alert"]')?.textContent).toContain("ルームが見つかりません。");
   expect(target.querySelector("input")!.value).toBe("名前");
+  expect(target.textContent).toContain("Google・X・Discord");
   expect(requests.map((r) => r.url)).toEqual([
+    "/api/login-providers",
     sessionUrl,
     "/api/rooms/12345?stamps=1&eliminatedHands=1",
   ]);

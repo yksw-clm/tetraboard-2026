@@ -47,16 +47,24 @@
   const posting = $derived((board.detail ?? board.timeline)!);
   const reply = $derived(board.number !== null);
   const draft = untrack(() => {
-    const { registrationReturn, lobbyTabNavigation, boardDraftAttachment } = page.state as {
-      registrationReturn?: unknown;
-      lobbyTabNavigation?: boolean;
-      boardDraftAttachment?: { viewer: string; id: string };
-    };
+    const { registrationReturn, boardReturnViewer, lobbyTabNavigation, boardDraftAttachment } =
+      page.state as {
+        registrationReturn?: unknown;
+        boardReturnViewer?: string;
+        lobbyTabNavigation?: boolean;
+        boardDraftAttachment?: { viewer: string; id: string };
+      };
     const url = new URL(page.url.href);
     const ready = user && !user.isGuest && user.profileCompleted;
-    const initial = ready
-      ? (parseDraft(registrationReturn, url, board) ?? takeStoredDraft(url, board))
-      : undefined;
+    // 「元の画面へ戻る」は認証前の本人にも返す。保存領域からの自動復元は登録完了後だけ。
+    const changedViewer = boardReturnViewer !== undefined && boardReturnViewer !== board.viewer;
+    const returned =
+      ready || boardReturnViewer === board.viewer
+        ? parseDraft(registrationReturn, url, board)
+        : undefined;
+    const initial = changedViewer
+      ? undefined
+      : (returned ?? (ready ? takeStoredDraft(url, board) : undefined));
     const draft =
       !initial && currentPage.draft?.viewer === board.viewer
         ? currentPage.draft
@@ -67,12 +75,13 @@
 
     const state = { ...page.state } as Record<string, unknown>;
     let changed = false;
-    if (initial && registrationReturn) {
+    if (returned || boardReturnViewer !== undefined) {
+      delete state.boardReturnViewer;
       delete state.registrationReturn;
       changed = true;
     }
     if (board.game) {
-      if (stale(boardDraftAttachment, board.viewer)) {
+      if (changedViewer || stale(boardDraftAttachment, board.viewer)) {
         draft.changeAttachment(null);
         url.searchParams.delete("match");
         url.searchParams.delete("position");
@@ -80,6 +89,8 @@
         changed = true;
       } else if (url.searchParams.has("match") || url.searchParams.has("position")) {
         draft.changeAttachment(readBoardAttachmentSearch(url.searchParams));
+        if (returned && draft.attachment)
+          state.boardDraftAttachment = { viewer: board.viewer, id: draft.id };
       } else if (mobile && draft.attachment) {
         url.searchParams.set("match", draft.attachment.matchId);
         url.searchParams.set("position", String(draft.attachment.position));

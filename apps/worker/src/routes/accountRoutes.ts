@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
-import { accountSessionSchema } from "@tetraboard/protocol";
+import { twitterClientCredentials } from "../adapters/account/twitterOAuth";
+import { accountSessionSchema, getLoginProvidersContract } from "@tetraboard/protocol";
 import { GuestLinkError, saveProfile } from "@tetraboard/context-account";
 import { legalVersion } from "@tetraboard/protocol/privacy";
 import { writeProfileCompletionUsage } from "../usageEvents/registration";
@@ -43,6 +44,13 @@ accountRoutes.onError((err, c) => {
     return c.json({ error: err.code, message: err.message }, err.status);
   console.error("Account request failed", err.name);
   return c.json(error("処理できませんでした。時間をおいてもう一度お試しください。"), 503);
+});
+accountRoutes.get(getLoginProvidersContract.path, (c) => {
+  c.header("Cache-Control", "no-store");
+  const providers = twitterClientCredentials(c.env)
+    ? ["google", "twitter", "discord"]
+    : ["google", "discord"];
+  return c.json(getLoginProvidersContract.response.parse({ providers }));
 });
 accountRoutes.get("/account/session", async (c) => {
   const identity = await accountIdentityWithSession(c.req.raw, c.env);

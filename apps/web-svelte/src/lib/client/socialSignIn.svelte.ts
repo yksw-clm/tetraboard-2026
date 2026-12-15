@@ -1,3 +1,9 @@
+import type { RegistrationCredential } from "@tetraboard/protocol";
+import {
+  clearRegistrationReturn,
+  saveRegistrationReturn,
+  type RegistrationReturn,
+} from "./registrationReturn.ts";
 import { onMount } from "svelte";
 import type { GameId } from "@tetraboard/protocol/games";
 import { legalVersion } from "@tetraboard/protocol/legal-consent";
@@ -11,9 +17,9 @@ import {
 } from "#lib/client/socialProviders.ts";
 
 export function socialSignIn(
-  entry: "account-link" | "rated-match",
+  entry: "account-link" | "rated-match" | "login-page" | "room-result",
   game: GameId | null,
-  path: () => string,
+  path: () => string | RegistrationReturn | null,
   saveDraft?: () => void,
 ) {
   let request: AbortController | undefined;
@@ -41,18 +47,16 @@ export function socialSignIn(
       request?.abort();
     };
   });
-  function save(oauthStarted: boolean) {
-    try {
-      sessionStorage.setItem(
-        "tetraboard:registration-return",
-        JSON.stringify({ path: path(), createdAt: Date.now(), oauthStarted }),
-      );
-    } catch {
-      /* 保存できなくてもログインを続けます。 */
+  async function start(provider: SocialProvider, registration?: RegistrationCredential) {
+    if (pending) return false;
+    const target = path();
+    const admin = target === "admin";
+    const destination = typeof target === "string" ? { path: target } : target;
+    const board = typeof target === "object" && target?.boardDraft;
+    function save(started: boolean) {
+      if (admin || !destination) clearRegistrationReturn();
+      else return saveRegistrationReturn(destination, started);
     }
-  }
-  async function start(provider: SocialProvider) {
-    if (pending) return;
     const controller = new AbortController();
     request = controller;
     pending = provider;
@@ -65,18 +69,26 @@ export function socialSignIn(
     }
     let redirecting = false;
     try {
-      if (!(await valid())) return;
-      if (!saveDraft) save(true);
-      const analytics = trackEntry();
+      if (!(await valid())) return false;
+      if (!saveDraft && !board) save(true);
+      const analytics = admin ? undefined : trackEntry();
       const response = await fetch("/api/auth/sign-in/social", {
         method: "POST",
         cache: "no-store",
         headers: { "Content-Type": "application/json", "X-Legal-Consent": legalVersion },
-        body: JSON.stringify({ provider, analytics }),
+        body: JSON.stringify({
+          provider,
+          analytics,
+          destination: admin ? "admin" : undefined,
+          registration: registration && {
+            registrationId: registration.registrationId,
+            secret: registration.secret,
+          },
+        }),
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
       });
       const result = (await response.json()) as { url?: string; message?: string } | null;
-      if (!(await valid())) return;
+      if (!(await valid())) return false;
       if (!response.ok)
         throw new Error(result?.message ?? "通信に失敗しました。もう一度お試しください。");
       const url = result?.url ? new URL(result.url) : null;
@@ -88,14 +100,20 @@ export function socialSignIn(
             (provider === "google" ? "https://accounts.google.com" : "https://discord.com"))
       )
         throw new Error(loginProviderNames[provider] + "ログインを開始できませんでした。");
+      if (board && !save(true)) {
+        clearRegistrationReturn();
+        throw new Error("下書きを保存できませんでした。もう一度お試しください。");
+      }
       saveDraft?.();
       rememberXSignIn(provider === "twitter");
       window.location.assign(url.href);
       redirecting = true;
+      return true;
     } catch (e) {
-      if (controller.signal.aborted) return;
-      if (!saveDraft) save(false);
+      if (controller.signal.aborted) return false;
+      if (!saveDraft && !board) save(false);
       message = e instanceof Error ? e.message : "通信に失敗しました。もう一度お試しください。";
+      return false;
     } finally {
       if (!redirecting && !controller.signal.aborted) pending = undefined;
     }
