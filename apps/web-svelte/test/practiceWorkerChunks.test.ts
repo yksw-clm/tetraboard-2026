@@ -50,3 +50,16 @@ test("リバーシの Worker に五目並べの実装が混ざるとエラーに
     `reversi practice CPU Worker loads ${cpu}`,
   );
 });
+
+for (const [worker, game] of [
+  ["fourGomoku", "four-gomoku"],
+  ["fourReversi", "four-reversi"],
+] as const) {
+  test(game + " の Worker に他ゲームの実装が混ざるとエラーにする", () => {
+    const entry = "/apps/web-svelte/src/lib/practice/" + worker + "CpuWorker.ts";
+    checkBundle(entry, { [`/packages/${game}/src/cpu.ts`]: { code: "chooseAction();" } });
+    expect(() => checkBundle(entry, { [reversiCpu]: { code: "chooseAction();" } })).toThrow(
+      `${game} practice CPU Worker loads ${reversiCpu}`,
+    );
+  });
+}

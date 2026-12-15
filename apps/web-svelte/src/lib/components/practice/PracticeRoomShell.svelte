@@ -3,6 +3,8 @@
   import { beforeNavigate, goto } from "$app/navigation";
   import {
     cpuDisplayName,
+    type FourGomokuRoom,
+    type FourReversiRoom,
     type GomokuRoom,
     type ReversiRoom,
     type RoomMode,
@@ -20,12 +22,14 @@
   import RoomStatusView from "../room/RoomStatusView.svelte";
   import ReplayCard from "../room/ReplayCard.svelte";
   import GameResult from "../room/GameResult.svelte";
+  import { fourStoneResult } from "../room/fourStoneResult.ts";
   import { stoneResult } from "../room/stoneResult.ts";
   import PracticeBoardNotice from "./PracticeBoardNotice.svelte";
 
   type Level = 1 | 2;
   type Session = {
     canPlay: boolean;
+    finishing: boolean;
     restoreFailed: boolean;
     storageFailed: boolean;
     cpuFailure: "reload" | "retry" | null;
@@ -42,25 +46,34 @@
     board: renderBoard,
     frames,
   }: {
-    room: GomokuRoom | ReversiRoom;
+    room: GomokuRoom | ReversiRoom | FourGomokuRoom | FourReversiRoom;
     registered: boolean;
     session: Session;
     match: { level: Level; mode: RoomMode };
     board: Snippet<[number]>;
     frames: readonly { label: string }[];
   } = $props();
+  function result(round: NonNullable<typeof room.lastRound>) {
+    return isFourPlayer(round) ? fourStoneResult(round) : stoneResult(round, false);
+  }
+  function isFourPlayer(
+    round: NonNullable<typeof room.lastRound>,
+  ): round is NonNullable<FourGomokuRoom["lastRound"] | FourReversiRoom["lastRound"]> {
+    return "mode" in round.game;
+  }
   const game = $derived(room.settings.game);
   const theme = $derived(gameThemes[game]);
   const lobbyPath = $derived(gameCatalog[game].lobbyPath);
   const playing = $derived(room.status === "playing");
   const turn = $derived(
-    room.status === "playing" ? room.players.find((p) => p.color === room.game?.turn) : undefined,
+    playing && !session.finishing ? room.players.find((p) => p.color === room.game?.turn) : undefined,
   );
   const turnName = $derived(
     turn?.kind === "cpu" ? (cpuDisplayName(turn) ?? "CPU Lv" + turn.level) : turn?.name,
   );
   let index = $derived(frames.length - 1);
   let dismissed = $state(false);
+  let nextMode = $state(untrack(() => match.mode));
   let nextLevel = $state(untrack(() => match.level));
   let dialog = $state<"resign" | "restart" | "leave" | null>(null);
   let proceed: (() => void) | undefined;
@@ -76,9 +89,10 @@
     dialog = null;
     proceed = undefined;
     nextLevel = match.level;
+    nextMode = match.mode;
   }
   function confirm() {
-    if (dialog === "restart") session.start(nextLevel, match.mode, "restart");
+    if (dialog === "restart") session.start(nextLevel, nextMode, "restart");
     if (dialog === "resign") session.handleResignClick();
     if (dialog === "leave") {
       leaving = true;
@@ -95,6 +109,21 @@
 
 {#snippet options()}
   <div class="grid gap-2">
+    {#if gameCatalog[game].hasModes}
+      <div class="flex rounded-lg bg-surface-muted p-0.5" role="group" aria-label="次の対局のモード">
+        {#each (["singles", "doubles"] as const) as mode}
+          <Button
+            size="compact"
+            appearance="quiet"
+            pressed={nextMode === mode}
+            class="flex-1 aria-pressed:bg-white aria-pressed:text-brand"
+            onclick={() => (nextMode = mode)}
+          >
+            {mode === "singles" ? "シングルス" : "ダブルス"}
+          </Button>
+        {/each}
+      </div>
+    {/if}
     <CpuLevelSelector label="次の対局のCPUレベル" bind:level={nextLevel} />
   </div>
 {/snippet}
@@ -131,7 +160,7 @@
             対局結果
           </Button>
         {/if}
-        {#if playing}
+        {#if playing && !session.finishing}
           <Button
             size="compact"
             appearance="danger"
@@ -145,6 +174,7 @@
             appearance="secondary"
             onclick={() => {
               nextLevel = match.level;
+              nextMode = match.mode;
               dialog = "restart";
             }}
           >
@@ -155,6 +185,7 @@
     {/snippet}
     {#snippet replay()}{#if frames.length}<ReplayCard {frames} bind:index footer />{/if}{/snippet}
     {#snippet overlay()}<PracticeBoardNotice
+        finishing={session.finishing}
         failure={session.cpuFailure}
         retry={() => session.retryCpu()}
       />{/snippet}
@@ -163,7 +194,12 @@
         <p class="text-xs text-muted">練習対局ではチャットを使えません。</p>
       </Card>{/snippet}
     {#snippet info()}
-      <RoomInfo heading="練習対局" settings={room.settings} localCpuLevel={match.level}>
+      <RoomInfo
+        settingsDisabled={session.finishing}
+        heading="練習対局"
+        settings={room.settings}
+        localCpuLevel={match.level}
+      >
         <p class="text-xs text-muted">この対局は記録されません。</p>
         <Button size="compact" block appearance="danger" onclick={leave}>
           <Icon name="leave" />退室
@@ -205,7 +241,7 @@
     </Modal>
   {:else if room.lastRound && !dismissed}
     <Modal open compact {theme} title="対局結果" onclose={() => (dismissed = true)}>
-      <GameResult {game} {...stoneResult(room.lastRound, false)} />
+      <GameResult {game} {...result(room.lastRound)} />
       <p class="my-2 text-xs text-muted">
         この対局は記録されていません。ログインしてオンラインで対局すると、戦績とレートが残ります。
         {#if !registered}<Button href="/login" size="compact" appearance="quiet">
@@ -218,7 +254,7 @@
           size="compact"
           appearance="primary"
           block
-          onclick={() => session.start(nextLevel, match.mode, "rematch")}
+          onclick={() => session.start(nextLevel, nextMode, "rematch")}
         >
           もう一局
         </Button>

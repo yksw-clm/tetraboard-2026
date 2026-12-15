@@ -1,5 +1,11 @@
 import type { Plugin } from "vite";
 
+const workers = {
+  gomoku: "gomoku",
+  reversi: "reversi",
+  fourGomoku: "four-gomoku",
+  fourReversi: "four-reversi",
+};
 const gameModule = /\/packages\/(four-reversi|four-shogi|reversi|shogi|gomoku|four-gomoku)\/src\//;
 
 function hasImplementation(code: string | null | undefined) {
@@ -13,9 +19,9 @@ export function practiceWorkerChunks(): Plugin {
     generateBundle(_options, bundle) {
       const chunks = Object.values(bundle).filter((output) => output.type === "chunk");
       const entry = chunks.find((chunk) => chunk.isEntry);
-      const game = ["gomoku", "reversi"].find((name) =>
+      const game = Object.entries(workers).find(([name]) =>
         entry?.facadeModuleId?.endsWith(`/lib/practice/${name}CpuWorker.ts`),
-      );
+      )?.[1];
       if (!game) return;
       for (const chunk of chunks) {
         for (const [id, info] of Object.entries(chunk.modules)) {

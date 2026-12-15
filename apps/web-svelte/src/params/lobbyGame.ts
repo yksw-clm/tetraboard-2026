@@ -1,14 +1,6 @@
-import type { GameId } from "@tetraboard/protocol/games";
+import { match as practice, type PracticeGame } from "./practiceGame.ts";
 
-const lobbyGames = [
-  "shogi",
-  "reversi",
-  "gomoku",
-  "four-reversi",
-  "four-shogi",
-  "four-gomoku",
-] as const satisfies readonly GameId[];
-export type LobbyGame = (typeof lobbyGames)[number];
+export type LobbyGame = PracticeGame | "shogi" | "four-shogi";
 export function match(value: string): value is LobbyGame {
-  return lobbyGames.some((game) => game === value);
+  return practice(value) || value === "shogi" || value === "four-shogi";
 }

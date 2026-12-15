@@ -11,6 +11,7 @@
   import { formatClock } from "./presentation.ts";
   let {
     localCpuLevel,
+    settingsDisabled = false,
     roomId,
     heading = "ルーム情報",
     roomName,
@@ -18,6 +19,7 @@
     children,
   }: {
     localCpuLevel?: 1 | 2;
+    settingsDisabled?: boolean;
     roomId?: string;
     heading?: string;
     roomName?: string;
@@ -50,6 +52,7 @@
       {/if}
       <Button
         label="表示・サウンド設定"
+        disabled={settingsDisabled}
         appearance="quiet"
         expanded={open}
         size="compact"
