@@ -1,3 +1,4 @@
+import { BoardRequestError } from "./requestError.ts";
 import { getPublicMatchContract, tournamentDetailSchema } from "@tetraboard/protocol";
 
 export async function readBoardMatch(id: string, signal: AbortSignal) {
@@ -5,7 +6,7 @@ export async function readBoardMatch(id: string, signal: AbortSignal) {
     cache: "no-store",
     signal,
   });
-  if (!response.ok) throw new Error("棋譜を表示できません。");
+  if (!response.ok) throw new BoardRequestError(response.status, "棋譜を表示できません。");
   return getPublicMatchContract.response.parse(await response.json()).match;
 }
 export async function readBoardTournamentName(id: number, signal: AbortSignal) {

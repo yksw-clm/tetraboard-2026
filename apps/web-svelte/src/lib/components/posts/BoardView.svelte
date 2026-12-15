@@ -25,6 +25,7 @@
     origin,
     indexable,
     viewer,
+    currentPage,
   }: {
     game: LobbyGame | null;
     number: number | null;
@@ -32,6 +33,7 @@
     origin: string;
     indexable: boolean;
     viewer: string;
+    currentPage: { draft?: import("./draft.svelte.ts").Draft };
   } = $props();
   let mounted = $state(false);
   let mobile = $state(false);
@@ -62,13 +64,14 @@
     sync();
     media.addEventListener("change", sync);
     void board.start();
-    if (board.source === board.visit) void restore();
+
     return () => {
       media.removeEventListener("change", sync);
       board.destroy();
     };
   });
   async function restore() {
+    if (board.source !== board.visit) return;
     if (game && mobile) await import("./MobileHeader.svelte");
     await tick();
     if (board.current) window.scrollTo(0, board.visit.scroll);
@@ -136,6 +139,13 @@
       content="TetraBoard"
     />{/if}
 </svelte:head>
+{#snippet composer()}
+  {#if mounted && viewer !== "loading"}
+    {#await import("./Composer.svelte") then module}
+      <module.default {board} {mobile} {currentPage} {restore} />
+    {/await}
+  {/if}
+{/snippet}
 {#snippet retry()}
   <div class="flex flex-wrap items-center justify-center gap-3">
     <p role="alert">投稿を取得できませんでした。</p>
@@ -255,7 +265,7 @@
             {/if}
             {#if post.status === "deleted"}<p class="text-sm text-muted">
                 削除された投稿には返信できません。
-              </p>{/if}
+              </p>{:else}{@render composer()}{/if}
           {/if}
         {:else}
           {#if game && mobile}
@@ -274,6 +284,7 @@
             <h1 class="text-2xl font-bold [@media(max-width:767px)]:text-xl">全ゲームの掲示板</h1>
           {/if}
           {#if board.timeline}
+            {@render composer()}
             {#if !board.timeline.posts.some((p) => p.status === "published" || p.replyCount || board.visit.checks.has(p.publicNumber))}<p
                 class="text-muted"
               >

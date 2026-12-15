@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
-  import { appThemeClasses, type AppTheme } from "../../appTheme.ts";
+  import { getContext, type Snippet } from "svelte";
+  import { appThemeClasses, modalDefaultClass, type AppTheme } from "../../appTheme.ts";
   import Icon from "./Icon.svelte";
   import { mayDismiss } from "./focus.ts";
   let {
@@ -37,6 +37,7 @@
   let panel: HTMLDivElement;
   let lastFocus: HTMLElement | undefined;
   let opener: HTMLElement | undefined;
+  const defaultClass = getContext<string | undefined>(modalDefaultClass);
   $effect(() => {
     if (open && !dialog.open) {
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
@@ -67,7 +68,7 @@
   aria-busy={busy}
   class={[
     "app-modal app-theme modal__backdrop modal__backdrop--opaque m-0 h-lvh min-h-full max-h-none max-w-none items-start bg-modal-backdrop bg-none p-0 text-ink backdrop-blur-none not-open:hidden",
-    theme && appThemeClasses[theme],
+    theme && theme !== "default" ? appThemeClasses[theme] : defaultClass,
   ]}
   oncancel={(event) => {
     if (onrequestclose || !mayDismiss(busy, dismissible)) event.preventDefault();

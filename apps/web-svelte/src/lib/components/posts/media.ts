@@ -10,7 +10,11 @@ function cacheRequest<K, T>(read: (key: K) => Promise<T>) {
     requests.set(key, request);
     return request;
   };
-  return cachedRead;
+  return Object.assign(cachedRead, {
+    remember(key: K, data: T) {
+      requests.set(key, Promise.resolve(data));
+    },
+  });
 }
 const mediaRequestLimit = 3;
 

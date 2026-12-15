@@ -107,6 +107,39 @@
     --lobby-quick-end: #e8f4ed;
   }
 
+  /* 掲示板のダイアログは本文のゲーム色を継承しません。配色と影は @theme から、
+     --accent などの別名とロビー背景は上の .app-theme から取得します。 */
+  .game-theme-default {
+    --color-brand: theme(--color-brand);
+    --color-brand-hover: theme(--color-brand-hover);
+    --color-primary: theme(--color-primary);
+    --color-primary-hover: theme(--color-primary-hover);
+    --color-primary-foreground: theme(--color-primary-foreground);
+    --color-ink: theme(--color-ink);
+    --color-ink-secondary: theme(--color-ink-secondary);
+    --color-muted: theme(--color-muted);
+    --color-line: theme(--color-line);
+    --color-line-hover: theme(--color-line-hover);
+    --color-input: theme(--color-input);
+    --color-surface-input: theme(--color-surface-input);
+    --color-surface-muted: theme(--color-surface-muted);
+    --color-surface-hover: theme(--color-surface-hover);
+    --color-modal-backdrop: theme(--color-modal-backdrop);
+    --color-lobby-play-line: theme(--color-lobby-play-line);
+    --color-lobby-footer-line: theme(--color-lobby-footer-line);
+    --color-entry-selection-line: theme(--color-entry-selection-line);
+    --color-entry-selection-surface: theme(--color-entry-selection-surface);
+    --color-entry-room-surface: theme(--color-entry-room-surface);
+    --color-help-copy: theme(--color-help-copy);
+    --color-action-card-line-hover: theme(--color-action-card-line-hover);
+    --color-action-card-icon: theme(--color-action-card-icon);
+    --color-action-card-arrow: theme(--color-action-card-arrow);
+    --shadow-action: theme(--shadow-action);
+    --shadow-action-card-hover: theme(--shadow-action-card-hover);
+    --shadow-panel: theme(--shadow-panel);
+    --shadow-dialog: theme(--shadow-dialog);
+  }
+
   /* ゲーム本文・Portal・大会の開催中表示へ適用し、共通ヘッダーは大会リンク以外の既定色を保ちます。 */
   .game-theme-four-shogi {
     --color-brand: var(--color-game-four-shogi);

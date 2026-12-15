@@ -1,6 +1,10 @@
 import { parseSession, sessionTimeoutMs, type SessionState } from "./session.ts";
 
 export const session = $state<{ current: SessionState }>({ current: { status: "loading" } });
+let checking = $state(false);
+export function checkingSession() {
+  return checking;
+}
 let version = 0;
 let latest: { promise: Promise<boolean>; pending: boolean } | undefined;
 let finish: ((result: boolean | Promise<boolean>) => void) | undefined;
@@ -28,10 +32,12 @@ export async function loadSession(
   });
   const check = { promise, pending: true };
   latest = check;
+  checking = true;
   previous?.(promise);
   const success = await refreshSession(fetcher, background);
   if (latest !== check) return;
   check.pending = false;
+  checking = false;
   finish?.(success);
   finish = undefined;
 }

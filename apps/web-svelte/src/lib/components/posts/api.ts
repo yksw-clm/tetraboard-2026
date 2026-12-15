@@ -1,5 +1,8 @@
 import {
   boardAuthorUsernameHeader,
+  boardPostResultSchema,
+  boardReplyResultSchema,
+  type BoardPostInput,
   boardTimelineSchema,
   boardDetailSchema,
   boardRepliesSchema,
@@ -42,8 +45,33 @@ export function boardApi(
       links: scanBoardLinks(entry.text, origin).filter((item) => item.link !== null),
     };
   }
+  async function create(path: string, input: BoardPostInput, signal: AbortSignal, label: string) {
+    const response = await send(
+      path + "?includeAttachments=1",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", [boardAuthorUsernameHeader]: "1" },
+        body: JSON.stringify(input),
+        signal,
+      },
+      label + "を送信できませんでした。",
+    );
+    return response.json();
+  }
   const postPath = (id: string | number) => "/posts/" + encodeURIComponent(id);
   return {
+    async post(game: GameId, input: BoardPostInput, signal: AbortSignal) {
+      const { post, availableAtMs } = boardPostResultSchema.parse(
+        await create("/games/" + game + "/posts", input, signal, "投稿"),
+      );
+      return { post: post && links(post), availableAtMs };
+    },
+    async reply(id: string, input: BoardPostInput, signal: AbortSignal) {
+      const { reply } = boardReplyResultSchema.parse(
+        await create(postPath(id) + "/replies", input, signal, "返信"),
+      );
+      return reply && links(reply);
+    },
     async timeline(game: GameId | null, signal: AbortSignal, before?: string) {
       const data = boardTimelineSchema.parse(
         await entries(
