@@ -5,21 +5,24 @@
   import { isExcludedVisitPath } from "@tetraboard/protocol/visit-html";
   import { visitContract } from "@tetraboard/protocol/visits";
   import { pageViewed } from "#lib/client/funnelEvents.ts";
-  import { loadSession } from "#lib/client/session.svelte.ts";
+  import { watchSession } from "#lib/client/session.svelte.ts";
   import SiteFooter from "#lib/components/SiteFooter.svelte";
   import SiteHeader from "#lib/components/SiteHeader.svelte";
-  import { headerVariant, shouldReloadPage } from "#lib/navigation.ts";
+  import ToastRegion from "#lib/notifications/ToastRegion.svelte";
+  import { isGameViewPath, shouldReloadPage } from "#lib/navigation.ts";
+  import { practiceGameForPath } from "@tetraboard/protocol/games";
+  import { setAppToastQueue } from "#lib/notifications/toastContext.ts";
+  import { ToastQueue } from "#lib/notifications/toastQueue.ts";
   import type { LayoutProps } from "./$types";
   import "#lib/styles/global.css";
 
+  setAppToastQueue(new ToastQueue());
   let { children, data }: LayoutProps = $props();
 
   // 訪問の目印。HTML を返す Worker が、200 番台の応答で計測の対象のパスにだけ付ける（ADR 0014）。
   const markVisit = $derived(page.status < 300 && !isExcludedVisitPath(page.url.pathname));
 
-  onMount(() => {
-    void loadSession();
-  });
+  onMount(watchSession);
   beforeNavigate(({ to, cancel }) => {
     if (!to || !shouldReloadPage(to.route.id, data.passThroughRouteIds)) return;
     cancel();
@@ -36,12 +39,19 @@
   {/if}
 </svelte:head>
 
-<div class="site app-theme text-ink">
-  <SiteHeader variant={headerVariant(page.route.id)} />
+<div
+  class={[
+    "site app-theme text-ink",
+    !isGameViewPath(page.url.pathname) &&
+      "[@media(max-width:767px)]:pb-[calc(64px+env(safe-area-inset-bottom))]",
+  ]}
+>
+  <SiteHeader />
   <main>
     {@render children()}
   </main>
   <SiteFooter />
+  {#if practiceGameForPath(page.url.pathname) === undefined}<ToastRegion />{/if}
 </div>
 
 <style>

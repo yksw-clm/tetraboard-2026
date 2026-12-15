@@ -1,175 +1,115 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { page } from "$app/state";
-  import { session } from "#lib/client/session.svelte.ts";
-  import BrandLogo from "#lib/components/BrandLogo.svelte";
-  import SiteMenu from "#lib/components/SiteMenu.svelte";
-  import Avatar from "#lib/components/ui/Avatar.svelte";
-  import Button from "#lib/components/ui/Button.svelte";
-  import Icon from "#lib/components/ui/Icon.svelte";
-  import { isCurrentNavigation, siteNavigation } from "#lib/navigation.ts";
-
-  // ヘッダー。紹介ページ（intro）はロゴと「ログイン」だけ、ほかのページはサイトのメニューを出す（オーナーの指示）。
-  // 860px 以下はメニューを左のハンバーガーにまとめる。リンクはすべてページ全体を読み込み直す。
-  let { variant = "site" }: { variant?: "intro" | "site" } = $props();
-
-  let menuOpen = $state(false);
+  import { defaultGameId, type GameId } from "@tetraboard/protocol/games";
+  import type { SupporterAvatarFrame } from "@tetraboard/protocol";
+  import { session } from "../client/session.svelte.ts";
+  import { lastLobbyGame } from "../client/lastLobbyGame.ts";
+  import type { ActiveTournament } from "../client/headerData.ts";
+  import { home, isGameViewPath, tournamentPath } from "../navigation.ts";
+  import { gameThemes, appThemeClasses } from "../appTheme.ts";
+  import BrandLogo from "./BrandLogo.svelte";
+  import SiteNavigation from "./SiteNavigation.svelte";
+  import AccountMenu from "./AccountMenu.svelte";
+  import NotificationBell from "../notifications/NotificationBell.svelte";
+  import Button from "./ui/Button.svelte";
+  import Icon from "./ui/Icon.svelte";
+  let last = $state<GameId>(defaultGameId);
+  let active = $state<ActiveTournament>();
+  let supporter = $state<SupporterAvatarFrame>();
+  const frame = $derived(supporter?.available && supporter.enabled ? ("gold" as const) : undefined);
+  const id = $props.id();
+  const premiumId = $derived(supporter?.available ? id : undefined);
+  let settings = $state(false);
+  const preload = () => import("./BrowserSettings.svelte");
+  onMount(() => {
+    const sync = () => {
+      last = lastLobbyGame.getSnapshot();
+    };
+    sync();
+    return lastLobbyGame.subscribe(sync);
+  });
+  $effect(() => lastLobbyGame.visit(page.url.pathname));
+  $effect(() => {
+    if (isGameViewPath(page.url.pathname)) return;
+    let stop: (() => void) | undefined;
+    let alive = true;
+    void import("../client/headerData.ts").then((m) => {
+      if (alive) stop = m.watchTournaments((value) => (active = value));
+    });
+    return () => {
+      alive = false;
+      stop?.();
+      active = undefined;
+    };
+  });
+  $effect(() => {
+    const viewer =
+      session.current.status === "signed-in" &&
+      !session.current.user.isGuest &&
+      session.current.user.viewerRef;
+    if (!viewer) return;
+    let stop: (() => void) | undefined;
+    let alive = true;
+    void import("../client/headerData.ts").then((m) => {
+      if (alive) stop = m.watchFrame(viewer, (value) => (supporter = value));
+    });
+    return () => {
+      alive = false;
+      stop?.();
+      supporter = undefined;
+    };
+  });
 </script>
 
-<header class={["site-header", variant]} data-sveltekit-reload>
-  {#if variant === "site"}
-    <button
-      type="button"
-      class="burger"
-      aria-label="メニューを開く"
-      aria-haspopup="dialog"
-      aria-expanded={menuOpen}
-      onclick={() => (menuOpen = true)}
+<header data-sveltekit-reload class="border-0 border-b border-solid border-line bg-[#f9fbfac9]">
+  <div
+    class="mx-auto max-w-[1148px] px-6 [@media(max-width:650px)]:px-5 [@media(max-width:374px)]:px-4 min-h-[68px] [@media(max-width:767px)]:min-h-[60px] flex items-center justify-between gap-5 [@media(max-width:1023px)]:gap-3 [@media(max-width:767px)]:gap-2"
+  >
+    <a
+      href={home}
+      aria-label="TetraBoard 総合ロビー"
+      aria-describedby={premiumId}
+      class="inline-flex shrink-0 items-center gap-3 no-underline [@media(max-width:1023px)]:gap-2"
     >
-      <Icon name="menu" strokeWidth={2.2} />
-    </button>
-  {/if}
-  <a class="brand" href="/"><BrandLogo /></a>
-  {#if variant === "site"}
-    <nav class="nav" aria-label="メインナビゲーション">
-      {#each siteNavigation as item (item.href)}
+      <BrandLogo {premiumId} />
+    </a>
+    <SiteNavigation {last} />
+    <div class="ml-auto flex shrink-0 items-center gap-2 sm:gap-4 [@media(max-width:1023px)]:gap-2">
+      {#if active}
         <a
-          href={item.href}
-          aria-current={isCurrentNavigation(page.url.pathname, item.href) ? "page" : undefined}
+          href={tournamentPath(active.id)}
+          aria-label={active.name +
+            " 開催中" +
+            (active.others ? "（ほか" + active.others + "件）" : "")}
+          class={[
+            "inline-flex min-h-11 min-w-11 justify-center items-center gap-1 rounded-control px-1 text-[11px] font-bold text-brand no-underline hover:bg-surface-muted focus-visible:outline-[3px] focus-visible:outline-focus md:gap-2 md:px-2 md:text-xs",
+            appThemeClasses[gameThemes[active.game]],
+          ]}
         >
-          {item.label}
+          <Icon name="trophy" class="size-4" /><span class="[@media(max-width:429px)]:hidden">
+            大会開催中{#if active.others}<span class="ml-1">+{active.others}</span>{/if}
+          </span>
         </a>
-      {/each}
-    </nav>
-  {/if}
-  <div class="account" aria-live="polite">
-    {#if variant === "intro"}
-      <Button appearance="secondary" size="compact" href="/login">ログイン</Button>
-    {:else if session.current.status === "signed-in"}
-      <a class="me" href="/account">
-        <Avatar size={30} src={session.current.user.avatarUrl ?? undefined} />
-        <span class="name">{session.current.user.name}</span>
-      </a>
-    {:else if session.current.status !== "loading"}
-      <a class="login" href="/login">ログイン</a>
-      <Button size="compact" href="/games" class="play">遊ぶ</Button>
-    {/if}
+      {/if}
+      <div class="[@media(max-width:767px)]:hidden"><AccountMenu {frame} /></div>
+      <NotificationBell />
+      <Button
+        appearance="quiet"
+        size="compact"
+        label="表示・サウンド設定"
+        expanded={settings}
+        onfocus={preload}
+        onpointerenter={preload}
+        onclick={() => (settings = true)}
+        class="size-11 min-w-11 p-0!"
+      >
+        <Icon name="preferences" />
+      </Button>
+    </div>
   </div>
 </header>
-
-{#if variant === "site"}
-  <SiteMenu bind:open={menuOpen} />
-{/if}
-
-<style>
-  .site-header {
-    position: sticky;
-    top: 0;
-    z-index: 10;
-    display: flex;
-    align-items: center;
-    gap: var(--tb-space-5);
-    height: var(--tb-header-height);
-    box-sizing: border-box;
-    padding: 0 var(--tb-gutter);
-    background: var(--tb-color-surface);
-    border-bottom: 1px solid var(--tb-color-line);
-  }
-  .intro {
-    justify-content: space-between;
-  }
-  .burger {
-    display: none;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    flex: none;
-    margin-left: -10px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--tb-color-ink);
-    cursor: pointer;
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    flex: none;
-    text-decoration: none;
-  }
-  .nav {
-    display: flex;
-    flex: 1;
-    align-self: stretch;
-    align-items: center;
-    gap: var(--tb-space-1);
-  }
-  .nav a {
-    display: flex;
-    align-items: center;
-    align-self: stretch;
-    padding: 0 12px;
-    color: var(--tb-color-ink-muted);
-    font-size: 14px;
-    font-weight: 700;
-    text-decoration: none;
-  }
-  .nav a:hover {
-    color: var(--tb-color-ink);
-  }
-  /* いまの所に緑の下線 */
-  .nav a[aria-current="page"] {
-    color: var(--tb-color-ink);
-    box-shadow: inset 0 -2.5px 0 var(--tb-color-primary);
-  }
-  .account {
-    display: flex;
-    align-items: center;
-    gap: var(--tb-space-3);
-    margin-left: auto;
-    min-height: 44px;
-  }
-  .me {
-    display: flex;
-    align-items: center;
-    gap: var(--tb-space-2);
-    height: 44px;
-    padding: 0 6px;
-    border-radius: var(--tb-radius-pill);
-    color: var(--tb-color-ink);
-    font-size: 14px;
-    font-weight: 700;
-    text-decoration: none;
-  }
-  .me:hover {
-    color: var(--tb-color-ink);
-  }
-  .login {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    color: var(--tb-color-ink);
-    font-size: 14px;
-    font-weight: 700;
-    text-decoration: none;
-  }
-  .account :global(.play) {
-    height: 32px;
-  }
-
-  @media (max-width: 860px) {
-    .site-header {
-      gap: var(--tb-space-2);
-      padding: 0 12px;
-    }
-    .burger {
-      display: flex;
-    }
-    .nav,
-    .name,
-    .account :global(.play) {
-      display: none;
-    }
-  }
-</style>
+<SiteNavigation mobile {last} {frame} />
+{#if settings}{#await preload() then { default: Settings }}<Settings
+      onclose={() => (settings = false)}
+    />{/await}{/if}

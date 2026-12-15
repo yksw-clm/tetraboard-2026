@@ -9,6 +9,7 @@
     dismissible = true,
     compact = false,
     compactHeader = false,
+    body = $bindable(),
     scrollBody = false,
     onclose,
     children,
@@ -20,6 +21,7 @@
     dismissible?: boolean;
     compact?: boolean;
     compactHeader?: boolean;
+    body?: HTMLDivElement;
     scrollBody?: boolean;
     onclose?: () => void;
     children: Snippet;
@@ -104,6 +106,7 @@
         {/if}
       </div>
       <div
+        bind:this={body}
         class={[
           "modal__body modal__body--scroll-inside",
           scrollBody ? "min-h-0 shrink overflow-y-auto overscroll-contain" : "shrink-0",

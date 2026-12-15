@@ -20,6 +20,10 @@
   } satisfies Record<Size, string>;
 
   let {
+    label,
+    expanded,
+    onfocus,
+    onpointerenter,
     appearance,
     size = "default",
     href,
@@ -33,6 +37,10 @@
     children,
     class: className,
   }: {
+    label?: string;
+    expanded?: boolean;
+    onfocus?: () => void;
+    onpointerenter?: () => void;
     appearance?: Appearance;
     size?: Size;
     href?: string;
@@ -91,6 +99,11 @@
 {:else}
   <button
     {type}
+    aria-label={label}
+    aria-haspopup={expanded === undefined ? undefined : "dialog"}
+    aria-expanded={expanded}
+    {onfocus}
+    {onpointerenter}
     {popovertarget}
     aria-describedby={describedBy}
     class={["button button--md button--primary", classes]}

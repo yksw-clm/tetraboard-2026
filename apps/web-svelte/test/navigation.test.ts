@@ -1,24 +1,21 @@
 import { expect, test } from "bun:test";
-import { headerVariant, isCurrentNavigation, siteNavigation } from "../src/lib/navigation.ts";
-
-test("サイトのメニューはロビー・ゲーム一覧・大会・掲示板の順にする", () => {
-  expect(siteNavigation.map((item) => item.label)).toEqual([
-    "ロビー",
-    "ゲーム一覧",
-    "大会",
-    "掲示板",
-  ]);
+import { siteNavigation, accountPath } from "../src/lib/navigation.ts";
+const nav = (path: string, mobile = false) =>
+  siteNavigation(path, "shogi", { status: "signed-out" }, mobile);
+test("PC は3項目、下部ナビはアカウントを加え、現在地は末尾の / を除き完全一致", () => {
+  expect(nav("/").map((n) => n.label)).toEqual(["ホーム", "掲示板", "将棋"]);
+  expect(nav("/", true).map((n) => n.href)).toEqual(["/", "/posts", "/games/shogi", "/login"]);
+  expect(nav("/posts/").find((n) => n.active)?.label).toBe("掲示板");
+  expect(nav("/posts/1").some((n) => n.active)).toBe(false);
+  expect(nav("/rooms/12345", true)).toEqual([]);
+  expect(nav("/account/matches/abc")).toEqual([]);
 });
-
-test("今いるページは、同じパスと下の階層で判定する", () => {
-  expect(isCurrentNavigation("/games", "/games")).toBe(true);
-  expect(isCurrentNavigation("/games/four-shogi", "/games")).toBe(true);
-  expect(isCurrentNavigation("/gamesx", "/games")).toBe(false);
-  expect(isCurrentNavigation("/lobby", "/games")).toBe(false);
-});
-
-test("紹介ページ（/）だけヘッダーをロゴと「ログイン」にする", () => {
-  expect(headerVariant("/")).toBe("intro");
-  expect(headerVariant("/lobby")).toBe("site");
-  expect(headerVariant(null)).toBe("site");
+test("本人確認中はアカウント、未設定は初回設定へ進む", () => {
+  expect(accountPath({ status: "loading" })).toBe("/account");
+  expect(
+    accountPath({
+      status: "signed-in",
+      user: { name: "", avatarUrl: null, profileCompleted: false },
+    }),
+  ).toBe("/account/setup");
 });
