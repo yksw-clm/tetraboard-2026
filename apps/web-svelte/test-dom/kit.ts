@@ -1,0 +1,19 @@
+import { mock } from "bun:test";
+
+// Bun は同じプロセス内で最初のモックの export を使うため、どのテストからも同じ名前を公開する。
+export function mockKit(
+  page: object,
+  navigation: {
+    goto: (...args: never[]) => Promise<void>;
+    beforeNavigate?: (...args: never[]) => void;
+    refreshAll?: () => Promise<void>;
+  },
+) {
+  mock.module("$app/state", () => ({ page, navigating: {} }));
+  mock.module("$app/navigation", () => ({
+    beforeNavigate() {},
+    afterNavigate() {},
+    async refreshAll() {},
+    ...navigation,
+  }));
+}

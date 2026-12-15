@@ -270,7 +270,7 @@ test("再接続後に同じ局面の合法手を確認してから成りを復�
 
 test("6ゲームの見本を並べて、成りの選択と着石を独立して操作できる", async () => {
   let cancelled = 0;
-  const animation = spyOn(window.HTMLElement.prototype, "animate").mockImplementation(
+  const animation = spyOn(window.Element.prototype, "animate").mockImplementation(
     () =>
       ({
         cancel() {

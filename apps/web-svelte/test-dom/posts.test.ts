@@ -1,5 +1,6 @@
 /// <reference types="@sveltejs/kit" />
 import { mock, test, expect, beforeEach, afterEach } from "bun:test";
+import { mockKit } from "./kit.ts";
 import { flushSync, mount, unmount } from "svelte";
 import archive from "../../../test-fixtures/matches/reversi-doubles-normal.json";
 import { viewerKey } from "../src/lib/components/posts/board.svelte.ts";
@@ -12,8 +13,7 @@ const goto = mock(async (path: string, options: { state?: Record<string, unknown
   page.url = new URL(path, page.url);
   page.state = options?.state ?? {};
 });
-mock.module("$app/state", () => ({ page, navigating: {} }));
-mock.module("$app/navigation", () => ({ goto, refreshAll: async () => {} }));
+mockKit(page, { goto });
 const { default: BoardPage } = await import("../src/lib/components/posts/BoardPage.svelte");
 const original = globalThis.fetch;
 let target: HTMLDivElement;

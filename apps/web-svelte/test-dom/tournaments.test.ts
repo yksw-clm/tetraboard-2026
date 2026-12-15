@@ -1,4 +1,5 @@
 import { test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { mockKit } from "./kit.ts";
 import { mount, unmount, flushSync } from "svelte";
 import { roomTimeControl } from "@tetraboard/protocol";
 import { detail, winner } from "../test/tournamentFixtures.ts";
@@ -6,10 +7,10 @@ import { session } from "../src/lib/client/session.svelte.ts";
 import TournamentList from "../src/lib/components/tournaments/TournamentList.svelte";
 
 const goto = mock(async (_path: string) => {});
-mock.module("$app/navigation", () => ({ goto }));
-mock.module("$app/state", () => ({
-  page: { params: { id: "999" }, url: new URL("https://tetraboard.net/tournaments/999") },
-}));
+mockKit(
+  { params: { id: "999" }, url: new URL("https://tetraboard.net/tournaments/999") },
+  { goto },
+);
 const { default: Missing } = await import("../src/routes/tournaments/[id]/+error.svelte");
 const { default: Screen } = await import("../src/routes/tournaments/[id]/TournamentScreen.svelte");
 const { default: Detail } =

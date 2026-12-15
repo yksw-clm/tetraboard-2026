@@ -1,5 +1,6 @@
 /// <reference types="@sveltejs/kit" />
 import { mock, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
+import { mockKit } from "./kit.ts";
 import { mount, unmount, flushSync, tick } from "svelte";
 import { reactiveProps } from "./testProps.svelte.ts";
 import { gameCatalog, type GameId } from "@tetraboard/protocol/games";
@@ -15,16 +16,14 @@ const goto = mock(async (path: string | URL, opts?: { state?: Record<string, unk
   page.url = new URL(path, page.url);
   page.state = opts?.state ?? {};
 });
-mock.module("$app/state", () => ({ page, navigating: {} }));
 type Pop = { type: "popstate"; delta: number; to: { url: URL }; cancel: () => void };
 let navigate: (event: Pop) => void;
-mock.module("$app/navigation", () => ({
+mockKit(page, {
   goto,
-  refreshAll: async () => {},
   beforeNavigate: (callback: typeof navigate) => {
     navigate = callback;
   },
-}));
+});
 const { default: Lobby } = await import("../src/lib/components/lobby/GameLobby.svelte");
 const original = globalThis.fetch;
 let component: ReturnType<typeof mount>;

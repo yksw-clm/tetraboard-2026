@@ -1,5 +1,6 @@
 /// <reference types="@sveltejs/kit" />
 import { mock, expect, test, beforeEach, afterEach, spyOn } from "bun:test";
+import { mockKit } from "./kit.ts";
 import { mount, unmount, flushSync } from "svelte";
 import { reactiveProps } from "./testProps.svelte.ts";
 import { session } from "../src/lib/client/session.svelte.ts";
@@ -12,8 +13,7 @@ const page = reactiveProps({
 });
 const goto = mock(async () => {});
 mock.module("$app/paths", () => ({ match: async () => ({ id: "/games/[gameId=lobbyGame]" }) }));
-mock.module("$app/state", () => ({ page, navigating: {} }));
-mock.module("$app/navigation", () => ({ goto }));
+mockKit(page, { goto });
 const { default: Login } = await import("../src/routes/login/+page.svelte");
 const target = document.createElement("div");
 let component: ReturnType<typeof mount>;
