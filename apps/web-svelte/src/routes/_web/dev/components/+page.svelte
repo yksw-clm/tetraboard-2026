@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { PageProps } from "./$types";
+  import type { BadgeNotification } from "@tetraboard/protocol";
+  import { badgeToastTitle } from "#lib/notifications/badgeNotificationPresentation.ts";
   import Seo from "#lib/components/Seo.svelte";
   import ActionCard from "#lib/components/ui/ActionCard.svelte";
   import Avatar from "#lib/components/ui/Avatar.svelte";
@@ -27,6 +29,14 @@
 
   // 共通の部品の見本。本番ではサーバーの Worker へ渡す（src/lib/routeGroups.ts の development）。
   let { data }: PageProps = $props();
+  const award: BadgeNotification = {
+    id: "sample",
+    game: "four-shogi",
+    badges: [
+      { id: "games", tier: 1, previousTier: 0, value: 5 },
+      { id: "wins", tier: 1, previousTier: 0, value: 3 },
+    ],
+  };
   let notice = $state(false);
   let open = $state(false);
   let result = $state("");
@@ -177,4 +187,13 @@
     </Button>{/snippet}
 </Modal>
 
-{#if notice}<Toast title="通知" description="部品の確認" onclose={() => (notice = false)} />{/if}
+{#if notice}
+  <Toast
+    title={badgeToastTitle(award)}
+    description={{ award, onShown: () => {} }}
+    theme="four-shogi"
+    polite
+    centered
+    onclose={() => (notice = false)}
+  />
+{/if}
