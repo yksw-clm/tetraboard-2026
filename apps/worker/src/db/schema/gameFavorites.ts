@@ -1,3 +1,4 @@
+// ★の機能は ADR 0027 で取り消しました。表は、この変更が開発環境に出た後の migration で消します。
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { user } from "./auth";
 
