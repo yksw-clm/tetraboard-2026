@@ -700,7 +700,10 @@ test("四人リバーシは常にレート戦を表示し、練習のモード�
   await tick();
   button("対局を始める").click();
   expect(JSON.parse(sessionStorage.getItem(key)!)).toEqual({ level: 2, mode: "doubles" });
-  expect(assign).toHaveBeenCalled();
+  expect(assign).not.toHaveBeenCalled();
+  expect(goto).toHaveBeenCalledWith("/games/four-reversi/practice", {
+    state: { entry: "lobby", level: 2, mode: "doubles" },
+  });
   button("キャンセル").click();
   await tick();
   button("CPUと遊ぶ").click();

@@ -136,3 +136,7 @@ export function createLocalMatch<T extends GameTypes, Id extends GameId, Details
     resign,
   };
 }
+
+export function doublesRank<Team extends string>(winner: Team | null, humanTeam: Team): 1 | 2 {
+  return winner === null || winner === humanTeam ? 1 : 2;
+}

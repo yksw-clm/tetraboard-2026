@@ -51,7 +51,7 @@ afterEach(async () => {
   await unmount(component);
   target.remove();
   mock.restore();
-  for (const game of ["gomoku", "reversi"]) {
+  for (const game of ["gomoku", "reversi", "four-reversi", "four-gomoku"]) {
     sessionStorage.removeItem("tetraboard:practice:" + game);
     sessionStorage.removeItem("tetraboard:practice-options:" + game);
   }
@@ -243,4 +243,152 @@ test("練習のチャット欄は見出しと説明をカード直下に並べ�
   expect(chat?.querySelector(".card > h2 + p")?.textContent?.trim()).toBe(
     "練習対局ではチャットを使えません。",
   );
+});
+
+for (const game of ["four-gomoku", "four-reversi"] as const) {
+  test(
+    game + " のロビーからダブルスで入り、投了後にシングルスで再戦し、やり直しでも条件を変える",
+    async () => {
+      const saved = () => JSON.parse(sessionStorage.getItem("tetraboard:practice:" + game)!);
+      component = mount(Dialog, { target, props: { game, onclose: () => {} } });
+      flushSync();
+      for (const value of ["doubles", "2"]) {
+        target.querySelector<HTMLInputElement>(`input[value="${value}"]`)!.click();
+        flushSync();
+      }
+      click("対局を始める");
+      const options = { entry: "lobby", mode: "doubles", level: 2 };
+      expect(goto).toHaveBeenCalledWith("/games/" + game + "/practice", { state: options });
+      await unmount(component);
+      await show(game, "goto");
+      expect(saved()).toMatchObject(options);
+      expect(target.querySelectorAll('[data-testid="player-card"]')).toHaveLength(4);
+      click("投了");
+      click("投了する");
+      const result = target.querySelector('[aria-label="対局結果の詳細"]')!;
+      expect(result.textContent).toContain("白・青チーム");
+      expect(result.textContent).toContain("勝利");
+      expect(result.textContent).not.toContain("持ち時間");
+      expect(button("ダブルス").getAttribute("aria-pressed")).toBe("true");
+      click("シングルス");
+      click("Lv1");
+      click("もう一局");
+      expect(saved()).toMatchObject({ entry: "rematch", level: 1, mode: "singles" });
+      click("やり直す");
+      click("ダブルス");
+      click("Lv2");
+      click("やり直す", target.querySelector("dialog")!);
+      expect(saved()).toMatchObject({ entry: "restart", level: 2, mode: "doubles" });
+    },
+  );
+
+  test(game + " の順位確定後は操作を止め、CPU の失敗時に残りの対局を再試行できる", async () => {
+    await show(game, "enter");
+    let fail!: () => void;
+    spyOn(Worker.prototype, "postMessage").mockImplementationOnce(function (this: Worker, request) {
+      fail = () =>
+        this.onmessage?.(new MessageEvent("message", { data: { ...request, finished: null } }));
+    });
+    click("投了");
+    click("投了する");
+    expect(target.textContent).toContain("残りの対局を進めています…");
+    expect(target.textContent).not.toContain("の番です。");
+    expect(target.textContent).not.toContain("やり直す");
+    expect(target.querySelector('button[aria-label="表示・サウンド設定"]:enabled')).toBeNull();
+    expect(
+      target.querySelector(
+        'button[aria-label*="空点"]:enabled,button[aria-label*="置けます"]:enabled',
+      ),
+    ).toBeNull();
+    fail();
+    await waitFor(() => !!target.querySelector('[role="alert"]'));
+    click("再試行");
+    await waitFor(() => !!target.querySelector('[aria-label="対局結果の詳細"]'));
+    const result = target.querySelector('[aria-label="対局結果の詳細"]')!;
+    expect(result.textContent).toContain("4位");
+    expect(result.querySelectorAll("li")).toHaveLength(4);
+    expect(
+      JSON.parse(sessionStorage.getItem("tetraboard:practice:" + game)!).moves.length,
+    ).toBeGreaterThan(1);
+  });
+}
+test("四人五目並べの着手後に再読み込みすると、同じ対局のCPUの手番を再開する", async () => {
+  const { default: View } =
+    await import("../src/lib/components/practice/FourGomokuPracticeView.svelte");
+  await show("four-gomoku", "enter");
+  const saved = () => JSON.parse(sessionStorage.getItem("tetraboard:practice:four-gomoku")!);
+  expect(target.textContent).toContain("あなたの番です。");
+  target.querySelector<HTMLButtonElement>('[aria-label="H8 空点"]')!.click();
+  flushSync();
+  const snapshot = saved();
+  expect(snapshot.moves).toHaveLength(1);
+  await unmount(component);
+  component = mount(View, { target, props: { resume: true, options: null } });
+  await waitFor(() => !!target.querySelector('[aria-label="H8 黒"]'));
+  expect(saved()).toEqual(snapshot);
+  expect(button("投了").disabled).toBe(true);
+  expect(target.textContent).toContain("CPU Lv1の番です。");
+  await waitFor(() => saved().moves.length === 2);
+});
+
+test("四人五目並べの五連完成後は残りの着手音を鳴らさず終局し、棋譜をたどれる", async () => {
+  const { default: View } =
+    await import("../src/lib/components/practice/FourGomokuPracticeView.svelte");
+  const { roomSounds } = await import("../src/lib/client/roomSounds.ts");
+  const play = spyOn(roomSounds, "play");
+  const moves = [0, 1, 2, 3].flatMap((x) => [0, 1, 2, 3].map((y) => ({ x, y })));
+  sessionStorage.setItem(
+    "tetraboard:practice:four-gomoku",
+    JSON.stringify({
+      id: crypto.randomUUID(),
+      players: Object.fromEntries(
+        ["black", "white", "red", "blue"].map((color) => [color, crypto.randomUUID()]),
+      ),
+      version: 3,
+      level: 2,
+      mode: "singles",
+      humanSide: "black",
+      startedAtMs: 123,
+      entry: "lobby",
+      endReported: false,
+      moves,
+    }),
+  );
+  component = mount(View, { target, props: { resume: true, options: null } });
+  await waitFor(() => !!target.querySelector('[aria-label="E1 空点"]'));
+  target.querySelector<HTMLButtonElement>('[aria-label="E1 空点"]')!.click();
+  flushSync();
+  expect(target.textContent).toContain("残りの対局を進めています…");
+  await waitFor(() => !!target.querySelector('[aria-label="対局結果の詳細"]'));
+  expect(play.mock.calls).toEqual([[["put"]], [["end"]]]);
+  const first = target.querySelector('[aria-label="対局結果の詳細"] li')!;
+  expect(first.textContent).toContain("1位");
+  expect(first.textContent).toContain("五連完成");
+  target.querySelector("dialog")!.close();
+  await waitFor(() => !target.querySelector("dialog"));
+  if (!target.querySelector('[aria-label="棋譜"]')) click("棋譜");
+  target.querySelector<HTMLButtonElement>('[aria-label="棋譜を1つ戻る"]')!.click();
+  flushSync();
+  expect(target.querySelector<HTMLButtonElement>('[aria-label="棋譜を1つ進む"]')!.disabled).toBe(
+    false,
+  );
+});
+
+test("四人リバーシのダブルスを復元し、本人の着手を保存してCPUに手番を渡す", async () => {
+  const { default: View } =
+    await import("../src/lib/components/practice/FourReversiPracticeView.svelte");
+  page.state = { entry: "lobby", level: 1, mode: "doubles" };
+  await show("four-reversi", "goto");
+  const saved = () => JSON.parse(sessionStorage.getItem("tetraboard:practice:four-reversi")!);
+  target.querySelector<HTMLButtonElement>('[aria-label*="置けます"]')!.click();
+  flushSync();
+  const snapshot = saved();
+  expect(snapshot.moves).toHaveLength(1);
+  await unmount(component);
+  component = mount(View, { target, props: { resume: true, options: null } });
+  await waitFor(() => !!target.querySelector('[aria-label*="直前の手"]'));
+  expect(saved()).toEqual(snapshot);
+  expect(target.textContent).toContain("ダブルス");
+  expect(button("投了").disabled).toBe(true);
+  await waitFor(() => saved().moves.length === 2);
 });

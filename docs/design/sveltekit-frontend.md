@@ -601,11 +601,14 @@ TB-389 時点の Brotli 品質 11 で、部品の見本は 56.84 KiB、殻だけ
 - React と同じタブの `sessionStorage` を使います。`tetraboard:practice:<game>` は版 3 で、局の識別情報、席、条件、計測用の情報と着手列を保存します。着手列は座標と投了を表す `"resigned"` からなり、復元時に初期局面から再生します。`tetraboard:practice-options:<game>` は `level` と `mode` です。
 - CPU はゲーム別の module Worker から既存のゲーム定義を呼び、Worker が使えない場合は同じ処理をメインスレッドに遅延読み込みします。手番の開始から 1 秒以上経ってから着手します。Vite の `practiceWorkerChunks` は対象の Worker の全 chunk を調べ、他のゲームの実装が含まれるとビルドを失敗させます。React と同じく対象の入口がない場合は検査を行いません。
 
-## 30. 練習ページと五目並べ・リバーシ（TB-413）
+## 30. 練習ページと 2 人・4 人の五目並べ、リバーシ（TB-413、TB-414）
 
-- `/games/[gameId=practiceGame]/practice` は `board` グループで、`ssr = false` にします。`src/params/practiceGame.ts` で五目並べとリバーシだけに絞り、ほかのゲームの練習はサーバーの Worker に渡します。タイトルと `og:site_name` は `TetraBoard`、検索の指定は `noindex,follow` です。
+- `/games/[gameId=practiceGame]/practice` は `board` グループで、`ssr = false` にします。`src/params/practiceGame.ts` で五目並べ、リバーシ、四人五目並べ、四人リバーシに絞り、将棋と四人将棋の練習はサーバーの Worker を通じて React に渡します。タイトルと `og:site_name` は `TetraBoard`、検索の指定は `noindex,follow` です。
 - ロビーで練習のダイアログを開くと、そのゲームの画面を先読みします。開始時は条件をタブ内に保存し、移行済みなら `goto` の `state` に `entry: "lobby"`、`level`、`mode` を渡します。未移行なら従来どおり `location.assign` で移ります。
 - ページは `afterNavigate` の `goto` で入ったときだけ `page.state` のロビー設定を採用します。同じ文書で初めて練習を開き、遷移が `enter`、Navigation Timing が `reload` で、末尾のスラッシュを除いた読み込み先がそのゲームの練習パスと一致するときだけ保存した対局を復元します。直接開いたときや履歴から戻ったときは Lv1 の新しい対局を始めます。
 - ゲームごとのビューが `PracticeSession` を作り、本人確認を待たずに盤を表示します。局の ID が変わると `PracticeRoomShell` のタブやダイアログ、棋譜の選択を初期化します。対局中に別のパスへ移るときは `beforeNavigate` で止め、退室を確定すると保存を消して遷移を再開します。戻る・進むでは元の移動量で履歴を移動します。
 - `StoneRoomBoard` は本人のカードを下に置き、終局後は `lastRound` から結果と棋譜を表示します。練習では幅 768px 以上で盤の下に対局状況と棋譜、右にルーム情報とチャットを使えない旨を表示します。それ未満では盤面とルームのタブ、対局状況から開く棋譜を使います。保存棋譜ページの切り替えは従来どおり 1280px です。
-- 盤とルールはゲームごとのビューとともに遅延読み込みし、CPU の Worker はゲームごとに分けます。練習ページの初回 JS は Brotli 品質 11 で 57.65 KiB（予算 120 KiB）です（TB-406 で共通の殻をまとめた後）。
+- 四人ゲームでは、やり直しと終局後の再戦で CPU レベルと一緒にシングルス・ダブルスを選べます。最初は現在の対局の条件を表示します。
+- シングルスで対局中に本人の順位が決まると、`PracticeSession` は `finishing` になり、`finishCpuMatch` で残りの手を Lv1 で待ち時間なしに進めます。手番表示、投了、やり直しを隠し、着手と設定変更を止め、退室は受け付けます。失敗時は `cpuFailure` に応じて再試行か再読み込みを案内します。残りの CPU の着手音は鳴らさず、終局音だけを鳴らします。
+- `FourStoneRoomBoard` は保存棋譜と同じ `RoomBoardLayout`、`StonePlayerCard`、`PlayerCardView` と各ゲームの盤を使い、本人を下に置きます。四人リバーシでは自動パスも表示します。結果は保存棋譜と共通の `fourStoneResult` と `GameResult` で表示し、練習では持ち時間を省きます。
+- 盤とルールはゲームごとのビューとともに遅延読み込みし、CPU の Worker はゲームごとに分けます。練習ページの初回 JS は Brotli 品質 11 で 57.73 KiB（予算 120 KiB）です。

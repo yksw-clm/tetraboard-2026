@@ -58,6 +58,7 @@ type CpuClient<Match extends MatchPosition, Action> = {
     request: CpuActionRequest<Match["game"], Match["state"], CpuLevel>,
     signal: AbortSignal,
   ) => Promise<Action | null>;
+  finishCpuMatch?: (match: Match, signal: AbortSignal) => Promise<Match | null>;
   dispose: () => void;
 };
 const cpuDelayMs = 1000;
@@ -174,9 +175,14 @@ export class PracticeSession<Match extends MatchPosition, Action> {
     });
   }
 
+  get finishing() {
+    return this.match?.state.status === "playing" && this.progression.selfRank(this.match) !== null;
+  }
+
   get canPlay() {
     return (
       !this.leaving &&
+      !this.finishing &&
       this.match !== null &&
       this.progression.getTurn(this.match) === this.match.humanSide
     );
@@ -212,8 +218,7 @@ export class PracticeSession<Match extends MatchPosition, Action> {
     if (
       this.leaving ||
       match.state.status === "finished" ||
-      turn === null ||
-      turn === match.humanSide
+      (!this.finishing && (turn === null || turn === match.humanSide))
     )
       return;
     this.controller = new AbortController();
@@ -223,6 +228,15 @@ export class PracticeSession<Match extends MatchPosition, Action> {
       if (!signal.aborted)
         this.cpuFailure = error instanceof CpuChunkLoadError ? "reload" : "retry";
     };
+    if (this.finishing && this.cpu.finishCpuMatch) {
+      void this.cpu.finishCpuMatch(match, signal).then((next) => {
+        if (signal.aborted) return;
+        if (!next || next.state.status !== "finished") return fail();
+        this.update(next);
+        this.play?.(["end"]);
+      }, fail);
+      return;
+    }
     void this.cpu
       .chooseCpuAction(
         {
