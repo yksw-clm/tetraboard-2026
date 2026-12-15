@@ -1,19 +1,14 @@
 import { expect, test } from "bun:test";
 import { pageKind } from "../build/pageBudgets.ts";
+import { routeGroups } from "../src/lib/routeGroups.ts";
 
-test("ルート ID からページの種類を決める", () => {
-  expect(pageKind("/")).toBe("public");
-  expect(pageKind("/games/[gameId]")).toBe("public");
-  expect(pageKind("/games/four-shogi/rules")).toBe("public");
-  expect(pageKind("/tournaments/[id]")).toBe("public");
-  expect(pageKind("/login")).toBe("account");
-  expect(pageKind("/account/settings")).toBe("account");
-  expect(pageKind("/feedback")).toBe("account");
-  expect(pageKind("/rooms/[id]")).toBe("board");
-  expect(pageKind("/games/[gameId]/practice")).toBe("board");
-  expect(pageKind("/matches/[matchId]")).toBe("board");
-  expect(pageKind("/account/matches/[matchId]")).toBe("board");
-  expect(pageKind("/daily")).toBe("board");
-  expect(pageKind("/daily/[number]")).toBe("board");
-  expect(pageKind("/(public)/games/[gameId]")).toBe("public");
+test("ページの種類は、本番へ出すまとまりの表から決める", () => {
+  for (const [routeId, group] of Object.entries(routeGroups))
+    expect(pageKind(routeId)).toBe(
+      group === "always" || group === "development" ? "public" : group,
+    );
+});
+
+test("表にないルートはビルドを失敗させる", () => {
+  expect(() => pageKind("/no-such-route")).toThrow("src/lib/routeGroups.ts");
 });
