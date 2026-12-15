@@ -4,7 +4,7 @@ type ImageFile = { version: string; src: string };
 type Header = ImageFile | null;
 const displayed = new Map<string, string>();
 const maxAge = 60000;
-function watch<T>(
+export function watch<T>(
   refresh: number,
   timeout: number,
   read: (init: RequestInit, current: T | null) => Promise<T | null>,
@@ -104,7 +104,7 @@ export function watchDecorations(
   id: string,
   path: string,
   header: (src: string | undefined, reserve: boolean) => void,
-  badge: (months: number | null) => void,
+  badge?: (months: number | null) => void,
 ) {
   const url = "/api/players/" + id + "/header";
   const image = watch<ImageFile>(
@@ -144,25 +144,27 @@ export function watchDecorations(
     (value) => URL.revokeObjectURL(value.src),
   );
   if (displayed.get(path) === id) header(undefined, true);
-  const supporter = watch<number>(
-    50000,
-    10000,
-    async (init) => {
-      const response = await fetch(
-        "/api" + supporterBadgePlayerPath.replace(":profileId", id),
-        init,
-      );
-      if (!response.ok) throw new Error();
-      return publicSupporterBadgeSchema.parse(await response.json()).months;
-    },
-    badge,
-  );
+  const supporter =
+    badge &&
+    watch<number>(
+      50000,
+      10000,
+      async (init) => {
+        const response = await fetch(
+          "/api" + supporterBadgePlayerPath.replace(":profileId", id),
+          init,
+        );
+        if (!response.ok) throw new Error();
+        return publicSupporterBadgeSchema.parse(await response.json()).months;
+      },
+      badge,
+    );
   return {
     loaded: () => displayed.set(path, id),
     failed: image.clear,
     stop() {
       image.stop();
-      supporter.stop();
+      supporter?.stop();
     },
   };
 }

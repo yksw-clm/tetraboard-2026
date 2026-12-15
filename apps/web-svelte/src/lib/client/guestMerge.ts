@@ -33,12 +33,15 @@ export function afterGuestMerge(pathname: string, search: string) {
 }
 
 export function consumeSupporterSetupReturn() {
+  return !!readSupporterSetupReturn(true);
+}
+export function readSupporterSetupReturn(consume = false) {
   const key = "tetraboard:supporter-setup-return";
   try {
     const saved = sessionStorage.getItem(key);
     if (saved === null) return false;
     // React と同じく、不正な値や期限切れの記録も一度読み取ったら残しません。
-    sessionStorage.removeItem(key);
+    if (consume) sessionStorage.removeItem(key);
     const value: unknown = JSON.parse(saved);
     if (
       !value ||
@@ -55,7 +58,7 @@ export function consumeSupporterSetupReturn() {
     )
       return false;
     const age = Date.now() - startedAt;
-    return age >= 0 && age < 60 * 60_000;
+    return age >= 0 && age < 60 * 60_000 ? { viewerRef, startedAt } : false;
   } catch {
     return false;
   }

@@ -95,7 +95,9 @@
       "site app-theme text-ink",
       shell.background === "page" && "bg-page",
       shell.background === "lobby" && "lobby-background",
-      page.route?.id === "/login" || page.route?.id === "/account/setup"
+      page.route?.id === "/login" ||
+      page.route?.id === "/account/setup" ||
+      page.route?.id === "/account"
         ? "[@media(max-width:767px)]:mb-[calc(64px+env(safe-area-inset-bottom))]"
         : !tournamentList &&
           !isGameViewPath(page.url.pathname) &&

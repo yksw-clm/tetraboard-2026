@@ -1,13 +1,23 @@
 <script lang="ts">
   import { refreshAll } from "$app/navigation";
   import Button from "../ui/Button.svelte";
-  let { profileId, count }: { profileId: string; count: number | null } = $props();
+  let {
+    profileId,
+    count,
+    onretry = refreshAll,
+    onmissing = refreshAll,
+  }: {
+    profileId: string;
+    count: number | null;
+    onretry?: () => void;
+    onmissing?: () => void;
+  } = $props();
   let open = $state(false);
   let unavailable = $state(false);
   function missing() {
     open = false;
     unavailable = true;
-    void refreshAll();
+    onmissing();
   }
 </script>
 
@@ -20,7 +30,7 @@
       size="compact"
       onclick={() => {
         unavailable = false;
-        void refreshAll();
+        onretry();
       }}
     >
       再試行

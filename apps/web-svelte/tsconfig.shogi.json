@@ -12,6 +12,7 @@
     "tsBuildInfoFile": ".svelte-kit/shogi-types/build.tsbuildinfo"
   },
   "include": [
+    "../../packages/protocol/src/profileHeader.ts",
     "../../packages/four-gomoku/src/**/*.ts",
     "../../packages/four-reversi/src/**/*.ts",
     "../../packages/gomoku/src/**/*.ts",

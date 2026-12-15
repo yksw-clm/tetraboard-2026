@@ -15,7 +15,9 @@ export async function readSetupProfile(current: SessionUser, signal: AbortSignal
   // 殻の確認後に本人が変わっていれば、以前の入力と別の人の情報を混ぜません。
   if (
     !user ||
-    user.profileCompleted ||
+    user.profileCompleted !== current.profileCompleted ||
+    Boolean(user.isGuest) !== Boolean(current.isGuest) ||
+    (current.entryRef && response.headers.get("X-Room-Entry-Session-Ref") !== current.entryRef) ||
     (user.profileId ?? undefined) !== current.profileId ||
     (user.username ?? undefined) !== current.username ||
     (response.headers.get("X-Supporter-Viewer-Ref") ?? undefined) !== current.viewerRef
@@ -42,6 +44,20 @@ export async function saveProfile(setup: boolean, data: FormData) {
     credentials: "same-origin",
     cache: "no-store",
   });
+  return savedProfile(response);
+}
+export async function saveGuestName(name: string, avatarPresetId?: string) {
+  return savedProfile(
+    await fetch("/api/account/guest/name", {
+      method: "PATCH",
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, avatarPresetId }),
+    }),
+  );
+}
+async function savedProfile(response: Response) {
   const body = (await response.json().catch(() => null)) as { message?: string } | null;
   if (response.status === 401) void loadSession(fetch, true);
   if (!response.ok)

@@ -34,6 +34,7 @@ export const routeGroups = {
   "/login": "account",
   "/matches/[matchId]": "public",
   "/account/matches/[matchId]": "account",
+  "/account": "account",
   "/account/setup": "account",
   "/players/[profileId]": "public",
   "/users/[handle]": "public",
