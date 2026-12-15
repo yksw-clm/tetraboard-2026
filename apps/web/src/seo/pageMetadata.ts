@@ -1,3 +1,4 @@
+import { generalLobbyMetadata, lobbyMetadata } from "@tetraboard/protocol/lobby-metadata";
 import { boardPostPath } from "@tetraboard/protocol/board-presentation";
 import { fourShogiRulesPath, type GameId } from "@tetraboard/protocol/games";
 import {
@@ -10,14 +11,7 @@ import type { RoomLoaderData } from "../features/room/roomLoader";
 import type { MatchReplayData } from "../features/room/matchReplayLoader";
 import { matchedBoardPostNumber } from "../shared/siteNavigation";
 import { howToPlayMetadata, howToPlayPath } from "@tetraboard/protocol/how-to-play-metadata";
-import {
-  lobbyCanonical,
-  lobbyGameForPath,
-  lobbyMetadata,
-  searchIndexable,
-  generalLobbyMetadata,
-  publicOrigin,
-} from "./lobbyMetadata";
+import { lobbyCanonical, lobbyGameForPath, searchIndexable, publicOrigin } from "./lobbyMetadata";
 import {
   openGraphTags,
   roomShareMetadata,

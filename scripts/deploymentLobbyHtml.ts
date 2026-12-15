@@ -1,5 +1,5 @@
 import { gameCatalog, type GameId } from "../packages/protocol/src/games";
-import { lobbyMetadata } from "../apps/web/src/seo/lobbyMetadata";
+import { lobbyMetadata } from "../packages/protocol/src/lobbyMetadata";
 import { allBoardPath } from "../apps/web/src/shared/siteNavigation";
 
 export function validateDeploymentLobbyHtml(

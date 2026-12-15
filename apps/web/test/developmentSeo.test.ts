@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { fourShogiRulesPath, gameCatalog, gameIds } from "@tetraboard/protocol/games";
 import { fourShogiRulesMetadata } from "@tetraboard/protocol/four-shogi-rules-metadata";
 import { howToPlayMetadata } from "@tetraboard/protocol/how-to-play-metadata";
-import { generalLobbyMetadata, lobbyMetadata } from "../src/seo/lobbyMetadata";
+import { generalLobbyMetadata, lobbyMetadata } from "@tetraboard/protocol/lobby-metadata";
 import { expectPublicPageSocialTags } from "./fixtures/publicPageSocialTags";
 import { expectPublicLegalLinks } from "./fixtures/publicPageLegalLinks";
 import { expectPublicPageStructuredData } from "./fixtures/publicPageStructuredData";

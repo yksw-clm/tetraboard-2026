@@ -137,7 +137,9 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 - title、description、canonical、robots、OGP、JSON-LD は、各ページの `load` が返す値から、共通のレイアウトの `<svelte:head>` で出します。SSR の HTML とブラウザでの画面遷移の両方を同じ部品で扱えます。
 - 文言と構造化データの組み立ては、今 `packages/protocol` にあるもの（`tournamentPages.ts`、`boardPages.ts`、`roomSharing.ts`、`matchSharing.ts`、`structuredData.ts`）をそのまま使います。title の語順や別表記は README で決めた方針なので変えません（[seo-brand-legal.md](../inventory/seo-brand-legal.md)）。
 - 検索の対象にするかどうかは、画面の Worker の実行時の変数 1 つ（`APP_ORIGIN` が `https://tetraboard.net` か）で決めます。今のビルド時の `VITE_SEARCH_INDEXABLE` と実行時の `APP_ORIGIN` の二重持ちをなくします。
-- `robots.txt`、`/sitemap.xml`、`/sitemap-posts.xml` は SvelteKit の `+server.ts` で返します。静的な 9 件と大会、投稿は、今のサーバーの Worker の処理（`apps/worker/src/sitemap.ts`、`tournamentPages.ts:205`、`boardPages.ts:157`）と同じ内容を、API 経由で読んで組み立てます。サーバーに sitemap 用の読み取り API がなければ足します。
+- 画面の Worker は `public` の `+server.ts` で `/robots.txt`、`/sitemap.xml`、`/sitemap-posts.xml` を返します。固定 9 件の日付は React 版と同じ `packages/protocol` のメタデータから取ります。
+- 本番では Service Binding から `GET /api/sitemap/tournaments` と `GET /api/sitemap/posts` で公開対象の番号と最終更新時刻を読みます。大会が読めないときは固定 9 件だけを返し、投稿が読めないときは 503 を返します。
+- 本番以外では robots に Sitemap 行を付けず、サイトマップは空、投稿のサイトマップは 404 にします。
 - 今日のパズルの共有画像 `/daily/:n/og.png` は移しません（下の「今日のパズル」）。画面の Worker は自分のルートにないものとしてそのまま渡します。
 - 固定の OGP 画像 7 枚は、今のファイルを SvelteKit の `static/` へ移します。作り直す手順と素材はリポジトリにありません（[findings.md](../inventory/findings.md)）。
 - `generatePublicLobbies.ts`、`renderPublicLobby.tsx`、サーバーの Worker の HTML の書き換えは、対応するページを移し終えたら消します（T23）。

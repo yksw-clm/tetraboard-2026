@@ -103,3 +103,21 @@ test("サイトマップの読み取りが期限を超えたら503を返す", as
   expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
   expect(response.headers.get("Cache-Control")).toBe("no-store");
 });
+
+test("投稿のサイトマップAPIは検索対象の公開番号と最終更新時刻だけを返す", async () => {
+  const { id } = await accountFixture();
+  await seedPosts(id, 3, "文".repeat(50), "短い投稿");
+  const numbers = await numbersForIds([2, 1]);
+  const response = await assetFixture().fetch("/api/sitemap/posts");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(await response.json()).toEqual({
+    posts: numbers.map((publicNumber) => ({ publicNumber, lastModifiedAtMs: postedAtMs })),
+  });
+});
+
+test("投稿のサイトマップAPIは読み取り障害時に503を返す", async () => {
+  const response = await assetFixture({ APP_DB: undefined }).fetch("/api/sitemap/posts");
+  expect(response.status).toBe(503);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+});
