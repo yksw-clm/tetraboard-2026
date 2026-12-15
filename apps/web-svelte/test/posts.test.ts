@@ -1,36 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { resolve } from "node:path";
-import tailwindcss from "@tailwindcss/vite";
-import { svelte } from "@sveltejs/vite-plugin-svelte";
-import { createServer, type ViteDevServer } from "vite";
+import { createPageServer, renderRoute } from "./pageServer.ts";
+import type { ViteDevServer } from "vite";
 import { detailPage, timelinePage } from "../src/lib/server/posts.ts";
 import { productionOrigin as origin } from "../src/lib/server/site.ts";
 
 let server: ViteDevServer;
 beforeAll(async () => {
-  server = await createServer({
-    root: resolve(import.meta.dirname, ".."),
-    configFile: false,
-    plugins: [
-      tailwindcss(),
-      svelte(),
-      {
-        name: "posts-ssr",
-        resolveId(id) {
-          if (id === "$app/state" || id === "$app/navigation") return "\0posts";
-        },
-        load(id) {
-          if (id === "\0posts")
-            return `export const page={status:404,route:{id:"/posts/[number]"},url:new URL("https://tetraboard.net/posts/999"),data:{}};
-            export function goto(){throw Error("SSR navigation")}
-            export function beforeNavigate(){}
-            export function afterNavigate(){}
-            export function refreshAll(){}`;
-        },
-      },
-    ],
-    server: { middlewareMode: true, ws: false, hmr: false, watch: null },
-  });
+  server = await createPageServer();
 });
 afterAll(async () => {
   await server?.close();
@@ -83,10 +59,8 @@ function environment(body: unknown, status = 200) {
   };
   return { requests, headers, set, env };
 }
-async function renderPage(path: string, data: object) {
-  const { render } = await server.ssrLoadModule("svelte/server");
-  const page = await server.ssrLoadModule("/src/routes/" + path + ".svelte");
-  return render(page.default, { props: { data: { origin, indexable: true, ...data } } });
+function renderPage(path: string, data: object) {
+  return renderRoute(server, path, data);
 }
 const url = new URL("/posts/12", origin);
 test("詳細は公開 API で取得し、本文・返信・共有情報・構造化データを出す", async () => {

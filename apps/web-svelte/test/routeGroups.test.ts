@@ -63,3 +63,16 @@ test("大会の一覧と詳細は公開ページの予算とスイッチを使�
   expect(routeGroup("/tournaments")).toBe("public");
   expect(routeGroup("/tournaments/[id]")).toBe("public");
 });
+
+test("プレイヤーとお知らせは公開ページで、index.html も動的な値として扱う", async () => {
+  const { isIndexAlias } = await import("../src/hooks.ts");
+  for (const id of ["/players/[profileId]", "/users/[handle]", "/updates", "/updates/[id]"])
+    expect(routeGroup(id)).toBe("public");
+  for (const path of [
+    "/players/index.html",
+    "/users/index.html",
+    "/updates/index.html",
+    "/updates/news/index.html",
+  ])
+    expect(isIndexAlias(path)).toBe(false);
+});

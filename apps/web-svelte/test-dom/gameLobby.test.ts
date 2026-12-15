@@ -20,6 +20,7 @@ type Pop = { type: "popstate"; delta: number; to: { url: URL }; cancel: () => vo
 let navigate: (event: Pop) => void;
 mock.module("$app/navigation", () => ({
   goto,
+  refreshAll: async () => {},
   beforeNavigate: (callback: typeof navigate) => {
     navigate = callback;
   },
