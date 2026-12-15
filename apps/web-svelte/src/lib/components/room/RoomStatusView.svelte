@@ -9,7 +9,7 @@
     replay,
     children,
   }: {
-    turn?: { name: string; self: boolean };
+    turn?: { name: string; self: boolean; inCheck?: boolean };
     message?: string;
     replay?: Snippet;
     children: Snippet;
@@ -24,13 +24,14 @@
   >
     <div
       role="status"
-      class={turn && !turn.self ? "flex min-w-0 flex-1 items-center text-sm font-bold" : "sr-only"}
+      class={turn && (!turn.self || turn.inCheck) ? "flex min-w-0 flex-1 items-center text-sm font-bold" : "sr-only"}
     >
       {#if message}{message}{:else if turn?.self}あなたの番です。{:else if turn}<span
           class="truncate"
         >
           {turn.name}
         </span><span class="shrink-0">の番です。</span>{/if}
+      {#if turn?.inCheck}<span class="ml-1 shrink-0 text-danger">王手</span>{/if}
     </div>
     {@render children()}
     {#if replay}

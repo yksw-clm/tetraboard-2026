@@ -53,7 +53,7 @@ afterEach(async () => {
   await unmount(component);
   target.remove();
   mock.restore();
-  for (const game of ["gomoku", "reversi", "four-reversi", "four-gomoku"]) {
+  for (const game of ["gomoku", "reversi", "four-reversi", "four-gomoku", "shogi"]) {
     sessionStorage.removeItem("tetraboard:practice:" + game);
     sessionStorage.removeItem("tetraboard:practice-options:" + game);
   }
@@ -395,4 +395,111 @@ test("四人リバーシのダブルスを復元し、本人の着手を保存�
   expect(target.textContent).toContain("ダブルス");
   expect(button("投了").disabled).toBe(true);
   await waitFor(() => saved().moves.length === 2);
+});
+
+test("将棋は本人の手番で入玉宣言を確認し、不成立なら敗北して棋譜に残る", async () => {
+  await show("shogi", "enter");
+  click("入玉宣言");
+  expect(target.querySelector("dialog")?.textContent).toContain(
+    "条件を満たさない宣言は敗北になります。",
+  );
+  click("キャンセル");
+  click("入玉宣言");
+  click("宣言する");
+  const result = target.querySelector('[aria-label="対局結果の詳細"]')!;
+  expect(result.textContent).toContain("入玉宣言の条件不成立");
+  const saved = JSON.parse(sessionStorage.getItem("tetraboard:practice:shogi")!);
+  const self = result.querySelector(`[data-player-id="${saved.players[saved.humanSide]}"]`);
+  expect(self?.closest("li")?.textContent).toContain("敗北");
+  target.querySelector("dialog")!.close();
+  await waitFor(() => !target.querySelector("dialog"));
+  if (!target.querySelector('[aria-label="棋譜"]')) click("棋譜");
+  await waitFor(() => !!target.querySelector('[aria-label="棋譜"]'));
+  expect(target.querySelector('[aria-label="棋譜"]')?.textContent).toContain("入玉宣言");
+  target.querySelector<HTMLButtonElement>('[aria-label="棋譜を1つ戻る"]')!.click();
+  flushSync();
+  expect(target.textContent).toContain("開始局面");
+});
+
+for (const [canPlay, moveNumber, visible] of [
+  [true, 499, true],
+  [true, 500, false],
+  [false, 499, false],
+] as const) {
+  test(`将棋の入玉宣言は${moveNumber}手で${canPlay ? "本人" : "CPU"}の手番なら${visible ? "表示する" : "表示しない"}`, async () => {
+    const { default: Declaration } =
+      await import("../src/lib/components/room/ShogiDeclarationDialog.svelte");
+    component = mount(Declaration, { target, props: { canPlay, moveNumber, onDeclare() {} } });
+    flushSync();
+    expect(target.textContent?.includes("入玉宣言")).toBe(visible);
+  });
+}
+
+test("将棋は再読み込みで角交換前の局面と成り選択を復元し、持ち駒を打って投了後に再戦できる", async () => {
+  const { default: View } = await import("../src/lib/components/practice/ShogiPracticeView.svelte");
+  const storage = "tetraboard:practice:shogi";
+  const saved = () => JSON.parse(sessionStorage.getItem(storage)!);
+  const move = (side: string, x: number, y: number, to: number) => ({
+    type: "action",
+    side,
+    action: { type: "movePiece", from: { x, y }, to: { x, y: to }, promote: false },
+  });
+  const id = crypto.randomUUID();
+  const players = { south: crypto.randomUUID(), north: crypto.randomUUID() };
+  sessionStorage.setItem(
+    storage,
+    JSON.stringify({
+      id,
+      players,
+      version: 3,
+      level: 1,
+      mode: "singles",
+      humanSide: "south",
+      startedAtMs: 123,
+      entry: "lobby",
+      endReported: false,
+      events: [move("south", 2, 6, 5), move("north", 6, 2, 3)],
+    }),
+  );
+  const resume = () => mount(View, { target, props: { resume: true, options: null } });
+  function square(name: string) {
+    target.querySelector<HTMLButtonElement>(`[data-square="${name}"]`)!.click();
+    flushSync();
+  }
+  try {
+    component = resume();
+    await waitFor(() => !!target.querySelector('[data-square="G4"][data-last-move="to"]'));
+    square("B8");
+    square("H2");
+    expect(document.querySelector('[aria-label="成らない"]')).not.toBeNull();
+    await unmount(component);
+    component = resume();
+    await waitFor(() => !!document.querySelector('[aria-label="成る"]'));
+    document.querySelector<HTMLButtonElement>('[aria-label="成る"]')!.click();
+    flushSync();
+    expect(saved().events[2].action.promote).toBe(true);
+    expect(target.textContent).toContain("CPU Lv1の番です。");
+    expect(target.textContent).not.toContain("入玉宣言");
+    expect(button("投了").disabled).toBe(true);
+    await waitFor(() => !button("投了").disabled);
+    target
+      .querySelector<HTMLButtonElement>('[data-side="south"] [data-hand-kind="bishop"]')!
+      .click();
+    flushSync();
+    square("E5");
+    expect(saved().events[4].action).toEqual({
+      type: "dropPiece",
+      pieceKind: "bishop",
+      to: { x: 4, y: 4 },
+    });
+    await waitFor(() => !button("投了").disabled);
+    click("投了");
+    click("投了する");
+    expect(target.querySelector('[aria-label="対局結果の詳細"]')?.textContent).toContain("投了");
+    click("Lv2");
+    click("もう一局");
+    expect(saved()).toMatchObject({ level: 2, entry: "rematch", events: [] });
+  } finally {
+    sessionStorage.removeItem(`tetraboard:shogi-promotion:${id}:${players.south}`);
+  }
 });
