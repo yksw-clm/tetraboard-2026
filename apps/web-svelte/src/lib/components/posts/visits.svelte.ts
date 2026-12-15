@@ -6,6 +6,7 @@ type Post = Detail["post"];
 type Check = { failed: boolean; retry: () => void };
 export class Visit {
   readonly key = createUuid();
+  draft?: import("./draft.svelte.ts").Draft;
   scroll = 0;
   url = "";
   data = $state.raw<Timeline>();

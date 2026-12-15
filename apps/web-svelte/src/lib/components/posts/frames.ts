@@ -10,8 +10,13 @@ import {
 } from "@tetraboard/protocol";
 import type { GameId } from "@tetraboard/protocol/games";
 
-function indexFrames<G extends GameId, F>(game: G, frames: F[]) {
+function indexFrames<G extends GameId, F extends { label: string; accessibleLabel?: string }>(
+  game: G,
+  frames: F[],
+) {
+  const positions: readonly { label: string; accessibleLabel?: string }[] = frames;
   return {
+    positions,
     frameAt(position: number) {
       const frame = frames[position];
       return frame ? { game, frame } : null;

@@ -5,15 +5,40 @@
   import Modal from "../ui/Modal.svelte";
   import Button from "../ui/Button.svelte";
   import Icon from "../ui/Icon.svelte";
-  let { onclose }: { onclose: () => void } = $props();
+  import { untrack } from "svelte";
+  import { returnKey, type BoardDraft } from "./draft.svelte.ts";
+  let {
+    onclose,
+    destination,
+  }: { onclose: () => void; destination?: { path: string; boardDraft: BoardDraft } } = $props();
+  function saveDraft() {
+    try {
+      const serialized = JSON.stringify({
+        ...destination,
+        createdAt: Date.now(),
+        oauthStarted: true,
+      });
+      sessionStorage.removeItem(returnKey);
+      sessionStorage.setItem(returnKey, serialized);
+      if (sessionStorage.getItem(returnKey) === serialized) return;
+      sessionStorage.removeItem(returnKey);
+    } catch {
+      /* 保存できなければ移動しません。 */
+    }
+    throw new Error("下書きを保存できませんでした。もう一度お試しください。");
+  }
   const path = window.location.pathname.replace(/\/$/, "");
-  const signIn = socialSignIn("account-link", null, () =>
-    path.startsWith("/games/")
-      ? boardTimelineReturnPath(
-          path,
-          readBoardAttachmentSearch(new URLSearchParams(window.location.search)),
-        )
-      : path,
+  const signIn = socialSignIn(
+    "account-link",
+    null,
+    () =>
+      path.startsWith("/games/")
+        ? boardTimelineReturnPath(
+            path,
+            readBoardAttachmentSearch(new URLSearchParams(window.location.search)),
+          )
+        : path,
+    untrack(() => (destination ? saveDraft : undefined)),
   );
 </script>
 
@@ -36,11 +61,14 @@
       </h3>
       <p class="text-sm leading-relaxed">連携すると、投稿・返信・いいねができます。</p>
     </div>
+    {#if destination}<p class="text-sm font-semibold">
+        連携後も、入力した内容から続けられます。
+      </p>{/if}
     <SocialSignInButtons {signIn} responsive />
     {#if signIn.message}<p role="alert" class="text-sm text-danger">{signIn.message}</p>{/if}
     <Button
       appearance="quiet"
-      class="min-h-11! w-full"
+      class="self-start leading-normal"
       disabled={!!signIn.pending}
       onclick={onclose}
     >

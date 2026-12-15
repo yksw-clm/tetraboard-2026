@@ -14,6 +14,7 @@ export function socialSignIn(
   entry: "account-link" | "rated-match",
   game: GameId | null,
   path: () => string,
+  saveDraft?: () => void,
 ) {
   let request: AbortController | undefined;
 
@@ -65,7 +66,7 @@ export function socialSignIn(
     let redirecting = false;
     try {
       if (!(await valid())) return;
-      save(true);
+      if (!saveDraft) save(true);
       const analytics = trackEntry();
       const response = await fetch("/api/auth/sign-in/social", {
         method: "POST",
@@ -87,12 +88,13 @@ export function socialSignIn(
             (provider === "google" ? "https://accounts.google.com" : "https://discord.com"))
       )
         throw new Error(loginProviderNames[provider] + "ログインを開始できませんでした。");
+      saveDraft?.();
       rememberXSignIn(provider === "twitter");
       window.location.assign(url.href);
       redirecting = true;
     } catch (e) {
       if (controller.signal.aborted) return;
-      save(false);
+      if (!saveDraft) save(false);
       message = e instanceof Error ? e.message : "通信に失敗しました。もう一度お試しください。";
     } finally {
       if (!redirecting && !controller.signal.aborted) pending = undefined;

@@ -34,7 +34,7 @@ function merge(a: Detail["replies"], b: Detail["replies"]) {
     (a, b) => a.postedAtMs - b.postedAtMs || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
 }
-type Operation = "initial" | "more" | "sync";
+type Operation = "refresh" | "initial" | "more" | "sync";
 type Post = Detail["post"];
 type Like = Pick<BoardReply, "liked" | "likeCount">;
 export class Board {
@@ -230,7 +230,7 @@ export class Board {
       await this.reconcile(api, signal);
     }
   }
-  private async reconcile(api: Api, signal: AbortSignal) {
+  async reconcile(api: Api, signal: AbortSignal, reply?: Detail["replies"][number] | null) {
     if (!this.detail || !this.number) return;
     const { post, replies, nextCursor } = this.detail;
     if (this.removing) {
@@ -254,7 +254,9 @@ export class Board {
           : {
               ...next,
               nextCursor,
-              replies: merge(next.replies, replies).filter((r) => !this.removedReplies.has(r.id)),
+              replies: merge(next.replies, reply ? [...replies, reply] : replies).filter(
+                (r) => !this.removedReplies.has(r.id),
+              ),
             };
       this.removedReplies.clear();
       this.failure = undefined;
@@ -264,7 +266,10 @@ export class Board {
         syncVisits(this.number, null);
         this.first = undefined;
         this.leave(post.gameId);
-      } else this.failure = "sync";
+      } else {
+        if (reply) this.detail = { ...this.detail, replies: merge(replies, [reply]) };
+        this.failure = "sync";
+      }
     }
   }
 }

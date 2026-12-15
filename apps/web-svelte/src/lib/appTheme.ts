@@ -1,5 +1,8 @@
 import type { GameId } from "@tetraboard/protocol/games";
 
+// 本文のゲーム配色から独立してダイアログを表示するページだけが指定します。
+export const modalDefaultClass = Symbol();
+
 export type AppTheme = "default" | "four-shogi" | "reversi" | "shogi" | "gomoku";
 
 export const appThemeClasses = {
