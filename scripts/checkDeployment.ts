@@ -7,7 +7,7 @@ import {
   tournamentDetailSchema,
 } from "../packages/protocol/src/index";
 import { fourShogiRulesPath, gameCatalog, gameIds } from "../packages/protocol/src/games";
-import { generalLobbyMetadata, lobbyMetadata } from "../apps/web/src/seo/lobbyMetadata";
+import { generalLobbyMetadata, lobbyMetadata } from "../packages/protocol/src/lobbyMetadata";
 import { formationCatalog } from "../packages/four-shogi/src/formationCatalog";
 import { validateDeploymentLobbyHtml } from "./deploymentLobbyHtml";
 

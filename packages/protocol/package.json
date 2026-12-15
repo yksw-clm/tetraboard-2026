@@ -12,6 +12,8 @@
     "./general-lobby": "./src/generalLobby.ts",
     "./four-shogi-rules-metadata": "./src/fourShogiRulesMetadata.ts",
     "./how-to-play-metadata": "./src/howToPlayMetadata.ts",
+    "./lobby-metadata": "./src/lobbyMetadata.ts",
+    "./sitemap": "./src/sitemap.ts",
     "./structured-data": "./src/structuredData.ts",
     "./games": "./src/games.ts",
     "./room-sharing": "./src/roomSharing.ts",

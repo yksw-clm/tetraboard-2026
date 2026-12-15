@@ -6,7 +6,7 @@ import { basename, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Manifest } from "vite";
 import { fourShogiRulesPath, gameCatalog, gameIds } from "@tetraboard/protocol/games";
-import { lobbyMetadata } from "../src/seo/lobbyMetadata";
+import { lobbyMetadata } from "@tetraboard/protocol/lobby-metadata";
 import { lobbyBoardSources, resolveRulesDiagramAsset } from "./fixtures/lobbyBoardSources";
 import { expectPublicPageSocialTags } from "./fixtures/publicPageSocialTags";
 import { expectPublicLegalLinks } from "./fixtures/publicPageLegalLinks";

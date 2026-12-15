@@ -419,3 +419,21 @@ test("D1が応答しない場合は1.5秒でnoindexのapp.htmlを返す", async 
     vi.useRealTimers();
   }
 });
+
+test("大会のサイトマップAPIは公開大会の番号と最終更新時刻だけを返す", async () => {
+  const updatedAtMs = tournamentNow + 4 * hour;
+  await seedTournament(1, "公開", tournamentNow, { updatedAtMs });
+  await seedTournament(2, "非公開", tournamentNow, { published: false });
+  const response = await assetFixture().fetch("/api/sitemap/tournaments");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(await response.json()).toEqual({
+    tournaments: [{ id: 1, lastModifiedAtMs: updatedAtMs }],
+  });
+});
+
+test("大会のサイトマップAPIは読み取り障害時に503を返す", async () => {
+  const response = await assetFixture({ APP_DB: undefined }).fetch("/api/sitemap/tournaments");
+  expect(response.status).toBe(503);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+});

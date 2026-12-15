@@ -1,3 +1,4 @@
+import { generalLobbyMetadata, lobbyMetadata } from "@tetraboard/protocol/lobby-metadata";
 import type { RulesDiagramAssetResolver } from "../src/features/lobby/FourShogiRuleDiagrams";
 import { fourShogiRulesMetadata } from "@tetraboard/protocol/four-shogi-rules-metadata";
 import { howToPlayMetadata, howToPlayPath } from "@tetraboard/protocol/how-to-play-metadata";
@@ -27,13 +28,7 @@ import { StaticRouter } from "react-router";
 import { LobbyBoardPreview } from "../src/features/lobby/LobbyBoardPreview";
 import { LobbyGameListHeading } from "../src/features/lobby/LobbyGameListHeading";
 import type { LobbyBoardSources } from "./lobbyBoardAssets";
-import {
-  generalLobbyMetadata,
-  lobbyCanonical,
-  lobbyMetadata,
-  publicOrigin,
-  searchIndexable,
-} from "../src/seo/lobbyMetadata";
+import { lobbyCanonical, publicOrigin, searchIndexable } from "../src/seo/lobbyMetadata";
 import { lobbyQuestions } from "../src/seo/lobbyQuestions";
 
 export function escapeHtml(value: string): string {

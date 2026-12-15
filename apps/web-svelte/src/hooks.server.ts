@@ -36,7 +36,11 @@ export const handle: Handle = async ({ event, resolve }) => {
   )
     response = withAnalyticsCookie(response, crypto.randomUUID(), event.url);
   // 開発環境は HTTP と HTML の両方で検索の対象から外す（docs/runbooks/deploy.md）。
-  if (!production && response.headers.get("Content-Type")?.startsWith("text/html"))
+  if (
+    !production &&
+    !response.headers.has("X-Robots-Tag") &&
+    response.headers.get("Content-Type")?.startsWith("text/html")
+  )
     response.headers.set("X-Robots-Tag", "noindex, follow");
   return response;
 };

@@ -3,7 +3,7 @@ import { publicMatchDetailSchema } from "@tetraboard/protocol";
 import { createMemoryRouter } from "react-router";
 import { ResultShareButton } from "../src/features/room/ResultShareButton";
 import { startPageMetadata } from "../src/seo/pageMetadata";
-import { lobbyMetadata } from "../src/seo/lobbyMetadata";
+import { lobbyMetadata } from "@tetraboard/protocol/lobby-metadata";
 import { expectPublicPageSocialTags } from "../test/fixtures/publicPageSocialTags";
 import { reversiArchives } from "../../../test-fixtures/matches";
 import { render, rerender, requests, flush, clock, press, wrap } from "./harness";

@@ -6,7 +6,7 @@ import {
   type GameId,
 } from "@tetraboard/protocol/games";
 import { tournamentListPath } from "@tetraboard/protocol/tournament-pages";
-import { lobbyMetadata } from "./lobbyMetadata";
+import { lobbyMetadata } from "@tetraboard/protocol/lobby-metadata";
 import { lobbyQuestions } from "./lobbyQuestions";
 
 const fourShogiLinks = [
