@@ -13,13 +13,13 @@
 <Seo
   origin={data.origin}
   indexable={data.indexable}
-  title="将棋の盤の確認 | TetraBoard"
-  description="将棋と四人将棋の盤と駒を操作できる開発用のページです。"
+  title="盤の確認 | TetraBoard"
+  description="将棋、リバーシ、五目並べの盤と駒、石を操作できる開発用のページです。"
   path="/_web/dev/boards"
   noindex
 />
 <PageContainer>
-  <h1>将棋と四人将棋の盤</h1>
+  <h1>盤と駒、石の確認</h1>
   {#if examples}
     {#await examples then module}
       <module.default />

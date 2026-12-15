@@ -5,6 +5,7 @@ const window = new Window({ settings: { enableImageFileLoading: false } });
 for (const key of [
   "window",
   "sessionStorage",
+  "localStorage",
   "document",
   "navigator",
   "Element",

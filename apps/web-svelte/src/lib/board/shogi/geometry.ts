@@ -1,11 +1,6 @@
 import type { Side, Position } from "@tetraboard/shogi-ui/types";
-import { shogiSides, shogiBoardPosition } from "@tetraboard/shogi-ui/presentation";
+import { shogiBoardPosition } from "@tetraboard/shogi-ui/presentation";
 import { shogiNotationFile, shogiNotationRank } from "@tetraboard/shogi-ui/notation";
-
-export type QuarterTurn = 0 | 1 | 2 | 3;
-export function rotatedShogiViewer(side: Side, rotation: QuarterTurn): Side {
-  return shogiSides[(shogiSides.indexOf(side) + 4 - rotation) % 4]!;
-}
 
 export function coordinatesFor(viewer: Side) {
   const sideways = viewer === "west" || viewer === "east";

@@ -12,6 +12,10 @@
     "tsBuildInfoFile": ".svelte-kit/shogi-types/build.tsbuildinfo"
   },
   "include": [
+    "../../packages/four-gomoku/src/**/*.ts",
+    "../../packages/four-reversi/src/**/*.ts",
+    "../../packages/gomoku/src/**/*.ts",
+    "../../packages/reversi/src/**/*.ts",
     "../../packages/shogi/src/**/*.ts",
     "../../packages/four-shogi/src/**/*.ts",
     "../../packages/shogi-ui/src/**/*.ts",

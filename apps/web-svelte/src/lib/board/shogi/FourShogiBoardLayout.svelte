@@ -4,7 +4,7 @@
 
   import { boardImageUrl } from "@tetraboard/shogi-ui/board-image";
   import { useShogiAppearance } from "./context.ts";
-  import RoomBoardGroup from "./RoomBoardGroup.svelte";
+  import RoomBoardGroup from "../RoomBoardGroup.svelte";
   import FourShogiHand from "./FourShogiHand.svelte";
   import ShogiBoardSquareLines from "./ShogiBoardSquareLines.svelte";
   import ShogiPiece from "./ShogiPiece.svelte";
@@ -14,7 +14,7 @@
   import { roomPromotion, type ShogiPromotionContext } from "./roomPromotion.svelte.ts";
   import { onDestroy, type Snippet } from "svelte";
   import { coordinatesFor, pointerSquare } from "./geometry.ts";
-  import { boardMotion, type BoardMotionContext } from "./motion.svelte.ts";
+  import { boardMotion, type BoardMotionContext } from "../motion.svelte.ts";
   import {
     chooseDestination as resolveDestination,
     validPromotion,

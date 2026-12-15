@@ -24,8 +24,12 @@
   "dependencies": {
     "@heroui/styles": "^3.2.6",
     "@tailwindcss/vite": "^4",
+    "@tetraboard/four-gomoku": "workspace:*",
+    "@tetraboard/four-reversi": "workspace:*",
     "@tetraboard/four-shogi": "workspace:*",
+    "@tetraboard/gomoku": "workspace:*",
     "@tetraboard/protocol": "workspace:*",
+    "@tetraboard/reversi": "workspace:*",
     "@tetraboard/shogi": "workspace:*",
     "@tetraboard/shogi-ui": "workspace:*",
     "tailwindcss": "^4",

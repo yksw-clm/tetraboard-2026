@@ -464,14 +464,16 @@ TB-389 時点の Brotli 品質 11 で、部品の見本は 56.84 KiB、殻だけ
   - KV などの実行時に読む置き場は、変更が PR に残らず、新しい binding（外部サービスの設定）も要るので採りませんでした。
 - **確かめたこと**: `test/pageReleases.test.ts` が `wrangler.jsonc` を読み、本番の設定ではまとまりの全部がオフで、オフのまとまりのページ（まだないので、まとまりごとに見本のルートを置いた表で確かめる）と試しのページがサーバーの Worker へ渡され、死活確認だけが画面の Worker で返ることを確かめます。ローカルと開発環境の設定では、どのページも画面の Worker が返します。本番の設定でのビルド（`deploy:dry-run`）で、デプロイの設定に `PAGE_RELEASES` がすべて `false` で入ることを確かめました。
 
-## 16. 将棋と四人将棋の盤（TB-365）
+## 16. 盤と駒、石（TB-365、TB-366）
 
 - `apps/web-svelte/src/lib/board/shogi/` の `FourShogiBoardLayout.svelte` は両ゲームで共通です。プレイヤーの札は陣営ごとの snippet で渡します。
 - `@tetraboard/shogi-ui` の `types`、`presentation`（`shogiAppearance.ts` を含む）、`notation`、`board-image`、`images`（`image-store` を含む）を React と共有します。`ShogiAppearanceProvider` は Svelte の context で `classic`、`futamoji`、`dark` を渡し、指定がないときは `classic` を使います。
-- 盤の操作のテストは `apps/web-svelte/test-dom/` にあり、`packages/shogi-ui/test-dom/board.test.tsx` と同じ項目を確かめます。happy-dom と Svelte のコンパイラで部品を描画し、テストのための依存は足していません。座標の変換、ポインターの位置からのマス、成りの選択の置き場所の計算は `test/shogiBoard.test.ts` で確かめます。
+- `apps/web-svelte/src/lib/board/` の `reversi/FourReversiBoard.svelte` と `gomoku/GomokuBoard.svelte` はそれぞれ二人用と四人用で共用します。`appearance` にリバーシは `classic`、`walnut`、`slate`、五目並べは `classic`、`celadon`、`indigo` を渡し、省略時はどちらも `classic` です。
+- `board/motion.svelte.ts` は全ゲームの着地とリバーシの反転を扱います。`board/rotation.ts` は将棋の閲覧方向と、リバーシ・五目並べの表示座標から実盤への変換を扱います。
+- 将棋の盤の操作のテストは `apps/web-svelte/test-dom/` にあり、`packages/shogi-ui/test-dom/board.test.tsx` と同じ項目を確かめます。happy-dom と Svelte のコンパイラで部品を描画し、テストのための依存は足していません。座標の変換、ポインターの位置からのマス、成りの選択の置き場所の計算は `test/shogiBoard.test.ts` で確かめます。
 - 共有するパッケージのソースは、画面より緩い型の設定（`noUncheckedIndexedAccess` なし）で書かれています。そのため `tsconfig.shogi.json` で型の宣言だけを作り、画面の型検査はその宣言を読みます。
 - 全ページで使う殻の部品が細かく分かれて初回 JS が増えないように、`vite.config.ts` で 1 つのチャンクにまとめています。
-- 開発用の見本 `/_web/dev/boards` の初回 JS は 62.64 KiB（Brotli 品質 11）です。表示後に盤、エンジン、追加の駒セットを読み込む JS は計 26.64 KiB です。
+- 開発用の見本 `/_web/dev/boards` では、ページの表示後に 6 ゲームの盤とエンジンを読み込みます。`test-dom/stoneBoards.test.ts` でリバーシと五目並べの操作、見た目、着手の演出を確かめます。
 
 ## 17. 総合ロビー（TB-357）
 
@@ -479,4 +481,4 @@ TB-389 時点の Brotli 品質 11 で、部品の見本は 56.84 KiB、殻だけ
 - ブランド見出し、紹介文、公式 X、遊び方ガイド、6 ゲームへのリンク、フッターと、`generalLobbyMetadata` を使った検索・共有用のメタ情報、WebSite の構造化データを HTML に入れます。
 - ブラウザでレート、大会の帯と参加状態、公開ルーム、大会一覧、最近の対局を取得します。大会の帯はヘッダーと取得結果を共有します。幅 767px 以下では初回から CSS で最近の対局を大会一覧の前に置き、起動後は DOM の順もそろえます。
 - 共通部品は `src/lib/components/` の `lobby/`、`tournaments/`、`matches/`、`players/` に置きます。通常参加は `GeneralLobbyRooms` の `onJoin` に選んだルームを渡し、入室ダイアログは TB-395 でつなぎます。
-- 初回の JS は Brotli 品質 11 で 78.10 KiB です（公開ページの予算は 80 KiB）。
+- 初回の JS は Brotli 品質 11 で 76.63 KiB です（公開ページの予算は 80 KiB）。

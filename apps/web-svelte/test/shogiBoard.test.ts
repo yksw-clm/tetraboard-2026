@@ -9,8 +9,8 @@ import {
   coordinatesFor,
   pointerSquare,
   promotionPlacement,
-  rotatedShogiViewer,
 } from "../src/lib/board/shogi/geometry.ts";
+import { rotatedShogiViewer } from "../src/lib/board/rotation.ts";
 import { examplePosition, availability, play } from "../src/routes/_web/dev/boards/positions.ts";
 
 test("回転しても表示と実盤の座標を往復でき、上辺と右辺は基準の筋と段になる", () => {

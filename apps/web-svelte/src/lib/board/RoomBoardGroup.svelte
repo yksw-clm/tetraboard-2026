@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { HTMLAttributes } from "svelte/elements";
-  import { boardStatus } from "./context.ts";
+  import { boardStatus } from "./status.ts";
   let {
     children,
     ref = $bindable(),
