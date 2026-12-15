@@ -57,7 +57,7 @@
       items={accountItems(session.current).map((item) => ({ ...item, disabled: busy }))}
       disabled={busy}
       onaction={action}
-      triggerClass="flex min-h-12 max-w-[290px] items-center gap-3 rounded-full border border-solid border-line bg-white p-1.5 pr-3 text-ink cursor-pointer [@media(max-width:650px)]:gap-1.5 [@media(max-width:650px)]:pr-2"
+      triggerClass="dropdown__trigger flex min-h-12 max-w-[290px] items-center gap-3 rounded-full border border-solid border-line bg-white p-1.5 pr-3 text-ink cursor-pointer [@media(max-width:650px)]:gap-1.5 [@media(max-width:650px)]:pr-2"
     >
       {#snippet triggerContent()}
         <Avatar src={user.avatarUrl} {frame} />

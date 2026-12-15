@@ -51,8 +51,9 @@
     style:--offset-collapsed={index * 12 + "px"}
     style:--scale-collapsed={1 - index * 0.05}
   >
+    <!-- React では HeroUI が上下の padding 込みの scrollHeight を content-box の高さに指定します。 -->
     <div
-      class={["toast__content", centered && "min-w-0 flex-1 items-center text-center"]}
+      class={["toast__content my-3", centered && "min-w-0 flex-1 items-center text-center"]}
       role={polite ? "status" : "alert"}
       aria-live={polite ? "polite" : "assertive"}
     >
