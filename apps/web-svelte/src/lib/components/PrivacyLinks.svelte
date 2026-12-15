@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { legalLinks } from "../navigation.ts";
+  import { publicLegalPages as legalLinks } from "@tetraboard/protocol/legal-pages";
+  let { newTab = false }: { newTab?: boolean } = $props();
 </script>
 
 <nav
@@ -8,6 +9,14 @@
   class="flex flex-wrap justify-center gap-4 text-sm"
 >
   {#each legalLinks as item}
-    <a href={item.path} class="text-brand underline">{item.label}</a>
+    <a
+      target={newTab ? "_blank" : undefined}
+      rel={newTab ? "noopener noreferrer" : undefined}
+      aria-label={newTab ? item.label + "（別タブで開きます）" : undefined}
+      href={item.path}
+      class="text-brand underline"
+    >
+      {item.label}
+    </a>
   {/each}
 </nav>

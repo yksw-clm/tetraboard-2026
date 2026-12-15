@@ -6,7 +6,6 @@
   import Button from "../ui/Button.svelte";
   import SkeletonCard from "../ui/SkeletonCard.svelte";
   import Spinner from "../ui/Spinner.svelte";
-  import Modal from "../ui/Modal.svelte";
   import LobbyGameGrid from "./LobbyGameGrid.svelte";
 
   let { onJoin }: { onJoin?: (room: RoomData) => void } = $props();
@@ -189,5 +188,9 @@
   </div>
 </section>
 {#if selecting}
-  <Modal title="ゲームを選択" bind:open={selecting}><LobbyGameGrid create /></Modal>
+  {#await import("../ui/Modal.svelte") then modal}
+    <modal.default title="ゲームを選択" bind:open={selecting}>
+      <LobbyGameGrid create />
+    </modal.default>
+  {/await}
 {/if}

@@ -5,23 +5,47 @@
     items,
     value = $bindable(),
     name,
-  }: { items: readonly Item[]; value?: string; label: string; name?: string } = $props();
+    cards = false,
+    horizontal = false,
+  }: {
+    items: readonly (Item & { description?: string })[];
+    cards?: boolean;
+    horizontal?: boolean;
+    value?: string;
+    label: string;
+    name?: string;
+  } = $props();
   const id = $props.id();
 </script>
 
 <div
-  class="radio-group radio-group--primary"
-  data-orientation="vertical"
+  class={[
+    "radio-group radio-group--primary",
+    cards && "grid! grid-cols-2 gap-[10px]! [@media(max-width:400px)]:grid-cols-1",
+    horizontal && "flex-row! gap-4!",
+  ]}
+  data-orientation={horizontal || cards ? "horizontal" : "vertical"}
   role="radiogroup"
   aria-label={label}
 >
   {#each items as item (item.value)}
     <label
-      class="radio"
+      class={["radio", cards && "min-w-0"]}
       data-selected={value === item.value || undefined}
       data-disabled={item.disabled || undefined}
     >
-      <span class="radio__content" data-slot="radio-content">
+      <span
+        class={[
+          "radio__content",
+          cards &&
+            "flex items-center gap-[9px] py-[13px] px-3 border border-solid border-line rounded-[11px] cursor-pointer font-normal w-full",
+          cards &&
+            value === item.value &&
+            "border-entry-selection-line! bg-entry-selection-surface",
+          horizontal && "flex items-center gap-[6px]",
+        ]}
+        data-slot="radio-content"
+      >
         <input
           type="radio"
           class="sr-only peer"
@@ -35,7 +59,13 @@
         >
           <span class="radio__indicator"></span>
         </span>
-        <span class="label" data-slot="label">{item.label}</span>
+        <span class="label" data-slot="label">
+          {#if item.description}<strong class="block text-[13px]">{item.label}</strong><small
+              class="block mt-[3px] text-muted text-[11px]"
+            >
+              {item.description}
+            </small>{:else}{item.label}{/if}
+        </span>
       </span>
     </label>
   {/each}

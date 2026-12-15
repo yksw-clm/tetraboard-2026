@@ -1,3 +1,4 @@
+import { writable } from "svelte/store";
 import { tournamentClock } from "./tournamentClock.ts";
 import { loadSession } from "./session.svelte.ts";
 import { sameFetchedValue } from "./fetchStore.ts";
@@ -102,9 +103,14 @@ export function watchTournaments(update: (active?: ActiveTournament) => void) {
     document.removeEventListener("visibilitychange", visibility);
   };
 }
+export const ownFrame = writable<SupporterAvatarFrame | undefined>();
 export function watchFrame(viewer: string, update: (frame?: SupporterAvatarFrame) => void) {
   let pending: AbortController | undefined;
   let expiry: ReturnType<typeof setTimeout>;
+  function publish(frame?: SupporterAvatarFrame) {
+    ownFrame.set(frame);
+    update(frame);
+  }
   async function load() {
     if (document.hidden || !navigator.onLine) {
       pending?.abort();
@@ -123,8 +129,8 @@ export function watchFrame(viewer: string, update: (frame?: SupporterAvatarFrame
       const value: SupporterAvatarFrame | null = response.ok ? await response.json() : null;
       if (controller.signal.aborted) return;
       clearTimeout(expiry);
-      update(value?.viewerRef === viewer ? value : undefined);
-      expiry = setTimeout(() => update(), start + avatarFrameMaxAgeMs - Date.now());
+      publish(value?.viewerRef === viewer ? value : undefined);
+      expiry = setTimeout(() => publish(), start + avatarFrameMaxAgeMs - Date.now());
     } catch {
       /* 期限を過ぎた枠は表示しません。 */
     } finally {
@@ -139,6 +145,7 @@ export function watchFrame(viewer: string, update: (frame?: SupporterAvatarFrame
   return () => {
     pending?.abort();
     clearInterval(timer);
+    ownFrame.set(undefined);
     clearTimeout(expiry);
     for (const event of events) window.removeEventListener(event, load);
     document.removeEventListener("visibilitychange", load);
