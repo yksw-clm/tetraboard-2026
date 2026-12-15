@@ -148,9 +148,11 @@
       <Button size="compact" href={publicView ? gameCatalog[defaultGameId].lobbyPath : "/account"}>
         {publicView ? "ロビーへ戻る" : "マイページへ戻る"}
       </Button>
-      {#if publicView || failure !== 401}<Button size="compact" href="/feedback">
-          不具合・ご意見
-        </Button>{/if}
+      {#if publicView || failure !== 401}
+        {#await import("../feedback/FeedbackEntry.svelte") then { default: FeedbackEntry }}
+          <FeedbackEntry context={{ page: "error", game: "all" }} />
+        {/await}
+      {/if}
     {/if}
   </main>
 {/if}

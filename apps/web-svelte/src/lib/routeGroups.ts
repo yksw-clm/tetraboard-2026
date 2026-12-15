@@ -40,6 +40,7 @@ export const routeGroups = {
   "/account/setup": "account",
   "/players/[profileId]": "public",
   "/users/[handle]": "public",
+  "/feedback": "public",
   "/updates": "public",
   "/updates/[id]": "public",
   "/posts": "public",
