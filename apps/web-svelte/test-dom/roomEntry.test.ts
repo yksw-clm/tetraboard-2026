@@ -838,7 +838,9 @@ test("参加・作成を開いたとき、ニックネームを入力する場�
         expect(document.activeElement).toBe(nickname);
       } else {
         expect(nickname).toBeNull();
-        expect(document.activeElement).toBe(target.querySelector('[aria-label="閉じる"]'));
+        expect(document.activeElement).toBe(
+          target.querySelector('dialog[open] .modal__dialog[tabindex="-1"]'),
+        );
       }
     }
   }

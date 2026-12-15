@@ -39,3 +39,18 @@ test("ゲームロビーは将棋だけを公開ページに通す", async () =>
     else expect(result.issues).toBeDefined();
   }
 });
+
+test("移行済みのレート戦だけ旧URLからロビーのダイアログへ転送する", async () => {
+  const { redirectMatchmaking } = await import("../src/lib/server/matchmaking.ts");
+  const { gameIds } = await import("@tetraboard/protocol/games");
+  const { isRatedMatchmakingGame } = await import("@tetraboard/protocol");
+  const { match } = await import("../src/params/lobbyGame.ts");
+  expect(routeGroup("/games/[gameId=lobbyGame]/matchmaking")).toBe("public");
+  for (const game of [...gameIds, "unknown"]) {
+    const response = redirectMatchmaking(game);
+    if (match(game) && isRatedMatchmakingGame(game)) {
+      expect(response?.status).toBe(302);
+      expect(response?.headers.get("Location")).toBe(`/games/${game}?matchmaking=1`);
+    } else expect(response).toBeNull();
+  }
+});

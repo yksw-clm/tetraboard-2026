@@ -6,6 +6,7 @@ import { lobbyMetadata } from "@tetraboard/protocol/lobby-metadata";
 import { lobbyQuestions } from "../src/lib/server/lobbyQuestions.ts";
 import * as startup from "../src/routes/games/[gameId=lobbyGame]/loadGameLobby.ts";
 import { roomTimeControl } from "@tetraboard/protocol";
+import { createUuid } from "../src/lib/client/createUuid.ts";
 import { session } from "../src/lib/client/session.svelte.ts";
 const url = "https://tetraboard.net/games/shogi";
 const page = reactiveProps({ url: new URL(url), state: {} as Record<string, unknown> });
@@ -14,7 +15,14 @@ const goto = mock(async (path: string | URL, opts?: { state?: Record<string, unk
   page.state = opts?.state ?? {};
 });
 mock.module("$app/state", () => ({ page, navigating: {} }));
-mock.module("$app/navigation", () => ({ goto }));
+type Pop = { type: "popstate"; delta: number; to: { url: URL }; cancel: () => void };
+let navigate: (event: Pop) => void;
+mock.module("$app/navigation", () => ({
+  goto,
+  beforeNavigate: (callback: typeof navigate) => {
+    navigate = callback;
+  },
+}));
 const { default: Lobby } = await import("../src/lib/components/lobby/GameLobby.svelte");
 const original = globalThis.fetch;
 let component: ReturnType<typeof mount>;
@@ -100,6 +108,12 @@ function button(text: string) {
 async function dialog(title: string) {
   await waitFor(() => target.querySelector("dialog[open] h2")?.textContent?.trim() === title);
 }
+function expectPanelFocus() {
+  const panel = target.querySelector('dialog[open] .modal__dialog[tabindex="-1"]');
+  expect(panel).not.toBeNull();
+  expect(document.activeElement).toBe(panel);
+  expect(panel?.classList.contains("outline-none")).toBe(true);
+}
 async function renderPage() {
   const { default: Page } = await import("../src/routes/games/[gameId=lobbyGame]/+page.svelte");
   component = mount(Page, {
@@ -167,11 +181,16 @@ test("遊び方、CPUレベル、公開ルーム作成を開く", async () => {
   render();
   button("遊び方").click();
   await dialog("将棋の遊び方");
+  expectPanelFocus();
   button("わかった").click();
   await tick();
+  sessionStorage.setItem("tetraboard:practice-options:shogi", JSON.stringify({ level: 2 }));
   button("CPUと遊ぶ").click();
   await dialog("CPUと遊ぶ");
   expect(target.querySelectorAll('input[name="cpu-level"]').length).toBe(2);
+  const chosen = target.querySelector<HTMLInputElement>('input[name="cpu-level"]:checked');
+  expect(chosen?.value).toBe("2");
+  expect(document.activeElement).toBe(chosen);
   button("キャンセル").click();
   await tick();
   button("公開ルームを作る").click();
@@ -203,17 +222,27 @@ test("スマホのタブ切替とレート戦で他のクエリとハッシュ�
   button("レート戦").click();
   await tick();
   expect(page.url.href).toBe(url + "?a=1&matchmaking=1#here");
-  expect(target.querySelector("dialog")).toBeNull();
+  await dialog("将棋のレート戦");
+  expectPanelFocus();
 });
 test("投稿受付中の初回だけ掲示板公開を案内する", async () => {
   accepting = true;
   spyOn(document, "hasFocus").mockReturnValue(true);
   render();
   await dialog("掲示板を公開しました！");
+  expectPanelFocus();
   expect(localStorage.getItem("tetraboard:board-launch:seen")).toBe("1");
   button("あとで").click();
   await tick();
   expect(target.querySelector("dialog")).toBeNull();
+});
+test("総合ロビーのゲームを選択ではダイアログ自体にフォーカスする", async () => {
+  const { default: Rooms } = await import("../src/lib/components/lobby/GeneralLobbyRooms.svelte");
+  component = mount(Rooms, { target });
+  await tick();
+  button("ルームを作る").click();
+  await dialog("ゲームを選択");
+  expectPanelFocus();
 });
 test("総合ロビーは公開ルームを最初から全件表示し、人数で絞り込める", async () => {
   const { default: Rooms } = await import("../src/lib/components/lobby/GeneralLobbyRooms.svelte");
@@ -299,6 +328,7 @@ test("ランキングの詳細では勝利数と対局数を切り替えられ�
     .querySelector<HTMLButtonElement>('section[aria-labelledby="lobby-rankings-title"] button')!
     .click();
   await dialog("ランキング");
+  expectPanelFocus();
   const tabs = target.querySelectorAll<HTMLButtonElement>('dialog [role="tab"]');
   tabs[1]!.click();
   await tick();
@@ -316,6 +346,273 @@ test("操作を始めた人には掲示板の案内を割り込ませず、既�
   render();
   button("レート戦").click();
   await waitFor(() => target.textContent!.includes("まだ投稿はありません。"));
-  expect(target.querySelector("dialog")).toBeNull();
+  await dialog("将棋のレート戦");
+  expectPanelFocus();
+  expect(target.querySelector("[data-board-launch-dialog]")).toBeNull();
   expect(localStorage.getItem("tetraboard:board-launch:seen")).toBeNull();
+});
+
+const idle = { status: "idle", enabled: true, serverNowMs: 1000, waitingCount: 2 };
+const queuePath = "/api/matchmaking/shogi";
+function rated(fetchQueue: (path: string, init?: RequestInit) => Response, registered = true) {
+  page.url = new URL(url + "?a=1&matchmaking=1#here");
+  if (registered)
+    session.current = {
+      status: "signed-in",
+      user: {
+        name: "太郎",
+        profileId: "taro",
+        profileCompleted: true,
+        isGuest: false,
+        avatarUrl: null,
+      },
+    };
+  const fallback = globalThis.fetch;
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input);
+    if (path === queuePath + "/rating") return Response.json({ status: "rated", rating: 1512.4 });
+    if (path.startsWith(queuePath) || path === "/api/auth/sign-in/social")
+      return fetchQueue(path, init);
+    return fallback(input, init);
+  }, original);
+  render();
+}
+const contains = (value: string) =>
+  target.querySelector("dialog")?.textContent?.includes(value) ?? false;
+test("直リンクからログインを案内し、復帰先と入口を渡す", async () => {
+  let body;
+  rated((path, init) => {
+    if (path === "/api/auth/sign-in/social") {
+      body = JSON.parse(String(init?.body));
+      return Response.json({ message: "ログインエラー" }, { status: 400 });
+    }
+    return Response.json(idle);
+  }, false);
+  await dialog("将棋のレート戦");
+  expectPanelFocus();
+  await waitFor(() => contains("レート戦に挑戦！"));
+  expect(contains("Discordで続ける")).toBe(true);
+  button("Googleで続ける").click();
+  await waitFor(() => contains("ログインエラー"));
+  expect(body).toMatchObject({
+    provider: "google",
+    analytics: { entry: "rated-match", game: "shogi" },
+  });
+  expect(JSON.parse(sessionStorage.getItem("tetraboard:registration-return")!)).toMatchObject({
+    path: "/games/shogi?matchmaking=1",
+    oauthStarted: false,
+  });
+  button("戻る").click();
+  await tick();
+  expect(page.url.href).toBe(url + "?a=1#here");
+  expect(goto.mock.calls.at(-1)?.[1]).toMatchObject({ replace: true });
+});
+
+test("OAuth から履歴キャッシュで戻るとログインをやり直せてダイアログも閉じられる", async () => {
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  rated(
+    (path) =>
+      Response.json(
+        path === "/api/auth/sign-in/social"
+          ? { url: "https://accounts.google.com/o/oauth2/auth" }
+          : idle,
+      ),
+    false,
+  );
+  await waitFor(() => contains("Googleで続ける"));
+  const google = button("Googleで続ける");
+  const back = button("戻る");
+  const close = target.querySelector<HTMLButtonElement>('dialog [aria-label="閉じる"]')!;
+  google.click();
+  await waitFor(() => assign.mock.calls.length === 1);
+  window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: false }));
+  await tick();
+  for (const control of [google, back, close]) expect(control.disabled).toBe(true);
+
+  window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+  await tick();
+  for (const control of [google, back, close]) expect(control.disabled).toBe(false);
+  google.click();
+  await waitFor(() => assign.mock.calls.length === 2);
+  window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+  await tick();
+  close.click();
+  await tick();
+  expect(page.url.href).toBe(url + "?a=1#here");
+});
+
+test("randomUUID が使えない環境でも UUID v4 で待機を開始する", async () => {
+  spyOn(crypto, "randomUUID").mockImplementation(() => {
+    throw Error("randomUUID unavailable");
+  });
+  let operationId = "";
+  rated((path, init) => {
+    if (!path.includes("/join?")) return Response.json(idle);
+    const input = JSON.parse(String(init?.body));
+    operationId = input.operationId;
+    return Response.json({ ...idle, ...input, status: "waiting", version: 1 });
+  });
+  await waitFor(() => contains("対戦相手を探す"));
+  button("対戦相手を探す").click();
+  await waitFor(() => contains("対戦相手を探しています") && !!operationId);
+  expect(operationId).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+});
+
+test("待機を続けた後、履歴移動を保留し、取り消しの成功後だけ再開する", async () => {
+  const go = spyOn(window.history, "go").mockImplementation(() => {});
+  let joined: Record<string, string> = {},
+    cancelled: unknown;
+  let attempts = 0;
+  rated((path, init) => {
+    if (path.includes("/join?")) {
+      joined = JSON.parse(String(init?.body));
+      return Response.json({
+        ...idle,
+        ...joined,
+        version: 1,
+        status: "waiting",
+        joinedAtMs: 500,
+        estimatedMatchAtMs: 11000,
+      });
+    }
+    if (path.includes("/cancel?")) {
+      cancelled = JSON.parse(String(init?.body));
+      if (++attempts === 1) return Response.json({ message: "取消エラー" }, { status: 409 });
+    }
+    return Response.json(idle);
+  });
+  await waitFor(() => contains("対戦相手を探す"));
+  expect(contains("1512")).toBe(true);
+  button("対戦相手を探す").click();
+  await waitFor(() => contains("マッチングの目安"));
+  expect(contains("2人が待機中")).toBe(true);
+  target.querySelector<HTMLButtonElement>('dialog [aria-label="閉じる"]')!.click();
+  await tick();
+  expect(target.querySelectorAll("dialog[open]")).toHaveLength(2);
+  expect(document.activeElement).toBe(button("探し続ける"));
+  button("探し続ける").click();
+  await tick();
+  expect(target.querySelectorAll("dialog[open]")).toHaveLength(1);
+  const cancel = mock(() => {});
+  navigate({ type: "popstate", delta: -2, to: { url: new URL(url) }, cancel });
+  await tick();
+  expect(cancel).toHaveBeenCalled();
+  button("探すのをやめる").click();
+  await waitFor(() => target.textContent!.includes("取消エラー"));
+  expect(go).not.toHaveBeenCalled();
+  button("探すのをやめる").click();
+  await waitFor(() => go.mock.calls.length === 1);
+  expect(go).toHaveBeenCalledWith(-2);
+  expect(cancelled).toEqual({ ...joined, version: 1 });
+  expect(sessionStorage.getItem("tetraboard:matchmaking:shogi:taro")).toBeNull();
+});
+
+test("再参加は一度だけ送信し、成立後に割当を再確認して資格を保存しルームへ移る", async () => {
+  const replace = spyOn(window.location, "replace").mockImplementation(() => {});
+  const instanceId = createUuid();
+  const assignment = {
+    roomId: "12345",
+    instanceId,
+    matchId: createUuid(),
+    expiresAtMs: 50000,
+    membership: { playerId: createUuid(), role: "player", token: "a".repeat(64) },
+  };
+  const intervals = spyOn(window, "setInterval");
+  let joined: Record<string, string> | undefined;
+  let reads = 0,
+    joins = 0;
+  page.state = { matchmakingRejoin: true };
+  rated((path, init) => {
+    if (path.includes("/join?")) {
+      joins++;
+      joined = JSON.parse(String(init?.body));
+      return Response.json({ ...idle, ...joined, version: 1, status: "waiting" });
+    } else reads++;
+    return Response.json(
+      joined ? { ...idle, ...joined, version: 1, status: "matched", assignment } : idle,
+    );
+  });
+  await waitFor(() => contains("2人が待機中") && contains("対戦相手を探しています"));
+  const poll = intervals.mock.calls.find(([, ms]) => ms === 3000)?.[0];
+  if (typeof poll !== "function") throw Error("待機の定期照会がありません");
+  poll();
+  await waitFor(() => replace.mock.calls.length === 1);
+  expect(joins).toBe(1);
+  expect(reads).toBe(3);
+  expect(page.state).toEqual({});
+  expect(replace).toHaveBeenCalledWith("/rooms/12345?invite=" + instanceId);
+  expect(sessionStorage.getItem("tetraboard:room:12345:membership")).toBe(
+    assignment.membership.token,
+  );
+  expect(sessionStorage.getItem("tetraboard:matchmaking-room:12345")).toBeNull();
+  expect(JSON.parse(sessionStorage.getItem("tetraboard:matchmaking:shogi:taro")!)).toEqual({
+    ...joined!,
+    version: 1,
+  });
+});
+
+test("照会エラーから再取得し、別タブで始めた待機を引き継ぐ", async () => {
+  const other = { operationId: createUuid(), controllerId: createUuid(), version: 1 };
+  let reads = 0;
+  rated((path, init) => {
+    if (!reads++) return Response.json({ message: "照会エラー" }, { status: 503 });
+    const takeover = path.includes("/takeover?");
+    return Response.json({
+      ...idle,
+      status: "waiting",
+      ...other,
+      ...(takeover ? JSON.parse(String(init?.body)) : {}),
+      version: takeover ? 2 : 1,
+    });
+  });
+  await waitFor(() => contains("照会エラー"));
+  button("状態を確認する").click();
+  await waitFor(() => contains("別のタブ"));
+  button("このタブで続ける").click();
+  await waitFor(() => contains("対戦相手を探しています"));
+  expect(JSON.parse(sessionStorage.getItem("tetraboard:matchmaking:shogi:taro")!)).toMatchObject({
+    operationId: other.operationId,
+    version: 2,
+  });
+});
+
+test("再読み込みで保存済みの待機と一致してロックを取得できた場合は自動で引き継ぐ", async () => {
+  const { queueDocumentController: controller } =
+    await import("../src/lib/client/QueueDocumentController.ts");
+  const previous = {
+    controllerId: createUuid(),
+    operationId: createUuid(),
+    version: 3,
+  };
+  sessionStorage.setItem("tetraboard:matchmaking:shogi:taro", JSON.stringify(previous));
+  spyOn(controller, "isReload").mockReturnValue(true);
+  const acquire = spyOn(controller, "acquire").mockResolvedValue(true);
+  let request: Record<string, unknown> = {};
+  rated((path, init) => {
+    if (!path.includes("/takeover?"))
+      return Response.json({ ...idle, ...previous, status: "waiting" });
+    request = JSON.parse(String(init?.body));
+    return Response.json({ ...idle, ...request, status: "waiting", version: 4 });
+  });
+  await waitFor(() => contains("対戦相手を探しています"));
+  expect(acquire).toHaveBeenCalledWith("matchmaking:shogi:taro");
+  expect(request).toEqual({ ...previous, controllerId: controller.getIdentity() });
+});
+
+test("前局の結果を保存中なら再参加を破棄し、次の対戦を探さない", async () => {
+  page.state = { matchmakingRejoin: true };
+  const requests: string[] = [];
+  rated((path) => {
+    requests.push(path);
+    return Response.json({
+      ...idle,
+      previousMatch: { phase: "saving", game: "four-reversi", matchId: createUuid() },
+    });
+  });
+  await waitFor(() => contains("前局の結果を保存しています"));
+  expect(page.state).toEqual({});
+  expect(contains("対戦相手を探す")).toBe(false);
+  expect(requests).toHaveLength(1);
 });
