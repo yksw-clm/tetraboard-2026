@@ -1,6 +1,6 @@
 import { shogiImageStore } from "@tetraboard/shogi-ui/images";
 import { afterEach, beforeEach, expect, test, spyOn } from "bun:test";
-import { flushSync, mount, unmount } from "svelte";
+import { flushSync, mount, tick, unmount } from "svelte";
 import { session } from "../src/lib/client/session.svelte.ts";
 import PlayerAvatar from "../src/lib/components/players/PlayerAvatar.svelte";
 import PlayerCard from "../src/lib/components/ui/PlayerCard.svelte";
@@ -353,9 +353,19 @@ test("公開棋譜の503は再試行でき、401でも本人確認を開始し�
   status = [503, 401];
   await show("gomoku-on-five");
   await waitFor('[role="alert"]');
-  expect(target.querySelector('a[href="/feedback"]')).not.toBeNull();
+  await waitFor("main > a + button");
+  textButton("不具合・ご意見").click();
+  await waitFor("dialog[open] select");
+  const kind = target.querySelector<HTMLSelectElement>("dialog[open] select")!;
+  kind.value = "bug";
+  flushSync(() => kind.dispatchEvent(new Event("change", { bubbles: true })));
+  expect(target.querySelector("dialog[open] details")?.textContent).toContain(
+    "画面：error ／ 対象：all",
+  );
+  target.querySelector<HTMLButtonElement>('dialog[open] button[aria-label="閉じる"]')!.click();
+  await tick();
   flushSync(() => textButton("再試行").click());
-  await waitFor("button:not([disabled])");
+  await waitFor("main > button:first-of-type:not([disabled])");
   expect(requests).toHaveLength(2);
   expect(target.querySelector('[role="alert"]')).not.toBeNull();
 });

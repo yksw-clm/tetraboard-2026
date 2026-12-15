@@ -175,13 +175,50 @@ test("ロビー本体の読み込み失敗を知らせ、ページ全体を再�
   expect(reload?.href).toBe(window.location.href);
 });
 
-test("将棋ロビーのフッターから不具合・ご意見のページへ移動できる", async () => {
+test("将棋ロビーの不具合・ご意見は入力を保持し、送信中は閉じられない", async () => {
   await renderPage();
   await waitFor(() => target.querySelector("footer") !== null);
-  expect(target.querySelector('footer a[href="/feedback"]')?.textContent?.trim()).toBe(
-    "不具合・ご意見",
-  );
   expect(target.querySelector("[data-startup-status]")).toBeNull();
+  expect(target.querySelector("footer button")?.textContent?.trim()).toBe("不具合・ご意見");
+  expect(target.querySelector("footer a")?.getAttribute("href")).toBe("/updates");
+  const result = Promise.withResolvers<Response>();
+  let input;
+  const fallback = globalThis.fetch;
+  globalThis.fetch = Object.assign(async (path: RequestInfo | URL, init?: RequestInit) => {
+    if (String(path) !== "/api/feedback") return fallback(path, init);
+    input = JSON.parse(String((init!.body as FormData).get("input")));
+    return result.promise;
+  }, fallback);
+  button("不具合・ご意見").click();
+  await dialog("不具合・ご意見");
+  expect(target.querySelector("dialog[open]")?.classList.contains("game-theme-shogi")).toBe(true);
+  const kind = target.querySelector<HTMLSelectElement>("dialog[open] select")!;
+  kind.value = "bug";
+  kind.dispatchEvent(new Event("change", { bubbles: true }));
+  const body = target.querySelector<HTMLTextAreaElement>("dialog[open] textarea")!;
+  body.value = "表示が崩れる";
+  body.dispatchEvent(new Event("input", { bubbles: true }));
+  const close = () =>
+    target.querySelector<HTMLButtonElement>('dialog[open] button[aria-label="閉じる"]')!;
+  close().click();
+  await waitFor(() => !target.querySelector("dialog[open]"));
+  button("不具合・ご意見").click();
+  await dialog("不具合・ご意見");
+  flushSync(() => button("送信する").click());
+  expect(input).toMatchObject({
+    game: "shogi",
+    body: "表示が崩れる",
+    technical: { page: "lobby", game: "shogi" },
+  });
+  expect(close().disabled).toBe(true);
+  const modal = target.querySelector("dialog[open]")!;
+  expect(modal.dispatchEvent(new Event("cancel", { cancelable: true }))).toBe(false);
+  modal.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  await tick();
+  expect(modal.hasAttribute("open")).toBe(true);
+  result.resolve(Response.json({ id: createUuid() }));
+  await waitFor(() => !!modal.querySelector('[role="status"]'));
+  expect(close().disabled).toBe(false);
 });
 
 test("ゲーム選択からの作成依頼だけを消して入室ダイアログを開く", async () => {

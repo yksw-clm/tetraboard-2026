@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import adapter from "@sveltejs/adapter-cloudflare";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
@@ -5,7 +6,12 @@ import { defineConfig } from "vite";
 import { practiceWorkerChunks } from "./build/practiceWorkerChunks.ts";
 import { initialJsBudget } from "./build/initialJsBudget.ts";
 
+const revision =
+  process.env.VITE_APP_REVISION ??
+  execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { encoding: "utf8" }).trim();
+
 export default defineConfig({
+  define: { "import.meta.env.VITE_APP_REVISION": JSON.stringify(revision) },
   // 遅延読み込みの画面と共用する殻の部品や本人確認の処理をまとめ、細かい分割で全ページの圧縮後のサイズが増えるのを防ぎます。
   environments: {
     client: {

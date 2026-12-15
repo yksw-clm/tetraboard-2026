@@ -2,7 +2,8 @@
   import { onMount, type Snippet } from "svelte";
   import { readRatedAvailability } from "#lib/client/matchmaking/matchmakingApi.ts";
   import SiteFooter from "../SiteFooter.svelte";
-  import { footerLinks } from "#lib/navigation.ts";
+  import FeedbackEntry from "../feedback/FeedbackEntry.svelte";
+  import { updatesLink } from "#lib/navigation.ts";
   import { tournamentClock } from "#lib/client/tournamentClock.ts";
   import { mobileLobby } from "../tournaments/mobileLobby.ts";
   import { tournamentDate } from "@tetraboard/protocol/tournament-pages";
@@ -338,7 +339,9 @@
         </div>{/if}
     </div>
     {@render children?.()}
-    <SiteFooter links={footerLinks} />
+    <SiteFooter links={[updatesLink]}>
+      <FeedbackEntry context={{ page: "lobby", game }} theme={gameThemes[game]} />
+    </SiteFooter>
   </div>
 </main>
 {#if dialog === "join" || dialog === "create"}
