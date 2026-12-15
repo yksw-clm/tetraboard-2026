@@ -1,3 +1,4 @@
+import type { GameId } from "@tetraboard/protocol/games";
 import { lobbyRoomCardsSchema, type LobbyRoomCard } from "@tetraboard/protocol/general-lobby";
 import { lobbyRequest } from "./lobbyRequest.ts";
 
@@ -6,7 +7,7 @@ function priority(room: LobbyRoomCard) {
   return room.status === "waiting" ? (room.openSeats > 0 ? 0 : 1) : 2;
 }
 
-export async function readRooms(capacity: CapacityFilter, signal: AbortSignal) {
+export async function readRooms(capacity: CapacityFilter, signal: AbortSignal, game?: GameId) {
   let cursor: string | null = null;
   const seenCursors = new Set<string>();
   const collected = new Map<string, LobbyRoomCard>();
@@ -18,6 +19,7 @@ export async function readRooms(capacity: CapacityFilter, signal: AbortSignal) {
       includeRoomName: "1",
     });
 
+    if (game) query.set("game", game);
     if (capacity !== "all") query.set("capacity", String(capacity));
     if (cursor) {
       seenCursors.add(cursor);
@@ -25,7 +27,12 @@ export async function readRooms(capacity: CapacityFilter, signal: AbortSignal) {
     }
     const result = await lobbyRequest(`/lobby/rooms?${query}`, lobbyRoomCardsSchema, signal);
     signal.throwIfAborted();
-    if (result.rooms.some((room) => capacity !== "all" && room.capacity !== capacity))
+    if (
+      result.rooms.some(
+        (room) =>
+          (game && room.game !== game) || (capacity !== "all" && room.capacity !== capacity),
+      )
+    )
       throw new Error("一覧の取得条件が一致しませんでした。もう一度お試しください。");
     for (const room of result.rooms) {
       const previous = collected.get(room.id);

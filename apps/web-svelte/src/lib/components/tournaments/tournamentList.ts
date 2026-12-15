@@ -13,7 +13,7 @@ function keepFetchedValue(previous: Page, next: Page) {
 
 type Game = GameId | "all";
 type WinnerSnapshot = { winners: TournamentListItem["winners"] };
-type TimedTournament = TournamentListItem & { winnerSnapshot?: WinnerSnapshot };
+export type TimedTournament = TournamentListItem & { winnerSnapshot?: WinnerSnapshot };
 type ListRequest = {
   controller: AbortController;
   source: "auto" | "refresh" | "more";

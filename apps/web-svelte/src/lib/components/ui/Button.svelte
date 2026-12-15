@@ -22,6 +22,7 @@
   let {
     label,
     expanded,
+    hasPopup = expanded !== undefined,
     pressed,
     onfocus,
     onpointerenter,
@@ -41,6 +42,7 @@
     label?: string;
     pressed?: boolean;
     expanded?: boolean;
+    hasPopup?: boolean;
     onfocus?: () => void;
     onpointerenter?: () => void;
     appearance?: Appearance;
@@ -103,7 +105,7 @@
     {type}
     aria-pressed={pressed}
     aria-label={label}
-    aria-haspopup={expanded === undefined ? undefined : "dialog"}
+    aria-haspopup={hasPopup ? "dialog" : undefined}
     aria-expanded={expanded}
     {onfocus}
     {onpointerenter}

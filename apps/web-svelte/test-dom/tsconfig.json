@@ -1,5 +1,6 @@
 {
   "extends": "../test/tsconfig.json",
+  "compilerOptions": { "rootDirs": ["..", "../.svelte-kit/types"] },
   "include": ["./**/*.ts"],
   "references": [
     {

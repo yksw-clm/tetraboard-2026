@@ -12,6 +12,7 @@ import { validateDeploymentGeneralLobbyHtml } from "../../../scripts/deploymentL
 import { routeGroup } from "../src/lib/routeGroups.ts";
 import { displayOrder, sectionOrder } from "../src/lib/components/lobby/order.ts";
 import { roomAction } from "../src/lib/components/lobby/roomAction.ts";
+import { productionOrigin } from "../src/lib/server/site.ts";
 import { load } from "../src/routes/+page.server.ts";
 
 let server: ViteDevServer;
@@ -205,5 +206,54 @@ test("公開ルームは全ページを読み、同じ番号は最新の状態�
     await expect(readRooms(4, new AbortController().signal)).rejects.toThrow();
   } finally {
     fetcher.mockRestore();
+  }
+});
+
+test("将棋の初期 HTML が配信検査を通り、紹介・主要ルール・FAQ を含む", async () => {
+  const { validateDeploymentLobbyHtml } = await import("../../../scripts/deploymentLobbyHtml.ts");
+  const route = "/src/routes/games/[gameId=lobbyGame]/+page";
+  const { load } = await server.ssrLoadModule(route + ".server.ts");
+  const page = await server.ssrLoadModule(route + ".svelte");
+  const layout = await server.ssrLoadModule("/src/routes/+layout.svelte");
+  const state = await server.ssrLoadModule("$app/state");
+  const { render } = await server.ssrLoadModule("svelte/server");
+  for (const indexable of [false, true]) {
+    const origin = indexable ? productionOrigin : "https://dev.example.com";
+    const data = { ...load({ params: { gameId: "shogi" } }), origin, indexable };
+    expect(data.shell.homeLabel).toBe("TetraBoard 将棋のロビー");
+    expect(data.shell.ownMain).toBe(true);
+    state.page.url = new URL("/games/shogi", origin);
+    state.page.data = data;
+    state.page.route = { id: "/games/[gameId=lobbyGame]" };
+    const { head, body } = await render(layout.default, {
+      props: {
+        data: { passThroughRouteIds: [] },
+        children: (renderer: unknown) => page.default(renderer, { data }),
+      },
+    });
+    expect(body.match(/<main\b/g)).toHaveLength(1);
+    validateDeploymentLobbyHtml(head + body, "shogi", {
+      publicOrigin: origin,
+      searchIndexable: indexable,
+    });
+    expect(body).toMatch(/<h1[^>]*>将棋<\/h1>/);
+    expect(body).toContain('data-public-lobby="shogi"');
+    expect(body).toContain('aria-current="page"');
+    expect(body).toContain('href="/how-to-play"');
+    expect(body).toContain("TetraBoardの主要ルール");
+    expect(body).not.toContain("ランキングを読み込んでいます");
+    for (const rule of data.content.rules) expect(body).toContain(rule);
+    for (const { question, answer } of data.questions) {
+      expect(body).toContain(question);
+      expect(body).toContain(answer);
+    }
+    expect(head).toContain('name="description" content="' + data.content.description + '"');
+    expect(head).toContain('rel="canonical" href="' + origin + '/games/shogi"');
+    expect(head).toContain('property="og:image"');
+    expect(head).toContain('property="og:url" content="' + origin + '/games/shogi"');
+    const script = head.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+    const json = JSON.parse(script![1]!);
+    expect(JSON.stringify(json)).toContain("BreadcrumbList");
+    expect(JSON.stringify(json)).toContain("FAQPage");
   }
 });
