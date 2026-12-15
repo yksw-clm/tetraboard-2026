@@ -48,6 +48,7 @@
 <svelte:head>{@html renderWebSiteJsonLd(data.origin + "/")}</svelte:head>
 
 <main
+  data-public-lobby="all"
   class="mx-auto flex w-full max-w-[1148px] flex-col gap-[22px] px-6 py-6 text-[15px] leading-[1.6] [@media(max-width:767px)]:px-4"
 >
   <div class="flex items-center gap-4">

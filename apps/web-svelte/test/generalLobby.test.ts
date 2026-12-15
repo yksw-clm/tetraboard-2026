@@ -8,6 +8,7 @@ import { gameCatalog, gameIds } from "@tetraboard/protocol/games";
 import { generalLobbyMetadata } from "@tetraboard/protocol/lobby-metadata";
 import { openGraphTags } from "@tetraboard/protocol/room-sharing";
 import { renderWebSiteJsonLd } from "@tetraboard/protocol/structured-data";
+import { validateDeploymentGeneralLobbyHtml } from "../../../scripts/deploymentLobbyHtml.ts";
 import { routeGroup } from "../src/lib/routeGroups.ts";
 import { displayOrder, sectionOrder } from "../src/lib/components/lobby/order.ts";
 import { roomAction } from "../src/lib/components/lobby/roomAction.ts";
@@ -96,6 +97,7 @@ for (const indexable of [true, false]) {
     const { head, body } = await render(page.default, {
       props: { data: { ...load(), origin, indexable } },
     });
+    validateDeploymentGeneralLobbyHtml(head + body, { publicOrigin: origin });
     expect(head).toContain(`<title>${generalLobbyMetadata.title}</title>`);
     expect(head).toContain(`name="description" content="${generalLobbyMetadata.description}"`);
     expect(head).toContain(`rel="canonical" href="${url}"`);
