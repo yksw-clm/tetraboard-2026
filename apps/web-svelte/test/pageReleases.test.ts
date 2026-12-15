@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { shouldReloadPage } from "../src/lib/navigation.ts";
 import { releaseGroups, routeGroups, type RouteGroup } from "../src/lib/routeGroups.ts";
-import { parsePageReleases, shouldPassThrough } from "../src/lib/server/pageReleases.ts";
+import {
+  parsePageReleases,
+  passThroughRouteIds,
+  shouldPassThrough,
+} from "../src/lib/server/pageReleases.ts";
 
 type WranglerVars = { APP_ORIGIN: string; PAGE_RELEASES: unknown };
 
@@ -87,6 +92,35 @@ describe("shouldPassThrough", () => {
   test("試しのページは本番だけ渡す", () => {
     expect(shouldPassThrough("/_web/dev/shell", on, true)).toBe(true);
     expect(shouldPassThrough("/_web/dev/shell", on, false)).toBe(false);
+  });
+});
+
+describe("画面の中の遷移", () => {
+  const releases = parsePageReleases({
+    public: true,
+    account: false,
+    board: true,
+    withheldRoutes: ["/rooms/[id]"],
+  });
+
+  test("オフのまとまりと止めたページに、本番だけ試しのページを加える", () => {
+    expect(passThroughRouteIds(releases, false, sampleRoutes)).toEqual([
+      "/preferences",
+      "/rooms/[id]",
+    ]);
+    expect(passThroughRouteIds(releases, true, sampleRoutes)).toEqual([
+      "/preferences",
+      "/rooms/[id]",
+      "/_web/dev/shell",
+    ]);
+  });
+
+  test("止めたルートへのリンクだけページ全体の読み込みに切り替える", () => {
+    const ids = passThroughRouteIds(releases, false, sampleRoutes);
+    expect(shouldReloadPage("/rooms/[id]", ids)).toBe(true);
+    expect(shouldReloadPage("/preferences", ids)).toBe(true);
+    expect(shouldReloadPage("/lobby", ids)).toBe(false);
+    expect(shouldReloadPage(null, ids)).toBe(false);
   });
 });
 

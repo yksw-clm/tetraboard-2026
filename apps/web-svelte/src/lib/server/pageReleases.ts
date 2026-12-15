@@ -1,4 +1,10 @@
-import { releaseGroups, routeGroup, type ReleaseGroup, type RouteGroup } from "#lib/routeGroups.ts";
+import {
+  releaseGroups,
+  routeGroup,
+  routeGroups,
+  type ReleaseGroup,
+  type RouteGroup,
+} from "#lib/routeGroups.ts";
 
 /**
  * ページの公開スイッチ。画面の Worker の変数 `PAGE_RELEASES`（wrangler.jsonc）から読む。
@@ -39,4 +45,14 @@ export function shouldPassThrough(
   if (group === "development") return production;
   if (releases.withheldRoutes.includes(routeId)) return true;
   return !releases[group];
+}
+
+export function passThroughRouteIds(
+  releases: PageReleases,
+  production: boolean,
+  groups: Readonly<Record<string, RouteGroup>> = routeGroups,
+): string[] {
+  return Object.keys(groups).filter((id) =>
+    shouldPassThrough(id, releases, production, (routeId) => groups[routeId]),
+  );
 }

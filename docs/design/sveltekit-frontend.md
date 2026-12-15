@@ -442,6 +442,7 @@ ADR 0027 により、今の React の画面のヘッダーとフッターに作�
   - ローカルと開発環境はすべてオン、本番はすべてオフです。vars は環境ごとに引き継がれないので、各環境に全部を書きます。
   - 変数がない、形が違うときはすべてオフとして扱い、今の React のページを出します。
   - 判定は `src/lib/server/pageReleases.ts` の `shouldPassThrough` で、`hooks.server.ts` の `handle` の最初に行います。オフのルートは、URL もヘッダーも本文も変えずに `env.API.fetch` でサーバーの Worker へ渡します。
+  - ルートの `+layout.server.ts` は、同じ `shouldPassThrough` でサーバーの Worker へ渡すルート ID の一覧を作ります。行き先が一覧にあれば、`+layout.svelte` の `beforeNavigate` で画面の中の遷移を取り消し、行き先の URL をページ全体で読み込みます。
 - **切り替え方**: `wrangler.jsonc` の本番の `PAGE_RELEASES` を変える PR を作り、オーナーの承認を得て `main` へ出します（画面の Worker のデプロイが要ります）。急ぎの巻き戻しも同じ手順か、`wrangler rollback` で前の版へ戻します。Cloudflare のダッシュボードで変数を直接変えると、次のデプロイで `wrangler.jsonc` の値に戻るので使いません。
   - KV などの実行時に読む置き場は、変更が PR に残らず、新しい binding（外部サービスの設定）も要るので採りませんでした。
 - **確かめたこと**: `test/pageReleases.test.ts` が `wrangler.jsonc` を読み、本番の設定ではまとまりの全部がオフで、オフのまとまりのページ（まだないので、まとまりごとに見本のルートを置いた表で確かめる）と試しのページがサーバーの Worker へ渡され、死活確認だけが画面の Worker で返ることを確かめます。ローカルと開発環境の設定では、どのページも画面の Worker が返します。本番の設定でのビルド（`deploy:dry-run`）で、デプロイの設定に `PAGE_RELEASES` がすべて `false` で入ることを確かめました。

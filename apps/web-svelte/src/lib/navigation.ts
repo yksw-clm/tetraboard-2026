@@ -35,3 +35,11 @@ export function isCurrentNavigation(pathname: string, href: string): boolean {
 export function headerVariant(routeId: string | null): "intro" | "site" {
   return routeId === "/" ? "intro" : "site";
 }
+
+/** ルート ID がないときは SvelteKit がページ全体を読み込みます。 */
+export function shouldReloadPage(
+  routeId: string | null,
+  passThroughRouteIds: readonly string[],
+): boolean {
+  return routeId !== null && passThroughRouteIds.includes(routeId);
+}
