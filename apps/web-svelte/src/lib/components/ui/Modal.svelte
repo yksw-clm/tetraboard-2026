@@ -1,109 +1,120 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import IconButton from "./IconButton.svelte";
-
-  // 下から出るシート（チャット・結果・友達を呼ぶ・設定）と、真ん中のダイアログ（投了・引き継ぎ・退室の確認）。
-  // <dialog> の showModal を使い、Esc と背景のクリックで閉じる。
+  import Icon from "./Icon.svelte";
+  import { mayDismiss } from "./focus.ts";
   let {
     open = $bindable(false),
     title,
-    placement = "dialog",
+    busy = false,
+    dismissible = true,
+    compact = false,
+    compactHeader = false,
+    scrollBody = false,
     onclose,
     children,
-    actions,
+    footer,
   }: {
     open?: boolean;
     title: string;
-    /** sheet: 下から出るシート、dialog: 真ん中のダイアログ */
-    placement?: "sheet" | "dialog";
+    busy?: boolean;
+    dismissible?: boolean;
+    compact?: boolean;
+    compactHeader?: boolean;
+    scrollBody?: boolean;
     onclose?: () => void;
     children: Snippet;
-    /** 下に並べるボタン */
-    actions?: Snippet;
+    footer?: Snippet;
   } = $props();
-
-  let dialog: HTMLDialogElement | undefined = $state();
-  const titleId = $props.id();
-
+  const id = $props.id();
+  let dialog: HTMLDialogElement;
+  let lastFocus: HTMLElement | undefined;
+  let opener: HTMLElement | undefined;
   $effect(() => {
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+      dialog.showModal();
+      if (!dialog.contains(document.activeElement))
+        dialog.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled])")?.focus();
+    }
     if (!open && dialog.open) dialog.close();
+    if (open && !busy && document.activeElement === document.body) {
+      if (lastFocus && dialog.contains(lastFocus) && !lastFocus.matches(":disabled"))
+        lastFocus.focus({ preventScroll: true });
+      else dialog.focus({ preventScroll: true });
+    }
   });
-
-  function handleClose() {
-    open = false;
-    onclose?.();
-  }
-
-  function onclick(event: MouseEvent) {
-    // 背景（dialog 自身）を押したときだけ閉じる
-    if (event.target === dialog) dialog.close();
+  function dismiss() {
+    if (mayDismiss(busy, dismissible)) dialog.close();
   }
 </script>
 
 <dialog
   bind:this={dialog}
-  class={["modal", placement]}
-  aria-labelledby={titleId}
-  onclose={handleClose}
-  {onclick}
+  aria-labelledby={id}
+  aria-busy={busy}
+  class="app-modal app-theme modal__backdrop modal__backdrop--opaque m-0 h-lvh min-h-full max-h-none max-w-none items-start bg-modal-backdrop bg-none p-0 text-ink backdrop-blur-none not-open:hidden"
+  oncancel={(event) => {
+    if (!mayDismiss(busy, dismissible)) event.preventDefault();
+  }}
+  onfocusin={(event) => {
+    if (event.target instanceof HTMLElement) lastFocus = event.target;
+  }}
+  onclick={(event) => {
+    if (event.target === dialog) dismiss();
+  }}
+  onclose={() => {
+    if (dialog.open) return;
+    if (document.activeElement === document.body || dialog.contains(document.activeElement))
+      opener?.focus({ preventScroll: true });
+    open = false;
+    onclose?.();
+  }}
 >
-  <div class="content">
-    <div class="head">
-      <h2 id={titleId}>{title}</h2>
-      <IconButton icon="close" label="閉じる" tone="plain" onclick={() => dialog?.close()} />
+  <div class="modal__container h-[var(--visual-viewport-height,100dvh)] p-4">
+    <div
+      data-placement="center"
+      class={[
+        "modal__dialog modal__dialog--scroll-inside relative box-border min-h-0 w-full max-h-[calc(var(--visual-viewport-height,100dvh)-32px)] overscroll-contain rounded-dialog border border-solid border-line bg-white p-7 text-ink shadow-dialog [@media(max-width:650px)]:px-5 [@media(max-width:650px)]:py-6",
+        scrollBody ? "flex flex-col overflow-hidden" : "overflow-y-auto",
+        compact ? "modal__dialog--md max-w-[480px]" : "modal__dialog--lg max-w-[500px]",
+      ]}
+    >
+      <div
+        class={[
+          "modal__header flex min-h-8 shrink-0 flex-row items-center justify-between gap-3 pr-11",
+          compactHeader ? "mb-1" : "mb-3",
+        ]}
+      >
+        <h2
+          {id}
+          class="modal__heading m-0 text-[22px] leading-normal [@media(max-width:650px)]:text-xl"
+        >
+          {title}
+        </h2>
+        {#if dismissible}
+          <button
+            type="button"
+            class="modal__close-trigger close-button absolute top-3 right-3 grid size-11 min-h-11 min-w-11 place-items-center rounded-control border-0 bg-surface-muted p-0 text-muted enabled:hover:bg-surface-hover focus-visible:outline-[3px] focus-visible:outline-focus focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-50"
+            aria-label="閉じる"
+            disabled={busy}
+            onclick={dismiss}
+          >
+            <Icon name="close" />
+          </button>
+        {/if}
+      </div>
+      <div
+        class={[
+          "modal__body modal__body--scroll-inside",
+          scrollBody ? "min-h-0 shrink overflow-y-auto overscroll-contain" : "shrink-0",
+          compactHeader && "mt-0",
+        ]}
+      >
+        {@render children()}
+      </div>
+      {#if footer}<div class="mt-4 flex shrink-0 border-0 border-t border-solid border-line pt-4">
+          {@render footer()}
+        </div>{/if}
     </div>
-    {@render children()}
-    {#if actions}
-      <div class="actions">{@render actions()}</div>
-    {/if}
   </div>
 </dialog>
-
-<style>
-  .modal {
-    box-sizing: border-box;
-    padding: 0;
-    border: 0;
-    background: var(--tb-color-surface);
-    color: var(--tb-color-ink);
-  }
-  .modal::backdrop {
-    background: var(--tb-color-scrim);
-  }
-  .dialog {
-    width: min(400px, calc(100vw - 2 * var(--tb-gutter)));
-    border-radius: var(--tb-radius-card);
-  }
-  .sheet {
-    width: 100%;
-    max-width: 640px;
-    max-height: 85dvh;
-    margin: auto auto 0;
-    border-radius: 20px 20px 0 0;
-  }
-  .content {
-    display: flex;
-    flex-direction: column;
-    gap: var(--tb-space-3);
-    padding: var(--tb-space-4) var(--tb-space-4) calc(var(--tb-space-4) + env(safe-area-inset-bottom));
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin: -6px -10px -6px 0;
-  }
-  h2 {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 900;
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: var(--tb-space-2);
-  }
-</style>

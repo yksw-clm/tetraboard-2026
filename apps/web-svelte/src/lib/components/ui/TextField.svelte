@@ -1,50 +1,40 @@
 <script lang="ts">
   import type { HTMLInputAttributes } from "svelte/elements";
-
-  // 文字の入力（チャット・投稿・名前）。白い地に薄い線、選ぶと緑の枠。
-  // pill はチャットの 1 行、box は名前などのフォームの欄。見える名前がないときは aria-label を渡す。
   let {
-    shape = "box",
+    label,
+    description,
+    error,
     value = $bindable(""),
-    class: className,
-    ...rest
-  }: Omit<HTMLInputAttributes, "value"> & {
-    shape?: "pill" | "box";
+    ...props
+  }: Omit<HTMLInputAttributes, "value" | "class" | "id"> & {
+    label: string;
+    description?: string;
+    error?: string;
     value?: string;
   } = $props();
+  const id = $props.id();
 </script>
 
-<input class={["field", shape, className]} bind:value {...rest} />
-
-<style>
-  .field {
-    box-sizing: border-box;
-    width: 100%;
-    border: 0;
-    background: var(--tb-color-surface);
-    color: var(--tb-color-ink);
-    box-shadow: inset 0 0 0 1.5px var(--tb-color-line);
-    font-family: inherit;
-  }
-  .field::placeholder {
-    color: var(--tb-color-ink-muted);
-    opacity: 0.8;
-  }
-  .field:focus {
-    outline: none;
-    box-shadow: inset 0 0 0 2px var(--tb-color-primary);
-  }
-  .pill {
-    height: 44px;
-    padding: 0 16px;
-    border-radius: var(--tb-radius-pill);
-    font-size: 14px;
-  }
-  /* スマホで入力のたびに拡大されないよう 16px にする */
-  .box {
-    height: 48px;
-    padding: 0 14px;
-    border-radius: 14px;
-    font-size: 16px;
-  }
-</style>
+<div data-invalid={!!error || undefined} class="textfield flex min-w-0 flex-col gap-2">
+  <label class="label text-[13px] font-[650] text-ink" for={id}>{label}</label>
+  <input
+    {...props}
+    {id}
+    class="input input--primary box-border h-auto min-h-12 w-full min-w-0 rounded-control border border-solid border-input bg-surface-input px-[13px] py-[10px] text-base text-ink shadow-none placeholder:text-muted focus-visible:outline-[3px] focus-visible:outline-focus focus-visible:outline-offset-2 disabled:bg-surface-muted disabled:text-muted data-[invalid=true]:border-danger"
+    bind:value
+    aria-invalid={!!error}
+    data-invalid={!!error || undefined}
+    aria-describedby={error || description ? id + "-details" : undefined}
+  />
+  {#if error || description}
+    <div id="{id}-details">
+      {#if description && !error}<div
+          data-slot="description"
+          class="description text-xs text-muted"
+        >
+          {description}
+        </div>{/if}
+      {#if error}<div role="alert" class="field-error text-xs text-danger">{error}</div>{/if}
+    </div>
+  {/if}
+</div>

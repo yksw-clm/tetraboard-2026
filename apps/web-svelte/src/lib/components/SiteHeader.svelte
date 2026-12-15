@@ -19,7 +19,7 @@
   {#if variant === "site"}
     <button
       type="button"
-      class="tb-press burger"
+      class="burger"
       aria-label="メニューを開く"
       aria-haspopup="dialog"
       aria-expanded={menuOpen}
@@ -43,15 +43,15 @@
   {/if}
   <div class="account" aria-live="polite">
     {#if variant === "intro"}
-      <Button variant="outline" size="sm" href="/login">ログイン</Button>
+      <Button appearance="secondary" size="compact" href="/login">ログイン</Button>
     {:else if session.current.status === "signed-in"}
-      <a class="tb-press me" href="/account">
+      <a class="me" href="/account">
         <Avatar size={30} src={session.current.user.avatarUrl ?? undefined} />
         <span class="name">{session.current.user.name}</span>
       </a>
     {:else if session.current.status !== "loading"}
       <a class="login" href="/login">ログイン</a>
-      <Button size="sm" href="/games" class="play">遊ぶ</Button>
+      <Button size="compact" href="/games" class="play">遊ぶ</Button>
     {/if}
   </div>
 </header>

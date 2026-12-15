@@ -5,7 +5,6 @@
   import Avatar from "#lib/components/ui/Avatar.svelte";
   import Button from "#lib/components/ui/Button.svelte";
   import Icon from "#lib/components/ui/Icon.svelte";
-  import IconButton from "#lib/components/ui/IconButton.svelte";
   import {
     accountNavigation,
     footerLinks,
@@ -42,7 +41,14 @@
   <div class="panel">
     <div class="head">
       <BrandLogo markSize={24} wordmarkHeight={16} />
-      <IconButton icon="close" label="メニューを閉じる" tone="plain" onclick={() => dialog?.close()} />
+      <button
+        type="button"
+        class="grid size-11 place-items-center bg-transparent"
+        aria-label="メニューを閉じる"
+        onclick={() => dialog?.close()}
+      >
+        <Icon name="close" />
+      </button>
     </div>
 
     {#if session.current.status !== "loading"}
@@ -70,7 +76,7 @@
       {#each siteNavigation as item (item.href)}
         {@const current = isCurrentNavigation(page.url.pathname, item.href)}
         <li>
-          <a class="tb-press" href={item.href} aria-current={current ? "page" : undefined}>
+          <a href={item.href} aria-current={current ? "page" : undefined}>
             <Icon name={item.icon} strokeWidth={2.1} />{item.label}
           </a>
         </li>

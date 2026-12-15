@@ -1,140 +1,109 @@
 <script lang="ts">
-  import Avatar, { type AvatarTone } from "./Avatar.svelte";
-
-  // プレイヤーのカード（対局画面・棋譜）。4 枚とも同じ大きさにする。
-  // 名前は 10 文字まで省略しない。「手番」は名前の下、持ち時間の左に出す。
-  // PC は 220×64px、compact（スマホ）は 182×52px。
+  import type { Snippet } from "svelte";
+  import Avatar from "./Avatar.svelte";
+  import Badge from "./Badge.svelte";
+  import Icon from "./Icon.svelte";
   let {
     name,
-    avatarSrc,
-    tone = "blue",
-    seatColor,
-    turn = false,
+    src,
+    connected,
+    host = false,
+    score,
     clock,
-    lowTime = false,
-    vacant = false,
-    compact = false,
+    current = false,
+    self = false,
   }: {
-    name: string;
-    avatarSrc?: string;
-    tone?: AvatarTone;
-    /** 席の色。アイコンの縁に出す */
-    seatColor?: string;
-    /** 手番の人。緑の枠と「手番」の印を出す */
-    turn?: boolean;
-    /** 持ち時間（"03:55" など） */
+    name?: string;
+    src?: string;
+    connected?: boolean;
+    host?: boolean;
+    score?: Snippet;
     clock?: string;
-    /** 残り 30 秒を切ったら赤くする */
-    lowTime?: boolean;
-    /** 空き席（待っている間） */
-    vacant?: boolean;
-    compact?: boolean;
+    current?: boolean;
+    self?: boolean;
   } = $props();
+  function fit(box: HTMLElement) {
+    const content = box.firstElementChild;
+    if (!(content instanceof HTMLElement)) return;
+    const resize = () => {
+      const availableWidth = box.getBoundingClientRect().width;
+      if (availableWidth === 0) return;
+      content.style.fontSize = "";
+      const naturalWidth = content.getBoundingClientRect().width;
+      const fontSize = Number.parseFloat(getComputedStyle(content).fontSize);
+      if (naturalWidth <= availableWidth) return;
+      let upper = fontSize * (availableWidth / naturalWidth);
+      content.style.fontSize = `${upper}px`;
+      // フォントによって字幅は文字サイズに比例しないため、実測で収まりを確かめます。
+      if (content.getBoundingClientRect().width <= availableWidth) return;
+      let lower = 0;
+      for (let index = 0; index < 10; index++) {
+        const candidate = (lower + upper) / 2;
+        content.style.fontSize = `${candidate}px`;
+        if (content.getBoundingClientRect().width <= availableWidth) lower = candidate;
+        else upper = candidate;
+      }
+      content.style.fontSize = `${lower}px`;
+    };
+
+    resize();
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(resize);
+    });
+    observer.observe(box);
+    observer.observe(content);
+    return {
+      destroy: () => {
+        observer.disconnect();
+        cancelAnimationFrame(frame);
+      },
+    };
+  }
 </script>
 
-<div class={["player-card", { turn, vacant, compact }]}>
-  <Avatar
-    size={compact ? 36 : 46}
-    src={avatarSrc}
-    {tone}
-    ring={seatColor ?? (vacant ? undefined : "transparent")}
-    {vacant}
-  />
-  <div class="body">
-    <span class="name">{vacant ? "空き席" : name}</span>
-    <div class="status">
-      {#if turn && !vacant}<span class="turn-badge">手番</span>{/if}
-      {#if clock && !vacant}
-        <span class={["tb-number", "clock", { low: lowTime }]}>{clock}</span>
-      {/if}
-    </div>
+<div
+  role="group"
+  aria-label={name
+    ? name + (self ? "、あなた" : "") + (host ? "、ホスト" : "") + (current ? "、手番" : "")
+    : "空席"}
+  class={[
+    "card card--default border border-solid [container-type:inline-size] grid grid-cols-[32px_minmax(0,1fr)] grid-rows-[20px_22px] content-center gap-x-2 gap-y-[2px] py-[6px] px-2 w-[var(--seat-width)] h-[var(--player-height)] justify-self-center rounded-lg! overflow-visible [@media(max-width:767px)]:py-px [@media(max-width:767px)]:px-[6px] [@media(max-width:767px)]:gap-x-1 [@media(max-width:767px)]:grid-cols-[26px_minmax(0,1fr)]",
+    name ? "bg-white text-ink" : "bg-[#e9ede9] text-muted shadow-none",
+    self ? "shadow-[0_0_0_1px_#8ec4a62b]" : name && "shadow-[0_2px_5px_#203b2210]",
+    current
+      ? "border-[color:var(--turn-border)] outline-solid outline-[length:var(--turn-outline)] outline-[color:var(--turn-border)] outline-offset-[calc(0px_-_var(--turn-outline))] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:opacity-0 after:shadow-[0_0_9px_2px_var(--turn-glow)] motion-safe:after:animate-[room-turn-glow_var(--turn-glow-duration)_ease-in-out_infinite] [--turn-border:#bd7721] [--turn-outline:1px] [--turn-glow:#ed9b2e] [--turn-glow-duration:2.4s]"
+      : self
+        ? "border-[#81b99d]"
+        : "border-line",
+  ]}
+>
+  <span
+    class="badge-anchor col-start-1 row-span-2 self-center size-8 min-w-8 min-h-8 [@media(max-width:767px)]:size-[26px] [@media(max-width:767px)]:min-w-[26px] [@media(max-width:767px)]:min-h-[26px]"
+  >
+    <Avatar {src} class="size-full" />
+    {#if connected !== undefined}<Badge {connected} />{/if}
+  </span>
+  <div
+    use:fit
+    class="col-start-2 row-start-1 min-w-0 overflow-clip whitespace-nowrap self-center leading-5"
+  >
+    <span class="inline-flex w-max items-center font-bold text-sm leading-[1.3] align-middle">
+      {name || "空席"}{#if host}<span class="inline-flex ml-[0.28em] text-[#b58a28]" title="ホスト">
+          <Icon name="crown" class="size-[1em]" />
+        </span>{/if}
+    </span>
+  </div>
+  <div
+    class="col-start-2 row-start-2 min-w-0 grid grid-cols-[54px_minmax(0,1fr)] items-center gap-[3px] [@container(max-width:160px)]:grid-cols-[40px_minmax(0,1fr)] [@container(max-width:160px)]:gap-[2px]"
+  >
+    <span class="flex items-center min-w-0 h-[22px]">{@render score?.()}</span>
+    {#if clock}<span
+        aria-label="持ち時間 {clock}"
+        class="text-right tabular-nums font-normal whitespace-nowrap text-xl leading-none [@media(max-width:767px)]:text-lg [@container(max-width:112px)]:text-sm"
+      >
+        {clock}
+      </span>{/if}
   </div>
 </div>
-
-<style>
-  .player-card {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 220px;
-    height: 64px;
-    flex: none;
-    box-sizing: border-box;
-    padding: 8px 12px 8px 10px;
-    border-radius: 14px;
-    background: var(--tb-color-surface);
-    box-shadow:
-      inset 0 0 0 1.5px var(--tb-color-line-soft),
-      0 2px 3px -1.5px rgb(0 20 40 / 8%);
-  }
-  .turn {
-    box-shadow:
-      inset 0 0 0 2.5px var(--tb-color-primary),
-      0 2px 3px -1.5px rgb(0 20 40 / 8%);
-  }
-  .vacant {
-    background: var(--tb-color-surface-muted);
-    box-shadow: inset 0 0 0 1.5px var(--tb-color-line-strong);
-  }
-  .body {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-    line-height: 1.25;
-  }
-  /* 名前は 1〜10 文字（README の「プロフィール」）。全角 10 文字でも省略・折り返しせずに収まる幅にしている。 */
-  .name {
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    white-space: nowrap;
-  }
-  .vacant .name {
-    color: var(--tb-color-ink-muted);
-  }
-  .status {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 24px;
-  }
-  .turn-badge {
-    flex: none;
-    padding: 0 8px;
-    border-radius: var(--tb-radius-pill);
-    background: var(--tb-color-selected-bg);
-    color: var(--tb-color-selected-ink);
-    font-size: 11px;
-    font-weight: 700;
-    white-space: nowrap;
-  }
-  .clock {
-    margin-left: auto;
-    font-size: 20px;
-  }
-  .low {
-    color: var(--tb-color-danger);
-  }
-
-  .compact {
-    gap: 8px;
-    width: 182px;
-    height: 52px;
-    padding: 6px 10px 6px 8px;
-  }
-  .compact .name {
-    font-size: 11px;
-  }
-  .compact .status {
-    min-height: 20px;
-  }
-  .compact .turn-badge {
-    font-size: 10px;
-    padding: 0 6px;
-  }
-  .compact .clock {
-    font-size: 16px;
-  }
-</style>
