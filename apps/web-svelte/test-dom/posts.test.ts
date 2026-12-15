@@ -10,8 +10,8 @@ const goto = mock(async (path: string, options: { state?: Record<string, unknown
   page.url = new URL(path, page.url);
   page.state = options?.state ?? {};
 });
-mock.module("$app/state", () => ({ page }));
-mock.module("$app/navigation", () => ({ goto }));
+mock.module("$app/state", () => ({ page, navigating: {} }));
+mock.module("$app/navigation", () => ({ goto, refreshAll: async () => {} }));
 const { default: BoardPage } = await import("../src/lib/components/posts/BoardPage.svelte");
 const original = globalThis.fetch;
 let target: HTMLDivElement;

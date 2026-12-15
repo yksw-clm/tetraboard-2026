@@ -13,11 +13,14 @@
   import ToastRegion from "#lib/notifications/ToastRegion.svelte";
   import { isGameViewPath, shouldReloadPage } from "#lib/navigation.ts";
   import { practiceGameForPath } from "@tetraboard/protocol/games";
+  import { provideNotifications } from "#lib/notifications/centerContext.ts";
   import { setAppToastQueue } from "#lib/notifications/toastContext.ts";
   import { ToastQueue } from "#lib/notifications/toastQueue.ts";
   import type { LayoutProps } from "./$types";
   import "#lib/styles/global.css";
 
+  const notifications = $state({});
+  provideNotifications(notifications);
   setAppToastQueue(new ToastQueue());
   let { children, data }: LayoutProps = $props();
 

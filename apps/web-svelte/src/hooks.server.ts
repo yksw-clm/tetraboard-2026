@@ -1,3 +1,4 @@
+import { isIndexAlias } from "./hooks.ts";
 import type { Handle } from "@sveltejs/kit/hooks";
 import { env } from "cloudflare:workers";
 import {
@@ -14,17 +15,16 @@ export const handle: Handle = async ({ event, resolve }) => {
   // 自分のルートにないもの（/api、WebSocket、まだ移していない React のページ）と、公開スイッチがオフのページは、
   // Request をそのままサーバーの Worker へ渡し、応答もそのまま返す（ADR 0026）。
   // 試しのページも本番ではサーバーの Worker へ渡し、今と同じ 404 にする。
-  if (shouldPassThrough(event.route.id, parsePageReleases(env.PAGE_RELEASES), production))
+  if (
+    (event.route.id === "/users/[handle]" && !/^\/users\/(?:@|%40)/.test(event.url.pathname)) ||
+    shouldPassThrough(event.route.id, parsePageReleases(env.PAGE_RELEASES), production)
+  )
     return env.API.fetch(event.request);
   if (isCrossSiteSubmission(event.request, event.url.origin))
     return new Response("Cross-site form submissions are forbidden", { status: 403 });
 
   const { pathname, search } = event.url;
-  if (
-    pathname !== "/posts/index.html" &&
-    pathname.endsWith("/index.html") &&
-    !event.isDataRequest
-  ) {
+  if (isIndexAlias(pathname) && !event.isDataRequest) {
     // 大会は静的ページと違い、サーバーの Worker でも index.html を受け付けません。
     if (event.route.id === "/tournaments" || event.route.id === "/tournaments/[id]")
       return env.API.fetch(event.request);

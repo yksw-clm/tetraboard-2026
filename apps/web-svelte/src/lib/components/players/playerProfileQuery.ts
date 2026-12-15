@@ -1,6 +1,5 @@
 import { getPlayerProfileContract, type PlayerProfileQueryTarget } from "@tetraboard/protocol";
-import { gameCatalog, type GameId } from "@tetraboard/protocol/games";
-import type { RoomMode } from "@tetraboard/protocol";
+import type { GameId } from "@tetraboard/protocol/games";
 
 export function playerProfileApiUrl(
   target: PlayerProfileQueryTarget,
@@ -18,23 +17,4 @@ export function playerProfileApiUrl(
   return `/api${getPlayerProfileContract.path}?${query}`;
 }
 
-export function playerGameQuery(game: GameId, mode: RoomMode) {
-  const query = new URLSearchParams({ game });
-  if (gameCatalog[game].hasModes) query.set("mode", mode);
-  return query;
-}
-
-export function playerUsernamePath(username: string) {
-  return `/users/@${encodeURIComponent(username)}`;
-}
-
-export function playerPagePath(
-  profile: { profileId: string; username?: string | null },
-  game: GameId,
-  mode: RoomMode,
-) {
-  const path = profile.username
-    ? playerUsernamePath(profile.username)
-    : `/players/${profile.profileId}`;
-  return `${path}?${playerGameQuery(game, mode)}`;
-}
+export { playerGameQuery, playerPagePath, playerUsernamePath } from "./playerPath.ts";

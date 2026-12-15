@@ -3,6 +3,8 @@
   import Button from "../components/ui/Button.svelte";
   import Icon from "../components/ui/Icon.svelte";
   import type { NotificationCenter } from "./notificationCenter.ts";
+  import { useNotifications } from "./centerContext.ts";
+  const notifications = useNotifications();
   let center = $state.raw<NotificationCenter>();
   let status = $state.raw<ReturnType<NotificationCenter["store"]["getSnapshot"]>>();
   let open = $state(false);
@@ -23,6 +25,7 @@
         user ? () => void loadSession() : undefined,
       );
       center = current;
+      if (notifications) notifications.center = current;
       const unsubscribe = current.store.subscribe(() => (status = current.store.getSnapshot()));
       const stop = current.watch();
       dispose = () => {
@@ -35,6 +38,7 @@
       alive = false;
       dispose?.();
       center = undefined;
+      if (notifications) notifications.center = undefined;
       status = undefined;
       open = false;
     };
