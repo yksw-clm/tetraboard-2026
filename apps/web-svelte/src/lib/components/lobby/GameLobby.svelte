@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
+  import SiteFooter from "../SiteFooter.svelte";
+  import { footerLinks } from "#lib/navigation.ts";
   import { tournamentClock } from "#lib/client/tournamentClock.ts";
   import { mobileLobby } from "../tournaments/mobileLobby.ts";
   import { tournamentDate } from "@tetraboard/protocol/tournament-pages";
@@ -308,6 +310,7 @@
         </div>{/if}
     </div>
     {@render children?.()}
+    <SiteFooter links={footerLinks} />
   </div>
 </main>
 {#if dialog === "join" || dialog === "create"}
@@ -336,4 +339,12 @@
   {#await import("./HowToPlayDialog.svelte")}<span role="status" class="sr-only">
       画面を読み込んでいます…
     </span>{:then rules}<rules.default {game} onclose={close} />{/await}
+{/if}
+
+{#if isRatedMatchmakingGame(game) && page.url.searchParams.get("matchmaking") === "1"}
+  {#await import("../matchmaking/RatedMatchmakingDialog.svelte")}
+    <span role="status" class="sr-only">マッチングを読み込んでいます…</span>
+  {:then rated}
+    <rated.default {game} />
+  {/await}
 {/if}

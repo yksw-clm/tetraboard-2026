@@ -13,6 +13,7 @@
     compactHeader = false,
     body = $bindable(),
     scrollBody = false,
+    onrequestclose,
     onclose,
     children,
     footer,
@@ -26,30 +27,37 @@
     compactHeader?: boolean;
     body?: HTMLDivElement;
     scrollBody?: boolean;
+    onrequestclose?: () => void;
     onclose?: () => void;
     children: Snippet;
     footer?: Snippet;
   } = $props();
   const id = $props.id();
   let dialog: HTMLDialogElement;
+  let panel: HTMLDivElement;
   let lastFocus: HTMLElement | undefined;
   let opener: HTMLElement | undefined;
   $effect(() => {
     if (open && !dialog.open) {
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
       dialog.showModal();
-      if (!dialog.contains(document.activeElement))
-        dialog.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled])")?.focus();
+      if (
+        !panel.contains(document.activeElement) ||
+        document.activeElement?.matches(".modal__close-trigger")
+      )
+        panel.focus({ preventScroll: true });
     }
     if (!open && dialog.open) dialog.close();
     if (open && !busy && document.activeElement === document.body) {
       if (lastFocus && dialog.contains(lastFocus) && !lastFocus.matches(":disabled"))
         lastFocus.focus({ preventScroll: true });
-      else dialog.focus({ preventScroll: true });
+      else panel.focus({ preventScroll: true });
     }
   });
   function dismiss() {
-    if (mayDismiss(busy, dismissible)) dialog.close();
+    if (!mayDismiss(busy, dismissible)) return;
+    if (onrequestclose) onrequestclose();
+    else dialog.close();
   }
 </script>
 
@@ -62,7 +70,8 @@
     theme && appThemeClasses[theme],
   ]}
   oncancel={(event) => {
-    if (!mayDismiss(busy, dismissible)) event.preventDefault();
+    if (onrequestclose || !mayDismiss(busy, dismissible)) event.preventDefault();
+    if (onrequestclose) dismiss();
   }}
   onfocusin={(event) => {
     if (event.target instanceof HTMLElement) lastFocus = event.target;
@@ -80,9 +89,11 @@
 >
   <div class="modal__container h-[var(--visual-viewport-height,100dvh)] p-4">
     <div
+      bind:this={panel}
+      tabindex="-1"
       data-placement="center"
       class={[
-        "modal__dialog modal__dialog--scroll-inside relative box-border min-h-0 w-full max-h-[calc(var(--visual-viewport-height,100dvh)-32px)] overscroll-contain rounded-dialog border border-solid border-line bg-white p-7 text-ink shadow-dialog [@media(max-width:650px)]:px-5 [@media(max-width:650px)]:py-6",
+        "modal__dialog modal__dialog--scroll-inside outline-none relative box-border min-h-0 w-full max-h-[calc(var(--visual-viewport-height,100dvh)-32px)] overscroll-contain rounded-dialog border border-solid border-line bg-white p-7 text-ink shadow-dialog [@media(max-width:650px)]:px-5 [@media(max-width:650px)]:py-6",
         scrollBody ? "flex flex-col overflow-hidden" : "overflow-y-auto",
         compact ? "modal__dialog--md max-w-[480px]" : "modal__dialog--lg max-w-[500px]",
       ]}

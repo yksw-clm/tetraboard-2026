@@ -4,9 +4,7 @@
   import { renderBreadcrumbWithFaqJsonLd } from "@tetraboard/protocol/structured-data";
   import Seo from "#lib/components/Seo.svelte";
   import PrivacyLinks from "#lib/components/PrivacyLinks.svelte";
-  import SiteFooter from "#lib/components/SiteFooter.svelte";
   import LobbyBoardPreview from "#lib/components/lobby/LobbyBoardPreview.svelte";
-  import { footerLinks } from "#lib/navigation.ts";
   import { appThemeClasses, gameThemes } from "#lib/appTheme.ts";
   import { loadGameLobby } from "./loadGameLobby.ts";
   import type { PageProps } from "./$types";
@@ -82,10 +80,7 @@
   ]}
 >
   {#if Lobby}
-    {#key game}<Lobby {game}>
-        {@render introduction()}
-        <SiteFooter links={footerLinks} />
-      </Lobby>{/key}
+    {#key game}<Lobby {game} children={introduction} />{/key}
   {:else}
     <main class="max-w-[1148px] mx-auto px-5 py-6 flex flex-col gap-5">
       <div class="flex items-center gap-5">
