@@ -6,6 +6,7 @@ export function mockKit(
   navigation: {
     goto: (...args: never[]) => Promise<void>;
     beforeNavigate?: (...args: never[]) => void;
+    afterNavigate?: (...args: never[]) => void;
     refreshAll?: () => Promise<void>;
   },
 ) {

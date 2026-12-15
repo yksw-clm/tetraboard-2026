@@ -1,0 +1,246 @@
+/// <reference types="@sveltejs/kit" />
+import { afterEach, beforeEach, expect, test, spyOn, mock } from "bun:test";
+import { mount, unmount, flushSync } from "svelte";
+import { mockKit } from "./kit.ts";
+import type { PracticeGame } from "../src/params/practiceGame.ts";
+
+const origin = "https://tetraboard.net";
+const page = { url: new URL(origin), state: {} };
+type Navigation = ({ type: "goto" } | { type: "popstate"; delta: number }) & {
+  to: { url: URL };
+  from: { url: URL };
+  cancel: () => void;
+};
+let before: ((event: Navigation) => void) | undefined;
+let after: (event: { type: "enter" | "goto" | "popstate" }) => void;
+const goto = mock(async (path: string | URL, opts?: { state?: object }) => {
+  const url = new URL(path, origin);
+  let cancelled = false;
+  before?.({
+    type: "goto",
+    from: { url: page.url },
+    to: { url },
+    cancel: () => (cancelled = true),
+  });
+  if (cancelled) return;
+  page.url = url;
+  page.state = opts?.state ?? {};
+});
+mockKit(page, {
+  goto,
+  beforeNavigate: (cb: typeof before) => (before = cb),
+  afterNavigate: (cb: typeof after) => (after = cb),
+});
+const { default: Page } =
+  await import("../src/routes/games/[gameId=practiceGame]/practice/+page.svelte");
+const { default: Dialog } = await import("../src/lib/components/lobby/PracticeLevelDialog.svelte");
+let target: HTMLDivElement;
+let component: ReturnType<typeof mount>;
+const key = "tetraboard:practice:gomoku";
+beforeEach(() => {
+  target = document.createElement("div");
+  document.body.append(target);
+  spyOn(Element.prototype, "animate").mockImplementation(() => ({ cancel() {} }) as Animation);
+  spyOn(Math, "random").mockReturnValue(0.9);
+  spyOn(navigator, "sendBeacon").mockReturnValue(true);
+  before = undefined;
+  page.state = {};
+  goto.mockClear();
+});
+afterEach(async () => {
+  await unmount(component);
+  target.remove();
+  mock.restore();
+  for (const game of ["gomoku", "reversi"]) {
+    sessionStorage.removeItem("tetraboard:practice:" + game);
+    sessionStorage.removeItem("tetraboard:practice-options:" + game);
+  }
+});
+function button(name: string, root: ParentNode = target) {
+  const element = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
+  if (!element) throw new Error(name + " がありません " + target.textContent);
+  return element;
+}
+function click(name: string, root?: ParentNode) {
+  button(name, root).click();
+  flushSync();
+}
+async function waitFor(predicate: () => boolean) {
+  for (let i = 0; i < 150 && !predicate(); i++) await Bun.sleep(10);
+  expect(predicate()).toBe(true);
+}
+async function show(game: PracticeGame, type: "enter" | "goto" | "popstate") {
+  page.url = new URL("/games/" + game + "/practice", origin);
+  component = mount(Page, {
+    target,
+    props: {
+      params: { gameId: game },
+      data: { origin, indexable: true, passThroughRouteIds: [], shell: { ownMain: true } },
+    },
+  });
+  after({ type });
+  flushSync();
+  await waitFor(() => !!target.querySelector('[aria-label="対局状況"]'));
+}
+test("再読み込みのときだけ同じ局面を復元し、戻る操作では履歴の設定を使わない", async () => {
+  const saved = {
+    id: crypto.randomUUID(),
+    players: { black: crypto.randomUUID(), white: crypto.randomUUID() },
+    level: 2,
+    mode: "singles",
+    humanSide: "black",
+    entry: "lobby",
+    startedAtMs: 123,
+    endReported: false,
+    moves: [
+      { x: 7, y: 7 },
+      { x: 6, y: 7 },
+    ],
+    version: 3,
+  };
+  sessionStorage.setItem(key, JSON.stringify(saved));
+  spyOn(performance, "getEntriesByType").mockReturnValue([
+    { type: "reload", name: origin + "/games/gomoku/practice/" } as PerformanceNavigationTiming,
+  ]);
+  await show("gomoku", "enter");
+  expect(target.querySelector('[aria-label="H8 黒"]')).not.toBeNull();
+  expect(JSON.parse(sessionStorage.getItem(key)!)).toEqual(saved);
+  await unmount(component);
+  page.state = { entry: "lobby", level: 2, mode: "singles" };
+  await show("gomoku", "popstate");
+  expect(JSON.parse(sessionStorage.getItem(key)!)).toMatchObject({
+    level: 1,
+    entry: "direct",
+    moves: [],
+  });
+});
+test("ロビーのLv2で始め、着手中は投了できず、CPUの着手後に投了して棋譜を再生し再戦する", async () => {
+  component = mount(Dialog, { target, props: { game: "gomoku", onclose: () => {} } });
+  flushSync();
+  target.querySelector<HTMLInputElement>('input[value="2"]')!.click();
+  flushSync();
+  click("対局を始める");
+  expect(goto).toHaveBeenCalledWith("/games/gomoku/practice", {
+    state: { entry: "lobby", level: 2, mode: "singles" },
+  });
+  await unmount(component);
+  await show("gomoku", "goto");
+  expect(target.textContent).toContain("あなたの番です。");
+  expect(JSON.parse(sessionStorage.getItem(key)!)).toMatchObject({ level: 2, entry: "lobby" });
+  target.querySelector<HTMLButtonElement>('[aria-label="H8 空点"]')!.click();
+  flushSync();
+  expect(button("投了").disabled).toBe(true);
+  expect(target.textContent).toContain("CPU Lv2の番です。");
+  await waitFor(() => !button("投了").disabled);
+  expect(JSON.parse(sessionStorage.getItem(key)!).moves).toHaveLength(2);
+  click("投了");
+  click("投了する");
+  expect(target.querySelector("dialog")?.textContent).toContain("敗北");
+  target.querySelector("dialog")!.close();
+  await waitFor(() => !target.querySelector("dialog"));
+  if (!target.querySelector('[aria-label="棋譜"]')) click("棋譜");
+  target.querySelector<HTMLButtonElement>('[aria-label="棋譜を1つ戻る"]')!.click();
+  flushSync();
+  expect(target.querySelector<HTMLButtonElement>('[aria-label="棋譜を1つ進む"]')!.disabled).toBe(
+    false,
+  );
+  click("対局結果");
+  click("Lv1");
+  click("もう一局");
+  expect(JSON.parse(sessionStorage.getItem(key)!)).toMatchObject({
+    entry: "rematch",
+    level: 1,
+    moves: [],
+  });
+});
+test("リバーシのやり直しでレベルを変更し、退室のキャンセルでは保存を保ち、確定すると消す", async () => {
+  const native = window.matchMedia.bind(window);
+  spyOn(window, "matchMedia").mockImplementation((query) => {
+    const media = native(query);
+    Object.defineProperty(media, "matches", { value: query.includes("max-width") });
+    return media;
+  });
+  await show("reversi", "enter");
+  expect(target.querySelectorAll('[role="tab"]')).toHaveLength(2);
+  expect(target.querySelectorAll('[aria-label*="置けます"]')).toHaveLength(4);
+  click("やり直す");
+  click("Lv2");
+  click("やり直す", target.querySelector("dialog")!);
+  const storage = "tetraboard:practice:reversi";
+  const saved = sessionStorage.getItem(storage)!;
+  expect(JSON.parse(saved)).toMatchObject({ level: 2, entry: "restart" });
+  click("ルーム");
+  expect(target.querySelector("dl")?.textContent).toContain("CPU Lv2");
+  expect(target.querySelector("dl")?.textContent).not.toContain("持ち時間");
+  expect(target.querySelector('[role="tab"]')?.textContent).toContain("手番");
+  target.querySelector<HTMLButtonElement>('[aria-label="表示・サウンド設定"]')!.click();
+  await waitFor(() => !!target.querySelector("dialog[open]"));
+  expect(target.querySelector("dialog")?.textContent).toContain("効果音");
+  expect(target.querySelector("dialog")?.textContent).not.toContain("スタンプ");
+  target.querySelector("dialog")!.close();
+  await waitFor(() => !target.querySelector("dialog"));
+  click("退室");
+  expect(target.querySelector("dialog")?.textContent).toContain("退室しますか？");
+  click("キャンセル");
+  expect(sessionStorage.getItem(storage)).toBe(saved);
+  expect(page.url.pathname).toBe("/games/reversi/practice");
+  click("退室");
+  click("退室する");
+  expect(sessionStorage.getItem(storage)).toBeNull();
+  expect(page.url.pathname).toBe("/games/reversi");
+});
+
+test("対局中にブラウザーで戻ると確認し、承認後に元の移動量で履歴を戻す", async () => {
+  await show("gomoku", "enter");
+  const cancel = mock(() => {});
+  const go = spyOn(window.history, "go").mockImplementation(() => {});
+  before!({
+    type: "popstate",
+    delta: -2,
+    from: { url: page.url },
+    to: { url: new URL(origin) },
+    cancel,
+  });
+  flushSync();
+  expect(cancel).toHaveBeenCalled();
+  expect(go).not.toHaveBeenCalled();
+  click("退室する");
+  expect(go).toHaveBeenCalledWith(-2);
+  expect(sessionStorage.getItem(key)).toBeNull();
+});
+
+test("リバーシの直接入室では履歴のLv2を無視し、投了後は結果から再戦できる", async () => {
+  page.state = { entry: "lobby", level: 2, mode: "singles" };
+  await show("reversi", "enter");
+  expect(target.querySelector("dl")?.textContent).toContain("CPU Lv1");
+  click("投了");
+  click("投了する");
+  expect(target.querySelector("dialog")?.textContent).toContain(
+    "投了・退室・時間切れ・通信切れにより終局しました。",
+  );
+  click("もう一局");
+  expect(target.querySelectorAll('[aria-label*="置けます"]')).toHaveLength(4);
+});
+
+for (const game of ["gomoku", "reversi"] as const) {
+  test(`${game} で CPU が先手でも本人のカードを DOM の先頭に置く`, async () => {
+    spyOn(Math, "random").mockReturnValue(0.1);
+    await show(game, "enter");
+    const cards = target.querySelectorAll('[data-testid="player-card"]');
+    expect([...cards].map((card) => card.getAttribute("aria-label"))).toEqual([
+      expect.stringMatching(/、あなた$/),
+      "CPU Lv1、手番",
+    ]);
+  });
+}
+
+test("練習のチャット欄は見出しと説明をカード直下に並べる", async () => {
+  const media = window.matchMedia("(min-width: 768px)");
+  Object.defineProperty(media, "matches", { value: true });
+  spyOn(window, "matchMedia").mockReturnValue(media);
+  await show("gomoku", "enter");
+  const chat = target.querySelector('section[aria-label="チャット"]');
+  expect(chat?.querySelector(".card > h2 + p")?.textContent?.trim()).toBe(
+    "練習対局ではチャットを使えません。",
+  );
+});
