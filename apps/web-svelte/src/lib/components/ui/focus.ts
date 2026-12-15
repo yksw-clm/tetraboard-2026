@@ -1,4 +1,10 @@
-export type Item = { value: string; label: string; disabled?: boolean; keepOpen?: boolean };
+export type Item = {
+  value: string;
+  label: string;
+  accessibleLabel?: string;
+  disabled?: boolean;
+  keepOpen?: boolean;
+};
 
 // メニューは上下、横並びのタブは左右で移動する。無効な項目は飛ばす。
 export function nextFocus(

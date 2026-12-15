@@ -157,7 +157,12 @@
             class="flex flex-wrap items-center gap-3 [--seat-width:clamp(168px,23cqw,280px)] [--player-height:60px] [@media(max-width:767px)]:[--player-height:48px]"
           >
             <Avatar frame={enabled ? "gold" : undefined} />
-            <PlayerCard name="てとら" host connected clock="03:55">
+            <PlayerCard
+              name="てとら"
+              host
+              connected
+              clock={{ text: "03:55", byoyomi: false, urgent: false }}
+            >
               {#snippet score()}<Chip
                   class="h-5 py-px px-[5px] text-[10px] font-bold text-[#247c51] bg-[#e3f2e8] rounded-[6px] whitespace-nowrap [@container(max-width:160px)]:text-[8px] [@container(max-width:160px)]:px-[3px]"
                 >

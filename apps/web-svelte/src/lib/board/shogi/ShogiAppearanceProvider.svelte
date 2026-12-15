@@ -14,12 +14,14 @@
     standard = false,
     prepared,
     boardPlaceholder,
+    spritePlaceholder,
     children,
   }: {
     selected: ShogiAppearanceId;
     standard?: boolean;
     prepared?: ShogiSprites;
     boardPlaceholder?: Snippet;
+    spritePlaceholder?: Snippet;
     children: Snippet;
   } = $props();
 
@@ -60,7 +62,11 @@
             failed[id] = true;
           },
         }
-      : { id: "classic" as const, sprites: classicSprites, boardPlaceholder };
+      : {
+          id: "classic" as const,
+          sprites: classicSprites,
+          boardPlaceholder: boardPlaceholder ?? (id ? spritePlaceholder : undefined),
+        };
   });
   provideAppearance(() => appearance);
 </script>

@@ -62,11 +62,11 @@ export function createBoardMedia(schedule = createRequestQueue()) {
       }),
     ),
     attachment: cacheRequest(async (id: string) => {
-      const [record, { loadAttachmentFrames }] = await Promise.all([
+      const [record, { loadFrames }] = await Promise.all([
         match(id),
-        import("./frames.ts"),
+        import("../../replay/frames.ts"),
       ]);
-      return enqueue((signal) => loadAttachmentFrames(record, signal));
+      return enqueue((signal) => loadFrames(record, signal));
     }),
   };
 }

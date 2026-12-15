@@ -10,11 +10,13 @@
     target,
     class: className,
     label,
+    playerCard = false,
   }: {
     appearance: PlayerAppearance;
     target?: PlayerProfileTarget | null;
     class: string;
     label?: string;
+    playerCard?: boolean;
   } = $props();
   let frame = $state<"gold">();
   const source = $derived(appearance.kind === "human" && !appearance.retired ? target : undefined);
@@ -36,7 +38,7 @@
   });
 </script>
 
-{#if appearance.kind === "cpu"}
+{#if !playerCard && appearance.kind === "cpu"}
   <span
     title="CPU"
     aria-hidden="true"
@@ -46,9 +48,10 @@
   </span>
 {:else}
   <Avatar
-    src={appearance.avatarUrl}
+    src={appearance.kind === "human" ? appearance.avatarUrl : null}
+    playerCard={playerCard ? appearance.kind : undefined}
     {frame}
     {label}
-    class={className + (label ? "" : " bg-[#e1e6e3]! text-[#7a8880]!")}
+    class={className + (playerCard || label ? "" : " bg-[#e1e6e3]! text-[#7a8880]!")}
   />
 {/if}

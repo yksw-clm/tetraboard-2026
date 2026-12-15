@@ -1,10 +1,20 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import type { AppTheme } from "../appTheme.ts";
   import { browserSettings } from "../client/browserSettings.ts";
   import Modal from "./ui/Modal.svelte";
   import Switch from "./ui/Switch.svelte";
-  let { theme, onclose }: { theme: AppTheme; onclose: () => void } = $props();
+  let {
+    theme,
+    onclose,
+    children,
+    showAppearance = false,
+  }: {
+    theme: AppTheme;
+    onclose: () => void;
+    children?: Snippet;
+    showAppearance?: boolean;
+  } = $props();
   let state = $state(browserSettings.getSnapshot());
   onMount(() => browserSettings.subscribe(() => (state = browserSettings.getSnapshot())));
   const fields = [
@@ -23,7 +33,12 @@
       />
     {/each}
   </div>
-  <p class="mt-4 text-xs leading-relaxed text-muted">このブラウザで共通の設定です。</p>
+  {@render children?.()}
+  <p class="mt-4 text-xs leading-relaxed text-muted">
+    {showAppearance
+      ? "効果音・スタンプ表示・着手アニメーションは、このブラウザで共通の設定です。盤の外観は、このブラウザにアカウントごとに保存します。"
+      : "このブラウザで共通の設定です。"}
+  </p>
   <p class="mt-2 text-xs leading-relaxed text-muted">
     音が出ない場合は、画面を操作し、端末の音量・消音設定を確認してください。
   </p>

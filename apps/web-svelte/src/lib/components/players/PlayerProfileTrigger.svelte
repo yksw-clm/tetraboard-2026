@@ -10,6 +10,7 @@
   let {
     target,
     showRating = true,
+    playerCard,
     localProfile,
     game,
     mode,
@@ -19,6 +20,7 @@
   }: {
     target?: PlayerProfileTarget | null;
     showRating?: boolean;
+    playerCard?: "name" | "avatar";
     localProfile?: PlayerProfile;
     game: GameId;
     mode: RoomMode;
@@ -26,6 +28,7 @@
     class?: string;
     children: Snippet;
   } = $props();
+  const avatarClass = $derived(playerCard === "avatar" && "relative block size-full");
   const profiles = useProfiles();
   const id = $props.id();
   const active = $derived(profiles?.active.id === id);
@@ -109,13 +112,17 @@
 </script>
 
 {#if !profiles || target === null}
-  <span class={className}>{@render children()}</span>
+  <span class={[avatarClass, className]}>{@render children()}</span>
 {:else}
   <button
     type="button"
     bind:this={anchor}
+    data-slot={playerCard ? "button" : undefined}
     class={[
-      "m-0 h-auto min-h-0 min-w-0 rounded-none border-0 bg-transparent p-0 text-inherit font-inherit text-left cursor-pointer focus-visible:outline-[3px] focus-visible:outline-focus focus-visible:outline-offset-2",
+      playerCard && "button button--md button--primary",
+      "m-0",
+      avatarClass || "h-auto",
+      "min-h-0 min-w-0 rounded-none border-0 bg-transparent p-0 text-inherit font-inherit text-left cursor-pointer focus-visible:outline-[3px] focus-visible:outline-focus focus-visible:outline-offset-2",
       className,
     ]}
     aria-label={label + "のプレイヤー情報"}

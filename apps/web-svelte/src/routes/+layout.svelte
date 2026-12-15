@@ -30,7 +30,10 @@
   provideFullscreen(fullscreen);
   const postError = $derived(page.route?.id === "/posts/[number]" && page.status >= 400);
   const tournamentList = $derived(page.route?.id === "/tournaments" && page.status < 400);
-  const hideHeader = $derived(postError || tournamentList || fullscreen.active);
+  const replay = $derived(
+    page.route?.id === "/matches/[matchId]" || page.route?.id === "/account/matches/[matchId]",
+  );
+  const hideHeader = $derived(postError || tournamentList || replay || fullscreen.active);
 
   // 訪問の目印。HTML を返す Worker が、200 番台の応答で計測の対象のパスにだけ付ける（ADR 0014）。
   const markVisit = $derived(page.status < 300 && !isExcludedVisitPath(page.url.pathname));

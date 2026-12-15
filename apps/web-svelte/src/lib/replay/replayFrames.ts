@@ -1,7 +1,7 @@
 import type { FourReversiState } from "@tetraboard/four-reversi";
 import type { LastRound } from "@tetraboard/protocol";
 import { snapshotReplayPositions } from "@tetraboard/protocol/replay-positions";
-import { colorNames } from "../../../board/stonePresentation.ts";
+import { colorNames } from "../board/stonePresentation.ts";
 const eliminationLabels = {
   resigned: "投了",
   left: "退室",
