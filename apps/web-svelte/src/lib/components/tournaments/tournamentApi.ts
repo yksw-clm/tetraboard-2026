@@ -7,7 +7,7 @@ import {
 } from "@tetraboard/protocol";
 import { loadSession } from "#lib/client/session.svelte.ts";
 
-async function request(path: string, signal: AbortSignal, headers?: HeadersInit) {
+export async function request(path: string, signal: AbortSignal, headers?: HeadersInit) {
   const response = await fetch("/api/tournaments" + path, {
     credentials: "same-origin",
     cache: "no-store",

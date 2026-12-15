@@ -5,7 +5,7 @@ import { defineConfig } from "vite";
 import { initialJsBudget } from "./build/initialJsBudget.ts";
 
 export default defineConfig({
-  // 盤の見本からも使う部品が細かく分割されると、全ページで殻の圧縮後のサイズが増えます。
+  // 盤の見本やロビーからも使う殻の部品が細かく分割されると、全ページで殻の圧縮後のサイズが増えます。
   environments: {
     client: {
       build: {
@@ -15,7 +15,7 @@ export default defineConfig({
               groups: [
                 {
                   name: "shell-ui",
-                  test: /\/src\/lib\/components\/(?:BrandLogo|SiteFooter|ui\/(?:Avatar|Button|Toast))\.svelte$/,
+                  test: /\/src\/lib\/components\/(?:(?:BrandLogo|SiteFooter|ui\/(?:Avatar|Button|Popup|Toast))\.svelte|ui\/(?:focus|positionPopup)\.ts)$/,
                 },
               ],
             },

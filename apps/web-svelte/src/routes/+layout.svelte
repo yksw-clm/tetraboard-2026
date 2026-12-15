@@ -57,7 +57,10 @@
   ]}
 >
   {#if !mounted && shell.initialNavigation}
-    <InitialNavigation game={shell.initialNavigation} />
+    <InitialNavigation
+      game={shell.initialNavigation}
+      current={page.route?.id === "/games/[gameId=lobbyGame]"}
+    />
   {:else}
     <SiteHeader homeLabel={shell.homeLabel} theme={shell.theme} />
   {/if}

@@ -12,7 +12,11 @@
   import Button from "../ui/Button.svelte";
   import MatchKindBadge from "../ui/MatchKindBadge.svelte";
 
-  let { room, onJoin }: { room: LobbyRoomCard; onJoin?: (room: LobbyRoomCard) => void } = $props();
+  let {
+    room,
+    onJoin,
+    gameLink = true,
+  }: { gameLink?: boolean; room: LobbyRoomCard; onJoin?: (room: LobbyRoomCard) => void } = $props();
   const host = $derived(roomCardHostLabel(room.hostName));
   const title = $derived(roomCardMatchTitle(room.matchKind, room.matchSequence) ?? room.roomName);
   const hostPlayerId = $derived(
@@ -43,10 +47,13 @@
         class="mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold text-muted"
       >
         <span>
-          <a
-            href={gameCatalog[room.game].lobbyPath}
-            class="text-inherit no-underline hover:underline">{gameCatalog[room.game].name}</a
-          >
+          {#if gameLink}<a
+              href={gameCatalog[room.game].lobbyPath}
+              class="text-inherit no-underline hover:underline"
+            >
+              {gameCatalog[room.game].name}
+            </a>
+          {:else}{gameCatalog[room.game].name}{/if}
           {room.mode ? `・${room.mode === "singles" ? "シングルス" : "ダブルス"}` : ""}
         </span>
         <MatchKindBadge kind={room.matchKind} />
@@ -60,8 +67,10 @@
             target={room.hostName === null ? null : room.profileTarget}
             game={room.game}
             mode={room.mode ?? "singles"}
-            label={host}>{host}</PlayerProfileTrigger
-          >の部屋{/if}
+            label={host}
+          >
+            {host}
+          </PlayerProfileTrigger>の部屋{/if}
       </strong>
     </div>
     <div class="flex shrink-0 flex-col items-end gap-1 text-[11px] font-bold">
@@ -112,9 +121,9 @@
           ></span>
         {/each}
       </span>
-      <span class="text-xs font-semibold text-muted tabular-nums"
-        >{room.humanCount + room.cpuCount} / {room.capacity}</span
-      >
+      <span class="text-xs font-semibold text-muted tabular-nums">
+        {room.humanCount + room.cpuCount} / {room.capacity}
+      </span>
     </div>
     <div class="ml-auto flex items-center gap-2">
       <Button

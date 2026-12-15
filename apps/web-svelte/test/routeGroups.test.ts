@@ -28,3 +28,14 @@ test("四人将棋のルールと遊び方ガイドは公開ページの予算�
   expect(routeGroup(fourShogiRulesPath)).toBe("public");
   expect(routeGroup(howToPlayPath)).toBe("public");
 });
+
+test("ゲームロビーは将棋だけを公開ページに通す", async () => {
+  const { params } = await import("../src/params.ts");
+  const { gameIds } = await import("@tetraboard/protocol/games");
+  expect(routeGroup("/games/[gameId=lobbyGame]")).toBe("public");
+  for (const game of [...gameIds, "unknown", "SHOGI", ""]) {
+    const result = await params.lobbyGame["~standard"].validate(game);
+    if (game === "shogi") expect(result).toMatchObject({ value: game });
+    else expect(result.issues).toBeDefined();
+  }
+});

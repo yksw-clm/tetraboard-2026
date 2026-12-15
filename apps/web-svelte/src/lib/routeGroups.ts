@@ -33,6 +33,7 @@ export const routeGroups = {
   "/robots.txt": "public",
   "/sitemap.xml": "public",
   "/sitemap-posts.xml": "public",
+  "/games/[gameId=lobbyGame]": "public",
   "/games/four-shogi/rules": "public",
   "/how-to-play": "public",
   "/_web/healthz": "always",
