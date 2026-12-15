@@ -3,6 +3,7 @@ import type { GameId } from "@tetraboard/protocol/games";
 import type { AppTheme } from "./appTheme.ts";
 
 export type PageShell = {
+  homeTo?: string;
   homeLabel?: string;
   theme?: AppTheme;
   background?: "lobby" | "page" | "none";
@@ -27,8 +28,9 @@ export function pageShell({
   initialNavigation = false,
   ownMain = false,
   footer = false,
-}: PageShell = {}): Required<PageShell> {
-  return { homeLabel, theme, background, initialNavigation, ownMain, footer };
+  ...options
+}: PageShell = {}) {
+  return { ...options, homeLabel, theme, background, initialNavigation, ownMain, footer };
 }
 
 const fullscreenKey = Symbol();

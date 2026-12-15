@@ -23,11 +23,13 @@
 
   let {
     target,
+    showRating = true,
     localProfile,
     game,
     mode,
   }: {
     target?: PlayerProfileTarget;
+    showRating?: boolean;
     localProfile?: PlayerProfile;
     game: GameId;
     mode: RoomMode;
@@ -82,7 +84,7 @@
   {@render status()}
 {:else}
   {@const guest = profile.kind === "guest" || (profile.kind === "account" && profile.isGuest)}
-  {@const rating = !guest ? profile.rating : undefined}
+  {@const rating = showRating && !guest ? profile.rating : undefined}
   <div class="flex flex-col gap-3">
     <div class="flex min-w-0 items-center gap-3 pr-8">
       <PlayerAvatar

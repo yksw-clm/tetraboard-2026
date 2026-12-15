@@ -44,3 +44,10 @@ export function tournamentRemainingTime(tournament: TournamentPublic, now: numbe
     ? `${minutes}分`
     : `${Math.floor(minutes / 60)}時間${String(minutes % 60).padStart(2, "0")}分`;
 }
+
+export function tournamentRemaining(tournament: TournamentPublic, now = Date.now()) {
+  return `終了まであと${tournamentRemainingTime(tournament, now)}`;
+}
+export function tournamentPoints(units: number) {
+  return new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 2 }).format(units / 12);
+}

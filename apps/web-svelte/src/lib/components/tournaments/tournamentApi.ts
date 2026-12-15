@@ -15,8 +15,14 @@ export async function request(path: string, signal: AbortSignal, headers?: Heade
     signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
   });
   if (response.status === 401) void loadSession();
-  if (!response.ok) throw new Error("大会情報を取得できませんでした。");
-  return response.json();
+  const body = await response.json().catch(() => null);
+  if (!response.ok)
+    throw new Error(
+      body && typeof body === "object" && "message" in body && typeof body.message === "string"
+        ? body.message
+        : "通信に失敗しました。もう一度お試しください。",
+    );
+  return body;
 }
 export async function readTournamentList(
   game: GameId | "all",

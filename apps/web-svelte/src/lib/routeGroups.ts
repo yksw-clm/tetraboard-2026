@@ -33,6 +33,8 @@ export const routeGroups = {
   "/posts": "public",
   "/posts/[number]": "public",
   "/games/[gameId=lobbyGame]/posts": "public",
+  "/tournaments": "public",
+  "/tournaments/[id]": "public",
   "/robots.txt": "public",
   "/sitemap.xml": "public",
   "/sitemap-posts.xml": "public",

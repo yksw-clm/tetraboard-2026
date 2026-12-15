@@ -58,3 +58,8 @@ test("掲示板の総合一覧、ゲーム別一覧、詳細は公開ページ",
   for (const id of ["/posts", "/games/[gameId=lobbyGame]/posts", "/posts/[number]"])
     expect(routeGroup(id)).toBe("public");
 });
+
+test("大会の一覧と詳細は公開ページの予算とスイッチを使う", () => {
+  expect(routeGroup("/tournaments")).toBe("public");
+  expect(routeGroup("/tournaments/[id]")).toBe("public");
+});

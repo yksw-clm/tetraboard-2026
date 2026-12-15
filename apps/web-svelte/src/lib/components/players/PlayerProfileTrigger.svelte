@@ -9,6 +9,7 @@
 
   let {
     target,
+    showRating = true,
     localProfile,
     game,
     mode,
@@ -17,6 +18,7 @@
     children,
   }: {
     target?: PlayerProfileTarget | null;
+    showRating?: boolean;
     localProfile?: PlayerProfile;
     game: GameId;
     mode: RoomMode;
@@ -173,7 +175,7 @@
         </Button>
       </div>
       {#await import("./PlayerProfileCard.svelte") then profile}
-        <profile.default {target} {localProfile} {game} {mode} />
+        <profile.default {showRating} {target} {localProfile} {game} {mode} />
       {/await}
     </section>
   {/if}

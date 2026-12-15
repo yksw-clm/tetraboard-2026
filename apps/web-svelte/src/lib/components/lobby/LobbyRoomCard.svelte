@@ -15,8 +15,14 @@
   let {
     room,
     onJoin,
+    watchOnly = false,
     gameLink = true,
-  }: { gameLink?: boolean; room: LobbyRoomCard; onJoin?: (room: LobbyRoomCard) => void } = $props();
+  }: {
+    watchOnly?: boolean;
+    gameLink?: boolean;
+    room: LobbyRoomCard;
+    onJoin?: (room: LobbyRoomCard) => void;
+  } = $props();
   const host = $derived(roomCardHostLabel(room.hostName));
   const title = $derived(roomCardMatchTitle(room.matchKind, room.matchSequence) ?? room.roomName);
   const hostPlayerId = $derived(
@@ -131,11 +137,12 @@
         appearance="secondary"
         class="min-h-11! px-3! text-xs"
         label={`ルーム ${room.id} を観戦`}
-        onclick={() => goto(roomAction(room, "watch")!)}
+        href={watchOnly ? roomAction(room, "watch")! : undefined}
+        onclick={watchOnly ? undefined : () => goto(roomAction(room, "watch")!)}
       >
         <Icon name="eye" class="size-4" />観戦
       </Button>
-      {#if destination}
+      {#if !watchOnly && destination}
         <Button
           size="compact"
           appearance="primary"
@@ -144,7 +151,7 @@
         >
           {room.matchmaking ? "マッチングへ" : "大会へ"}
         </Button>
-      {:else}
+      {:else if !watchOnly}
         <Button
           size="compact"
           class="min-h-11! px-3! text-xs"
