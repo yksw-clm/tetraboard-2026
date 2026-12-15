@@ -409,7 +409,7 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 
 HeroUI v3 の `@heroui/styles` は React に依存しません。React 版の `heroui.css` と同じく、Tailwind v4 のテーマとユーティリティ、`tw-animate-css`、HeroUI のテーマと部品別の CSS を読みます。全体のリセットは読みません。`@tailwindcss/vite` が `@apply` を展開し、`src/lib/styles/global.css` の `@source "../.."` で `apps/web-svelte/src` を走査します。Svelte の部品にクラスを直接書くので、ブラウザーで React や `tailwind-variants` を読みません。
 
-色、余白、角の丸み、影とフォントは React 版の `theme.css` に合わせます。本文は端末のフォントを使います。Google Sans は React 版と同じファイルを Vite で取り込み、移行中の `/assets/` の配信を変えません。ヘッダー、メニュー、フッターと `games.ts` が参照する旧変数だけ TB-390 まで残します。
+色、余白、角の丸み、影とフォントは React 版の `theme.css` に合わせます。本文は端末のフォントを使います。Google Sans は React 版と同じファイルを Vite で取り込み、移行中の `/assets/` の配信を変えません。TB-390 でヘッダーなどの移行を終え、モック用の CSS 変数を削除しました。
 
 ### 部品
 
@@ -429,20 +429,19 @@ HeroUI v3 の `@heroui/styles` は React に依存しません。React 版の `h
 
 ### 初回の JS
 
-Brotli 品質 11 で、部品の見本は 56.84 KiB、殻だけの `/_web/dev/shell` は 47.42 KiB です。どちらも公開ページの予算 80 KiB に収まります。
+TB-389 時点の Brotli 品質 11 で、部品の見本は 56.84 KiB、殻だけの `/_web/dev/shell` は 47.42 KiB です。どちらも公開ページの予算 80 KiB に収まります。
 
-## 14. TB-380 で作ったヘッダー、フッター、ゲームのサムネイル（2026-12-13）
+## 14. ヘッダー、フッター、通知とトースト（TB-380、TB-390 で作り直し）
 
-ADR 0027 により、今の React の画面のヘッダーとフッターに作り直し、モックのサムネイル画像を消します。作り直すタスクで、この節を書き換えます。
+2026-12-15 の決定に合わせて、React 版の総合ロビーと同じ構成にしました。移行中は `data-sveltekit-reload` でページ全体を読み込み直します。
 
-- **ヘッダー**（`src/lib/components/SiteHeader.svelte`）: 高さは PC 48px、スマホ 44px。紹介ページ（ルート ID が `/`）はロゴと「ログイン」だけ、ほかのページはロビー（`/lobby`）、ゲーム一覧（`/games`）、大会、掲示板を置き、今いる所に緑の下線を引きます。項目と行き先は `src/lib/navigation.ts` の 1 か所で決めます。`/lobby` と `/games` はまだないので、ページができるまで開発環境では 404 です。
-  - 右側は、ログイン中ならアイコン（`avatarUrl`、ないときはプリセットの色）と名前（`/account` へ）、そうでなければ「ログイン」と「遊ぶ」（`/games` へ）です。モックの通知のベルとアカウントのメニューは、通知を Svelte の側へ移すタスクで足します。
-  - リンクはすべてページ全体を読み込み直します（`data-sveltekit-reload`）。
-- **スマホのメニュー**（`SiteMenu.svelte`）: 860px 以下でヘッダー左のハンバーガーから、左に 300px の `<dialog>` を開きます。ログインの呼びかけ（ゲストは「ログインして記録を残す」）、サイトのメニュー、マイページ・設定（`/preferences` ができるまでは `/account/settings`）・フィードバック、規約を置きます。
-- **フッター**: ロゴ、利用規約、プライバシーポリシー、フィードバック、公式 X（`https://x.com/tetraboard`、今の総合ロビーと同じ）。
-- **ロゴ**: `apps/web/public/assets/brand` の mark と wordmark の SVG をそのまま `src/lib/assets/brand/` に写し、React の画面と同じく wordmark は Tetra と Board の 2 枚を墨と緑のマスクで重ねます。CSS から読むので初回の JS に入りません。
-- **ゲームのサムネイル**: モックの 6 枚（五目並べ 2 種は `-v2`）を `src/lib/assets/games/<ゲーム ID>.jpg` に置きました。`src/lib/games.ts` が `@tetraboard/protocol/games` の名前・人数・行き先とサムネイル・ゲームの色・小さいアイコンの切り抜き位置（モックの各画面の `background-position` と `background-size`）を合わせ、`satisfies Record<GameId, …>` でゲームを足したときの書き忘れを型の検査で落とします。一覧は `games` から作り、`GameCard` と `GameIcon` はゲーム ID だけを受け取ります。
-- **初回の JS**: ヘッダーとメニューを入れた殻だけのページで 45.9 KiB（TB-379 の時点から 3.5 KiB 増）、全部の部品を読む試しのページで 53.7 KiB です（Brotli 品質 11）。
+- `SiteHeader.svelte` と `BrandLogo.svelte` は React 版の `AppHeader` と `HeaderBrand` に対応します。最大幅は 1148px、最小の高さは 68px、幅 767px 以下では 60px です。開催中の大会、アカウント、通知のベル、表示・サウンド設定を置きます。
+- `SiteNavigation.svelte` は `navigation.ts` からホーム、掲示板、直近のゲームを受け取ります。幅 767px 以下ではアカウントを加えた 4 項目を画面下部に固定します。練習、ルーム、棋譜ではナビを出しません。直近のゲームは React 版と同じ `tetraboard:last-lobby-game` に保存します。
+- `games.ts` は `@tetraboard/protocol/games` のゲーム定義に、React 版の `LobbyBoardPreview` と同じ盤面画像と寸法を合わせます。五目並べと四人五目並べは同じ WebP を使います。
+- `SiteFooter.svelte` は総合ロビーの `LobbyFooter` と同じく、不具合・ご意見、お知らせ、`publicLegalPages` のリンク、著作権表示を出します。
+- `NotificationBell.svelte` と `notificationCenter.ts` は、画面が見えている間に 30 秒間隔で未読を確認します。最初の一覧と一緒に `NotificationDialog.svelte` を遅延読み込みします。本人ごとに一覧と既読を保持し、詳細を開いたときはその番号、一括既読では取得時の上限を送ります。本人がいないときは初回の上限と個別の既読をブラウザーの `tetraboard:notification-reads` に保存します。
+- レイアウトごとに `ToastQueue` を作り、`useAppToastQueue()` で子の部品に渡します。`ToastRegion.svelte` は TB-389 の `Toast.svelte` を画面上部に表示し、非表示、ホバー、フォーカスの間は自動で閉じるまでの時間を止めます。`watchBadges.ts` は 5 秒間隔でバッジを確認し、`BadgeDetails.svelte` が表示された後に表示済みを送ります。バッジの表示時間は 5 秒です。
+- 初回の JS は Brotli 品質 11 で殻だけの `/_web/dev/shell` が 61.10 KiB、部品の見本が 69.48 KiB です。公開ページの予算は 80 KiB です。
 
 ## 15. TB-381 で作ったページの公開スイッチ（2026-12-13）
 

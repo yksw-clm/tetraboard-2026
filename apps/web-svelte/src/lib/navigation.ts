@@ -1,39 +1,65 @@
+import { practiceGameForPath, type GameId } from "@tetraboard/protocol/games";
 import { publicLegalPages } from "@tetraboard/protocol/legal-pages";
+import { gameDefinition } from "./games.ts";
+import { rulesGameForNavigation } from "./client/lastLobbyGame.ts";
+import type { SessionState } from "./client/session.ts";
 
-/**
- * サイトのメニュー（ヘッダー、スマホのメニュー）。紹介ページ（/）のヘッダーには出さない（オーナーの指示）。
- * 行き先が React のページでも Svelte のページでも、ページ全体を読み込み直す（設計文書の「並行期間の扱い」）。
- */
-export const siteNavigation = [
-  { href: "/lobby", label: "ロビー", icon: "home" },
-  { href: "/games", label: "ゲーム一覧", icon: "grid" },
-  { href: "/tournaments", label: "大会", icon: "cup" },
-  { href: "/posts", label: "掲示板", icon: "board" },
-] as const;
-
-/** スマホのメニューの下の段。 */
-export const accountNavigation = [
-  { href: "/account", label: "マイページ" },
-  // /preferences を出すタスクで行き先を替える（設計文書の「転送」）。
-  { href: "/account/settings", label: "設定" },
-  { href: "/feedback", label: "フィードバック" },
-] as const;
-
-export const officialXUrl = "https://x.com/tetraboard";
-
+export const home = "/";
+export const login = "/login";
 export const footerLinks = [
-  ...publicLegalPages.map(({ path, label }) => ({ href: path, label })),
-  { href: "/feedback", label: "フィードバック" },
-] as const;
-
-/** そのメニューの項目が今いるページか。下の階層（/games/four-shogi など）も含める。 */
-export function isCurrentNavigation(pathname: string, href: string): boolean {
-  return pathname === href || pathname.startsWith(`${href}/`);
+  { href: "/feedback", label: "不具合・ご意見" },
+  { href: "/updates", label: "お知らせ" },
+];
+export const legalLinks = publicLegalPages;
+export const tournamentPath = (id: number) => `/tournaments/${id}`;
+export function isGameViewPath(path: string) {
+  return (
+    practiceGameForPath(path) !== undefined ||
+    /^\/(?:rooms|matches)\/[^/]+\/?$|^\/account\/matches\/[^/]+\/?$/.test(path)
+  );
 }
-
-/** ヘッダーの形。紹介ページ（/）はロゴと「ログイン」だけにする（オーナーの指示）。 */
-export function headerVariant(routeId: string | null): "intro" | "site" {
-  return routeId === "/" ? "intro" : "site";
+export function accountPath(state: SessionState) {
+  if (state.status === "signed-out") return login;
+  return state.status === "signed-in" && !state.user.profileCompleted
+    ? "/account/setup"
+    : "/account";
+}
+export function accountItems(state: SessionState) {
+  if (state.status !== "signed-in") return [];
+  const items: { value: string; label: string; keepOpen?: boolean }[] = [
+    { value: accountPath(state), label: "マイページ" },
+  ];
+  if (!state.user.isGuest) {
+    if (state.user.profileCompleted)
+      items.push({ value: "/account/settings", label: "アカウント設定" });
+    items.push({ value: "logout", label: "ログアウト", keepOpen: true });
+  }
+  return items;
+}
+export function siteNavigation(
+  pathname: string,
+  last: GameId,
+  state: SessionState,
+  mobile: boolean,
+) {
+  if (isGameViewPath(pathname)) return [];
+  const path = pathname.replace(/\/$/, "");
+  const game = gameDefinition(rulesGameForNavigation(path) ?? last);
+  return [
+    { href: home, label: "ホーム", icon: "home", active: pathname === home },
+    { href: "/posts", label: "掲示板", icon: "chat", active: path === "/posts" },
+    { href: game.href, label: game.name, icon: "game", active: path === game.href, game },
+    ...(mobile
+      ? [
+          {
+            href: accountPath(state),
+            label: "アカウント",
+            icon: "user" as const,
+            active: pathname.startsWith("/account") || pathname === login,
+          },
+        ]
+      : []),
+  ] as const;
 }
 
 /** ルート ID がないときは SvelteKit がページ全体を読み込みます。 */

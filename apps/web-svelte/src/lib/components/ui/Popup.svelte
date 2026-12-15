@@ -10,6 +10,8 @@
     value,
     disabled = false,
     onaction,
+    triggerContent,
+    triggerClass,
     option,
   }: {
     items: readonly Item[];
@@ -18,6 +20,8 @@
     value?: string;
     disabled?: boolean;
     onaction: (value: string) => void;
+    triggerContent?: Snippet;
+    triggerClass?: string;
     option?: Snippet<[Item]>;
   } = $props();
   const id = $props.id();
@@ -57,7 +61,7 @@
   }
   function choose(item: Item) {
     if (item.disabled) return;
-    close();
+    if (!item.keepOpen) close();
     onaction(item.value);
   }
   let prefix = "";
@@ -108,7 +112,8 @@
   {disabled}
   class={select
     ? "select__trigger w-full min-w-0 min-h-11 items-center bg-surface-muted text-sm"
-    : "dropdown__trigger relative z-10 ml-auto grid size-11 min-h-11 min-w-11 shrink-0 cursor-pointer place-items-center rounded-control border-0 bg-transparent p-0 text-muted hover:bg-surface-muted active:bg-surface-muted focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"}
+    : (triggerClass ??
+      "dropdown__trigger relative z-10 ml-auto grid size-11 min-h-11 min-w-11 shrink-0 cursor-pointer place-items-center rounded-control border-0 bg-transparent p-0 text-muted hover:bg-surface-muted active:bg-surface-muted focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2")}
   onkeydown={triggerKey}
   onclick={(event) => {
     event.preventDefault();
@@ -132,6 +137,7 @@
         d="M2.97 5.47a.75.75 0 0 1 1.06 0L8 9.44l3.97-3.97a.75.75 0 1 1 1.06 1.06l-4.5 4.5a.75.75 0 0 1-1.06 0l-4.5-4.5a.75.75 0 0 1 0-1.06"
       />
     </svg>
+  {:else if triggerContent}{@render triggerContent()}
   {:else}
     <Icon name="ellipsis" />
   {/if}

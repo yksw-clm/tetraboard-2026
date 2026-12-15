@@ -1,47 +1,23 @@
 <script lang="ts">
-  import BrandLogo from "#lib/components/BrandLogo.svelte";
-  import { footerLinks, officialXUrl } from "#lib/navigation.ts";
+  import { footerLinks, legalLinks } from "../navigation.ts";
 </script>
 
-<footer class="site-footer" data-sveltekit-reload>
-  <div class="inner">
-    <BrandLogo markSize={22} wordmarkHeight={16} />
-    <nav aria-label="フッター">
-      {#each footerLinks as link (link.href)}
-        <a href={link.href}>{link.label}</a>
-      {/each}
-      <a href={officialXUrl} target="_blank" rel="noopener noreferrer">公式X</a>
-    </nav>
+<footer
+  data-sveltekit-reload
+  class="border-t border-solid border-lobby-footer-line pt-[14px] pb-5 text-center text-xs text-muted"
+>
+  <div class="mb-3 flex flex-wrap items-center justify-center gap-3">
+    {#each footerLinks as item}<a
+        href={item.href}
+        class="inline-flex min-h-11 items-center text-brand underline"
+      >
+        {item.label}
+      </a>{/each}
   </div>
+  <nav aria-label="規約とプライバシー" class="flex flex-wrap justify-center gap-4 text-sm">
+    {#each legalLinks as item}<a href={item.path} class="text-brand underline">
+        {item.label}
+      </a>{/each}
+  </nav>
+  <p class="mt-3">© 2026 chaossi · TetraBoard</p>
 </footer>
-
-<style>
-  .site-footer {
-    background: var(--tb-color-surface);
-    border-top: 1px solid var(--tb-color-line);
-  }
-  .inner {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--tb-space-4);
-    padding: 28px var(--tb-gutter);
-  }
-  nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 20px;
-    font-size: 13px;
-  }
-  a {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    color: var(--tb-color-ink-muted);
-    text-decoration: none;
-  }
-  a:hover {
-    color: var(--tb-color-ink);
-  }
-</style>

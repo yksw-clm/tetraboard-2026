@@ -9,7 +9,13 @@ test("ログイン状態の応答から殻に要る項目を取り出す", () =>
     }),
   ).toEqual({
     status: "signed-in",
-    user: { name: "たろう", profileCompleted: true, isGuest: undefined, avatarUrl: null },
+    user: {
+      name: "たろう",
+      username: "taro",
+      profileCompleted: true,
+      isGuest: undefined,
+      avatarUrl: null,
+    },
   });
   expect(
     parseSession({ user: { name: "ゲスト", profileCompleted: false, isGuest: true } }),
