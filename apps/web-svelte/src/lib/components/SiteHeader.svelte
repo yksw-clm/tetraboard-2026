@@ -14,7 +14,11 @@
   import NotificationBell from "../notifications/NotificationBell.svelte";
   import Button from "./ui/Button.svelte";
   import Icon from "./ui/Icon.svelte";
-  let { homeLabel, theme }: { homeLabel: string; theme: AppTheme } = $props();
+  let {
+    homeTo = home,
+    homeLabel,
+    theme,
+  }: { homeTo?: string; homeLabel: string; theme: AppTheme } = $props();
   let last = $state<GameId>(defaultGameId);
   let active = $state<ActiveTournament>();
   let supporter = $state<SupporterAvatarFrame>();
@@ -68,7 +72,7 @@
     class="mx-auto max-w-[1148px] px-6 [@media(max-width:650px)]:px-5 [@media(max-width:374px)]:px-4 min-h-[68px] [@media(max-width:767px)]:min-h-[60px] flex items-center justify-between gap-5 [@media(max-width:1023px)]:gap-3 [@media(max-width:767px)]:gap-2"
   >
     <a
-      href={home}
+      href={homeTo}
       aria-label={homeLabel}
       aria-describedby={premiumId}
       class="inline-flex shrink-0 items-center gap-3 no-underline [@media(max-width:1023px)]:gap-2"

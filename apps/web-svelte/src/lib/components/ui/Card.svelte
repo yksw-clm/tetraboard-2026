@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   let {
+    class: className,
     children,
     compact = false,
     wrapContent = true,
@@ -8,6 +9,7 @@
     description,
     footer,
   }: {
+    class?: string;
     children: Snippet;
     compact?: boolean;
     wrapContent?: boolean;
@@ -21,6 +23,7 @@
   class={[
     "card card--default rounded-panel border border-solid border-line bg-white text-ink shadow-panel",
     compact ? "py-[10px] px-[14px] gap-2 [@media(max-width:767px)]:px-3" : "p-5",
+    className,
   ]}
 >
   {#if title}<div class="card__header">

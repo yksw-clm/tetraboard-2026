@@ -25,6 +25,9 @@ export const handle: Handle = async ({ event, resolve }) => {
     pathname.endsWith("/index.html") &&
     !event.isDataRequest
   ) {
+    // 大会は静的ページと違い、サーバーの Worker でも index.html を受け付けません。
+    if (event.route.id === "/tournaments" || event.route.id === "/tournaments/[id]")
+      return env.API.fetch(event.request);
     const location = new URL(canonicalPath(pathname) + search, event.url);
     return Response.redirect(location.href, 308);
   }

@@ -20,6 +20,7 @@
   } satisfies Record<Size, string>;
 
   let {
+    controls,
     label,
     expanded,
     hasPopup = expanded !== undefined,
@@ -39,6 +40,7 @@
     children,
     class: className,
   }: {
+    controls?: string;
     label?: string;
     pressed?: boolean;
     expanded?: boolean;
@@ -92,6 +94,7 @@
     {href}
     data-sveltekit-reload
     class={classes}
+    aria-label={label}
     aria-disabled={disabled || pending}
     aria-busy={pending}
     data-pending={pending}
@@ -105,6 +108,7 @@
     {type}
     aria-pressed={pressed}
     aria-label={label}
+    aria-controls={controls}
     aria-haspopup={hasPopup ? "dialog" : undefined}
     aria-expanded={expanded}
     {onfocus}

@@ -25,7 +25,8 @@
   const fullscreen = $state({ active: false });
   provideFullscreen(fullscreen);
   const postError = $derived(page.route?.id === "/posts/[number]" && page.status >= 400);
-  const hideHeader = $derived(postError || fullscreen.active);
+  const tournamentList = $derived(page.route?.id === "/tournaments" && page.status < 400);
+  const hideHeader = $derived(postError || tournamentList || fullscreen.active);
 
   // 訪問の目印。HTML を返す Worker が、200 番台の応答で計測の対象のパスにだけ付ける（ADR 0014）。
   const markVisit = $derived(page.status < 300 && !isExcludedVisitPath(page.url.pathname));
@@ -56,7 +57,8 @@
     "site app-theme text-ink",
     shell.background === "page" && "bg-page",
     shell.background === "lobby" && "lobby-background",
-    !isGameViewPath(page.url.pathname) &&
+    !tournamentList &&
+      !isGameViewPath(page.url.pathname) &&
       "[@media(max-width:767px)]:pb-[calc(64px+env(safe-area-inset-bottom))]",
   ]}
 >
@@ -66,7 +68,7 @@
       current={page.route?.id === "/games/[gameId=lobbyGame]"}
     />
   {:else if !hideHeader}
-    <SiteHeader homeLabel={shell.homeLabel} theme={shell.theme} />
+    <SiteHeader homeTo={shell.homeTo} homeLabel={shell.homeLabel} theme={shell.theme} />
   {/if}
   {#if shell.ownMain || postError}
     {@render children()}
