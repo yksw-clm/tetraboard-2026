@@ -7,6 +7,18 @@
   import { readSelection, type AccountState } from "#lib/components/account/selection.ts";
   let navState = $state.raw<AccountState>();
   const selection = $derived(readSelection(navState ?? {}));
+  $effect(() => {
+    const returning = page.data.loginProviderReturn;
+    if (returning)
+      void goto("/account/settings", {
+        replace: true,
+        persistState: true,
+        state: {
+          loginProviderResult: returning.result,
+          loginProviderAttemptId: returning.attemptId,
+        },
+      });
+  });
   onMount(() => {
     navState = { ...window.history.state?.usr, ...page.state };
   });
@@ -35,7 +47,7 @@
     <AccountStatus />
   </AccountShell>
 {/snippet}
-{#if navState}
+{#if navState && !page.data.loginProviderReturn}
   {#await import("#lib/components/account/AccountPage.svelte")}
     {@render status()}
   {:then content}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goto } from "$app/navigation";
   import { session, loadSession } from "../client/session.svelte.ts";
   import { beginLogin } from "../client/account.ts";
   import { logout } from "../client/logout.ts";
@@ -14,7 +15,8 @@
   async function action(value: string) {
     if (busy) return;
     if (value !== "logout") {
-      location.assign(value);
+      if (value === "/account/settings") await goto(value);
+      else location.assign(value);
       return;
     }
     busy = true;

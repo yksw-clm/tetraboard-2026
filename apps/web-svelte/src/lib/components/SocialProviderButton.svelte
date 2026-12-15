@@ -1,0 +1,54 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import type { SocialProvider } from "#lib/client/socialProviders.ts";
+  import googleIcon from "../assets/auth/google.png";
+  import discordIcon from "../assets/auth/discord.svg";
+  import xIcon from "../assets/auth/x.svg";
+  import Button from "./ui/Button.svelte";
+  let {
+    provider,
+    describedBy,
+    disabled,
+    pending,
+    onclick,
+    children,
+  }: {
+    provider: SocialProvider;
+    describedBy?: string;
+    disabled: boolean;
+    pending: boolean;
+    onclick: () => void;
+    children: Snippet;
+  } = $props();
+</script>
+
+<Button
+  appearance="secondary"
+  class={`min-h-11! w-full gap-2.5! border-[#747775]! bg-white px-3! text-sm! font-medium! text-[#1f1f1f]! ${provider === "google" ? "[font-family:Google_Sans,Arial,sans-serif]" : ""}`}
+  {describedBy}
+  {disabled}
+  {pending}
+  {onclick}
+>
+  {#if provider === "google"}<span class="relative size-5 shrink-0 overflow-hidden">
+      <img
+        draggable={false}
+        aria-hidden="true"
+        src={googleIcon}
+        alt=""
+        width="40"
+        height="40"
+        class="absolute -left-2.5 -top-2.5 size-10 max-w-none"
+      />
+    </span>
+  {:else}<img
+      draggable={false}
+      aria-hidden="true"
+      src={provider === "twitter" ? xIcon : discordIcon}
+      alt=""
+      width="20"
+      height={provider === "twitter" ? 20 : 15}
+      class={provider === "twitter" ? "size-5 shrink-0" : "h-[15px] w-5 shrink-0"}
+    />{/if}
+  {@render children()}
+</Button>

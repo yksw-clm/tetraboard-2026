@@ -30,6 +30,7 @@
     appearance,
     size = "default",
     href,
+    reload = true,
     block = false,
     disabled = false,
     pending = false,
@@ -50,6 +51,7 @@
     appearance?: Appearance;
     size?: Size;
     href?: string;
+    reload?: boolean;
     block?: boolean;
     disabled?: boolean;
     pending?: boolean;
@@ -92,7 +94,7 @@
 {#if href}
   <a
     {href}
-    data-sveltekit-reload
+    data-sveltekit-reload={reload ? "" : undefined}
     class={classes}
     aria-label={label}
     aria-disabled={disabled || pending}
