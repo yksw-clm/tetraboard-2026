@@ -3,12 +3,14 @@
   let {
     label,
     description,
+    showDescriptionOnError = false,
     error,
     value = $bindable(""),
     ...props
   }: Omit<HTMLInputAttributes, "value" | "class" | "id"> & {
     label: string;
     description?: string;
+    showDescriptionOnError?: boolean;
     error?: string;
     value?: string;
   } = $props();
@@ -28,7 +30,7 @@
   />
   {#if error || description}
     <div id="{id}-details">
-      {#if description && !error}<div
+      {#if description && (!error || showDescriptionOnError)}<div
           data-slot="description"
           class="description text-xs text-muted"
         >

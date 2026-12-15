@@ -2,6 +2,11 @@ import { parseSession, sessionTimeoutMs, type SessionState } from "./session.ts"
 
 export const session = $state<{ current: SessionState }>({ current: { status: "loading" } });
 let version = 0;
+let latest: { promise: Promise<boolean>; pending: boolean } | undefined;
+let finish: ((result: boolean | Promise<boolean>) => void) | undefined;
+export function latestSessionCheck() {
+  return latest;
+}
 let confirmedAt = -Infinity;
 let channel: BroadcastChannel | undefined;
 function identity() {
@@ -16,6 +21,22 @@ export async function loadSession(
   fetcher: typeof fetch = fetch,
   background = false,
 ): Promise<void> {
+  // 置き換え前の確認を待っている入室処理にも、最新の確認結果を渡します。
+  const previous = finish;
+  const promise = new Promise<boolean>((resolve) => {
+    finish = resolve;
+  });
+  const check = { promise, pending: true };
+  latest = check;
+  previous?.(promise);
+  const success = await refreshSession(fetcher, background);
+  if (latest !== check) return;
+  check.pending = false;
+  finish?.(success);
+  finish = undefined;
+}
+
+async function refreshSession(fetcher: typeof fetch, background: boolean) {
   const request = ++version;
   try {
     const response = await fetcher("/api/account/session", {
@@ -24,18 +45,31 @@ export async function loadSession(
       signal: AbortSignal.timeout(sessionTimeoutMs),
     });
     const next: SessionState = response.ok
-      ? parseSession(await response.json(), response.headers.get("X-Supporter-Viewer-Ref"))
+      ? parseSession(
+          await response.json(),
+          response.headers.get("X-Supporter-Viewer-Ref"),
+          response.headers.get("X-Room-Entry-Session-Ref"),
+        )
       : { status: "error" };
-    if (request !== version) return;
+    if (request !== version) return false;
     if (next.status !== "error") confirmedAt = Date.now();
     if (
       (!background || next.status !== "error") &&
       JSON.stringify(next) !== JSON.stringify(session.current)
     )
       session.current = next;
+    return next.status !== "error";
   } catch {
     if (request === version && !background) session.current = { status: "error" };
+    return false;
   }
+}
+export function acceptEntrySession(next: SessionState) {
+  version++;
+  confirmedAt = Date.now();
+  const previous = identity();
+  session.current = next;
+  if (previous !== identity()) channel?.postMessage(identity());
 }
 export function signedOut() {
   version++;

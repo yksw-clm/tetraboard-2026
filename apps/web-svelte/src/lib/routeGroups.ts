@@ -39,6 +39,7 @@ export const routeGroups = {
   "/_web/dev/boards": "development",
   "/_web/dev/components": "development",
   "/_web/dev/not-found": "development",
+  "/_web/dev/room-entry": "development",
   "/_web/dev/shell": "development",
   "/_web/dev/shell/next": "development",
 } as const satisfies Record<RouteId, RouteGroup>;

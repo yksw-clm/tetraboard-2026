@@ -14,8 +14,14 @@
   import { sectionOrder } from "#lib/components/lobby/order.ts";
   import { provideProfiles } from "#lib/components/players/profiles.svelte.ts";
 
+  import type { LobbyRoomCard } from "@tetraboard/protocol/general-lobby";
+  import type { Draft } from "#lib/client/roomEntry.ts";
+  import { session } from "#lib/client/session.svelte.ts";
+  import { gameThemes } from "#lib/appTheme.ts";
   import type { PageProps } from "./$types";
 
+  let selected = $state.raw<LobbyRoomCard>();
+  let draft = $state.raw<Draft>();
   provideProfiles();
   let { data }: PageProps = $props();
   let mobile = $state(false);
@@ -95,7 +101,7 @@
     {/await}
   {/if}
   <LobbyGames placements={data.placements} />
-  <GeneralLobbyRooms />
+  <GeneralLobbyRooms onJoin={(room) => (selected = room)} />
   <div class="flex min-w-0 flex-col gap-[22px]">
     {#each sectionOrder(mobile) as section (section)}
       {#if section === "tournaments"}
@@ -108,3 +114,23 @@
   <noscript>参加・観戦するにはJavaScriptを有効にしてください。</noscript>
   <SiteFooter links={footerLinks} />
 </main>
+
+{#if selected}
+  {#await import("#lib/components/lobby/RoomEntryDialog.svelte")}
+    <span role="status" class="sr-only">画面を読み込んでいます…</span>
+  {:then dialog}
+    <dialog.default
+      intent="join"
+      game={selected.game}
+      selectedRoomId={selected.id}
+      instanceId={selected.instanceId}
+      theme={gameThemes[selected.game]}
+      unavailable={session.current.status === "loading" || session.current.status === "error"}
+      initial={draft}
+      onclose={(value) => {
+        draft = value;
+        selected = undefined;
+      }}
+    />
+  {/await}
+{/if}
