@@ -9,7 +9,10 @@ import {
 import { fourShogiRulesPath, gameCatalog, gameIds } from "../packages/protocol/src/games";
 import { generalLobbyMetadata, lobbyMetadata } from "../packages/protocol/src/lobbyMetadata";
 import { formationCatalog } from "../packages/four-shogi/src/formationCatalog";
-import { validateDeploymentLobbyHtml } from "./deploymentLobbyHtml";
+import {
+  validateDeploymentGeneralLobbyHtml,
+  validateDeploymentLobbyHtml,
+} from "./deploymentLobbyHtml";
 
 const origin = process.argv[2];
 if (!origin) throw new Error("Usage: bun scripts/checkDeployment.ts <origin>");
@@ -80,12 +83,7 @@ await check(
   async (response) => {
     if (response.status !== 200) throw new Error("Expected general lobby HTML");
     const html = await response.text();
-    if (
-      !html.includes(generalLobbyMetadata.title) ||
-      !html.includes('data-public-lobby="all"') ||
-      !html.includes(`href="${publicOrigin}/"`)
-    )
-      throw new Error("Missing general lobby metadata");
+    validateDeploymentGeneralLobbyHtml(html, { publicOrigin });
     if (searchIndexable) validateSocialCard(html, "tetraboard");
   },
   "manual",

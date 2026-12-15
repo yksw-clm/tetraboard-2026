@@ -1,6 +1,18 @@
 import { gameCatalog, type GameId } from "../packages/protocol/src/games";
-import { lobbyMetadata } from "../packages/protocol/src/lobbyMetadata";
+import { generalLobbyMetadata, lobbyMetadata } from "../packages/protocol/src/lobbyMetadata";
 import { allBoardPath } from "../apps/web/src/shared/siteNavigation";
+
+export function validateDeploymentGeneralLobbyHtml(
+  html: string,
+  { publicOrigin }: { publicOrigin: string },
+): void {
+  if (
+    !html.includes(generalLobbyMetadata.title) ||
+    !html.includes('data-public-lobby="all"') ||
+    !html.includes(`href="${publicOrigin}/"`)
+  )
+    throw new Error("Missing general lobby metadata");
+}
 
 export function validateDeploymentLobbyHtml(
   html: string,
