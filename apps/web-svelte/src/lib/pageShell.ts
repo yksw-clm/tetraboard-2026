@@ -17,6 +17,9 @@ declare global {
   namespace App {
     interface PageData {
       shell?: PageShell;
+      loginProviderReturn?: ReturnType<
+        typeof import("./client/loginProviders.ts").loginProviderReturn
+      >;
     }
   }
 }

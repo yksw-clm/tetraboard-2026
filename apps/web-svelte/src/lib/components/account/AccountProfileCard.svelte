@@ -170,6 +170,7 @@
 </Card>
 {#if registered}<Button
     href="/account/settings"
+    reload={false}
     class="self-start [@media(min-width:768px)]:hidden"
   >
     アカウント設定

@@ -248,6 +248,8 @@ test("ログインと初回設定、マイページの初回 HTML は訪問の�
       "/login",
       "/login?error=state_mismatch",
       "/account",
+      "/account/settings",
+      "/account/deletion",
       "/account/setup",
       "/account/setup?guestMerge=1",
     ]) {
@@ -269,6 +271,8 @@ test("ログインと初回設定、マイページの初回 HTML は訪問の�
       expect(body).toContain("ログイン状態を確認しています…");
       expect(body).not.toContain("Googleで続ける");
       expect(body).not.toContain("プロフィールを作成");
+      if (id === "/account/settings" || id === "/account/deletion")
+        expect(head).toContain("<title>TetraBoard</title>");
       if (id === "/account") {
         expect(body).toContain('aria-label="プロフィールのゲーム"');
         expect(body).not.toContain("プロフィールを編集");

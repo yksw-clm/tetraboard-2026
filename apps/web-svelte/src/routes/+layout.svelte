@@ -45,7 +45,10 @@
       ? session.current.user
       : null,
   );
-  const setup = $derived(profileSetupPath(session.current, page.url, page.state));
+  // 連携からの復帰は、初回設定や登録完了後の移動より先に設定画面へ渡す。
+  const setup = $derived(
+    !page.data.loginProviderReturn && profileSetupPath(session.current, page.url, page.state),
+  );
   $effect(() => {
     if (setup) location.replace(setup);
   });
@@ -97,6 +100,8 @@
       shell.background === "lobby" && "lobby-background",
       page.route?.id === "/login" ||
       page.route?.id === "/account/setup" ||
+      page.route?.id === "/account/settings" ||
+      page.route?.id === "/account/deletion" ||
       page.route?.id === "/account"
         ? "[@media(max-width:767px)]:mb-[calc(64px+env(safe-area-inset-bottom))]"
         : !tournamentList &&

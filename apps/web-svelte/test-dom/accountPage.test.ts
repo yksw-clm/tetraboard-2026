@@ -172,6 +172,9 @@ test("登録者の詳細と称号、戦績を表示し、PATCH で保存する",
   expect(has("よろしく")).toBe(true);
   expect(has("お気に入りゲーム")).toBe(true);
   expect(has("アカウント設定")).toBe(true);
+  expect(
+    target.querySelector('a[href="/account/settings"]')?.hasAttribute("data-sveltekit-reload"),
+  ).toBe(false);
   expect(has("Premium")).toBe(false);
   await edit();
   click("保存");
@@ -275,6 +278,9 @@ test("ゲストのメニューにはログアウトを出さず、登録者な�
   login(registered);
   flushSync();
   expect(has("ログアウト")).toBe(true);
+  target.querySelector<HTMLElement>("[popover]")!.hidePopover = () => {};
+  click("アカウント設定");
+  expect(goto).toHaveBeenCalledWith("/account/settings");
 });
 for (const withX of [false, true]) {
   test(`ゲストのカードと連携ダイアログは${withX ? "3社なら常に1列" : "2社なら幅480px以上で2列"}`, async () => {
