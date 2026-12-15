@@ -31,13 +31,15 @@ mockKit(page, {
   beforeNavigate: (cb: typeof before) => (before = cb),
   afterNavigate: (cb: typeof after) => (after = cb),
 });
-const { default: Page } =
-  await import("../src/routes/games/[gameId=practiceGame]/practice/+page.svelte");
 const { default: Dialog } = await import("../src/lib/components/lobby/PracticeLevelDialog.svelte");
 let target: HTMLDivElement;
 let component: ReturnType<typeof mount>;
 const key = "tetraboard:practice:gomoku";
 beforeEach(() => {
+  // 新しい文書での初回表示を再現するため、ページのモジュール状態をテストごとに初期化します。
+  delete require.cache[
+    require.resolve("../src/routes/games/[gameId=practiceGame]/practice/+page.svelte")
+  ];
   target = document.createElement("div");
   document.body.append(target);
   spyOn(Element.prototype, "animate").mockImplementation(() => ({ cancel() {} }) as Animation);
@@ -71,6 +73,8 @@ async function waitFor(predicate: () => boolean) {
 }
 async function show(game: PracticeGame, type: "enter" | "goto" | "popstate") {
   page.url = new URL("/games/" + game + "/practice", origin);
+  const { default: Page } =
+    await import("../src/routes/games/[gameId=practiceGame]/practice/+page.svelte");
   component = mount(Page, {
     target,
     props: {
