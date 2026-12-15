@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "../../packages",
+    "outDir": ".svelte-kit/shogi-types",
+    "tsBuildInfoFile": ".svelte-kit/shogi-types/build.tsbuildinfo"
+  },
+  "include": [
+    "../../packages/shogi/src/**/*.ts",
+    "../../packages/four-shogi/src/**/*.ts",
+    "../../packages/shogi-ui/src/**/*.ts",
+    "../../packages/game-contract/src/**/*.ts"
+  ],
+  "exclude": ["../../packages/shogi-ui/src/useLocalPromotion.ts"]
+}

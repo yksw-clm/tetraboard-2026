@@ -9,7 +9,13 @@
     "verbatimModuleSyntax": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["bun"]
+    "types": ["bun"],
+    "disableSourceOfProjectReferenceRedirect": true
   },
-  "include": ["./**/*.ts"]
+  "include": ["./**/*.ts"],
+  "references": [
+    {
+      "path": "../tsconfig.shogi.json"
+    }
+  ]
 }

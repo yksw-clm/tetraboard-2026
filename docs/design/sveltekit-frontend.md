@@ -463,3 +463,12 @@ TB-389 時点の Brotli 品質 11 で、部品の見本は 56.84 KiB、殻だけ
 - **切り替え方**: `wrangler.jsonc` の本番の `PAGE_RELEASES` を変える PR を作り、オーナーの承認を得て `main` へ出します（画面の Worker のデプロイが要ります）。急ぎの巻き戻しも同じ手順か、`wrangler rollback` で前の版へ戻します。Cloudflare のダッシュボードで変数を直接変えると、次のデプロイで `wrangler.jsonc` の値に戻るので使いません。
   - KV などの実行時に読む置き場は、変更が PR に残らず、新しい binding（外部サービスの設定）も要るので採りませんでした。
 - **確かめたこと**: `test/pageReleases.test.ts` が `wrangler.jsonc` を読み、本番の設定ではまとまりの全部がオフで、オフのまとまりのページ（まだないので、まとまりごとに見本のルートを置いた表で確かめる）と試しのページがサーバーの Worker へ渡され、死活確認だけが画面の Worker で返ることを確かめます。ローカルと開発環境の設定では、どのページも画面の Worker が返します。本番の設定でのビルド（`deploy:dry-run`）で、デプロイの設定に `PAGE_RELEASES` がすべて `false` で入ることを確かめました。
+
+## 16. 将棋と四人将棋の盤（TB-365）
+
+- `apps/web-svelte/src/lib/board/shogi/` の `FourShogiBoardLayout.svelte` は両ゲームで共通です。プレイヤーの札は陣営ごとの snippet で渡します。
+- `@tetraboard/shogi-ui` の `types`、`presentation`（`shogiAppearance.ts` を含む）、`notation`、`board-image`、`images`（`image-store` を含む）を React と共有します。`ShogiAppearanceProvider` は Svelte の context で `classic`、`futamoji`、`dark` を渡し、指定がないときは `classic` を使います。
+- 盤の操作のテストは `apps/web-svelte/test-dom/` にあり、`packages/shogi-ui/test-dom/board.test.tsx` と同じ項目を確かめます。happy-dom と Svelte のコンパイラで部品を描画し、テストのための依存は足していません。座標の変換、ポインターの位置からのマス、成りの選択の置き場所の計算は `test/shogiBoard.test.ts` で確かめます。
+- 共有するパッケージのソースは、画面より緩い型の設定（`noUncheckedIndexedAccess` なし）で書かれています。そのため `tsconfig.shogi.json` で型の宣言だけを作り、画面の型検査はその宣言を読みます。
+- 全ページで使う殻の部品が細かく分かれて初回 JS が増えないように、`vite.config.ts` で 1 つのチャンクにまとめています。
+- 開発用の見本 `/_web/dev/boards` の初回 JS は 62.64 KiB（Brotli 品質 11）です。表示後に盤、エンジン、追加の駒セットを読み込む JS は計 26.64 KiB です。

@@ -5,6 +5,25 @@ import { defineConfig } from "vite";
 import { initialJsBudget } from "./build/initialJsBudget.ts";
 
 export default defineConfig({
+  // 盤の見本からも使う部品が細かく分割されると、全ページで殻の圧縮後のサイズが増えます。
+  environments: {
+    client: {
+      build: {
+        rolldownOptions: {
+          output: {
+            codeSplitting: {
+              groups: [
+                {
+                  name: "shell-ui",
+                  test: /\/src\/lib\/components\/(?:BrandLogo|SiteFooter|ui\/(?:Avatar|Button|Toast))\.svelte$/,
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+  },
   plugins: [
     tailwindcss(),
     sveltekit({

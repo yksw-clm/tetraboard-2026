@@ -35,6 +35,7 @@ export const routeGroups = {
   "/games/four-shogi/rules": "public",
   "/how-to-play": "public",
   "/_web/healthz": "always",
+  "/_web/dev/boards": "development",
   "/_web/dev/components": "development",
   "/_web/dev/not-found": "development",
   "/_web/dev/shell": "development",
