@@ -1,6 +1,7 @@
 import { test, expect } from "bun:test";
 import { render } from "svelte/server";
 import { compile } from "svelte/compiler";
+import { validateDeploymentTournamentListHtml } from "../../../scripts/deploymentTournamentListHtml.ts";
 import { tournamentPage } from "../src/lib/server/tournamentPages.ts";
 import { detail, winner } from "./tournamentFixtures.ts";
 
@@ -55,6 +56,7 @@ test("大会一覧の初期HTMLに全ページのリンク、開催日時、パ�
       serverTimeMs: 1,
     }),
   ]);
+  validateDeploymentTournamentListHtml(head + body, { indexable: true });
   expect(urls).toEqual(["/api/tournaments?game=all", "/api/tournaments?game=all&cursor=A%3AB"]);
   expect(headers).toEqual({ "Cache-Control": "no-store" });
   expect(head).toContain("<title>大会一覧｜TetraBoard</title>");
@@ -66,6 +68,14 @@ test("大会一覧の初期HTMLに全ページのリンク、開催日時、パ�
   expect(body).toMatch(
     /開催中.*\/tournaments\/7.*四人将棋.*日本時間.*次回の大会.*過去の大会.*\/tournaments\/6/s,
   );
+});
+test("開発環境の大会一覧の初期HTMLがデプロイ後の確認を通る", async () => {
+  const { head, body } = await load(
+    [Response.json({ tournaments: [], nextCursor: null, serverTimeMs: 1 })],
+    undefined,
+    "https://dev.tetraboard.net",
+  );
+  validateDeploymentTournamentListHtml(head + body, { indexable: false });
 });
 test("詳細は確定した順位を全ページから取り、未対局を除く", async () => {
   const { head, body, urls } = await load(
