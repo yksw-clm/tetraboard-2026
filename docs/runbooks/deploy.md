@@ -482,9 +482,10 @@ TB-269 を開発環境に配信し、対応する D1 migration と署名付き W
 
 ## SvelteKit の画面の公開スイッチ
 
-SvelteKit の画面（`apps/web-svelte`）のページは、まとまり（公開ページ一式、ログインして使うページ、盤面のあるページ）ごとに本番へ出します。仕組みは [設計文書の 15.](../design/sveltekit-frontend.md#15-tb-381-で作ったページの公開スイッチ2026-12-13) にあります。
+SvelteKit の画面（`apps/web-svelte`）のページは、全部を移し終えてから一度に本番へ出します（[ADR 0027](../adr/0027-keep-current-ui-on-sveltekit.md)）。それまで本番のスイッチはすべてオフです。仕組みは [設計文書の 15.](../design/sveltekit-frontend.md#15-tb-381-で作ったページの公開スイッチ2026-12-13) にあります。
 
-- オンにする: まとまりの中のページを全部作り、開発環境で確かめた後、`apps/web-svelte/wrangler.jsonc` の `env.production.vars.PAGE_RELEASES` の該当するまとまりを `true` にする PR を作ります。マージと本番へのデプロイは、毎回オーナーの承認を得ます。
+- 全ページを出す: 全ページを開発環境で確かめた後、`apps/web-svelte/wrangler.jsonc` の `env.production.vars.PAGE_RELEASES` の `public`、`account`、`board` を同じ PR ですべて `true` にします。マージと本番へのデプロイは、平日の日中に、オーナーの承認を得て行います。入口の切り替え（TB-353）は、これより前の別の日に済ませておきます。
 - 1 ページだけ戻す: 同じ変数の `withheldRoutes` にそのページのルート ID（`src/lib/routeGroups.ts` のキー）を足してデプロイします。そのページはサーバーの Worker へ渡り、React のページが返ります。
-- まとまりを戻す: そのまとまりを `false` にしてデプロイするか、画面の Worker を `wrangler rollback` で前の版に戻します。
+- まとまりを戻す: そのまとまりを `false` にしてデプロイします。
+- 全部を戻す: 3 つのまとまりを `false` にしてデプロイするか、画面の Worker を `wrangler rollback` で前の版に戻します。
 - Cloudflare のダッシュボードで変数を直接変えません。次のデプロイで `wrangler.jsonc` の値に戻ります。
