@@ -3,12 +3,14 @@
   let {
     children,
     compact = false,
+    wrapContent = true,
     title,
     description,
     footer,
   }: {
     children: Snippet;
     compact?: boolean;
+    wrapContent?: boolean;
     title?: string;
     description?: string;
     footer?: Snippet;
@@ -25,6 +27,10 @@
       <h3 class="card__title">{title}</h3>
       {#if description}<p class="card__description">{description}</p>{/if}
     </div>{/if}
-  <div class="card__content">{@render children()}</div>
+  {#if wrapContent}
+    <div class="card__content">{@render children()}</div>
+  {:else}
+    {@render children()}
+  {/if}
   {#if footer}<div class="card__footer">{@render footer()}</div>{/if}
 </div>

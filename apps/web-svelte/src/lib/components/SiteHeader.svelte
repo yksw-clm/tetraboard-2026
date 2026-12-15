@@ -7,13 +7,14 @@
   import { lastLobbyGame } from "../client/lastLobbyGame.ts";
   import type { ActiveTournament } from "../client/headerData.ts";
   import { home, isGameViewPath, tournamentPath } from "../navigation.ts";
-  import { gameThemes, appThemeClasses } from "../appTheme.ts";
+  import { gameThemes, appThemeClasses, type AppTheme } from "../appTheme.ts";
   import BrandLogo from "./BrandLogo.svelte";
   import SiteNavigation from "./SiteNavigation.svelte";
   import AccountMenu from "./AccountMenu.svelte";
   import NotificationBell from "../notifications/NotificationBell.svelte";
   import Button from "./ui/Button.svelte";
   import Icon from "./ui/Icon.svelte";
+  let { homeLabel, theme }: { homeLabel: string; theme: AppTheme } = $props();
   let last = $state<GameId>(defaultGameId);
   let active = $state<ActiveTournament>();
   let supporter = $state<SupporterAvatarFrame>();
@@ -68,7 +69,7 @@
   >
     <a
       href={home}
-      aria-label="TetraBoard 総合ロビー"
+      aria-label={homeLabel}
       aria-describedby={premiumId}
       class="inline-flex shrink-0 items-center gap-3 no-underline [@media(max-width:1023px)]:gap-2"
     >
@@ -111,5 +112,6 @@
 </header>
 <SiteNavigation mobile {last} {frame} />
 {#if settings}{#await preload() then { default: Settings }}<Settings
+      {theme}
       onclose={() => (settings = false)}
     />{/await}{/if}

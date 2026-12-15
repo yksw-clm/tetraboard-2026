@@ -1,10 +1,12 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { appThemeClasses, type AppTheme } from "../../appTheme.ts";
   import Icon from "./Icon.svelte";
   import { mayDismiss } from "./focus.ts";
   let {
     open = $bindable(false),
     title,
+    theme,
     busy = false,
     dismissible = true,
     compact = false,
@@ -17,6 +19,7 @@
   }: {
     open?: boolean;
     title: string;
+    theme?: AppTheme;
     busy?: boolean;
     dismissible?: boolean;
     compact?: boolean;
@@ -54,7 +57,10 @@
   bind:this={dialog}
   aria-labelledby={id}
   aria-busy={busy}
-  class="app-modal app-theme modal__backdrop modal__backdrop--opaque m-0 h-lvh min-h-full max-h-none max-w-none items-start bg-modal-backdrop bg-none p-0 text-ink backdrop-blur-none not-open:hidden"
+  class={[
+    "app-modal app-theme modal__backdrop modal__backdrop--opaque m-0 h-lvh min-h-full max-h-none max-w-none items-start bg-modal-backdrop bg-none p-0 text-ink backdrop-blur-none not-open:hidden",
+    theme && appThemeClasses[theme],
+  ]}
   oncancel={(event) => {
     if (!mayDismiss(busy, dismissible)) event.preventDefault();
   }}

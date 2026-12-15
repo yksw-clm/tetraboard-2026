@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import type { AppTheme } from "../appTheme.ts";
   import { browserSettings } from "../client/browserSettings.ts";
   import Modal from "./ui/Modal.svelte";
   import Switch from "./ui/Switch.svelte";
-  let { onclose }: { onclose: () => void } = $props();
+  let { theme, onclose }: { theme: AppTheme; onclose: () => void } = $props();
   let state = $state(browserSettings.getSnapshot());
   onMount(() => browserSettings.subscribe(() => (state = browserSettings.getSnapshot())));
   const fields = [
@@ -13,7 +14,7 @@
   ] as const;
 </script>
 
-<Modal open compact title="表示・サウンド設定" {onclose}>
+<Modal open compact {theme} title="表示・サウンド設定" {onclose}>
   <div class="divide-y divide-line">
     {#each fields as [key, label]}
       <Switch

@@ -228,7 +228,7 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 | `/` | SSR | 総合ロビー。検索の入口。今の初期 HTML にある内容を HTML に入れ、公開ルームなど変わり続けるものは画面の中で取る |
 | `/games/:gameId`（6 ゲーム） | SSR | 検索の対象。見出し（ゲーム名だけ）、紹介、ルール、よくある質問を HTML に入れる。ルームの一覧は画面の中で取る。ランキングは今の初期 HTML と同じ扱いにする |
 | `/games/four-shogi/rules`、`/how-to-play` | 事前生成 | 中身が固定。今もビルド時に本文入りの HTML を作っている |
-| `/terms`、`/privacy` | 事前生成 | 中身が固定。今は Worker が全文を差し込んでいる |
+| `/terms`、`/privacy` | SSR（中身は固定） | 静的アセットにすると `hooks.server.ts` の `handle` を通らないため。計測用 Cookie と訪問の目印は共通の判定で両ページを対象外にする |
 | `/tournaments`、`/tournaments/:id` | SSR | 検索の対象で、中身が変わる。エントリーや待機は画面の中 |
 | `/posts`、`/games/:gameId/posts` | SSR | 一覧の最初のページを HTML に入れる（今は noindex。対象にするかは今と同じ） |
 | `/posts/:number` | SSR | 検索の対象。本文、返信、JSON-LD を HTML に入れる |
@@ -435,6 +435,8 @@ TB-389 時点の Brotli 品質 11 で、部品の見本は 56.84 KiB、殻だけ
 
 2026-12-15 の決定に合わせて、React 版の総合ロビーと同じ構成にしました。移行中は `data-sveltekit-reload` でページ全体を読み込み直します。
 
+- 各ページの `load` が `shell` を返し、ルートのレイアウトが `page.data.shell` からホームリンクの読み上げ名、設定画面のテーマ、背景、フッターの有無を決めます。型と既定値は `src/lib/pageShell.ts` にあります。
+- フッターは既定では表示しません。総合ロビーで `shell: { footer: true }` を指定します。移行中は `/_web/dev/shell` で表示を確認できます。
 - `SiteHeader.svelte` と `BrandLogo.svelte` は React 版の `AppHeader` と `HeaderBrand` に対応します。最大幅は 1148px、最小の高さは 68px、幅 767px 以下では 60px です。開催中の大会、アカウント、通知のベル、表示・サウンド設定を置きます。
 - `SiteNavigation.svelte` は `navigation.ts` からホーム、掲示板、直近のゲームを受け取ります。幅 767px 以下ではアカウントを加えた 4 項目を画面下部に固定します。練習、ルーム、棋譜ではナビを出しません。直近のゲームは React 版と同じ `tetraboard:last-lobby-game` に保存します。
 - `games.ts` は `@tetraboard/protocol/games` のゲーム定義に、React 版の `LobbyBoardPreview` と同じ盤面画像と寸法を合わせます。五目並べと四人五目並べは同じ WebP を使います。
