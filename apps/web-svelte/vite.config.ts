@@ -24,6 +24,9 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    assetsInlineLimit: (file) => (file.includes("/assets/boards/") ? false : undefined),
+  },
   plugins: [
     tailwindcss(),
     sveltekit({

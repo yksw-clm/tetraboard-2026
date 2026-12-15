@@ -2,6 +2,7 @@
 import { mock, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { mount, unmount, flushSync, tick } from "svelte";
 import { reactiveProps } from "./testProps.svelte.ts";
+import { gameCatalog, type GameId } from "@tetraboard/protocol/games";
 import { lobbyMetadata } from "@tetraboard/protocol/lobby-metadata";
 import { lobbyQuestions } from "../src/lib/server/lobbyQuestions.ts";
 import * as startup from "../src/routes/games/[gameId=lobbyGame]/loadGameLobby.ts";
@@ -45,7 +46,14 @@ beforeEach(() => {
   globalThis.fetch = Object.assign(async (input: RequestInfo | URL) => {
     const path = String(input);
     paths.push(path);
-    if (path === "/api/games/shogi/rankings/rating") return Response.json({ entries: [] });
+    if (path === "/api/games/four-shogi/rankings?profilePreview=1&includeKnockouts=1") {
+      const row = (name: string) => [{ rank: 1, username: null, avatarUrl: null, name, value: 9 }];
+      return Response.json({
+        singles: { first: row("個人首位"), total: [], knockouts: row("撃破首位") },
+        doubles: { wins: row("ペア首位"), total: [] },
+      });
+    }
+    if (path.endsWith("/rankings/rating")) return Response.json({ entries: [] });
     if (path === "/api/games/shogi/rankings?profilePreview=1")
       return Response.json({
         wins: [{ rank: 1, username: null, avatarUrl: null, name: "花子", value: 9 }],
@@ -60,25 +68,33 @@ beforeEach(() => {
         availableAtMs: 0,
         serverTimeMs: Date.now(),
       });
-    if (path.includes("/lobby/rooms"))
+    if (path.includes("/lobby/rooms")) {
+      const game = new URL(path, url).searchParams.get("game") ?? "shogi";
+      const four = game.startsWith("four-");
       return Response.json({
         rooms: Array.from({ length: count }, (_, index) => ({
           id: String(12345 + index),
           instanceId: "00000000-0000-4000-8000-000000000010",
-          game: "shogi",
+          game,
+          mode: four ? (index === 0 ? "doubles" : "singles") : undefined,
           status: "waiting",
-          capacity: 2,
-          openSeats: 1,
+          capacity: four ? 4 : 2,
+          openSeats: four ? (index === 0 ? 0 : 3) : 1,
           hostName: "太郎",
-          humanCount: 1,
+          humanCount: four && index === 0 ? 4 : 1,
           cpuCount: 0,
           updatedAtMs: Date.now(),
           timeControl: roomTimeControl,
-          participants: [{ kind: "human", avatarUrl: null, profileTarget: null }],
+          participants: Array(four && index === 0 ? 4 : 1).fill({
+            kind: "human",
+            avatarUrl: null,
+            profileTarget: null,
+          }),
         })),
         totalCount: count,
         nextCursor: null,
       });
+    }
     return Response.json({}, { status: 404 });
   }, original);
 });
@@ -88,12 +104,12 @@ afterEach(async () => {
   globalThis.fetch = original;
   mock.restore();
 });
-function render(mobile = false) {
+function render(mobile = false, game: GameId = "shogi") {
   const media = window.matchMedia.bind(window);
   spyOn(window, "matchMedia").mockImplementation((query) =>
     Object.defineProperty(media(query), "matches", { value: mobile && query.includes("767px") }),
   );
-  component = mount(Lobby, { target, props: { game: "shogi" } });
+  component = mount(Lobby, { target, props: { game } });
   flushSync();
 }
 async function waitFor(predicate: () => boolean) {
@@ -292,6 +308,7 @@ test("総合ロビーの大会一覧はデータ取得後に大会カードを�
 test("公開ルームを3件から展開し、観戦と参加に同じルームを使う", async () => {
   count = 4;
   render();
+  expect(target.querySelector('[aria-label="公開ルームの対局モード"]')).toBeNull();
   const cards = () => target.querySelectorAll('ul[aria-label="公開ルーム一覧"] > li');
   await waitFor(() => cards().length === 3);
   button("すべてのルームを見る（4部屋）").click();
@@ -616,3 +633,161 @@ test("前局の結果を保存中なら再参加を破棄し、次の対戦を�
   expect(contains("対戦相手を探す")).toBe(false);
   expect(requests).toHaveLength(1);
 });
+
+for (const enabled of [true, false, "失敗"] as const) {
+  test(`リバーシのレート戦ボタンは状態取得が ${enabled} のとき`, async () => {
+    const fallback = globalThis.fetch;
+    let requested = false;
+    globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== "/api/matchmaking/reversi") return fallback(input, init);
+      requested = true;
+      if (enabled === "失敗") throw Error("通信エラー");
+      return Response.json({ ...idle, enabled });
+    }, original);
+    render(false, "reversi");
+    await waitFor(
+      () => requested && target.textContent!.includes("まだ認定を完了したプレイヤーがいません。"),
+    );
+    expect(
+      [...target.querySelectorAll("button")].some((b) => b.textContent?.trim() === "レート戦"),
+    ).toBe(enabled === true);
+  });
+}
+test("ボタンを出せなくても四人将棋の直リンクはレート戦を開く", async () => {
+  page.url = new URL("/games/four-shogi?matchmaking=1", url);
+  render(false, "four-shogi");
+  await dialog("四人将棋のレート戦");
+  expect(paths).toContain("/api/matchmaking/four-shogi");
+  expect(target.querySelector('[aria-label="対局を始める"]')?.textContent).not.toContain(
+    "レート戦",
+  );
+});
+test("四人将棋のランキングは対局モードで集計項目と成績が切り替わる", async () => {
+  page.url = new URL("/games/four-shogi?lobbyTab=rankings", url);
+  render(true, "four-shogi");
+  const labels = () =>
+    [...target.querySelectorAll('[aria-label="ランキングの集計項目"] button')].map((b) =>
+      b.textContent?.trim(),
+    );
+  expect(labels()).toEqual(["レート", "優勝数", "対局数", "撃破数"]);
+  button("優勝数").click();
+  await waitFor(() => target.textContent!.includes("個人首位"));
+  button("撃破数").click();
+  await tick();
+  expect(target.textContent).toContain("撃破首位");
+  const modes = target.querySelectorAll<HTMLButtonElement>(
+    '[aria-label="ランキングの対局モード"] button',
+  );
+  modes[1]!.click();
+  await tick();
+  expect(labels()).toEqual(["勝利数", "対局数"]);
+  expect(target.textContent).toContain("ペア首位");
+  expect(target.textContent).toContain("対人戦のみ集計");
+  modes[0]!.click();
+  await tick();
+  expect(button("レート").getAttribute("aria-selected")).toBe("true");
+});
+test("四人リバーシは常にレート戦を表示し、練習のモードとレベルを保存する", async () => {
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  const key = "tetraboard:practice-options:four-reversi";
+  sessionStorage.setItem(key, JSON.stringify({ level: 2, mode: "singles" }));
+  render(false, "four-reversi");
+  button("レート戦");
+  button("CPUと遊ぶ").click();
+  await dialog("CPUと遊ぶ");
+  expect(document.activeElement).toBe(target.querySelector('input[name="mode"]:checked'));
+  target.querySelector<HTMLInputElement>('input[value="doubles"]')!.click();
+  await tick();
+  button("対局を始める").click();
+  expect(JSON.parse(sessionStorage.getItem(key)!)).toEqual({ level: 2, mode: "doubles" });
+  expect(assign).toHaveBeenCalled();
+  button("キャンセル").click();
+  await tick();
+  button("CPUと遊ぶ").click();
+  await dialog("CPUと遊ぶ");
+  expect(document.activeElement).toBe(target.querySelector('input[value="doubles"]'));
+});
+for (const [game, heading] of [
+  ["reversi", "相手の石を挟んで返そう"],
+  ["gomoku", "禁手ルールを選べます"],
+  ["four-reversi", "全滅させる手は禁止"],
+  ["four-shogi", "王手を受けた人の手番を優先"],
+  ["four-gomoku", "4色で五連を目指そう"],
+] as const) {
+  test(`${game} の一覧取得と遊び方`, async () => {
+    render(false, game);
+    await waitFor(() => paths.includes("/api/tournaments?game=" + game));
+    expect(paths).toContain("/api/tournaments/lobby?view=sections&game=" + game);
+    expect(paths.some((p) => p.startsWith("/api/lobby/rooms?") && p.includes("game=" + game))).toBe(
+      true,
+    );
+    expect(paths.some((p) => p.startsWith("/api/matches?game=" + game + "&"))).toBe(true);
+    if (game.includes("gomoku")) {
+      expect(paths.some((p) => p.endsWith("/rankings/rating"))).toBe(false);
+      expect(target.querySelector('[aria-label="対局を始める"]')?.textContent).not.toContain(
+        "レート戦",
+      );
+      expect(target.textContent).toContain(game === "gomoku" ? "勝利数" : "シングルス・優勝数");
+    }
+    button("遊び方").click();
+    await dialog(gameCatalog[game].name + "の遊び方");
+    await waitFor(() => contains(heading));
+  });
+}
+
+for (const [game, mobile] of [
+  ["four-reversi", false],
+  ["four-shogi", true],
+  ["four-gomoku", false],
+] as const) {
+  test(`${game} の公開ルームを対局モードと参加可否で絞り込む`, async () => {
+    count = 5;
+    page.url = new URL("/games/" + game + "?other=1", url);
+    const initialUrl = page.url.href;
+    render(mobile, game);
+    const section = target.querySelector('section[aria-labelledby="public-rooms-title"]')!;
+    const modes = section.querySelectorAll<HTMLButtonElement>(
+      '[aria-label="公開ルームの対局モード"] button',
+    );
+    expect([...modes].map((b) => b.textContent?.trim())).toEqual([
+      "すべて",
+      "シングルス",
+      "ダブルス",
+    ]);
+    expect(modes[0]!.getAttribute("aria-pressed")).toBe("true");
+    const cards = () => section.querySelectorAll("ul > li");
+    await waitFor(() => cards().length === 3);
+    button("すべてのルームを見る（5部屋）").click();
+    await tick();
+    expect(cards()).toHaveLength(5);
+    const list = section.querySelector("ul")!.parentElement!;
+    list.scrollTop = 80;
+    modes[1]!.click();
+    await tick();
+    expect(list.scrollTop).toBe(0);
+    expect(cards()).toHaveLength(3);
+    expect(section.textContent).toContain("すべてのルームを見る（4部屋）");
+    modes[2]!.click();
+    await tick();
+    expect(modes[2]!.getAttribute("aria-pressed")).toBe("true");
+    expect(cards()).toHaveLength(1);
+    expect(section.querySelector('[aria-label="ルーム 12345 を観戦"]')).not.toBeNull();
+    const joinable = section.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    joinable.click();
+    await tick();
+    expect(section.textContent).toContain("参加できる公開ルームはありません");
+    modes[0]!.click();
+    await tick();
+    expect(section.textContent).toContain("4部屋");
+    expect(paths.filter((p) => p.startsWith("/api/lobby/rooms?"))).toHaveLength(1);
+    expect(page.url.href).toBe(initialUrl);
+    expect(goto).not.toHaveBeenCalled();
+    count = 0;
+    section.querySelector<HTMLButtonElement>('[aria-label="公開ルームを更新"]')!.click();
+    await waitFor(() => section.textContent!.includes("参加できる公開ルームはありません"));
+    joinable.click();
+    modes[2]!.click();
+    await tick();
+    expect(section.textContent).toContain("ダブルスの公開ルームはありません");
+  });
+}

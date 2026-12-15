@@ -6,7 +6,7 @@
   import board from "#lib/assets/shogi/board-wood.webp";
   import Seo from "#lib/components/Seo.svelte";
   import { appThemeClasses } from "#lib/appTheme.ts";
-  import FourShogiRules from "./FourShogiRules.svelte";
+  import FourShogiRules from "#lib/components/lobby/rules/FourShogiRules.svelte";
   import InitialPositionDiagram from "./InitialPositionDiagram.svelte";
   import PieceMovesDiagrams from "./PieceMovesDiagrams.svelte";
   import PromotionZoneDiagram from "./PromotionZoneDiagram.svelte";
@@ -106,7 +106,7 @@
       <PromotionZoneDiagram />
     </section>
     <div class="flex flex-col gap-5 rounded-lg border border-solid border-lobby-footer-line bg-white p-5 leading-relaxed [&_h2]:mb-2 [&_h2]:text-xl [&_section_p+p]:mt-2">
-      <FourShogiRules />
+      <FourShogiRules heading="h2" />
     </div>
     {#each rulesPageSections as { heading, items } (heading)}
       <section

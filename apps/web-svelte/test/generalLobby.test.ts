@@ -26,10 +26,13 @@ beforeAll(async () => {
       {
         name: "lobby-ssr",
         resolveId(id) {
+          if (id === "cloudflare:workers") return "\0workers";
           if (id === "$app/state") return "\0state";
           if (id === "$app/navigation") return "\0navigation";
         },
         load(id) {
+          if (id === "\0workers")
+            return "export const env = { API: { fetch: request => new Response(request.url) } }";
           if (id === "\0state")
             return `export const page = {status:200,url:new URL("https://tetraboard.net/"),data:${JSON.stringify(load())}}`;
           if (id === "\0navigation")
@@ -209,51 +212,73 @@ test("公開ルームは全ページを読み、同じ番号は最新の状態�
   }
 });
 
-test("将棋の初期 HTML が配信検査を通り、紹介・主要ルール・FAQ を含む", async () => {
-  const { validateDeploymentLobbyHtml } = await import("../../../scripts/deploymentLobbyHtml.ts");
-  const route = "/src/routes/games/[gameId=lobbyGame]/+page";
-  const { load } = await server.ssrLoadModule(route + ".server.ts");
-  const page = await server.ssrLoadModule(route + ".svelte");
-  const layout = await server.ssrLoadModule("/src/routes/+layout.svelte");
-  const state = await server.ssrLoadModule("$app/state");
-  const { render } = await server.ssrLoadModule("svelte/server");
-  for (const indexable of [false, true]) {
-    const origin = indexable ? productionOrigin : "https://dev.example.com";
-    const data = { ...load({ params: { gameId: "shogi" } }), origin, indexable };
-    expect(data.shell.homeLabel).toBe("TetraBoard 将棋のロビー");
-    expect(data.shell.ownMain).toBe(true);
-    state.page.url = new URL("/games/shogi", origin);
-    state.page.data = data;
-    state.page.route = { id: "/games/[gameId=lobbyGame]" };
-    const { head, body } = await render(layout.default, {
-      props: {
-        data: { passThroughRouteIds: [] },
-        children: (renderer: unknown) => page.default(renderer, { data }),
-      },
-    });
-    expect(body.match(/<main\b/g)).toHaveLength(1);
-    validateDeploymentLobbyHtml(head + body, "shogi", {
-      publicOrigin: origin,
-      searchIndexable: indexable,
-    });
-    expect(body).toMatch(/<h1[^>]*>将棋<\/h1>/);
-    expect(body).toContain('data-public-lobby="shogi"');
-    expect(body).toContain('aria-current="page"');
-    expect(body).toContain('href="/how-to-play"');
-    expect(body).toContain("TetraBoardの主要ルール");
-    expect(body).not.toContain("ランキングを読み込んでいます");
-    for (const rule of data.content.rules) expect(body).toContain(rule);
-    for (const { question, answer } of data.questions) {
-      expect(body).toContain(question);
-      expect(body).toContain(answer);
+for (const game of gameIds)
+  test(`${game} の初期 HTML が配信検査を通り、紹介・主要ルールと該当する FAQ を含む`, async () => {
+    const { name, lobbyPath } = gameCatalog[game];
+    const { validateDeploymentLobbyHtml } = await import("../../../scripts/deploymentLobbyHtml.ts");
+    const route = "/src/routes/games/[gameId=lobbyGame]/+page";
+    const { load } = await server.ssrLoadModule(route + ".server.ts");
+    const page = await server.ssrLoadModule(route + ".svelte");
+    const layout = await server.ssrLoadModule("/src/routes/+layout.svelte");
+    const state = await server.ssrLoadModule("$app/state");
+    const { render } = await server.ssrLoadModule("svelte/server");
+    for (const indexable of [false, true]) {
+      const origin = indexable ? productionOrigin : "https://dev.example.com";
+      const data = { ...load({ params: { gameId: game } }), origin, indexable };
+      expect(data.shell.homeLabel).toBe(`TetraBoard ${name}のロビー`);
+      expect(data.shell.ownMain).toBe(true);
+      state.page.url = new URL(lobbyPath, origin);
+      state.page.data = data;
+      state.page.route = { id: "/games/[gameId=lobbyGame]" };
+      const { head, body } = await render(layout.default, {
+        props: {
+          data: { passThroughRouteIds: [] },
+          children: (renderer: unknown) => page.default(renderer, { data }),
+        },
+      });
+      expect(body.match(/<main\b/g)).toHaveLength(1);
+      validateDeploymentLobbyHtml(head + body, game, {
+        publicOrigin: origin,
+        searchIndexable: indexable,
+      });
+      expect(body).toMatch(new RegExp(`<h1[^>]*>${name}</h1>`));
+      expect(body).toContain(`data-public-lobby="${game}"`);
+      expect(body).toContain('aria-current="page"');
+      if (game === "four-gomoku") expect(body).toContain("遊び始め方");
+      else {
+        expect(body).toContain('href="/how-to-play"');
+        expect(body).toContain("TetraBoardの主要ルール");
+      }
+      if (game === "four-shogi") expect(body).toContain("ルールを詳しく見る");
+      expect(body).not.toContain("ランキングを読み込んでいます");
+      for (const rule of data.content.rules) expect(body).toContain(rule);
+      for (const { question, answer } of data.questions ?? []) {
+        expect(body).toContain(question);
+        expect(body).toContain(answer);
+      }
+      expect(head).toContain('name="description" content="' + data.content.description + '"');
+      expect(head).toContain('rel="canonical" href="' + origin + lobbyPath + '"');
+      expect(head).toContain('property="og:image"');
+      expect(head).toContain('property="og:url" content="' + origin + lobbyPath + '"');
+      const script = head.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+      const json = JSON.parse(script![1]!);
+      expect(JSON.stringify(json)).toContain("BreadcrumbList");
+      expect(JSON.stringify(json).includes("FAQPage")).toBe(game !== "four-gomoku");
     }
-    expect(head).toContain('name="description" content="' + data.content.description + '"');
-    expect(head).toContain('rel="canonical" href="' + origin + '/games/shogi"');
-    expect(head).toContain('property="og:image"');
-    expect(head).toContain('property="og:url" content="' + origin + '/games/shogi"');
-    const script = head.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
-    const json = JSON.parse(script![1]!);
-    expect(JSON.stringify(json)).toContain("BreadcrumbList");
-    expect(JSON.stringify(json)).toContain("FAQPage");
-  }
+  });
+
+test("旧マッチングURLは四人リバーシを転送し、五目並べをクエリごとWorkerに渡す", async () => {
+  const { GET } = await server.ssrLoadModule(
+    "/src/routes/games/[gameId=lobbyGame]/matchmaking/+server.ts",
+  );
+  const read = (gameId: string) =>
+    GET({
+      params: { gameId },
+      request: new Request(`${productionOrigin}/games/${gameId}/matchmaking?from=old`),
+    });
+  const rated = await read("four-reversi");
+  expect(rated.status).toBe(302);
+  expect(rated.headers.get("Location")).toBe("/games/four-reversi?matchmaking=1");
+  const forwarded = await read("gomoku");
+  expect(await forwarded.text()).toBe(productionOrigin + "/games/gomoku/matchmaking?from=old");
 });

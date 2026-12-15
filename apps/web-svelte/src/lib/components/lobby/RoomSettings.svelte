@@ -31,7 +31,7 @@
 
 {#if gameCatalog[game].hasModes}
   <div class="flex flex-col gap-[10px] min-w-0">
-    <span class="text-[13px] font-[650]">対局モード</span>
+    <span class="label text-[13px] font-[650]!">対局モード</span>
     <RadioGroup
       cards
       label="対局モード"
@@ -52,8 +52,8 @@
 {#if game === "gomoku" || game === "four-shogi"}
   {@const key = game === "gomoku" ? "forbiddenRules" : "threePlayerAttackProhibited"}
   {@const label = game === "gomoku" ? "禁手ルール" : "三人攻撃禁止"}
-  <div class="flex flex-col gap-2 min-w-0">
-    <span class="text-[13px] font-[650]">{label}</span>
+  <div class="flex flex-wrap gap-2 min-w-0">
+    <span class="label text-[13px] font-[650]!">{label}</span>
     <RadioGroup
       horizontal
       {label}

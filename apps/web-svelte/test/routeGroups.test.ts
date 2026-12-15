@@ -29,13 +29,13 @@ test("四人将棋のルールと遊び方ガイドは公開ページの予算�
   expect(routeGroup(howToPlayPath)).toBe("public");
 });
 
-test("ゲームロビーは将棋だけを公開ページに通す", async () => {
+test("ゲームロビーは6ゲームだけを公開ページに通す", async () => {
   const { params } = await import("../src/params.ts");
   const { gameIds } = await import("@tetraboard/protocol/games");
   expect(routeGroup("/games/[gameId=lobbyGame]")).toBe("public");
   for (const game of [...gameIds, "unknown", "SHOGI", ""]) {
     const result = await params.lobbyGame["~standard"].validate(game);
-    if (game === "shogi") expect(result).toMatchObject({ value: game });
+    if (gameIds.some((id) => id === game)) expect(result).toMatchObject({ value: game });
     else expect(result.issues).toBeDefined();
   }
 });
@@ -43,12 +43,11 @@ test("ゲームロビーは将棋だけを公開ページに通す", async () =>
 test("移行済みのレート戦だけ旧URLからロビーのダイアログへ転送する", async () => {
   const { redirectMatchmaking } = await import("../src/lib/server/matchmaking.ts");
   const { gameIds } = await import("@tetraboard/protocol/games");
-  const { isRatedMatchmakingGame } = await import("@tetraboard/protocol");
-  const { match } = await import("../src/params/lobbyGame.ts");
+  const rated = ["shogi", "four-shogi", "reversi", "four-reversi"];
   expect(routeGroup("/games/[gameId=lobbyGame]/matchmaking")).toBe("public");
   for (const game of [...gameIds, "unknown"]) {
     const response = redirectMatchmaking(game);
-    if (match(game) && isRatedMatchmakingGame(game)) {
+    if (rated.includes(game)) {
       expect(response?.status).toBe(302);
       expect(response?.headers.get("Location")).toBe(`/games/${game}?matchmaking=1`);
     } else expect(response).toBeNull();

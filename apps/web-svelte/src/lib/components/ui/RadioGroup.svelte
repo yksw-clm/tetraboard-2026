@@ -21,7 +21,7 @@
 <div
   class={[
     "radio-group radio-group--primary",
-    cards && "grid! grid-cols-2 gap-[10px]! [@media(max-width:400px)]:grid-cols-1",
+    cards && "grid! grid-cols-2 auto-rows-fr gap-[10px]! [@media(max-width:400px)]:grid-cols-1",
     horizontal && "flex-row! gap-4!",
   ]}
   data-orientation={horizontal || cards ? "horizontal" : "vertical"}
@@ -38,7 +38,8 @@
         class={[
           "radio__content",
           cards &&
-            "flex items-center gap-[9px] py-[13px] px-3 border border-solid border-line rounded-[11px] cursor-pointer font-normal w-full",
+            "flex h-full gap-[9px] py-[13px] px-3 border border-solid border-line rounded-[11px] cursor-pointer font-normal w-full",
+          cards && (item.description ? "items-start" : "items-center"),
           cards &&
             value === item.value &&
             "border-entry-selection-line! bg-entry-selection-surface",
@@ -55,11 +56,17 @@
           disabled={item.disabled}
         />
         <span
-          class="radio__control border border-solid [.radio:not([data-selected]):not(:has(:checked,[aria-checked=true]))_&]:border-muted [.radio:not([data-selected]):not(:has(:checked,[aria-checked=true]))_&]:bg-white peer-focus-visible:outline-solid peer-focus-visible:outline-focus"
+          class={[
+            cards && item.description && "mt-0.5",
+            "radio__control border border-solid [.radio:not([data-selected]):not(:has(:checked,[aria-checked=true]))_&]:border-muted [.radio:not([data-selected]):not(:has(:checked,[aria-checked=true]))_&]:bg-white peer-focus-visible:outline-solid peer-focus-visible:outline-focus",
+          ]}
         >
           <span class="radio__indicator"></span>
         </span>
-        <span class="label" data-slot="label">
+        <span
+          class={["label", cards && !item.description && "text-[13px] font-[650]!"]}
+          data-slot="label"
+        >
           {#if item.description}<strong class="block text-[13px]">{item.label}</strong><small
               class="block mt-[3px] text-muted text-[11px]"
             >
