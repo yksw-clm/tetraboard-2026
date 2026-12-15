@@ -1,0 +1,9 @@
+{
+  "extends": "../test/tsconfig.json",
+  "include": ["./**/*.ts"],
+  "references": [
+    {
+      "path": "../tsconfig.shogi.json"
+    }
+  ]
+}

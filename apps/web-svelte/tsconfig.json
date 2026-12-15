@@ -3,8 +3,14 @@
   "compilerOptions": {
     "strict": true,
     "noUncheckedIndexedAccess": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "disableSourceOfProjectReferenceRedirect": true
   },
   "include": ["src", "build", "scripts", "*"],
-  "exclude": ["src/service-worker"]
+  "exclude": ["src/service-worker"],
+  "references": [
+    {
+      "path": "tsconfig.shogi.json"
+    }
+  ]
 }
