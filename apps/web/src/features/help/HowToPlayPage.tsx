@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { howToPlayMetadata } from "../../seo/howToPlayMetadata";
+import { howToPlayMetadata } from "@tetraboard/protocol/how-to-play-metadata";
 import { AccountMenu } from "../account/AccountMenu";
 import { LobbyFooter } from "../lobby/LobbyFooter";
 import { AppButtonLink } from "../../shared/ui/AppButton";

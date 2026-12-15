@@ -14,9 +14,6 @@
   <title>{doc.title} | TetraBoard</title>
   <meta name="robots" content="noindex,follow" />
   <meta property="og:site_name" content="TetraBoard" />
-  <link rel="icon" type="image/vnd.microsoft.icon" sizes="16x16 32x32 48x48" href="/favicon.ico" />
-  <link rel="icon" type="image/svg+xml" sizes="any" href="/assets/brand/tetraboard-favicon.svg" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 </svelte:head>
 
 <div class="flex flex-col gap-5 py-8 mx-auto max-w-[600px] px-5">

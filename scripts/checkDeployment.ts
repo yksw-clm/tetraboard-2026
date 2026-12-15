@@ -1,5 +1,5 @@
-import { fourShogiRulesMetadata } from "../apps/web/src/seo/fourShogiRulesMetadata";
-import { howToPlayMetadata, howToPlayPath } from "../apps/web/src/seo/howToPlayMetadata";
+import { fourShogiRulesMetadata } from "../packages/protocol/src/fourShogiRulesMetadata";
+import { howToPlayMetadata, howToPlayPath } from "../packages/protocol/src/howToPlayMetadata";
 import {
   healthzContract,
   listRoomsContract,

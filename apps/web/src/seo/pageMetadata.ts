@@ -9,7 +9,7 @@ import type { DataRouter } from "react-router";
 import type { RoomLoaderData } from "../features/room/roomLoader";
 import type { MatchReplayData } from "../features/room/matchReplayLoader";
 import { matchedBoardPostNumber } from "../shared/siteNavigation";
-import { howToPlayMetadata, howToPlayPath } from "./howToPlayMetadata";
+import { howToPlayMetadata, howToPlayPath } from "@tetraboard/protocol/how-to-play-metadata";
 import {
   lobbyCanonical,
   lobbyGameForPath,

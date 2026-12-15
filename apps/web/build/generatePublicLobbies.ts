@@ -4,7 +4,7 @@ import { publicImageAssetFromManifest } from "./publicImageAssets";
 import { lobbyBoardSourcesFromManifest } from "./lobbyBoardAssets";
 import { helpScreenshotsFromManifest } from "./helpScreenshotAssets";
 import { fourShogiRulesPath, gameCatalog, gameIds } from "@tetraboard/protocol/games";
-import { howToPlayPath } from "../src/seo/howToPlayMetadata";
+import { howToPlayPath } from "@tetraboard/protocol/how-to-play-metadata";
 import {
   renderFourShogiRules,
   renderGeneralLobby,

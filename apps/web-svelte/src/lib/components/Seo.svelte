@@ -27,9 +27,7 @@
   <title>{title}</title>
   <meta name="description" content={description} />
   <link rel="canonical" href={url} />
-  {#if !indexable || noindex}
-    <meta name="robots" content="noindex, follow" />
-  {/if}
+  <meta name="robots" content={indexable && !noindex ? "index,follow" : "noindex, follow"} />
   {#each tags as tag (tag.key)}
     {#if tag.kind === "property"}
       <meta property={tag.key} content={tag.value} />

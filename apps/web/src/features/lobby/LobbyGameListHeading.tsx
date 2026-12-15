@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { howToPlayPath } from "../../seo/howToPlayMetadata";
+import { howToPlayPath } from "@tetraboard/protocol/how-to-play-metadata";
 
 export function LobbyGameListHeading() {
   return (
