@@ -36,7 +36,7 @@
   {/if}
 </svelte:head>
 
-<div class="site">
+<div class="site app-theme text-ink">
   <SiteHeader variant={headerVariant(page.route.id)} />
   <main>
     {@render children()}

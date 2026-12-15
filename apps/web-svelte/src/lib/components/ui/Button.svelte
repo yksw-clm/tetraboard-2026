@@ -1,142 +1,105 @@
-<script lang="ts" module>
-  import type { Snippet } from "svelte";
-  import type { HTMLAnchorAttributes, HTMLButtonAttributes } from "svelte/elements";
-
-  /**
-   * - primary: 1 画面に 1 つの、いちばん押してほしい操作（緑）
-   * - lime: 濃い緑（フェルト）の上の主ボタン
-   * - outline: 2 番目の操作（白、枠つき）
-   * - outline-dark: 濃い緑の上の白い枠のボタン
-   * - danger: 投了・削除など。目立たせず赤い文字にする。押したら確認を出すのは使う側で行う
-   */
-  export type ButtonVariant = "primary" | "lime" | "outline" | "outline-dark" | "danger";
-  /** 高さ lg 52px / md 44px / sm 40px */
-  export type ButtonSize = "lg" | "md" | "sm";
-
-  type Common = {
-    variant?: ButtonVariant;
-    size?: ButtonSize;
-    /** 横幅いっぱいに広げる */
-    block?: boolean;
-    children: Snippet;
-  };
-  export type ButtonProps = Common &
-    (
-      | (Omit<HTMLButtonAttributes, "children"> & { href?: undefined })
-      | (Omit<HTMLAnchorAttributes, "children"> & { href: string })
-    );
-</script>
-
 <script lang="ts">
+  import Spinner from "./Spinner.svelte";
+  import type { Snippet } from "svelte";
+  type Appearance = "primary" | "secondary" | "quiet" | "danger";
+  type Size = "default" | "compact";
+
+  const appearances = {
+    primary:
+      "border-transparent bg-primary text-primary-foreground shadow-action [&:hover:not(:disabled)]:bg-primary-hover data-[hovered=true]:bg-primary-hover",
+    secondary:
+      "border-line bg-white text-ink-secondary [&:hover:not(:disabled)]:border-line-hover [&:hover:not(:disabled)]:bg-surface-hover data-[hovered=true]:bg-surface-hover",
+    quiet:
+      "border-transparent bg-transparent text-muted [&:hover:not(:disabled)]:bg-surface-muted [&:hover:not(:disabled)]:text-ink data-[hovered=true]:bg-surface-muted",
+    danger:
+      "border-transparent bg-danger text-white [&:hover:not(:disabled)]:bg-danger-hover data-[hovered=true]:bg-danger-hover",
+  } satisfies Record<Appearance, string>;
+  const sizes = {
+    default: "min-h-[42px] gap-[9px] px-[18px] py-2 text-[15px]",
+    compact: "min-h-[38px] gap-[7px] px-[14px] py-2 text-[12px]",
+  } satisfies Record<Size, string>;
+
   let {
-    variant = "primary",
-    size = "md",
+    appearance,
+    size = "default",
+    href,
     block = false,
+    disabled = false,
+    pending = false,
+    type = "button",
+    onclick,
+    popovertarget,
+    describedBy,
     children,
     class: className,
-    ...rest
-  }: ButtonProps = $props();
-
-  const classes = $derived(["tb-press", "button", variant, size, { block }, className]);
+  }: {
+    appearance?: Appearance;
+    size?: Size;
+    href?: string;
+    block?: boolean;
+    disabled?: boolean;
+    pending?: boolean;
+    type?: "button" | "submit" | "reset";
+    popovertarget?: string;
+    describedBy?: string;
+    onclick?: (event: MouseEvent) => void;
+    children: Snippet;
+    class?: string;
+  } = $props();
+  const variant = $derived(appearance ?? (href ? "secondary" : "primary"));
+  const classes = $derived([
+    "inline-flex h-auto shrink-0 items-center justify-center rounded-control border border-solid font-[650] whitespace-nowrap no-underline transition-colors duration-150 cursor-pointer focus-visible:outline-[3px] focus-visible:outline-focus focus-visible:outline-offset-4 disabled:cursor-default disabled:opacity-50 data-[disabled=true]:cursor-default data-[disabled=true]:opacity-50 motion-reduce:transition-none relative data-[pending=true]:text-transparent! data-[pending=true]:[&>*:not([data-slot=pending-spinner])]:opacity-0",
+    appearances[variant],
+    sizes[size],
+    block && "w-full",
+    className,
+  ]);
+  function press(event: MouseEvent) {
+    if (disabled || pending) event.preventDefault();
+    else onclick?.(event);
+  }
 </script>
 
-{#if rest.href !== undefined}
-  <a class={classes} {...rest as HTMLAnchorAttributes}>{@render children()}</a>
+{#snippet content()}
+  {@render children()}
+  {#if pending}
+    <span
+      data-slot="pending-spinner"
+      aria-hidden="true"
+      class={[
+        "pointer-events-none absolute inset-0 grid place-items-center",
+        variant === "secondary" || variant === "quiet" ? "text-ink-secondary" : "text-white",
+      ]}
+    >
+      <Spinner small />
+    </span>
+  {/if}
+{/snippet}
+{#if href}
+  <a
+    {href}
+    data-sveltekit-reload
+    class={classes}
+    aria-disabled={disabled || pending}
+    aria-busy={pending}
+    data-pending={pending}
+    data-disabled={disabled}
+    onclick={press}
+  >
+    {@render content()}
+  </a>
 {:else}
-  <button type="button" class={classes} {...rest as HTMLButtonAttributes}>
-    {@render children()}
+  <button
+    {type}
+    {popovertarget}
+    aria-describedby={describedBy}
+    class={["button button--md button--primary", classes]}
+    {disabled}
+    data-pending={pending}
+    aria-busy={pending}
+    aria-disabled={disabled || pending}
+    onclick={press}
+  >
+    {@render content()}
   </button>
 {/if}
-
-<style>
-  .button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--tb-space-2);
-    box-sizing: border-box;
-    border: 0;
-    border-radius: var(--tb-radius-pill);
-    font-family: inherit;
-    font-weight: 700;
-    line-height: 1.2;
-    text-decoration: none;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .button:disabled,
-  .button[aria-disabled="true"] {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  .block {
-    display: flex;
-    width: 100%;
-  }
-
-  .lg {
-    height: 52px;
-    padding: 0 24px;
-    font-size: 16px;
-  }
-  .md {
-    height: 44px;
-    padding: 0 20px;
-    font-size: 14px;
-  }
-  .sm {
-    height: 40px;
-    padding: 0 16px;
-    font-size: 13px;
-  }
-
-  .primary {
-    background: var(--tb-color-primary);
-    color: #fff;
-  }
-  .primary:hover {
-    background: var(--tb-color-primary-hover);
-    color: #fff;
-  }
-  .lime {
-    background: var(--tb-color-lime);
-    color: var(--tb-color-ink);
-  }
-  .lime:hover {
-    background: var(--tb-color-lime-hover);
-    color: var(--tb-color-ink);
-  }
-  /* 主ボタンの淡い光の輪。小さい sm には付けない */
-  .primary:not(.sm) {
-    box-shadow: var(--tb-ring-primary);
-  }
-  .lime:not(.sm) {
-    box-shadow: var(--tb-ring-lime);
-  }
-
-  .outline,
-  .danger {
-    background: var(--tb-color-surface);
-    color: var(--tb-color-ink);
-    box-shadow: var(--tb-shadow-outline);
-  }
-  .outline:hover,
-  .danger:hover {
-    box-shadow: var(--tb-shadow-outline-hover);
-    color: var(--tb-color-ink);
-  }
-  .danger,
-  .danger:hover {
-    color: var(--tb-color-danger);
-  }
-
-  .outline-dark {
-    background: rgb(255 255 255 / 6%);
-    color: #fff;
-    box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 35%);
-  }
-  .outline-dark:hover {
-    box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 60%);
-    color: #fff;
-  }
-</style>

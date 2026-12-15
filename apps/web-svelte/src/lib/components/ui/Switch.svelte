@@ -1,64 +1,51 @@
 <script lang="ts">
-  // スイッチ（お知らせのオン・オフなど）。
+  import type { Snippet } from "svelte";
   let {
-    label,
     checked = $bindable(false),
+    label,
     disabled = false,
-    onchange,
+    description,
+    children,
   }: {
-    /** 読み上げる名前（何のオン・オフか） */
     label: string;
     checked?: boolean;
     disabled?: boolean;
-    onchange?: (checked: boolean) => void;
+    description?: string;
+    children?: Snippet;
   } = $props();
-
-  function toggle() {
-    checked = !checked;
-    onchange?.(checked);
-  }
+  const id = $props.id();
 </script>
 
-<button
-  type="button"
-  role="switch"
-  class={["switch", { checked }]}
-  aria-checked={checked}
-  aria-label={label}
-  {disabled}
-  onclick={toggle}
+<label
+  class="switch switch--md w-full [--switch-control-bg-checked:var(--color-brand)] [--switch-control-bg-checked-hover:var(--color-brand-hover)]"
+  data-selected={checked || undefined}
+  data-disabled={disabled || undefined}
 >
-  <span class="knob"></span>
-</button>
-
-<style>
-  .switch {
-    display: flex;
-    justify-content: flex-start;
-    width: 52px;
-    height: 32px;
-    flex: none;
-    box-sizing: border-box;
-    padding: 3px;
-    border: 0;
-    border-radius: var(--tb-radius-pill);
-    background: var(--tb-color-off);
-    cursor: pointer;
-    transition: background-color 0.2s;
-  }
-  .switch:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  .checked {
-    justify-content: flex-end;
-    background: var(--tb-color-primary);
-  }
-  .knob {
-    width: 26px;
-    height: 26px;
-    border-radius: var(--tb-radius-pill);
-    background: #fff;
-    box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
-  }
-</style>
+  <input
+    class="sr-only peer"
+    type="checkbox"
+    role="switch"
+    aria-label={label}
+    aria-describedby={description ? id : undefined}
+    bind:checked
+    {disabled}
+  />
+  <span
+    data-slot="switch-content"
+    class="switch__content w-full min-h-12 justify-between gap-2 rounded-control text-sm peer-focus-visible:outline-solid peer-focus-visible:outline-focus"
+  >
+    <span class="flex items-center gap-2">
+      <span class="label text-ink [@media(max-width:359px)]:text-[13px]">
+        {label}
+      </span>{@render children?.()}
+    </span>
+    <span class="switch__control"><span class="switch__thumb"></span></span>
+  </span>
+  {#if description}<span
+      {id}
+      data-slot="description"
+      class="description ps-0 text-sm leading-relaxed text-muted"
+    >
+      {description}
+    </span>{/if}
+</label>

@@ -1,110 +1,317 @@
-/*
- * デザイントークンと全ページに効く土台。値は UI のモックの「デザイントークン（案）」と「コンポーネント」に合わせる。
- * 部品は自分のスタイルの中でこの変数だけを使い、色や角の丸みの値を直接書かない。
- */
+@layer theme, base, components, utilities;
+@source "../..";
 
-/* 数字用の Space Grotesk（可変フォント、latin だけ、OFL）。日本語は端末のフォントを使う。 */
+/* 全体のリセットは読み込まず、共通テーマと各部品のクラスで見た目を定義します。 */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "tw-animate-css";
+@import "@heroui/styles/themes/default";
+@import "@heroui/styles/utilities";
+@import "@heroui/styles/variants";
+@import "@heroui/styles/components/button.css" layer(components);
+@import "@heroui/styles/components/spinner.css" layer(components);
+@import "@heroui/styles/components/skeleton.css" layer(components);
+@import "@heroui/styles/components/card.css" layer(components);
+@import "@heroui/styles/components/modal.css" layer(components);
+@import "@heroui/styles/components/close-button.css" layer(components);
+@import "@heroui/styles/components/textfield.css" layer(components);
+@import "@heroui/styles/components/input.css" layer(components);
+@import "@heroui/styles/components/label.css" layer(components);
+@import "@heroui/styles/components/description.css" layer(components);
+@import "@heroui/styles/components/field-error.css" layer(components);
+@import "@heroui/styles/components/radio.css" layer(components);
+@import "@heroui/styles/components/radio-group.css" layer(components);
+@import "@heroui/styles/components/switch.css" layer(components);
+@import "@heroui/styles/components/chip.css" layer(components);
+@import "@heroui/styles/components/avatar.css" layer(components);
+@import "@heroui/styles/components/badge.css" layer(components);
+@import "@heroui/styles/components/tabs.css" layer(components);
+@import "@heroui/styles/components/toast.css" layer(components);
+@import "@heroui/styles/components/accordion.css" layer(components);
+@import "@heroui/styles/components/select.css" layer(components);
+@import "@heroui/styles/components/list-box.css" layer(components);
+@import "@heroui/styles/components/list-box-item.css" layer(components);
+
+@import "@heroui/styles/components/dropdown.css" layer(components);
+@import "@heroui/styles/components/popover.css" layer(components);
+@import "@heroui/styles/components/tooltip.css" layer(components);
+@import "./effects.css" layer(components);
+@import "./avatarFrame.css" layer(components);
+
 @font-face {
-  font-family: "Space Grotesk";
+  font-family: "Google Sans";
   font-style: normal;
-  font-weight: 300 700;
+  font-weight: 500;
   font-display: swap;
-  src: url("../assets/fonts/space-grotesk-latin.woff2") format("woff2");
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
-    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  src: url("../assets/fonts/google-sans.ttf") format("truetype");
 }
 
+@theme {
+  --color-game-four-reversi: #278455;
+  --color-game-four-shogi: #916200;
+  --color-game-reversi: #2b8558;
+  --color-game-shogi: #856216;
+  --color-game-gomoku: #6d28d9;
+  --color-brand: var(--color-game-four-reversi);
+  --color-brand-hover: #20764d;
+  --color-primary: #278455;
+  --color-primary-hover: #20764d;
+  --color-primary-foreground: #fff;
+  --color-ink: #19251f;
+  --color-ink-secondary: #455b4e;
+  --color-muted: #65736c;
+  --color-line: #dfe7e2;
+  --color-line-hover: #b8c9bf;
+  --color-input: #ccd9d0;
+  --color-surface-input: #fcfdfc;
+  --color-surface-muted: #f3f6f4;
+  --color-surface-hover: #e7eeea;
+  --color-danger: #dc4c50;
+  --color-danger-hover: #c33c43;
+  --color-focus: #236fce;
+  --color-modal-backdrop: #182e265e;
+  --color-lobby-play-line: #d2e6d9;
+  --color-lobby-footer-line: #e0e8e2;
+  --color-entry-selection-line: #60a981;
+  --color-entry-selection-surface: #f0f8f3;
+  --color-entry-room-surface: #f0f6f2;
+  --color-help-copy: #54675b;
+  --color-action-card-line-hover: #a6c8b5;
+  --color-action-card-icon: #edf6f0;
+  --color-action-card-arrow: #8b9c91;
+  --radius-control: 10px;
+  --radius-panel: 16px;
+  --radius-dialog: 20px;
+  --shadow-action: 0 3px 10px #298f6114;
+  --shadow-action-card-hover: 0 4px 16px #243e2909;
+  --shadow-panel: 0 3px 10px #243e2903;
+  --shadow-dialog: 0 24px 80px #14291f29;
+  --font-app: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans JP", sans-serif;
+}
+
+@layer base {
+  /* Portalも同じテーマを継承し、遅延読み込みの順序に依存しないようにします。 */
+  :root,
+  .app-theme {
+    --accent: var(--color-primary);
+    --accent-foreground: var(--color-primary-foreground);
+    --foreground: var(--color-ink);
+    --muted: var(--color-muted);
+    --focus: var(--color-focus);
+    --z-index-overlay: 100000;
+    --lobby-background: #f4f7f5;
+    --lobby-glow: #e3f2e980;
+    --lobby-grid: #dfe8e438;
+    --lobby-quick-middle: #f8fcf9;
+    --lobby-quick-end: #e8f4ed;
+  }
+
+  /* ゲーム本文・Portal・大会の開催中表示へ適用し、共通ヘッダーは大会リンク以外の既定色を保ちます。 */
+  .game-theme-four-shogi {
+    --color-brand: var(--color-game-four-shogi);
+    --color-brand-hover: #7a5200;
+    --color-primary: #f2bc3b;
+    --color-primary-hover: #e3aa2c;
+    --color-primary-foreground: #382b12;
+    --color-ink: #382b12;
+    --color-ink-secondary: #615239;
+    --color-muted: #75654a;
+    --color-line: #eadfca;
+    --color-line-hover: #d5bd8a;
+    --color-input: #dfcfaf;
+    --color-surface-input: #fffdfa;
+    --color-surface-muted: #fbf5e8;
+    --color-surface-hover: #f7edda;
+    --color-modal-backdrop: #4937135e;
+    --color-lobby-play-line: #f0ddaa;
+    --color-lobby-footer-line: #eaddc7;
+    --color-entry-selection-line: #c89b36;
+    --color-entry-selection-surface: #fff4cf;
+    --color-entry-room-surface: #fff6e4;
+    --color-help-copy: #675539;
+    --color-action-card-line-hover: #d9bd7c;
+    --color-action-card-icon: #fff3ce;
+    --color-action-card-arrow: #9c8761;
+    --shadow-action: 0 3px 10px #b5821814;
+    --shadow-action-card-hover: 0 4px 16px #72531309;
+    --shadow-panel: 0 3px 10px #72531303;
+    --shadow-dialog: 0 24px 80px #533d1929;
+    --lobby-background: #fff9eb;
+    --lobby-glow: #fbe6a680;
+    --lobby-grid: #eaddbd38;
+    --lobby-quick-middle: #fffdf7;
+    --lobby-quick-end: #fff0c6;
+    --accent: var(--color-primary);
+    --accent-foreground: var(--color-primary-foreground);
+    --foreground: var(--color-ink);
+    --muted: var(--color-muted);
+  }
+
+  .game-theme-gomoku {
+    --color-brand: var(--color-game-gomoku);
+    --color-brand-hover: #5b21b6;
+    --color-primary: #7c3aed;
+    --color-primary-hover: #6d28d9;
+    --color-primary-foreground: #ffffff;
+    --color-ink: #302341;
+    --color-ink-secondary: #60506f;
+    --color-muted: #756783;
+    --color-line: #e4d9ef;
+    --color-line-hover: #c4a4e3;
+    --color-input: #d6c5e7;
+    --color-surface-input: #fefbff;
+    --color-surface-muted: #f6effc;
+    --color-surface-hover: #eee3f8;
+    --color-modal-backdrop: #3023415e;
+    --color-lobby-play-line: #e4d3f4;
+    --color-lobby-footer-line: #e4d9ef;
+    --color-entry-selection-line: #9d72d3;
+    --color-entry-selection-surface: #f0e4ff;
+    --color-entry-room-surface: #f5edff;
+    --color-help-copy: #60506f;
+    --color-action-card-line-hover: #c4a4e3;
+    --color-action-card-icon: #f0e4ff;
+    --color-action-card-arrow: #8b6fa8;
+    --shadow-action: 0 3px 10px #7c3aed14;
+    --shadow-action-card-hover: 0 4px 16px #5b21b609;
+    --shadow-panel: 0 3px 10px #5b21b603;
+    --shadow-dialog: 0 24px 80px #30234129;
+    --lobby-background: #faf5ff;
+    --lobby-glow: #dac3f080;
+    --lobby-grid: #dac3f080;
+    --lobby-quick-middle: #fdfaff;
+    --lobby-quick-end: #efe2ff;
+    --accent: var(--color-primary);
+    --accent-foreground: var(--color-primary-foreground);
+    --foreground: var(--color-ink);
+    --muted: var(--color-muted);
+  }
+
+  body {
+    margin: 0;
+  }
+
+  :where(.app-theme) {
+    font-family: var(--font-app);
+    font-size: 15px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :where(.app-theme) :where(*, *::before, *::after) {
+    box-sizing: border-box;
+    border: 0 solid;
+  }
+
+  :where(.app-theme) :where(h1, h2, h3, p, dl, dd) {
+    margin: 0;
+  }
+
+  :where(.app-theme) :where(button, a, input, summary, [tabindex]):focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 4px;
+  }
+}
+
+@layer components {
+  /* ブラウザ標準の操作部品を本文と揃え、個別のutilityを優先します。 */
+  :is(.app-theme) :is(button, input) {
+    font: inherit;
+  }
+
+  .brand-wordmark {
+    forced-color-adjust: none;
+    print-color-adjust: exact;
+  }
+
+  .brand-wordmark-tetra,
+  .brand-wordmark-board {
+    mask-repeat: no-repeat;
+    mask-size: 100% 100%;
+  }
+
+  .brand-wordmark-tetra {
+    mask-image: url("../assets/brand/tetraboard-wordmark-tetra.svg");
+  }
+
+  .brand-wordmark-board {
+    mask-image: url("../assets/brand/tetraboard-wordmark-board.svg");
+  }
+}
+
+/* Visual Viewportが縮んでも、背景ページ全体をぼかします。 */
+body:has(dialog.app-modal[open]) {
+  overflow: hidden;
+}
+
+dialog.app-modal::backdrop {
+  background: transparent;
+  backdrop-filter: blur(3px);
+  filter: blur(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(.app-theme),
+  :where(.app-theme) :where(*, *::before, *::after) {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.game-theme-reversi {
+  --color-primary: #369766;
+  --color-primary-hover: #2b8558;
+  --color-brand: var(--color-game-reversi);
+  --color-brand-hover: #237249;
+  --lobby-background: #f6faf7;
+  --lobby-glow: #e7f5ec80;
+  --lobby-grid: #e2ece638;
+  --lobby-quick-middle: #fafffb;
+  --lobby-quick-end: #edf8f0;
+}
+
+.game-theme-shogi {
+  --color-primary: #f6ce73;
+  --color-primary-hover: #efbf56;
+  --color-brand: var(--color-game-shogi);
+  --color-brand-hover: #70510e;
+  --color-line: #efe5d0;
+  --color-input: #e6d8b9;
+  --color-surface-muted: #fdf8ed;
+  --color-surface-hover: #faf1df;
+  --lobby-background: #fffcf3;
+  --lobby-glow: #fdf0ce80;
+  --lobby-grid: #eee4ca38;
+  --lobby-quick-middle: #fffefa;
+  --lobby-quick-end: #fff5db;
+}
+
+/* TB-390 で置き換えるヘッダー、フッター、ゲーム一覧の参照用。 */
 :root {
-  /* 色 */
-  --tb-color-bg: #f1f6ee;
-  --tb-color-surface: #ffffff;
-  --tb-color-surface-muted: #f7faf5;
-  --tb-color-line: #d6e2d2;
-  --tb-color-line-soft: #e2ebdf;
-  --tb-color-line-strong: #a9bca4;
-  --tb-color-line-hover: #7d9478;
-  --tb-color-ink: #15201a;
-  --tb-color-ink-muted: #4a5a50;
-  --tb-color-felt: #0f4d2c;
-  --tb-color-primary: #23891b;
-  --tb-color-primary-hover: #1c7514;
-  --tb-color-turf: #6cc02a;
-  --tb-color-lime: #b5eb7c;
-  --tb-color-lime-hover: #c6f293;
-  --tb-color-link: #2a7f16;
-  --tb-color-link-hover: #0f5c37;
-  /* 選んだもの（チップ、選択肢、手番の印）の地と文字 */
-  --tb-color-selected-bg: #e4f5d6;
-  --tb-color-selected-ink: #1c6b13;
-  --tb-color-stone-red: #ff1512;
-  --tb-color-stone-blue: #0f8be4;
-  --tb-color-gold: #f2bc3b;
-  --tb-color-danger: #a30f0d;
-  --tb-color-danger-bg: #fce3e2;
-  --tb-color-alert: #c80a08;
-  --tb-color-award-bg: #fff3cf;
-  --tb-color-award-ink: #6b4a00;
-  --tb-color-award-icon: #8a5f00;
-  --tb-color-off: #c9d6c5;
-  --tb-color-scrim: rgb(12 36 24 / 45%);
-
-  /* ゲームの色（サムネイルの下地、小さいアイコンの代わり） */
-  --tb-game-four-shogi: linear-gradient(135deg, #ffe7a3, #f2bc3b);
-  --tb-game-four-reversi: linear-gradient(135deg, #c9efa8, #5db21e);
-  --tb-game-gomoku: linear-gradient(135deg, #e3d6ff, #8b5cf6);
-  --tb-game-shogi: linear-gradient(135deg, #f6e1b5, #d9a75a);
-  --tb-game-reversi: linear-gradient(135deg, #b8ebdc, #2fa58a);
-  --tb-game-four-gomoku: linear-gradient(135deg, #ffd0e3, #f0508a);
-
-  /* 文字 */
-  --tb-font-body:
-    "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic",
-    Meiryo, sans-serif;
-  --tb-font-number: "Space Grotesk", var(--tb-font-body);
-  --tb-text-display: 52px;
-  --tb-text-h1: clamp(30px, 2.4vw + 18px, 36px);
-  --tb-text-h2: 18px;
-  --tb-text-body: 15px;
-  --tb-text-small: 12px;
-
-  /* 角の丸み */
+  --tb-color-surface: white;
+  --tb-color-line: var(--color-line);
+  --tb-color-ink: var(--color-ink);
+  --tb-color-primary: var(--color-primary);
+  --tb-color-ink-muted: var(--color-muted);
+  --tb-color-line-soft: var(--color-line);
+  --tb-color-selected-bg: var(--color-surface-hover);
+  --tb-color-selected-ink: var(--color-brand);
+  --tb-game-four-shogi: var(--color-game-four-shogi);
+  --tb-game-four-reversi: var(--color-game-four-reversi);
+  --tb-game-gomoku: var(--color-game-gomoku);
+  --tb-game-shogi: var(--color-game-shogi);
+  --tb-game-reversi: var(--color-game-reversi);
+  --tb-game-four-gomoku: var(--color-game-gomoku);
   --tb-radius-filter: 12px;
-  --tb-radius-tile: 16px;
-  --tb-radius-card: 24px;
-  --tb-radius-board: 28px;
   --tb-radius-pill: 999px;
-
-  /* 余白の段階 */
   --tb-space-1: 4px;
   --tb-space-2: 8px;
   --tb-space-3: 12px;
   --tb-space-4: 16px;
   --tb-space-5: 24px;
-  --tb-space-6: 32px;
-  --tb-space-7: 48px;
-  /* 画面の左右の内側の余白（PC 20px、スマホ 16px） */
   --tb-gutter: 20px;
-
-  /* 影 */
-  --tb-shadow-card: 0 2px 3px -1.5px rgb(0 20 40 / 8%), inset 0 0 0 1.5px var(--tb-color-line-soft);
-  --tb-shadow-card-hover:
-    0 2px 3px -1.5px rgb(0 20 40 / 8%), inset 0 0 0 1.5px var(--tb-color-line-strong);
-  --tb-shadow-outline:
-    inset 0 0 0 1.5px var(--tb-color-line-strong), 0 2px 3px -1.5px rgb(0 20 40 / 12%);
-  --tb-shadow-outline-hover:
-    inset 0 0 0 1.5px var(--tb-color-line-hover), 0 2px 3px -1.5px rgb(0 20 40 / 12%);
-  --tb-shadow-floating: 0 8px 20px -8px rgb(0 20 40 / 30%);
-  --tb-ring-primary: 0 0 0 5px rgb(108 192 42 / 22%);
-  --tb-ring-lime: 0 0 0 5px rgb(181 235 124 / 22%);
-
-  /* ヘッダーの高さ（PC 48px、スマホ 44px） */
   --tb-header-height: 48px;
-
-  /* 押すと少し縮む動き */
-  --tb-ease-press: linear(0 0%, 0.44 18%, 0.77 32%, 0.97 40%, 1.01 50%, 1.005 65%, 1 80%, 1 100%);
 }
-
 @media (max-width: 860px) {
   :root {
     --tb-header-height: 44px;
@@ -114,87 +321,5 @@
 @media (max-width: 600px) {
   :root {
     --tb-gutter: 16px;
-  }
-}
-
-body {
-  margin: 0;
-  background: var(--tb-color-bg);
-  color: var(--tb-color-ink);
-  font-family: var(--tb-font-body);
-  font-size: var(--tb-text-body);
-  line-height: 1.6;
-  -webkit-font-smoothing: antialiased;
-}
-
-a {
-  color: var(--tb-color-link);
-}
-
-a:hover {
-  color: var(--tb-color-link-hover);
-}
-
-button,
-input,
-select,
-textarea {
-  font: inherit;
-  color: inherit;
-}
-
-:focus-visible {
-  outline: 2px solid var(--tb-color-primary);
-  outline-offset: 2px;
-}
-
-/* 押せるもの共通の動き。部品の class に足す。 */
-.tb-press {
-  transition:
-    transform 0.25s var(--tb-ease-press),
-    background-color 0.2s,
-    box-shadow 0.2s;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.tb-press:active {
-  transform: scale(0.95);
-}
-
-/* 数字（レート、持ち時間、順位） */
-.tb-number {
-  font-family: var(--tb-font-number);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 下地の盤の目 */
-.tb-board-grid {
-  background-color: var(--tb-color-bg);
-  background-image:
-    radial-gradient(ellipse at 50% 0%, rgb(181 235 124 / 35%), transparent 60%),
-    linear-gradient(rgb(21 32 26 / 5%) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(21 32 26 / 5%) 1px, transparent 1px);
-  background-size:
-    auto,
-    32px 32px,
-    32px 32px;
-}
-
-.tb-visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tb-press,
-  .tb-press:active {
-    transition: none;
-    transform: none;
   }
 }

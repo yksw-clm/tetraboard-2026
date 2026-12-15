@@ -401,22 +401,35 @@ SvelteKit では、ページごとに、入口とそのページのノードが�
 - 古い `https://tetraboard-dev.chaossi-lab.workers.dev/...` の callback は、画面の転送の後は使われません。消すかは開発者が決めます。
 - CI の `deploy` の順番: サーバーの Worker のデプロイ → 画面の Worker のデプロイ → 両方の公開確認。開発の公開 URL が画面の Worker の Custom Domain になったので、サーバーの Worker の確認も画面の Worker を出した後に行います。
 
-## 12. TB-379 で作った共通の部品（2026-12-13）
+## 12. 共通の部品（TB-379、TB-389 で作り直し）
 
-ADR 0027 により、今の React の画面の見た目に作り直します。作り直すタスクで、この節を書き換えます。
+2026-12-15 に、今の React の画面の見た目とページ構成を保って移すことに決めました。TB-379 のモックを基準にした部品を置き換えました。
 
-UI のモック（2026-12-13 に開発者が実装の基準として了承）の「デザイントークン（案）」と「コンポーネント」に合わせました。
+### CSS と文字
 
-- **トークン**: 色、ゲームの色、文字、角の丸み、余白、影、ヘッダーの高さを `src/lib/styles/global.css` の CSS 変数（`--tb-*`）にしました。ルートのレイアウトが読み込みます。部品は色や角の丸みの値を直接書かず、この変数を使います。
-- **文字**（開発者の決定、2026-12-13）: 日本語はウェブフォントを読まず、端末のフォント（Noto Sans JP、ヒラギノ、游ゴシック、メイリオの順）を使います。数字だけ Space Grotesk の latin の可変フォント（woff2、22 KB、OFL）を `src/lib/assets/fonts/` に置き、`.tb-number` で使います。Google Fonts などの外部サービスは使いません。
-- **部品**: `src/lib/components/ui/` に置きました。ボタン（`Button`、`IconButton`、`TextLink`）、選ぶ・入れる部品（`Chip`、`SegmentedControl`、`ChoiceRow`、`Switch`、`TextField`、`PageTabs`）、印（`Badge`、`RankTile`）、カードと枠（`Panel`、`Felt`、`GameCard`、`StatTile`、`ListRow`、`EmptyState`）、プレイヤー（`Avatar`、`PlayerCard`）、持ち駒台の枠（`HandStand`）、画面の骨組み（`PageContainer`、`BottomBar`、`Modal`）です。
-  - プレイヤーのアイコンはどこでも円形です（開発者の指示）。席の色は外側の縁で見せます。
-  - プレイヤーのカードは、名前（1〜10 文字）を省略・折り返しせずに出し、「手番」を名前の下、持ち時間の左に置きます。PC は 220×64px、スマホは 182×52px です。ホストの王冠と接続の印は、ルームを移すタスクで足します。
-  - シートとダイアログは `<dialog>` の `showModal` を使います。
-  - 対局画面の上のバーは、ルームを移すタスクで作ります。ヘッダー、フッター、スマホのメニューは TB-380 で作りました（14.）。
-- **試しのページ**: `/_web/dev/components`。ほかの試しのページと同じく、本番ではサーバーの Worker へ渡します。
-- **初回の JS**: 試しのページ（全部の部品を読む）で 50.8 KiB、殻だけのページで 42.4 KiB です（Brotli 品質 11）。トークンは CSS なので初回の JS に入りません。
-- **部品のテスト**: 部品のテストの道具はまだ足していません。見た目は試しのページを Chrome（headless）で撮ってモックと見比べました。
+HeroUI v3 の `@heroui/styles` は React に依存しません。React 版の `heroui.css` と同じく、Tailwind v4 のテーマとユーティリティ、`tw-animate-css`、HeroUI のテーマと部品別の CSS を読みます。全体のリセットは読みません。`@tailwindcss/vite` が `@apply` を展開し、`src/lib/styles/global.css` の `@source "../.."` で `apps/web-svelte/src` を走査します。Svelte の部品にクラスを直接書くので、ブラウザーで React や `tailwind-variants` を読みません。
+
+色、余白、角の丸み、影とフォントは React 版の `theme.css` に合わせます。本文は端末のフォントを使います。Google Sans は React 版と同じファイルを Vite で取り込み、移行中の `/assets/` の配信を変えません。ヘッダー、メニュー、フッターと `games.ts` が参照する旧変数だけ TB-390 まで残します。
+
+### 部品
+
+`src/lib/components/ui/` に置き、開発用の `/_web/dev/components` で見本を確認できます。本番ではこの URL をサーバーの Worker に渡します。
+
+| 用途                 | Svelte の部品                                                       | React 版の対応箇所                                                                         |
+| -------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| ボタンと処理中表示   | `Button`、`Spinner`                                                 | `AppButton`、`AppButtonLink`、`AppPendingIndicator`                                        |
+| 入力と選択           | `TextField`、`RadioGroup`、`Select`、`Switch`                       | `AppTextField`、`AppRadio`、`AppSelectTrigger` と `TimeControlSetting`、`ProfileSupporter` |
+| 開閉と切り替え       | `Modal`、`Menu`、`Tabs`                                             | `AppDialog`、`BoardPostMenu` の Dropdown、`AppTabs`                                        |
+| 補足表示と通知       | `Popover`、`Tooltip`、`Toast`                                       | `RoomStampPicker`、`RoomIdentityFields`、`AppToastRegion` の表示部分                       |
+| 枠と見出し           | `PageContainer`、`Card`、`ActionCard`、`SectionHeading`、`Skeleton` | `appPageWidthClasses`、`AppCard`、`AppActionCard`、`AppSectionHeading`、`AppSkeleton`      |
+| アイコンとプレイヤー | `Icon`、`Avatar`、`PlayerCard`、`Badge`、`Chip`                     | `AppIcon`、`AppAvatar`、`PlayerCardView` の枠と接続表示、`PlayerReadyBadge`                |
+| ゲームと対局種別     | `GameBadge`、`MatchKindBadge`                                       | 同名の部品                                                                                 |
+
+ダイアログは `<dialog>` の `showModal()` を使い、処理中と閉じる操作を許可していないときは Esc と背景クリックを無効にします。メニューと選択欄は内部の `Popup` で Popover API を使います。開くと有効な項目にフォーカスし、Esc で呼び出し元に戻します。フォーカス先の選択と閉じられる条件は `test/focus.test.ts` で検査します。
+
+### 初回の JS
+
+Brotli 品質 11 で、部品の見本は 56.84 KiB、殻だけの `/_web/dev/shell` は 47.42 KiB です。どちらも公開ページの予算 80 KiB に収まります。
 
 ## 14. TB-380 で作ったヘッダー、フッター、ゲームのサムネイル（2026-12-13）
 
