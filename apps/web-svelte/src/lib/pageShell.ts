@@ -1,3 +1,4 @@
+import { getContext, onMount, setContext } from "svelte";
 import type { GameId } from "@tetraboard/protocol/games";
 import type { AppTheme } from "./appTheme.ts";
 
@@ -28,4 +29,23 @@ export function pageShell({
   footer = false,
 }: PageShell = {}): Required<PageShell> {
   return { homeLabel, theme, background, initialNavigation, ownMain, footer };
+}
+
+const fullscreenKey = Symbol();
+type Fullscreen = { active: boolean };
+
+export function provideFullscreen(state: Fullscreen) {
+  setContext(fullscreenKey, state);
+}
+
+// 起動後の再取得で全画面表示に切り替わる場合も、ページを離れたら元に戻します。
+export function useFullscreen() {
+  const state = getContext<Fullscreen | undefined>(fullscreenKey);
+  onMount(() => {
+    if (!state) return;
+    state.active = true;
+    return () => {
+      state.active = false;
+    };
+  });
 }

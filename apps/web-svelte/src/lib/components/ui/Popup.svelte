@@ -12,6 +12,8 @@
     onaction,
     triggerContent,
     triggerClass,
+    popoverClass,
+    keyboardHighlightOnly = false,
     option,
   }: {
     items: readonly Item[];
@@ -22,6 +24,8 @@
     onaction: (value: string) => void;
     triggerContent?: Snippet;
     triggerClass?: string;
+    popoverClass?: string;
+    keyboardHighlightOnly?: boolean;
     option?: Snippet<[Item]>;
   } = $props();
   const id = $props.id();
@@ -29,24 +33,26 @@
   let popup: HTMLDivElement;
   let open = $state(false);
   let active = $state(-1);
+  let keyboard = $state(false);
 
   function position() {
     if (open) positionPopup(trigger, popup, select ? "bottom-start" : "bottom-end");
   }
-  function focus(index: number) {
+  function focus(index: number, fromKeyboard = true) {
+    keyboard = fromKeyboard;
     active = index;
     const element = document.getElementById(id + "-" + index);
     element?.focus({ preventScroll: true });
     element?.scrollIntoView({ block: "nearest" });
   }
-  function show(key: string) {
+  function show(key: string, fromKeyboard = true) {
     const index = openingFocus(items, key, select ? value : undefined);
     if (index === undefined) return;
     prefix = "";
     popup.showPopover();
     open = true;
     position();
-    focus(index);
+    focus(index, fromKeyboard);
   }
   function close() {
     popup.hidePopover();
@@ -118,7 +124,7 @@
   onclick={(event) => {
     event.preventDefault();
     if (open) close();
-    else show("Enter");
+    else show("Enter", event.detail === 0);
   }}
 >
   {#if select}
@@ -152,6 +158,7 @@
     select
       ? "select__popover text-sm"
       : "dropdown__popover w-48 rounded-panel border border-solid border-line p-1.5 shadow-dialog",
+    popoverClass,
   ]}
 >
   <div
@@ -172,7 +179,7 @@
         data-slot={select ? "list-box-item" : "menu-item"}
         disabled={item.disabled}
         data-disabled={item.disabled || undefined}
-        data-focused={active === i || undefined}
+        data-focused={(active === i && (!keyboardHighlightOnly || keyboard)) || undefined}
         class={[
           "bg-transparent text-left text-ink min-h-11",
           select
@@ -180,7 +187,8 @@
             : "menu-item menu-item--default flex cursor-pointer items-center gap-3 rounded-control px-3 text-sm data-[focused=true]:bg-surface-hover",
         ]}
         onpointermove={() => {
-          if (!item.disabled && active !== i) focus(i);
+          if (!item.disabled && active !== i) focus(i, false);
+          else keyboard = false;
         }}
         onkeydown={move}
         onclick={() => choose(item)}
