@@ -33,6 +33,7 @@
     viewer,
     src,
     frame,
+    onHeaderChange,
     onBusyChange,
     onLinkedSave,
     user,
@@ -43,6 +44,7 @@
     viewer?: string;
     src?: string;
     frame?: "gold";
+    onHeaderChange?: () => void;
     onBusyChange?: (busy: boolean) => void;
     onLinkedSave?: (saved: AccountProfile) => void;
     user: AccountProfile;
@@ -75,7 +77,11 @@
   const choices = $derived(
     guest && $loginProviders.includes("twitter") ? "Google、XまたはDiscord" : "GoogleまたはDiscord",
   );
-  const busy = $derived(processing || saving || linking);
+  let online = $state(typeof navigator === "undefined" || navigator.onLine !== false);
+  let hidden = $state(false);
+  let locked = $state(false);
+  const formBusy = $derived(processing || saving || linking);
+  const busy = $derived(formBusy || locked);
   $effect(() => onBusyChange?.(busy));
   function requireLink(feature: string) {
     if (!busy && guest) linkFeature = feature;
@@ -188,11 +194,19 @@
   }
 </script>
 
-{#if !setup && !guest && viewer}
+<svelte:window
+  onoffline={() => (online = false)}
+  ononline={() => (online = true)}
+  onpagehide={() => (hidden = true)}
+  onpageshow={() => (hidden = false)}
+/>
+{#if !setup && !guest && viewer && online && !hidden}
   {#await import("./HeaderEntry.svelte") then header}<header.default
       {viewer}
       {src}
-      {busy}
+      disabled={formBusy}
+      onBusyChange={(value) => (locked = value)}
+      onChange={onHeaderChange}
     />{/await}
 {/if}
 <form onsubmit={submit} novalidate class="flex flex-col gap-6">

@@ -58,6 +58,7 @@
   );
   let src = $state<string>();
   let reserve = $state(false);
+  let headerRevision = $state(0);
   let watcher = $state.raw<ReturnType<typeof watchDecorations>>();
   let badge = $state.raw<SupporterBadgeVisibility | null>(null);
   let support = $state.raw<SupporterView>({ offer: null, membership: null });
@@ -70,6 +71,7 @@
   });
   $effect(() => {
     if (!id || !viewer || !registered) return;
+    void headerRevision;
     const current = watchDecorations(id, "/account", (url, placeholder) => {
       src = url;
       reserve = placeholder;
@@ -182,6 +184,7 @@
         setup={false}
         {viewer}
         {src}
+        onHeaderChange={() => headerRevision++}
         {frame}
         theme={gameThemes[game]}
         onBusyChange={(value) => (busy = value)}

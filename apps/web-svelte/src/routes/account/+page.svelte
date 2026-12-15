@@ -5,12 +5,10 @@
   import AccountShell from "#lib/components/account/AccountShell.svelte";
   import AccountStatus from "#lib/components/account/AccountStatus.svelte";
   import { readSelection, type AccountState } from "#lib/components/account/selection.ts";
-  let mounted = $state(false);
-  let navState = $state.raw<AccountState>({});
-  const selection = $derived(readSelection(navState));
+  let navState = $state.raw<AccountState>();
+  const selection = $derived(readSelection(navState ?? {}));
   onMount(() => {
     navState = { ...window.history.state?.usr, ...page.state };
-    mounted = true;
   });
   function update(changes: AccountState, url?: URL) {
     navState = { ...navState, ...changes };
@@ -37,7 +35,7 @@
     <AccountStatus />
   </AccountShell>
 {/snippet}
-{#if mounted}
+{#if navState}
   {#await import("#lib/components/account/AccountPage.svelte")}
     {@render status()}
   {:then content}

@@ -1,5 +1,5 @@
 /// <reference types="@sveltejs/kit" />
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { flushSync, mount, unmount } from "svelte";
 import { gameCatalog, type AccountProfile } from "@tetraboard/protocol";
 import { session, loadSession } from "../src/lib/client/session.svelte.ts";
@@ -36,6 +36,8 @@ let component: ReturnType<typeof mount>;
 let requests: string[];
 let providers: string[];
 let patch: RequestInit | undefined;
+let header: (init?: RequestInit) => Response | Promise<Response>;
+let imageUrl: string | null;
 let readSession: () => Response | Promise<Response>;
 function login(profile: AccountProfile) {
   user = profile;
@@ -60,6 +62,8 @@ beforeEach(() => {
   requests = [];
   providers = ["google", "discord"];
   patch = undefined;
+  imageUrl = null;
+  header = () => Response.json({ viewerRef, hasImage: false, canReplace: true, version: null });
   readSession = () => Response.json({ user });
   document.body.append(target);
   globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -88,8 +92,7 @@ beforeEach(() => {
     }
     if (path.endsWith("/formation-stats")) return Response.json([]);
     if (path.endsWith("/offer")) return Response.json({ action: "closed", viewerRef });
-    if (path.endsWith("/profile-header"))
-      return Response.json({ viewerRef, hasImage: false, canReplace: true, version: null });
+    if (path.endsWith("/profile-header")) return header(init);
     if (path.endsWith("/badge-visibility"))
       return Response.json({
         viewerRef,
@@ -100,7 +103,8 @@ beforeEach(() => {
         badgeUntil: new Date(Date.now() + 90000).toISOString(),
         serverTimeMs: Date.now(),
       });
-    if (path.endsWith("/header")) return Response.json({ imageUrl: null });
+    if (path.endsWith("/header")) return Response.json({ imageUrl });
+    if (path === imageUrl) return new Response(new Blob(["saved"], { type: "image/webp" }));
     return new Response(null, { status: 404 });
   }, original);
 });
@@ -554,4 +558,251 @@ test("枠の保存より前に始まった取得が遅れて完了しても、�
   } finally {
     stop();
   }
+});
+
+const camera = () => target.querySelector<HTMLButtonElement>('[aria-label="ヘッダー画像を選ぶ"]');
+const displayed = () =>
+  target.querySelector<HTMLImageElement>('img[alt="プロフィールのヘッダー画像"]');
+const preview = () => target.querySelector<HTMLImageElement>('img[alt="ヘッダー画像のプレビュー"]');
+const removeHeader = () =>
+  target.querySelector<HTMLButtonElement>('[aria-label="ヘッダー画像を削除"]');
+async function editHeader() {
+  if (session.current.status === "signed-in") session.current.user.viewerRef = viewerRef;
+  readSession = () => Response.json({ user }, { headers: { "X-Supporter-Viewer-Ref": viewerRef } });
+  render();
+  await edit();
+}
+function expectLocked() {
+  const dialog = target.querySelector("dialog")!;
+  expect(dialog.getAttribute("aria-busy")).toBe("true");
+  const cancel = new Event("cancel", { cancelable: true });
+  dialog.dispatchEvent(cancel);
+  expect(cancel.defaultPrevented).toBe(true);
+  dialog.querySelector<HTMLButtonElement>('[aria-label="閉じる"]')!.click();
+  expect(dialog.open).toBe(true);
+  expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+  dialog
+    .querySelector("form")!
+    .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  expect(patch).toBeUndefined();
+}
+
+test("ヘッダーの中央を切り抜き、変換・保存中は閉じる操作とプロフィール保存を止め、成功後に公開画像を読み直す", async () => {
+  const result = Promise.withResolvers<Response>();
+  let data: FormData | undefined;
+  const version = crypto.randomUUID();
+  header = (init) => {
+    if (init?.method !== "POST")
+      return Response.json({ viewerRef, hasImage: false, canReplace: true, version: null });
+    data = init.body as FormData;
+    return result.promise;
+  };
+  await editHeader();
+  await waitFor(() => !!camera());
+  const previous = globalThis.createImageBitmap;
+  const close = mock(() => {});
+  globalThis.createImageBitmap = mock(
+    async () => ({ width: 800, height: 600, close }) as ImageBitmap,
+  );
+  const canvas = document.createElement("canvas");
+  const drawImage = mock(() => {});
+  const getImageData = mock(() => ({}));
+  spyOn(canvas, "getContext").mockReturnValue({
+    drawImage,
+    getImageData,
+  } as unknown as CanvasRenderingContext2D);
+  const create = document.createElement.bind(document);
+  spyOn(document, "createElement").mockImplementation((tag: string) =>
+    tag === "canvas" ? canvas : create(tag),
+  );
+  mock.module("../src/lib/client/images/webpEncoder.ts", () => ({
+    encodeWebp: async () => new Blob(["converted"], { type: "image/webp" }),
+  }));
+  try {
+    const input = target.querySelector<HTMLInputElement>(
+      'input[accept="image/jpeg,image/png,image/webp"]',
+    )!;
+    const open = spyOn(input, "click");
+    camera()!.click();
+    expect(open).toHaveBeenCalledTimes(1);
+    Object.defineProperty(input, "files", {
+      value: [new File(["x"], "a.png", { type: "image/png" })],
+    });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    expect(has("ヘッダー画像を変換しています…")).toBe(true);
+    expectLocked();
+    await waitFor(() => !!preview());
+    expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 200, 800, 200, 0, 0, 1200, 300);
+    expect(getImageData).toHaveBeenCalledWith(0, 0, 1200, 300);
+    expect(close).toHaveBeenCalledTimes(1);
+    const temporary = preview()!.src;
+    click("ヘッダー画像を保存");
+    expectLocked();
+    expect(JSON.parse(String(data!.get("operation")))).toEqual({
+      action: "replace",
+      viewerRef,
+      version: null,
+      operationId: expect.stringMatching(/^[a-f0-9-]{14}7[a-f0-9-]{21}$/),
+    });
+    const file = data!.get("image") as File;
+    expect(file.name).toBe("header.webp");
+    expect(file.type).toBe("image/webp");
+    expect(await file.text()).toBe("converted");
+    imageUrl = "/api/players/" + registered.profileId + "/header/" + version;
+    result.resolve(Response.json({ viewerRef, hasImage: true, canReplace: true, version }));
+    await waitFor(() => !!displayed() && has("ヘッダー画像を保存しました。"));
+    expect(preview()!.src).toBe(displayed()!.src);
+    expect(preview()!.src).not.toBe(temporary);
+    expect(target.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false);
+  } finally {
+    globalThis.createImageBitmap = previous;
+  }
+});
+
+test("ヘッダーの設定を再取得し、削除失敗後は同じ操作 ID で再試行する", async () => {
+  const version = crypto.randomUUID();
+  imageUrl = "/api/players/" + registered.profileId + "/header/" + version;
+  const writes: FormData[] = [];
+  let reads = 0;
+  header = (init) => {
+    if (init?.method !== "POST") {
+      if (++reads === 1) return new Response(null, { status: 503 });
+      return Response.json({ viewerRef, hasImage: true, canReplace: true, version });
+    }
+    writes.push(init.body as FormData);
+    if (writes.length === 1) return new Response(null, { status: 500 });
+    imageUrl = null;
+    return Response.json({
+      viewerRef,
+      hasImage: false,
+      canReplace: true,
+      version: crypto.randomUUID(),
+    });
+  };
+  await editHeader();
+  await waitFor(() => has("ヘッダー画像の設定を取得できませんでした。") && !!displayed());
+  click("再試行");
+  await waitFor(() => !!removeHeader());
+  removeHeader()!.click();
+  flushSync();
+  expect(has("保存するとヘッダー画像を削除します。")).toBe(true);
+  expect(preview()).toBeNull();
+  click("ヘッダー画像を保存");
+  await waitFor(() => has("ヘッダー画像を保存できませんでした。もう一度お試しください。"));
+  expect(displayed()).not.toBeNull();
+  click("ヘッダー画像を保存");
+  await waitFor(() => has("ヘッダー画像を削除しました。") && !displayed());
+  expect(writes).toHaveLength(2);
+  expect(writes[0]!.has("image")).toBe(false);
+  expect(writes[0]!.get("operation")).toBe(writes[1]!.get("operation"));
+  expect(JSON.parse(String(writes[0]!.get("operation")))).toMatchObject({
+    action: "remove",
+    viewerRef,
+    version,
+  });
+});
+
+test("本人の再確認中はヘッダーの下書きを保持し、本人が変われば破棄する", async () => {
+  header = () =>
+    Response.json({ viewerRef, hasImage: true, canReplace: true, version: crypto.randomUUID() });
+  await editHeader();
+  await waitFor(() => !!removeHeader());
+  removeHeader()!.click();
+  const pending = Promise.withResolvers<Response>();
+  readSession = () => pending.promise;
+  const check = loadSession(fetch, true);
+  flushSync();
+  const save = () =>
+    Array.from(target.querySelectorAll("button")).find(
+      (b) => b.textContent.trim() === "ヘッダー画像を保存",
+    );
+  expect(save()?.disabled).toBe(true);
+  pending.resolve(Response.json({ user }, { headers: { "X-Supporter-Viewer-Ref": viewerRef } }));
+  await check;
+  await waitFor(() => save()?.disabled === false);
+  login({ ...registered, profileId: crypto.randomUUID(), name: "別人" });
+  flushSync();
+  expect(target.querySelector("dialog")).toBeNull();
+  expect(save()).toBeUndefined();
+});
+
+test("canReplace が false でも非公開のヘッダー画像を表示せずに削除できる", async () => {
+  const version = crypto.randomUUID();
+  imageUrl = "/api/players/" + registered.profileId + "/header/" + version;
+  const writes: FormData[] = [];
+  header = (init) => {
+    if (init?.method === "POST") {
+      writes.push(init.body as FormData);
+      imageUrl = null;
+    }
+    return Response.json({ viewerRef, hasImage: !writes.length, canReplace: false, version });
+  };
+  await editHeader();
+  await waitFor(() => !!displayed() && !!removeHeader());
+  expect(has("保存済みの画像は非公開です。ここから削除できます。")).toBe(true);
+  expect(preview()).toBeNull();
+  expect(removeHeader()!.closest("fieldset")!.querySelectorAll("button")).toHaveLength(1);
+  removeHeader()!.click();
+  flushSync();
+  expect(has("保存するとヘッダー画像を削除します。")).toBe(true);
+  click("ヘッダー画像を保存");
+  await waitFor(() => has("ヘッダー画像を削除しました。"));
+  expect(writes).toHaveLength(1);
+  expect(writes[0]!.has("image")).toBe(false);
+  expect(JSON.parse(String(writes[0]!.get("operation")))).toMatchObject({
+    action: "remove",
+    viewerRef,
+    version,
+  });
+  expect(removeHeader()).toBeNull();
+});
+
+test("canReplace が false で画像がなければ資格の説明だけを表示する", async () => {
+  header = () => Response.json({ viewerRef, hasImage: false, canReplace: false, version: null });
+  await editHeader();
+  await waitFor(() => has("画像を設定できるのはサポーターの資格がある間です。"));
+  const settings = Array.from(target.querySelectorAll("dialog fieldset")).find((field) =>
+    field.querySelector("legend")?.textContent.includes("ヘッダー画像"),
+  );
+  expect(settings?.querySelectorAll("button")).toHaveLength(0);
+  expect(preview()).toBeNull();
+});
+
+test("ヘッダー設定の本人が一致しない場合は一度だけ本人を再確認する", async () => {
+  let reads = 0;
+  header = () => {
+    reads++;
+    return Response.json({ viewerRef: "other", hasImage: false, canReplace: true, version: null });
+  };
+  await editHeader();
+  await waitFor(() => reads >= 2);
+  await Bun.sleep(0);
+  expect(reads).toBe(2);
+  expect(camera()).toBeNull();
+});
+
+test("設定の競合時は下書きを残し、新しい版と操作 ID で保存する", async () => {
+  let version = crypto.randomUUID();
+  const writes: { version: string; operationId: string }[] = [];
+  header = (init) => {
+    if (init?.method === "POST") {
+      writes.push(JSON.parse(String((init.body as FormData).get("operation"))));
+      if (writes.length === 1) {
+        version = crypto.randomUUID();
+        return new Response(null, { status: 409 });
+      }
+    }
+    return Response.json({ viewerRef, hasImage: writes.length < 2, canReplace: true, version });
+  };
+  await editHeader();
+  await waitFor(() => !!removeHeader());
+  removeHeader()!.click();
+  flushSync();
+  click("ヘッダー画像を保存");
+  await waitFor(() => has("設定が更新されました。") && has("保存するとヘッダー画像を削除します。"));
+  click("ヘッダー画像を保存");
+  await waitFor(() => has("ヘッダー画像を削除しました。"));
+  expect(writes[1]!.version).toBe(version);
+  expect(writes[1]!.operationId).not.toBe(writes[0]!.operationId);
 });
