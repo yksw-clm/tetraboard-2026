@@ -9,7 +9,7 @@
     ...props
   }: Omit<HTMLInputAttributes, "value" | "class" | "id"> & {
     label: string;
-    description?: string;
+    description?: string | import("svelte").Snippet;
     showDescriptionOnError?: boolean;
     error?: string;
     value?: string;
@@ -34,9 +34,16 @@
           data-slot="description"
           class="description text-xs text-muted"
         >
-          {description}
+          {#if typeof description === "string"}{description}{:else}{@render description()}{/if}
         </div>{/if}
-      {#if error}<div role="alert" class="field-error text-xs text-danger">{error}</div>{/if}
+      {#if error}
+        <div
+          role="alert"
+          data-slot="field-error"
+          data-visible="true"
+          class="field-error text-xs text-danger"
+        >{error}</div>
+      {/if}
     </div>
   {/if}
 </div>

@@ -236,23 +236,30 @@ test("大会の index.html は Worker に渡し、プレイヤーとお知らせ
   }
 });
 
-test("ログインの初回 HTML は訪問の目印と索引除外を含み、本人を取得しない", async () => {
+test("ログインと初回設定の初回 HTML は訪問の目印と索引除外を含み、本人を取得しない", async () => {
   const { visitContract } = await import("@tetraboard/protocol/visits");
   const { render } = await server.ssrLoadModule("svelte/server");
   const { page } = await server.ssrLoadModule("$app/state");
   const layout = await server.ssrLoadModule("/src/routes/+layout.svelte");
-  const route = await server.ssrLoadModule("/src/routes/login/+page.ts");
-  const login = await server.ssrLoadModule("/src/routes/login/+page.svelte");
+
   const previous = { ...page };
   try {
-    expect(route.ssr).not.toBe(false);
-    for (const path of ["/login", "/login?error=state_mismatch"]) {
+    for (const path of [
+      "/login",
+      "/login?error=state_mismatch",
+      "/account/setup",
+      "/account/setup?guestMerge=1",
+    ]) {
+      const id = new URL(path, origin).pathname;
+      const route = await server.ssrLoadModule(`/src/routes${id}/+page.ts`);
+      const component = await server.ssrLoadModule(`/src/routes${id}/+page.svelte`);
+      expect(route.ssr).not.toBe(false);
       const { headers, set } = environment(null);
       const url = new URL(path, origin);
       const data = await route.load({ url, setHeaders: set });
-      Object.assign(page, { status: 200, route: { id: "/login" }, url, data });
+      Object.assign(page, { status: 200, route: { id }, url, data });
       const { head, body } = await render(layout.default, {
-        props: { data, children: (renderer: unknown) => login.default(renderer, { data }) },
+        props: { data, children: (renderer: unknown) => component.default(renderer, { data }) },
       });
       expect(headers.get("X-Robots-Tag")).toBe("noindex, follow");
       expect(head).toContain('name="robots" content="noindex,follow"');
@@ -260,7 +267,13 @@ test("ログインの初回 HTML は訪問の目印と索引除外を含み、�
       expect(head).toContain(`name="${name}" content="${content}"`);
       expect(body).toContain("ログイン状態を確認しています…");
       expect(body).not.toContain("Googleで続ける");
-      expect(body).toContain("mb-[calc(64px+env(safe-area-inset-bottom))]");
+      expect(body).not.toContain("プロフィールを作成");
+      expect(body).not.toContain("profileCompleted");
+      expect(body).not.toContain("username");
+      expect(body).toContain(
+        "[@media(max-width:767px)]:mb-[calc(64px+env(safe-area-inset-bottom))]",
+      );
+      expect(body).not.toContain("pb-[calc(64px+env(safe-area-inset-bottom))]");
     }
   } finally {
     Object.assign(page, previous);

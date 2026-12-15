@@ -36,6 +36,15 @@
   // 訪問の目印。HTML を返す Worker が、200 番台の応答で計測の対象のパスにだけ付ける（ADR 0014）。
   const markVisit = $derived(page.status < 300 && !isExcludedVisitPath(page.url.pathname));
 
+  const practicing = $derived(practiceGameForPath(page.url.pathname) !== undefined);
+  const mergeUser = $derived(
+    !practicing &&
+      page.url.searchParams.get("guestMerge") === "1" &&
+      session.current.status === "signed-in" &&
+      !session.current.user.isGuest
+      ? session.current.user
+      : null,
+  );
   const setup = $derived(profileSetupPath(session.current, page.url, page.state));
   $effect(() => {
     if (setup) location.replace(setup);
@@ -74,13 +83,19 @@
   {/if}
 </svelte:head>
 
+{#if mergeUser}
+  {#await import("#lib/components/account/GuestMergeConfirmation.svelte") then merge}
+    <merge.default user={mergeUser} />
+  {/await}
+{/if}
+
 {#if !setup}
   <div
     class={[
       "site app-theme text-ink",
       shell.background === "page" && "bg-page",
       shell.background === "lobby" && "lobby-background",
-      page.route?.id === "/login"
+      page.route?.id === "/login" || page.route?.id === "/account/setup"
         ? "[@media(max-width:767px)]:mb-[calc(64px+env(safe-area-inset-bottom))]"
         : !tournamentList &&
           !isGameViewPath(page.url.pathname) &&
@@ -103,7 +118,7 @@
       </main>
     {/if}
     {#if shell.footer}<SiteFooter />{/if}
-    {#if mounted && practiceGameForPath(page.url.pathname) === undefined}
+    {#if mounted && !practicing}
       {#key toastAttempt}
         {#await import("#lib/notifications/ToastRegion.svelte") then { default: ToastRegion }}
           <ToastRegion />

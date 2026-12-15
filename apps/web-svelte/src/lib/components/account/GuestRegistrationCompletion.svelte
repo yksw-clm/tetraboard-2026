@@ -20,8 +20,16 @@
   import Card from "../ui/Card.svelte";
   import Button from "../ui/Button.svelte";
   import SocialSignInButtons from "../SocialSignInButtons.svelte";
-  useFullscreen();
-  let { flow, signInError }: { flow: GuestRegistration; signInError: string | null } = $props();
+  let {
+    flow,
+    children,
+    signInError = null,
+  }: {
+    children?: import("svelte").Snippet;
+    flow: GuestRegistration;
+    signInError?: string | null;
+  } = $props();
+  if (!untrack(() => children)) useFullscreen();
   const signIn = socialSignIn(
     "room-result",
     untrack(() => flow.game),
@@ -52,6 +60,11 @@
   }
   const terminal = $derived(ended(status));
   const setupIdentity = $derived(status?.identity === "profile_required");
+  const setup = $derived(
+    setupIdentity &&
+      !terminal &&
+      !(session.current.status === "signed-in" && session.current.user.profileCompleted),
+  );
   onMount(() => {
     const timer = setInterval(() => (now = Date.now()), 1000);
     return () => clearInterval(timer);
@@ -133,7 +146,10 @@
   }
 </script>
 
-<main class="mx-auto flex w-full max-w-[640px] flex-col gap-5 px-5 py-6">
+<svelte:element
+  this={children ? "div" : "main"}
+  class="mx-auto flex w-full max-w-[640px] flex-col gap-5 px-5 py-6"
+>
   <Card class="gap-3" wrapContent={false}>
     <h1 class="text-xl font-bold">
       {flow.linkGuest ? "ゲストアカウントを連携する" : "この対局をアカウントに引き継ぐ"}
@@ -176,7 +192,7 @@
     {#if status?.identity === "unverified" && !terminal && (!flow.linkGuest || status.seat === "held")}
       <SocialSignInButtons {signIn} {busy} onSignIn={retrySignIn} responsive consentAbove />
     {/if}
-    {#if setupIdentity && !terminal && !(session.current.status === "signed-in" && session.current.user.profileCompleted)}
+    {#if setup && !children}
       <Button href="/account/setup">プロフィールを作成する</Button>
     {/if}
     {#if message || accountError || status?.seat === "conflict" || status?.identity === "mismatch"}
@@ -212,4 +228,9 @@
       </Button>
     {/if}
   </Card>
-</main>
+  {#if setup && children}
+    <fieldset class="min-w-0 border-0 p-0 m-0" disabled={busy}>
+      {@render children()}
+    </fieldset>
+  {/if}
+</svelte:element>

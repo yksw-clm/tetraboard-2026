@@ -5,7 +5,7 @@ import { defineConfig } from "vite";
 import { initialJsBudget } from "./build/initialJsBudget.ts";
 
 export default defineConfig({
-  // 盤の見本やロビーからも使う殻の部品が細かく分割されると、全ページで殻の圧縮後のサイズが増えます。
+  // 遅延読み込みの画面と共用する殻の部品や本人確認の処理をまとめ、細かい分割で全ページの圧縮後のサイズが増えるのを防ぎます。
   environments: {
     client: {
       build: {
@@ -15,7 +15,12 @@ export default defineConfig({
               groups: [
                 {
                   name: "shell-ui",
-                  test: /\/src\/lib\/components\/(?:(?:BrandLogo|SiteFooter|ui\/(?:Avatar|Button|Popup|Toast))\.svelte|ui\/(?:focus|positionPopup)\.ts)$/,
+                  test: (id) =>
+                    /\/src\/lib\/(?:pageShell|notifications\/centerContext)\.ts$/.test(id) ||
+                    /\/src\/lib\/client\/(?:profileSetup|session(?:\.svelte)?)\.ts$/.test(id) ||
+                    /\/src\/lib\/components\/(?:(?:BrandLogo|SiteFooter|ui\/(?:Avatar|Button|Popup|Toast))\.svelte|ui\/(?:focus|positionPopup)\.ts)$/.test(
+                      id,
+                    ),
                 },
               ],
             },
@@ -27,6 +32,7 @@ export default defineConfig({
   build: {
     assetsInlineLimit: (file) => (file.includes("/assets/boards/") ? false : undefined),
   },
+  optimizeDeps: { exclude: ["@jsquash/webp"] },
   plugins: [
     tailwindcss(),
     sveltekit({
