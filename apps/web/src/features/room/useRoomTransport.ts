@@ -5,6 +5,7 @@ import { QueueControllerContext } from "../../shared/QueueDocumentController";
 import { checkAccountPrivacy } from "../account/accountPrivacy";
 import { gameCapacity } from "@tetraboard/protocol/games";
 import { usePlayerProfiles } from "../players/usePlayerProfiles";
+import { startRoomStallMonitor } from "./roomStallMonitor";
 import { roomSnapshotFor } from "./roomSnapshot";
 import { createUuid } from "../../shared/createUuid";
 import { createFriendRoomIntent, type FriendRoomConsent } from "../../shared/friendRoomIntent";
@@ -26,7 +27,7 @@ import {
   type RoomPresence,
   type RoomSocketClientMessage,
 } from "@tetraboard/protocol";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { gameCatalog } from "@tetraboard/protocol/games";
 import {
@@ -260,6 +261,7 @@ export function useRoomTransport<T extends Room>({
     return () => window.clearInterval(timer);
   }, [room.status, clockSync, tournamentCountdown]);
 
+  const readDisplayedRoom = useEffectEvent(() => room);
   useEffect(() => {
     serverOffsetRef.current = initialServerNowMs - Date.now();
     let active = !reloadRequiredRef.current;
@@ -295,6 +297,7 @@ export function useRoomTransport<T extends Room>({
     let pendingChat: { text: string; ids: Set<string> } | null = null;
     let retryDelay = 1000;
     let currentMembership = initialMembership;
+    let lastMessageAt: number | null = null;
     let handsSupported = initialEliminatedHands !== undefined;
     let socketHandsSupported = handsSupported;
     let stampSupported = initialStampsSupported;
@@ -721,6 +724,7 @@ export function useRoomTransport<T extends Room>({
       };
       currentSocket.onmessage = (event: MessageEvent) => {
         if (!active || suspended || currentSocket !== socketRef.current) return;
+        lastMessageAt = performance.now();
         let body: unknown;
         try {
           body = JSON.parse(event.data as string);
@@ -976,8 +980,20 @@ export function useRoomTransport<T extends Room>({
       };
     }
 
+    const stopStallMonitor = startRoomStallMonitor((now) => {
+      const room = latestSnapshot?.room ?? readDisplayedRoom();
+      return {
+        game: room.settings.game,
+        status: room.status,
+        ownTurn:
+          currentMembership !== null &&
+          roomClockCount(room)?.playerId === currentMembership.playerId,
+        lastMessageMs: lastMessageAt === null ? null : now - lastMessageAt,
+      };
+    });
     connect();
     return () => {
+      stopStallMonitor();
       active = false;
       unsubscribeValidation();
       window.removeEventListener("pagehide", pageHidden);
